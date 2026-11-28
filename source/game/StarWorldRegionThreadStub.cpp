@@ -76,7 +76,7 @@ WorldRegionThreadStubStartResult WorldRegionOwnerThreadStubLedger::start(WorldRe
     return WorldRegionThreadStubStartResult::OwnerMismatch;
   if (!m_creationAllowed)
     return WorldRegionThreadStubStartResult::CreationFailed;
-  if (m_nextStubThreadId == std::numeric_limits<uint64_t>::max())
+  if (m_nextStubThreadId == std::numeric_limits<uint64_t>::max() - StubIdBase)
     return WorldRegionThreadStubStartResult::CreationFailed;
 
   if (auto existing = m_stubs.ptr(owner.region)) {
@@ -91,7 +91,7 @@ WorldRegionThreadStubStartResult WorldRegionOwnerThreadStubLedger::start(WorldRe
   auto created = make_shared<CpuStub>();
   created->record.owner = owner;
   created->record.phase = WorldRegionThreadStubPhase::Running;
-  created->record.stubThreadId = ++m_nextStubThreadId;
+  created->record.stubThreadId = StubIdBase + (++m_nextStubThreadId);
   created->stop->store(false);
   created->ticks->store(0);
 

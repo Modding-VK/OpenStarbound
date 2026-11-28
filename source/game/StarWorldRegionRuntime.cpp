@@ -150,6 +150,11 @@ WorldRegionOwnerReleaseResult WorldRegionRuntimeCoordinator::releaseInterest(Vec
     joinLocalShadow(*region);
     m_authority.demote(*region);
   }
+  if (region && result == WorldRegionOwnerReleaseResult::OwnerRetired) {
+    m_localState.discard(*region);
+    m_borders.discard(*region);
+    m_localShadows.discard(*region);
+  }
   return result;
 }
 
@@ -160,6 +165,9 @@ WorldRegionOwnerReleaseResult WorldRegionRuntimeCoordinator::completeDrain(Vec2U
     m_threadStubs.completeJoin(region);
     joinLocalShadow(region);
     m_authority.demote(region);
+    m_localState.discard(region);
+    m_borders.discard(region);
+    m_localShadows.discard(region);
   }
   return result;
 }
@@ -303,6 +311,8 @@ size_t WorldRegionRuntimeCoordinator::retireAllOwners() {
   m_threadStubs.clear();
   m_localShadows.clear();
   m_authority.clear();
+  m_localState.clear();
+  m_borders.clear();
   m_fakeJournal.seal();
   return m_owners.retireAll();
 }

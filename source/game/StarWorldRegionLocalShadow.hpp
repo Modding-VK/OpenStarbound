@@ -99,6 +99,7 @@ public:
   // Fault inject: stop worker without requiring Joining prelude; phase → Failed.
   WorldRegionLocalShadowStopResult forceStop(Vec2U const& region);
   void clear();
+  void discard(Vec2U const& region);
   void setCreationAllowed(bool allowed);
   bool creationAllowed() const;
 
@@ -158,6 +159,8 @@ private:
   WorldRegionAuthoritativeOwnerLedger const& m_authority;
   WorldRegionOwnerRegistry const& m_owners;
   bool m_creationAllowed;
+  // Opaque stub id space — must never equal worldEpoch/regionGeneration counters.
+  static constexpr uint64_t StubIdBase = 0xA11C000000000001ull;
   uint64_t m_nextStubThreadId = 0;
   HashMap<Vec2U, shared_ptr<Worker>> m_workers;
   WorldRegionLocalShadowMetrics m_metrics;

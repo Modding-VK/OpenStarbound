@@ -223,7 +223,7 @@ WorldRegionLocalShadowStartResult WorldRegionOwnerLocalShadowLedger::start(World
     ++m_metrics.creationFailures;
     return WorldRegionLocalShadowStartResult::CreationFailed;
   }
-  if (m_nextStubThreadId == std::numeric_limits<uint64_t>::max()) {
+  if (m_nextStubThreadId == std::numeric_limits<uint64_t>::max() - StubIdBase) {
     ++m_metrics.creationFailures;
     return WorldRegionLocalShadowStartResult::CreationFailed;
   }
@@ -240,7 +240,7 @@ WorldRegionLocalShadowStartResult WorldRegionOwnerLocalShadowLedger::start(World
   auto created = make_shared<Worker>();
   created->record.owner = owner;
   created->record.phase = WorldRegionLocalShadowPhase::Running;
-  created->record.stubThreadId = ++m_nextStubThreadId;
+  created->record.stubThreadId = StubIdBase + (++m_nextStubThreadId);
   created->stop->store(false);
 
   auto stop = created->stop;
@@ -334,6 +334,17 @@ void WorldRegionOwnerLocalShadowLedger::clear() {
       joinWorker(*worker, WorldRegionLocalShadowPhase::Stopped);
   }
   m_workers.clear();
+}
+
+void WorldRegionOwnerLocalShadowLedger::discard(Vec2U const& region) {
+  auto workerPtr = m_workers.ptr(region);
+  if (!workerPtr || !*workerPtr)
+    return;
+  auto& worker = **workerPtr;
+  if (worker.record.phase == WorldRegionLocalShadowPhase::Running
+      || worker.record.phase == WorldRegionLocalShadowPhase::Joining)
+    joinWorker(worker, WorldRegionLocalShadowPhase::Stopped);
+  m_workers.remove(region);
 }
 
 WorldRegionLocalDeclareResult WorldRegionOwnerLocalShadowLedger::submitDeclareKinds(

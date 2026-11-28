@@ -10170,12 +10170,22 @@ TEST(WorldGenerationComputeTest, M75CloudChecklistG01ThroughG04) {
 
   auto probe = WorldGenerationComputeGlDevice::probeCapabilities();
   EXPECT_TRUE(probe.cpuReference);
-  EXPECT_FALSE(probe.gpuOpenGlCompute);
-  EXPECT_FALSE(WorldGenerationComputeGlDevice::isBuildEnabled());
   auto const& probeInfo = WorldGenerationComputeGlDevice::lastProbeInfo();
-  EXPECT_FALSE(probeInfo.buildEnabled);
-  EXPECT_NE(nullptr, probeInfo.failureReason);
-  EXPECT_NE('\0', probeInfo.failureReason[0]);
+  // G01-C: build may compile with STAR_ENABLE_WORLDGEN_GL_COMPUTE (CI tip-final).
+  // Stub builds: buildEnabled=false + failureReason. GL-ON: buildEnabled=true and
+  // either real compute **or** explicit failureReason — never pretend GPU.
+  if (WorldGenerationComputeGlDevice::isBuildEnabled()) {
+    EXPECT_TRUE(probeInfo.buildEnabled);
+    if (!probe.gpuOpenGlCompute) {
+      EXPECT_NE(nullptr, probeInfo.failureReason);
+      EXPECT_NE('\0', probeInfo.failureReason[0]);
+    }
+  } else {
+    EXPECT_FALSE(probe.gpuOpenGlCompute);
+    EXPECT_FALSE(probeInfo.buildEnabled);
+    EXPECT_NE(nullptr, probeInfo.failureReason);
+    EXPECT_NE('\0', probeInfo.failureReason[0]);
+  }
 
   // T3 share default-off
   EXPECT_FALSE(WorldGenerationComputeGlDevice::rendererShareSupported());

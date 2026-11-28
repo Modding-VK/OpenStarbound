@@ -53,6 +53,8 @@ public:
   WorldRegionBorderCaptureResult capture(Vec2U const& region, uint64_t captureStep, uint64_t logicalAge,
       List<WorldRegionBorderCell> cells);
   size_t snapshotCount() const;
+  void discard(Vec2U const& region);
+  void clear();
 
 private:
   WorldRegionOwnerRegistry const& m_owners;

@@ -89,4 +89,12 @@ WorldRegionBorderCaptureResult WorldRegionBorderLedger::capture(Vec2U const& reg
   return WorldRegionBorderCaptureResult::Captured;
 }
 
+void WorldRegionBorderLedger::discard(Vec2U const& region) {
+  m_latest.remove(region);
+}
+
+void WorldRegionBorderLedger::clear() {
+  m_latest.clear();
+}
+
 }
