@@ -2,8 +2,8 @@
 
 Atualizado em **28/11/2026**. Branch de integração:
 `cursor/integration-sector-runtime-7342` (H0+H1+H2+H3+H4+H5+R1+R2; não `main`).
-Tip INT: merge H3 PublicationLiveShadow 50% `fe6ac1e9` (sem claim 75%)
-após R2 m75 `b3c8c3eb`/`f454af90` + governor CI fix. Dual_context/multi-driver PASS; live-install gated; wall-clock;
+Tip INT: merge H0 VAL-02 planeta NoAssets `182a1801` (25%; sem claim 50%)
+após H3 PublicationLiveShadow `fe6ac1e9`/`d3f1b7a1`. Dual_context/multi-driver PASS; live-install gated; wall-clock;
 setores/s; ServerTile private; SHARE_WITH + shared-sibling; independent-review gates;
 activation opt-in default OFF; marco H4 **50% claimed**.
 Última H4: m75 Desktop §6 runbook (`d01b12d0`); H4 **50%** (claim75=false).
@@ -11,7 +11,7 @@ activation opt-in default OFF; marco H4 **50% claimed**.
 Última H3: PublicationLiveShadow 50% (`fe6ac1e9`); H3 **50%** (sem claim 75%).
 Última R2: m75 gtest OpsM75 (`b3c8c3eb`); R2 **50%** (claim75=false).
 Última R1: m75 gtest gaps (`411ec5be`); R1 **50%** (claim75=false).
-Última H0: MOD-01 call sites Json/custom-terrain (`6cead70c`); H0 25% sem claim 50%.
+Última H0: VAL-02 planeta NoAssets (`182a1801`); H0 25% sem claim 50%.
 Última H1: CPU-01 private context 50% (`65149238`); H1 **50%** rubrica **sem claim adoção**.
 Última H2: m75 §6 R04/R05 filter self-contained (`3f277538`); H2 **50%** (claim75=false).
 
@@ -196,20 +196,17 @@ autoritativa. GPU é opcional, com fallback CPU completo.
    [cobertura de memória](../sector-runtime-memory-envelope.md) não é heap completo;
    não ampliar filas/defaults por teste controlado.
 2. **VAL-02, próxima entrega e apoio à primeira:** sequência + payload
-   BiomeItem completo em diagnóstico; falta planeta/mods e streaming.
-   Manter os controles de colisões de hash como gate de qualquer
-   eliminação de cópias.
+   BiomeItem + planeta NoAssets (matriz de setores); falta mods/streaming/
+   builder terrestre com assets. Manter os controles de colisões de hash
+   como gate de qualquer eliminação de cópias. **Sem claim 50%.**
 3. **MOD-01:** catálogo + enforcement por papel (Worker recusa Authoritative)
-   + reconstruct POD do composto; defaults auditados sinalizados. Falta
-   amarrar call sites de produção e consumo Json/custom-terrain — não VAL-01.
-4. **VAL-01 + validação de DAG-01/DAG-04:** executar streaming com rota, save,
-   config, assets/mods e estado inicial fixos; medir setores inéditos entregues/s,
-   interesse→entrega e resposta do update/frame. Não pedir apenas outra run
-   sem definir hipótese e comparador.
-5. **H1 nesta branch:** DAG-03 em 50% sombra; demais contratos H1 em 25%.
-   Payload/WorldStorage path sombra entregue para H2 (`payloadView` /
-   `probeHandoff`). 75%/install vivo só via Project/integração. Não publicar
-   no mundo vivo.
+   + reconstruct POD do composto; defaults auditados sinalizados. Call sites
+   Json/custom-terrain amarrados; falta produtor BaseTiles completo — não VAL-01.
+4. **VAL-01 + validação de DAG-01/DAG-04:** rota/save + multipass applyOrigin/
+   route-shadow entregues; falta streaming real com assets/mods e A/B setores/s.
+   Não pedir apenas outra run sem hipótese e comparador.
+5. **H1 nesta branch:** contratos H1 em 50% sombra local; 75%/install vivo só
+   via Project/integração. Não publicar no mundo vivo.
 
 RAM-01 não exige contabilizar cada heap do motor antes de qualquer protótipo
 H1; exige identificar o escopo coberto, as exclusões e os limites antes da
@@ -228,7 +225,7 @@ auditoria de todas as implementações antigas para conceder crédito retroativo
 | 1 | H0 | [DAG-01](dependency-scheduler.md) | Identidades estáveis | 25% | IDs de colocações e ticket BaseTiles testados; contexto profundo/integração geral pendentes |
 | 2 | H0 | [DAG-04](dependency-scheduler.md) | Conclusões e progresso dentro da passagem | 25% | Mailbox executiva/reação a conclusões; continuação/avanço já corrigidos no recorte |
 | 3 | H0 | [RAM-01](memory-and-prefetch.md) | Reserva e contabilização de bytes | 25% | Json retido medido/deduplicado no contexto estático; polígonos/wrappers e admissão/contexto/consumidor globais pendentes |
-| 4 | H0 | [VAL-02](validation-and-telemetry.md) | Comparador de outputs e produtores controlados | 25% | BaseTiles + sombra 2×2 + candidatos BiomeItem (incl. TileDamage); falta planeta/mods e streaming |
+| 4 | H0 | [VAL-02](validation-and-telemetry.md) | Comparador de outputs e produtores controlados | 25% | BaseTiles + sombra 2×2 + candidatos + planeta NoAssets (matriz 4×4); falta mods/streaming/builder terrestre; **sem claim 50%** |
 | 5 | H0 | [MOD-01](compatibility.md) | Classificar operações por efeito | 25% | EffectBoundary + call sites Json/custom-terrain; produção/consumo vivo pendente |
 | 6 | H0 | [VAL-01](validation-and-telemetry.md) | Benchmark de streaming | 25% | Rota/save + multipass applyOrigin/route-shadow; falta streaming real/A-B |
 | 7 | H1 | [DAG-02](dependency-scheduler.md) | Grafo persistente e demanda compartilhada | 50% | Path interest + prepared attach sombra; interesse vivo/WS = 75% |
@@ -282,7 +279,7 @@ auditoria de todas as implementações antigas para conceder crédito retroativo
 | DAG-01 | `d72b7239`, [identidades de colocações](../sector-runtime-h0-placement-identities-2026-11-08.md) e [ticket BaseTiles](../sector-runtime-base-tiles-contract.md), `f7785963` | Não cobre contexto profundo/assets nem todo o contrato de identidade/integração |
 | DAG-04 | `2131ead3`, [passagem/continuação](../sector-runtime-h0-streaming-pass-2026-11-09.md) + mailbox sombra em [cancel/mailbox](../sector-runtime-h1-executive-cancel-mailbox-2026-11-27.md) | Mailbox sombra não é reação na mesma passagem ao vivo; permanece 25% |
 | RAM-01 | Recortes `5c3c4c8f` a `e076d96a`, [inventário](memory-and-prefetch.md), [envelope](../sector-runtime-memory-envelope.md) e [último relatório](../sector-runtime-h0-real-sector-sampling-2026-11-10.md) | Json v2 acompanha capturas rastreadas; polígonos/wrappers/layout, admissão completa, consumidor/demanda/provider/fairness e pressão externa pendentes |
-| VAL-02 | [Harness inicial](../sector-runtime-h0-streaming-pass-2026-11-09.md), [comparador de tiles](../sector-runtime-h0-base-tiles-identity-2026-11-09.md), [kernel blockInfo](../sector-runtime-h0-block-info-kernel-2026-11-10.md) e [amostragem/BaseTiles reais](../sector-runtime-h0-real-sector-sampling-2026-11-10.md) | Noise/caches mutáveis, builder de planeta/assets/mods completos/streaming pendentes; controles de hash continuam gates |
+| VAL-02 | [Harness](../sector-runtime-h0-streaming-pass-2026-11-09.md), [tiles](../sector-runtime-h0-base-tiles-identity-2026-11-09.md), [blockInfo](../sector-runtime-h0-block-info-kernel-2026-11-10.md), [amostragem](../sector-runtime-h0-real-sector-sampling-2026-11-10.md), [planeta NoAssets](../sector-runtime-h0-val02-planet-noassets-2026-11-28.md) | Noise/caches mutáveis, builder terrestre/assets/mods/streaming pendentes; **sem claim 50%**; hash gates |
 | MOD-01 | Bundles/planning/lookup + [EffectBoundary](../sector-runtime-h0-effect-boundary-2026-11-27.md) + [profundo](../sector-runtime-h0-effect-boundary-deep-2026-11-27.md) | Catálogo+enforcement+reconstruct POD; defaults não normalizados; call sites/Json e integração abertas |
 | VAL-01 | [Harness](../sector-runtime-h0-streaming-pass-2026-11-09.md) + [rota/save + route-shadow](../sector-runtime-h0-val01-route-save-2026-11-28.md) | Cenário fixo + sombras; sem assets/Steam nem A/B setores/s |
 | CPU-01 | [private context](../sector-runtime-h1-cpu01-private-context-2026-11-28.md) | 50% local; WorldTemplate/caminho vivo = 75%; sem claim adoção |
@@ -837,6 +834,8 @@ painel junto com roadmap, relatório e checklist. A regra também consta no
 | 28/11/2026 | Integração R2 m75 b3c8c3eb | Merge cloud-safe; tip-final 461826 HOLD/acumula → Build no HEAD final; H5 HOLD | 38,3% |
 | 28/11/2026 | H3 PublicationLiveShadow 50% | CPU-04…IO-05 25→50%; H3 25→50%; writesWorldStorage=false; **sem claim 75%** | 43,4% |
 | 28/11/2026 | Integração H3 fe6ac1e9 | Merge cloud-safe + governor CI fix; tip-final 461826 HOLD→Build no HEAD final; H5 HOLD | 43,4% |
+| 28/11/2026 | H0 VAL-02 planeta NoAssets | Comparador 4×4 NoAssets; VAL-02 permanece **25%**; **sem claim 50%** | 43,4% |
+| 28/11/2026 | Integração VAL-02 182a1801 | Merge cloud-safe após H3; tip-final 461826 HOLD→Build no HEAD final; H5 HOLD | 43,4% |
 
 Compatibilidade com mods/saves/multiplayer e fallback CPU são gates essenciais.
 Externalização de NPCs permanece suspensa; Linux Clang continua adiado.

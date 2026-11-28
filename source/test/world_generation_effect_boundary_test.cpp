@@ -119,6 +119,20 @@ TEST(WorldGenerationEffectBoundaryTest, RemainingH0FoundationSurfacesClassified)
   EXPECT_GE(worldGenerationEffectBoundaryCountForSurface("BaseTiles"), 6u);
 }
 
+TEST(WorldGenerationEffectBoundaryTest, PlanetSnapshotIsNoAssetsDiagnostic) {
+  auto compare = worldGenerationEffectBoundaryFind("planet-snapshot-compare");
+  ASSERT_TRUE(compare);
+  EXPECT_EQ(compare->kind, WorldGenerationEffectKind::PureKernel);
+  EXPECT_FALSE(compare->mutatesLiveWorld);
+  EXPECT_FALSE(compare->mayInvokeScript);
+  EXPECT_STREQ(compare->surface, "VAL-02");
+  auto matrix = worldGenerationEffectBoundaryFind("planet-sector-matrix");
+  ASSERT_TRUE(matrix);
+  EXPECT_EQ(matrix->kind, WorldGenerationEffectKind::PureKernel);
+  EXPECT_FALSE(matrix->mutatesLiveWorld);
+  EXPECT_GE(worldGenerationEffectBoundaryCountForSurface("VAL-02"), 5u);
+}
+
 TEST(WorldGenerationEffectBoundaryTest, StreamingPassIsNotRealBenchmark) {
   auto pass = worldGenerationEffectBoundaryFind("streaming-pass-harness");
   ASSERT_TRUE(pass);
