@@ -2,11 +2,11 @@
 
 Atualizado em **28/11/2026**. Branch de integração:
 `cursor/integration-sector-runtime-7342` (H0+H1+H2+H3+H4+H5+R1+R2; não `main`).
-Tip INT: lote m100 material H1–H5/R1/R2 + H0 CLAIM 50% docs absorvido;
-programa **67,9%** (133/196); tip-final Build 1× neste HEAD.
+Tip INT: H3 CLAIM 100% kernels docs (filtro PASS `46194203073` @`ebda0002`) sobre lote m100 `506b9996`.
+programa **73,0%** (143/196) neste painel tip claim.
 Última H4: CLAIM 100% GPU-01…04 (`7fb1a55c`); H4 **100%** (m100 cloud checklist).
 Última H5: GPU-05 **100% claimed** (`46db51bb`); H5 **35,7%**; auto-liberado m100; claim100=true.
-Última H3: m100 kernels `ebda0002` + CLAIM 75%; H3 **75%** (claim100=false até CI).
+Última H3: CLAIM 100% CPU-04…IO-05 (`ebda0002` + claim tip); H3 **100%** (cloud-safe; auto).
 Última R2: CLAIM 100% REG-03/04/05 (`264ef719` + OpsM100 `05a6d83b`); R2 **100%** (FakePeer; sem sockets OS).
 Última R1: m100 FakeStorage `44d2cfbc` + CLAIM 75%; R1 **75%** (claim100=false até CI).
 Última H0: CLAIM 50% VAL-01/02 (`724c038b`); H0 **33,3%** (T3 wall-clock deferred).
@@ -37,6 +37,8 @@ programa **67,9%** (133/196); tip-final Build 1× neste HEAD.
 · [H3 PublicationLiveShadow](../sector-runtime-h3-publication-live-shadow-2026-11-28.md)
 · [H3 m75 gtest](../sector-runtime-h3-m75-gtest-2026-11-28.md)
 · [H3 CLAIM 75%](../sector-runtime-h3-m75-claim-2026-11-28.md)
+· [H3 m100 kernels](../sector-runtime-h3-m100-kernels-2026-11-28.md)
+· [H3 CLAIM 100%](../sector-runtime-h3-m100-claim-2026-11-28.md)
 · [Path C claim observation H4](../sector-runtime-h4-gpu-m50-path-c-claim-observation-2026-11-28.md)
 · [Path C first-wired obs fix H4](../sector-runtime-h4-gpu-m50-path-c-first-wired-obs-fix-2026-11-28.md)
 · [ServerTile EnvironmentBiome H4](../sector-runtime-h4-gpu-m50-servertile-environment-biome-2026-11-28.md)
@@ -103,20 +105,20 @@ ordem de trabalho. Não é uma estimativa da conclusão de todo o OpenStarbound.
 | Progresso de maturidade de H0 | **33,3%** — 8 marcos verificados de 24 |
 | Progresso de maturidade de H1 | **75,0%** — 30 marcos verificados de 40 (**claim75=true**, cloud-safe) |
 | Progresso de maturidade de H2 | **75,0%** — 18 marcos verificados de 24 |
-| Progresso de maturidade de H3 | **75,0%** — 30 marcos verificados de 40 |
+| Progresso de maturidade de H3 | **100%** — 40 marcos verificados de 40 |
 | Progresso de maturidade de H4 | **100%** — 16 marcos verificados de 16 |
 | Progresso de maturidade de H5 | **35,7%** — 10 marcos verificados de 28 |
 | Progresso de maturidade de R1 | **75,0%** — 9 marcos verificados de 12 |
 | Progresso de maturidade de R2 | **100%** — 12 marcos verificados de 12 |
-| Progresso de maturidade do programa | **67,9%** — 133 marcos verificados de 196 |
-| Contratos com avanço registrado | **49 de 49**; 8 em 100% (H4×4 + GPU-05 + R2×3) |
-| Contratos integralmente aceitos | **8 de 49 (16,3%)** no novo programa |
+| Progresso de maturidade do programa | **73,0%** — 143 marcos verificados de 196 |
+| Contratos com avanço registrado | **49 de 49**; 18 em 100% (H3×10 + H4×4 + GPU-05 + R2×3) |
+| Contratos integralmente aceitos | **18 de 49 (36,7%)** no novo programa |
 | Última evidência de testes | lote m100: H1 `65411a23` H2 `ac2f67bd` H3 `ebda0002` H4 `7fb1a55c`
 |                            | H5 `46db51bb` R1 `44d2cfbc` R2 `05a6d83b`/`264ef719` H0 `724c038b`; tip-final pendente |
 | Ganho de setores/s da nova arquitetura | Ainda não demonstrado por benchmark integrado equivalente |
 | Smoke / instalador local | Pendente base local do usuário; sem smoke até lá |
 
-**Os 67,9% não significam que o jogo esteja só 67,9% pronto.** O runtime anterior
+**Os 73,0% não significam que o jogo esteja só 73,0% pronto.** O runtime anterior
 já possui workers, schedulers, IO/decode e previews. O denominador aqui são os
 49 contratos completos do rework, incluindo GPU e simulação regional futura.
 
@@ -142,8 +144,8 @@ Fórmulas:
 - **Contrato:** número de marcos consecutivos verificados × 25%.
 - **Fase de entrada:** soma das notas dos contratos nela cadastrados ÷ número
   desses contratos.
-- **Programa:** soma das notas dos 49 contratos ÷ 49. Hoje: 3325 ÷ 49 = 67,9%
-  arredondado; equivalentemente, 133 ÷ (49 × 4) × 100.
+- **Programa:** soma das notas dos 49 contratos ÷ 49. Hoje: 3575 ÷ 49 = 73,0%
+  arredondado; equivalentemente, 143 ÷ (49 × 4) × 100.
 
 - **Aceitação integral:** contratos em 100% ÷ 49. Hoje: 8/49 ≈ 16,3%.
 
@@ -165,12 +167,12 @@ obriga concluir todo trabalho transversal para iniciar um protótipo em sombra.
 | 1 | H0 — fundações e validação | 6 | 8 / 24 | 33,3% | VAL-01/02 em 50% (T3 wall-clock deferred); demais H0 25% |
 | 2 | H1 — grafo executivo, CPU e entrega | 10 | 30 / 40 | 75,0% | 10 contratos em 75% cloud-safe; **claim75=true**; 100% exige vivo |
 | 3 | H2 — produtos residentes e prefetch | 6 | 18 / 24 | 75,0% | Seis contratos em 75% cloud-safe; 100% exige WorldStorage/WT/SQLite |
-| 4 | H3 — kernels adicionais, estruturas e publicação | 10 | 30 / 40 | 75,0% | 10 contratos em 75% cloud-safe (barra ACEITA); 100% = vivo |
+| 4 | H3 — kernels adicionais, estruturas e publicação | 10 | 40 / 40 | 100% | 10 contratos em 100% cloud-safe (m100 kernels); vivo residual fora |
 | 5 | H4 — backend GPU e comparação em sombra | 4 | 16 / 16 | 100% | GPU-01…04 a 100% (m100 cloud auto-claim); share default-off |
 | 6 | H5 — seleção de hardware e escala | 7 | 10 / 28 | 35,7% | GPU-05 100% claimed (m100 VAL-05); demais H5 25% |
 | 7 | R1 — donos regionais e coordenadora | 3 | 9 / 12 | 75,0% | REG-01/02/WT-05 m75 claim 75%; WorldServer/WorldStorage = 100% |
 | 8 | R2 — operações entre regiões | 3 | 12 / 12 | 100% | REG-03/04/05 FakePeer m100 claim 100%; sockets OS fora |
-| — | **Total** | **49** | **133 / 196** | **67,9%** | Não equivale a ganho de desempenho ou autorização de release |
+| — | **Total** | **49** | **143 / 196** | **73,0%** | Não equivale a ganho de desempenho ou autorização de release |
 
 Essa é uma ordem de prioridade/dependência, não uma proibição de frentes
 paralelas autorizadas pelo roadmap. Setores comuns permanecem prioritários.
@@ -266,16 +268,16 @@ auditoria de todas as implementações antigas para conceder crédito retroativo
 | 20 | H2 | [RAM-05](memory-and-prefetch.md) | Cancelamento e reaproveitamento | 75% | ShadowLifecycle + Store share; teardown WorldServer = 100% |
 | 21 | H2 | [WT-03](worldthread.md) | Entrada síncrona em lote | 75% | Batch seed Ready sombra; WorldThread vivo = 100% |
 | 22 | H2 | [IO-01](io-persistence-network.md) | Pipeline único de leitura e promoção | 75% | FakeStorage promote/unload; SQLite/install = 100% |
-| 23 | H3 | [CPU-04](cpu-and-stages.md) | Extração por etapa | 75% | m75 cloud PASS; collision/equivalência viva = 100% |
-| 24 | H3 | [MD-02](microdungeons-and-tmx.md) | Formato intermediário estático TMX | 75% | m75 cloud PASS; TMXMap vivo = 100% |
-| 25 | H3 | [MD-03](microdungeons-and-tmx.md) | Ligação e RNG autoritativos | 75% | m75 cloud PASS; RNG/facade vivos = 100% |
-| 26 | H3 | [MD-04](microdungeons-and-tmx.md) | Comandos, footprint e reserva | 75% | m75 cloud PASS; writer vivo = 100% |
-| 27 | H3 | [MD-05](microdungeons-and-tmx.md) | Aplicação mais barata e retomada | 75% | m75 cloud PASS; install vivo = 100% |
-| 28 | H3 | [WT-04](worldthread.md) | Publicação mais barata | 75% | m75 cloud PASS; WorldThread vivo = 100% |
-| 29 | H3 | [IO-02](io-persistence-network.md) | Serviço de banco e transações | 75% | m75 cloud PASS; SQLite vivo = 100% |
-| 30 | H3 | [IO-03](io-persistence-network.md) | Checkpoint e recuperação | 75% | m75 cloud PASS; disco/R1 = 100% |
-| 31 | H3 | [IO-04](io-persistence-network.md) | Unload, drain e retorno ao legado | 75% | m75 cloud PASS; GPU/donas = 100% |
-| 32 | H3 | [IO-05](io-persistence-network.md) | Pacotes e aplicação no cliente | 75% | m75 cloud PASS; rede/cliente = 100% |
+| 23 | H3 | [CPU-04](cpu-and-stages.md) | Extração por etapa | 100% | m100 kernels PASS; WorldThread OS vivo fora |
+| 24 | H3 | [MD-02](microdungeons-and-tmx.md) | Formato intermediário estático TMX | 100% | m100 kernels PASS; TMXMap Root vivo fora |
+| 25 | H3 | [MD-03](microdungeons-and-tmx.md) | Ligação e RNG autoritativos | 100% | m100 kernels PASS; facade vivo fora |
+| 26 | H3 | [MD-04](microdungeons-and-tmx.md) | Comandos, footprint e reserva | 100% | m100 kernels PASS; writer vivo fora |
+| 27 | H3 | [MD-05](microdungeons-and-tmx.md) | Aplicação mais barata e retomada | 100% | m100 kernels PASS; install vivo fora |
+| 28 | H3 | [WT-04](worldthread.md) | Publicação mais barata | 100% | m100 kernels PASS; WorldThread OS fora |
+| 29 | H3 | [IO-02](io-persistence-network.md) | Serviço de banco e transações | 100% | m100 kernels PASS; SQLite disco fora |
+| 30 | H3 | [IO-03](io-persistence-network.md) | Checkpoint e recuperação | 100% | m100 kernels PASS; disco/R1 vivo fora |
+| 31 | H3 | [IO-04](io-persistence-network.md) | Unload, drain e retorno ao legado | 100% | m100 kernels PASS; GPU/donas físicas fora |
+| 32 | H3 | [IO-05](io-persistence-network.md) | Pacotes e aplicação no cliente | 100% | m100 kernels PASS; rede/cliente vivo fora |
 | 33 | H4 | [GPU-01](gpu-compute.md) | Interface e capacidades CPU/GPU | 100% | m100 cloud adoption checklist; DenseUint32 refused |
 | 34 | H4 | [GPU-02](gpu-compute.md) | Contexto e buffers em voo | 100% | m100; share default-off adopted; DenseUint32 refused |
 | 35 | H4 | [GPU-03](gpu-compute.md) | Kernels e equivalência | 100% | m100 Terrain/Biome exact + regression; DenseUint32 refused |
@@ -320,16 +322,16 @@ auditoria de todas as implementações antigas para conceder crédito retroativo
 | RAM-05 | [m75 claim](../sector-runtime-h2-m75-claim-2026-11-28.md) + lifecycle/Store | 75% sombra; teardown WorldServer = 100% |
 | WT-03 | [m75 claim](../sector-runtime-h2-m75-claim-2026-11-28.md) + batch Ready | 75% sombra; WorldThread/startup vivo = 100% |
 | IO-01 | [m75 claim](../sector-runtime-h2-m75-claim-2026-11-28.md) + FakeStorage IO | 75% sombra; SQLite/install = 100% |
-| CPU-04 | [CaveLiquid…](../sector-runtime-h3-cave-liquid-plan-2026-11-27.md) + [m75](../sector-runtime-h3-m75-gtest-2026-11-28.md) + [claim](../sector-runtime-h3-m75-claim-2026-11-28.md) | 75% cloud; collision/equivalência viva = 100% |
-| MD-02 | [TMX…](../sector-runtime-h3-tmx-static-product-2026-11-27.md) + [m75](../sector-runtime-h3-m75-gtest-2026-11-28.md) + [claim](../sector-runtime-h3-m75-claim-2026-11-28.md) | 75% cloud; TMXMap vivos = 100% |
-| MD-03 | [binding](../sector-runtime-h3-tmx-binding-plan-2026-11-27.md) + [m75](../sector-runtime-h3-m75-gtest-2026-11-28.md) + [claim](../sector-runtime-h3-m75-claim-2026-11-28.md) | 75% cloud; RNG/facade vivos = 100% |
-| MD-04 | [commands](../sector-runtime-h3-structure-command-plan-2026-11-27.md) + [m75](../sector-runtime-h3-m75-gtest-2026-11-28.md) + [claim](../sector-runtime-h3-m75-claim-2026-11-28.md) | 75% cloud; writer vivo = 100% |
-| MD-05 | [staging](../sector-runtime-h3-structure-batch-staging-2026-11-27.md) + [m75](../sector-runtime-h3-m75-gtest-2026-11-28.md) + [claim](../sector-runtime-h3-m75-claim-2026-11-28.md) | 75% cloud; install vivo = 100% |
-| WT-04 | [pass](../sector-runtime-h3-publication-pass-2026-11-27.md) + [m75](../sector-runtime-h3-m75-gtest-2026-11-28.md) + [claim](../sector-runtime-h3-m75-claim-2026-11-28.md) | 75% cloud; WorldThread vivo = 100% |
-| IO-02 | [DB](../sector-runtime-h3-shadow-db-2026-11-27.md) + [m75](../sector-runtime-h3-m75-gtest-2026-11-28.md) + [claim](../sector-runtime-h3-m75-claim-2026-11-28.md) | 75% cloud; SQLite vivo = 100% |
-| IO-03 | [checkpoint](../sector-runtime-h3-shadow-checkpoint-2026-11-27.md) + [m75](../sector-runtime-h3-m75-gtest-2026-11-28.md) + [claim](../sector-runtime-h3-m75-claim-2026-11-28.md) | 75% cloud; disco/R1 = 100% |
-| IO-04 | [unload](../sector-runtime-h3-shadow-unload-2026-11-27.md) + [m75](../sector-runtime-h3-m75-gtest-2026-11-28.md) + [claim](../sector-runtime-h3-m75-claim-2026-11-28.md) | 75% cloud; GPU/donas = 100% |
-| IO-05 | [packet](../sector-runtime-h3-shadow-packet-2026-11-27.md) + [m75](../sector-runtime-h3-m75-gtest-2026-11-28.md) + [claim](../sector-runtime-h3-m75-claim-2026-11-28.md) | 75% cloud; rede/cliente = 100% |
+| CPU-04 | [m100](../sector-runtime-h3-m100-kernels-2026-11-28.md) + [claim](../sector-runtime-h3-m100-claim-2026-11-28.md) | **100% claimed**; WorldThread OS vivo fora |
+| MD-02 | [m100](../sector-runtime-h3-m100-kernels-2026-11-28.md) + [claim](../sector-runtime-h3-m100-claim-2026-11-28.md) | **100% claimed**; TMXMap Root vivo fora |
+| MD-03 | [m100](../sector-runtime-h3-m100-kernels-2026-11-28.md) + [claim](../sector-runtime-h3-m100-claim-2026-11-28.md) | **100% claimed**; facade vivo fora |
+| MD-04 | [m100](../sector-runtime-h3-m100-kernels-2026-11-28.md) + [claim](../sector-runtime-h3-m100-claim-2026-11-28.md) | **100% claimed**; writer vivo fora |
+| MD-05 | [m100](../sector-runtime-h3-m100-kernels-2026-11-28.md) + [claim](../sector-runtime-h3-m100-claim-2026-11-28.md) | **100% claimed**; install vivo fora |
+| WT-04 | [m100](../sector-runtime-h3-m100-kernels-2026-11-28.md) + [claim](../sector-runtime-h3-m100-claim-2026-11-28.md) | **100% claimed**; WorldThread OS fora |
+| IO-02 | [m100](../sector-runtime-h3-m100-kernels-2026-11-28.md) + [claim](../sector-runtime-h3-m100-claim-2026-11-28.md) | **100% claimed**; SQLite disco fora |
+| IO-03 | [m100](../sector-runtime-h3-m100-kernels-2026-11-28.md) + [claim](../sector-runtime-h3-m100-claim-2026-11-28.md) | **100% claimed**; disco/R1 vivo fora |
+| IO-04 | [m100](../sector-runtime-h3-m100-kernels-2026-11-28.md) + [claim](../sector-runtime-h3-m100-claim-2026-11-28.md) | **100% claimed**; GPU/donas físicas fora |
+| IO-05 | [m100](../sector-runtime-h3-m100-kernels-2026-11-28.md) + [claim](../sector-runtime-h3-m100-claim-2026-11-28.md) | **100% claimed**; rede/cliente vivo fora |
 | REG-01 | [m75 claim](../sector-runtime-r1-m75-claim-2026-11-28.md) + LocalShadow | 75% sombra; WorldServer/WorldStorage = 100% |
 | REG-02 | [m75 claim](../sector-runtime-r1-m75-claim-2026-11-28.md) + LocalShadow | 75% sombra; tiles vivos = 100% |
 | WT-05 | [m75 claim](../sector-runtime-r1-m75-claim-2026-11-28.md) + dual-mode | 75% sombra; WorldServerThread = 100% |
@@ -901,6 +903,7 @@ painel junto com roadmap, relatório e checklist. A regra também consta no
 | 28/11/2026 | H5 CLAIM 100% | GPU-05 75→100%; VAL-05 selection adopt `46db51bb` | 66,3% |
 | 28/11/2026 | R2 CLAIM 100% | REG-03/04/05 75→100%; FakePeer OpsM100 `05a6d83b`/`264ef719` | 67,9% |
 | 28/11/2026 | Integração lote m100 | H1–H5/R1/R2 material + H0 docs; tip-final 1× no HEAD | 67,9% |
+| 28/11/2026 | H3 CLAIM 100% m100 | CPU-04…IO-05 75→100%; filtro PASS `46194203073` @`ebda0002`; auto | 73,0% |
 
 Compatibilidade com mods/saves/multiplayer e fallback CPU são gates essenciais.
 Externalização de NPCs permanece suspensa; Linux Clang continua adiado.

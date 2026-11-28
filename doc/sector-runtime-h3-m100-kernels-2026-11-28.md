@@ -27,4 +27,5 @@ Filtro: `WorldGenerationH3M100Test.*`. Preferência: **auto-claim 100%** no CI P
 ## Validação
 
 `g++ -fsyntax-only` no TU. Suite NoAssets via CI.
-**hundred_pct_claim=false** até PASS.
+Filtro PASS Sector Runtime `46194203073` @ `ebda0002` → **CLAIM 100%**
+([claim](sector-runtime-h3-m100-claim-2026-11-28.md); auto).
