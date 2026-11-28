@@ -127,6 +127,56 @@ bool worldGenerationStreamingTranscriptsEqual(
   return true;
 }
 
+WorldGenerationStreamingTranscript worldGenerationStreamingObserveTranscript(
+    WorldGenerationStreamingScenario const& scenario,
+    std::vector<WorldGenerationStreamingEvent> const& observedCompletions) {
+  WorldGenerationStreamingTranscript transcript;
+  transcript.scenarioFingerprint = worldGenerationStreamingScenarioFingerprint(scenario);
+  if (!scenario.valid())
+    return transcript;
+
+  std::vector<unsigned> completed;
+  completed.reserve(observedCompletions.size());
+  uint64_t lastTick = 0;
+  bool haveTick = false;
+  for (auto const& event : observedCompletions) {
+    if (haveTick && event.tickMs < lastTick)
+      return {}; // Non-monotonic observations invalidate the transcript.
+    haveTick = true;
+    lastTick = event.tickMs;
+    bool previous = std::find(completed.begin(), completed.end(), event.sectorKey) != completed.end();
+    auto origin = worldGenerationStreamingClassify(scenario, event.sectorKey, previous);
+    transcript.events.push_back({event.sectorKey, event.tickMs, origin});
+    tally(transcript, origin);
+    if (!previous)
+      completed.push_back(event.sectorKey);
+  }
+  return transcript;
+}
+
+std::vector<WorldGenerationStreamingPassWindow> worldGenerationStreamingPassWindows(
+    WorldGenerationStreamingScenario const& scenario, uint64_t budgetMilliseconds) {
+  std::vector<WorldGenerationStreamingPassWindow> windows;
+  if (!scenario.valid() || budgetMilliseconds == 0)
+    return windows;
+
+  // Assign each arrival to pass floor(tick / budget). Empty passes omitted.
+  for (size_t i = 0; i < scenario.route.size(); ++i) {
+    auto const& waypoint = scenario.route[i];
+    unsigned passIndex = static_cast<unsigned>(waypoint.arriveTickMs / budgetMilliseconds);
+    uint64_t start = uint64_t(passIndex) * budgetMilliseconds;
+    if (windows.empty() || windows.back().passIndex != passIndex) {
+      WorldGenerationStreamingPassWindow window;
+      window.passIndex = passIndex;
+      window.windowStartMs = start;
+      window.windowBudgetMs = budgetMilliseconds;
+      windows.push_back(std::move(window));
+    }
+    windows.back().arrivingWaypointIndexes.push_back(i);
+  }
+  return windows;
+}
+
 WorldGenerationRouteShadowPlan worldGenerationRouteShadowPlan(
     WorldGenerationStreamingScenario const& scenario, size_t maxConcurrentShadows) {
   WorldGenerationRouteShadowPlan plan;
@@ -184,6 +234,48 @@ WorldGenerationRouteShadowIdentity worldGenerationStreamingSectorIdentity(
   return identity;
 }
 
+bool WorldGenerationRouteShadowLedger::admitSector(
+    unsigned sectorKey, uint64_t templateRevision, size_t maxConcurrentShadows) {
+  if (!m_ledger || maxConcurrentShadows == 0)
+    return false;
+  auto identity = worldGenerationStreamingSectorIdentity(sectorKey, templateRevision);
+  if (!identity.valid())
+    return false;
+  while (m_active.size() >= maxConcurrentShadows && !m_order.empty()) {
+    unsigned oldest = m_order.front();
+    m_order.erase(m_order.begin());
+    m_active.erase(oldest);
+  }
+  auto reservation = makeWorldGenerationTrackedResource<uint8_t>(
+      *m_ledger, WorldGenerationMemoryClass::BaseTilesArray, WorldGenerationRouteShadowIdentity::RetainedBytes);
+  if (!reservation)
+    return false;
+  Slot slot;
+  slot.identity = identity;
+  slot.reservation = std::move(reservation);
+  m_active.emplace(sectorKey, std::move(slot));
+  m_order.push_back(sectorKey);
+  return true;
+}
+
+WorldGenerationRouteShadowAdmission WorldGenerationRouteShadowLedger::applyOrigin(unsigned sectorKey,
+    WorldGenerationStreamingSectorOrigin origin, size_t maxConcurrentShadows, uint64_t templateRevision) {
+  WorldGenerationRouteShadowAdmission admission;
+  admission.sectorKey = sectorKey;
+  if (origin == WorldGenerationStreamingSectorOrigin::HotRevisit) {
+    admission.reusedHot = matches(sectorKey, worldGenerationStreamingSectorIdentity(sectorKey, templateRevision));
+    admission.refused = !admission.reusedHot;
+    return admission;
+  }
+  if (origin == WorldGenerationStreamingSectorOrigin::SavedCompletion)
+    return admission;
+  if (admitSector(sectorKey, templateRevision, maxConcurrentShadows))
+    admission.admitted = true;
+  else
+    admission.refused = true;
+  return admission;
+}
+
 WorldGenerationRouteShadowPlan WorldGenerationRouteShadowLedger::execute(
     WorldGenerationRouteShadowPlan const& plan, uint64_t templateRevision) {
   WorldGenerationRouteShadowPlan observed;
@@ -195,46 +287,26 @@ WorldGenerationRouteShadowPlan WorldGenerationRouteShadowLedger::execute(
   for (auto const& expected : plan.admissions) {
     WorldGenerationRouteShadowAdmission admission;
     admission.sectorKey = expected.sectorKey;
-    auto identity = worldGenerationStreamingSectorIdentity(expected.sectorKey, templateRevision);
 
     if (expected.reusedHot) {
-      admission.reusedHot = matches(expected.sectorKey, identity);
-      if (admission.reusedHot)
-        ++observed.reusedHotCount;
+      admission = applyOrigin(expected.sectorKey, WorldGenerationStreamingSectorOrigin::HotRevisit,
+          plan.maxConcurrentShadows, templateRevision);
+    } else if (expected.admitted) {
+      if (admitSector(expected.sectorKey, templateRevision, plan.maxConcurrentShadows))
+        admission.admitted = true;
       else {
         admission.refused = true;
-        ++observed.refusedCount;
-      }
-    } else if (expected.admitted) {
-      while (m_active.size() >= plan.maxConcurrentShadows && !m_order.empty()) {
-        unsigned oldest = m_order.front();
-        m_order.erase(m_order.begin());
-        m_active.erase(oldest);
-      }
-      if (!identity.valid()) {
-        admission.refused = true;
-        ++observed.refusedCount;
-      } else {
-        auto reservation = makeWorldGenerationTrackedResource<uint8_t>(
-            *m_ledger, WorldGenerationMemoryClass::BaseTilesArray, WorldGenerationRouteShadowIdentity::RetainedBytes);
-        if (reservation) {
-          Slot slot;
-          slot.identity = identity;
-          slot.reservation = std::move(reservation);
-          m_active.emplace(expected.sectorKey, std::move(slot));
-          m_order.push_back(expected.sectorKey);
-          admission.admitted = true;
-          ++observed.admittedCount;
-        } else {
-          admission.refused = true;
-          ++observed.refusedCount;
-        }
       }
     } else if (expected.refused) {
       admission.refused = true;
-      ++observed.refusedCount;
     }
 
+    if (admission.admitted)
+      ++observed.admittedCount;
+    if (admission.reusedHot)
+      ++observed.reusedHotCount;
+    if (admission.refused)
+      ++observed.refusedCount;
     observed.admissions.push_back(admission);
   }
   return observed;

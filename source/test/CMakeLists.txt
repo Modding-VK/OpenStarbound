@@ -187,6 +187,7 @@ ADD_EXECUTABLE(world_generation_contract_tests
   world_generation_candidate_sequence_test.cpp
   world_generation_effect_boundary_test.cpp
   world_generation_streaming_scenario_test.cpp
+  StarWorldGenerationStreamingPassDriver.hpp
   world_generation_tasks_test.cpp
   world_generation_compute_test.cpp
   world_generation_memory_test.cpp

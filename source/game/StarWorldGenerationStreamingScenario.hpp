@@ -75,6 +75,27 @@ WorldGenerationStreamingTranscript worldGenerationStreamingPlanTranscript(
 bool worldGenerationStreamingTranscriptsEqual(
     WorldGenerationStreamingTranscript const& a, WorldGenerationStreamingTranscript const& b);
 
+// Build a transcript from ordered observed completions (virtual ticks), using
+// the fixed scenario for origin classification. Does not run worldgen.
+WorldGenerationStreamingTranscript worldGenerationStreamingObserveTranscript(
+    WorldGenerationStreamingScenario const& scenario,
+    std::vector<WorldGenerationStreamingEvent> const& observedCompletions);
+
+struct WorldGenerationStreamingPassWindow {
+  static constexpr unsigned ModelVersion = 1;
+  unsigned passIndex = 0;
+  uint64_t windowStartMs = 0;
+  uint64_t windowBudgetMs = 0;
+  // Indexes into scenario.route that arrive during this window (inclusive start,
+  // exclusive end of the next window). Empty windows are omitted.
+  std::vector<size_t> arrivingWaypointIndexes;
+};
+
+// Split a fixed route into multi-pass interest windows of budgetMilliseconds.
+// Pure planning: not a wall-clock schedule and not WorldStorage streaming.
+std::vector<WorldGenerationStreamingPassWindow> worldGenerationStreamingPassWindows(
+    WorldGenerationStreamingScenario const& scenario, uint64_t budgetMilliseconds);
+
 struct WorldGenerationRouteShadowAdmission {
   static constexpr unsigned ModelVersion = 1;
   unsigned sectorKey = 0;
@@ -131,6 +152,12 @@ public:
 
   WorldGenerationRouteShadowPlan execute(WorldGenerationRouteShadowPlan const& plan, uint64_t templateRevision = 1);
 
+  // Single-step admission for multipass drivers: apply one classified origin
+  // against the live FIFO set. Same rules as worldGenerationRouteShadowPlan.
+  WorldGenerationRouteShadowAdmission applyOrigin(unsigned sectorKey,
+      WorldGenerationStreamingSectorOrigin origin, size_t maxConcurrentShadows,
+      uint64_t templateRevision = 1);
+
   size_t activeCount() const { return m_active.size(); }
   bool has(unsigned sectorKey) const { return m_active.count(sectorKey) != 0; }
   bool matches(unsigned sectorKey, WorldGenerationRouteShadowIdentity const& expectation) const;
@@ -143,6 +170,8 @@ private:
     WorldGenerationRouteShadowIdentity identity;
     std::shared_ptr<WorldGenerationTrackedResource<uint8_t>> reservation;
   };
+
+  bool admitSector(unsigned sectorKey, uint64_t templateRevision, size_t maxConcurrentShadows);
 
   WorldGenerationMemoryLedger* m_ledger = nullptr;
   std::map<unsigned, Slot> m_active;

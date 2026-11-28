@@ -61,6 +61,11 @@ assets/Steam. Ver
 [relatório](../sector-runtime-h0-val01-route-save-2026-11-28.md).
 Não conclui o benchmark A/B nem o marco 50%.
 
+VAL-01, multipass/transcript (28/11/2026): janelas de passagem + transcript
+observado amarrado ao PassHarness (HotRevisit sem regenerar). Ver
+[relatório](../sector-runtime-h0-val01-multipass-2026-11-28.md).
+Ainda 25%; sem A/B.
+
 RAM-01, recorte inicial em `5c3c4c8f`: reserva antes das cópias de BaseTiles/halo,
 rollback de preparação e registro da pendência antes do dispatch implementados.
 Os limites anteriores são mantidos; bytes de arrays não representam toda

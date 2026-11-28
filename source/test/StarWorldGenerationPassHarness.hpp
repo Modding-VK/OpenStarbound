@@ -2,6 +2,7 @@
 
 #include "StarWorldGenerationPass.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <deque>
@@ -48,10 +49,28 @@ public:
     m_queue.push_back(key);
   }
 
+  // Re-interest a root that already finished (HotRevisit). Does not regenerate
+  // stages; only returns the key to the outer queue for scheduling visibility.
+  void reinterestCompleted(unsigned key) {
+    auto root = m_roots.find(key);
+    if (root == m_roots.end() || root->second.level < 4)
+      throw std::invalid_argument("Hot revisit requires a completed streaming root");
+    if (std::find(m_queue.begin(), m_queue.end(), key) != m_queue.end())
+      return;
+    m_queue.push_back(key);
+  }
+
   void advanceTo(uint64_t milliseconds) {
     if (milliseconds < m_now)
       throw std::invalid_argument("Streaming fixture clock cannot go backwards");
     m_now = milliseconds;
+  }
+
+  uint64_t now() const { return m_now; }
+  bool hasRoot(unsigned key) const { return m_roots.count(key) != 0; }
+  bool isComplete(unsigned key) const {
+    auto root = m_roots.find(key);
+    return root != m_roots.end() && root->second.level >= 4;
   }
 
   Result run(Options const& options) {

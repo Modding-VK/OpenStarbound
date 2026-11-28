@@ -2,8 +2,8 @@
 
 Atualizado em **28/11/2026**. Branch de integração:
 `cursor/integration-sector-runtime-7342` (H0+H1+H2+H3+H4+H5+R1+R2; não `main`).
-Tip INT: merge H4 m75 Desktop §6 runbook `d01b12d0` (docs-only)
-após H2 m75 `192fdac4`/`23f6071f`. Dual_context/multi-driver PASS; live-install gated; wall-clock;
+Tip INT: merge H0 VAL-01 multipass/applyOrigin `41634615` (sem claim 50%)
+após H4 docs `d01b12d0`/`bf97063a`. Dual_context/multi-driver PASS; live-install gated; wall-clock;
 setores/s; ServerTile private; SHARE_WITH + shared-sibling; independent-review gates;
 activation opt-in default OFF; marco H4 **50% claimed**.
 Última H4: m75 Desktop §6 runbook (`d01b12d0`); H4 **50%** (claim75=false).
@@ -11,13 +11,14 @@ activation opt-in default OFF; marco H4 **50% claimed**.
 Última H3: TMX cache/reload + flora/replaceBiome + decode/codec (`3bdf1927`); H3 25%.
 Última R2: AuthoritativeOps + REG-03/04/05 sombra (`f86b4d17`).
 Última R1: local-shadow owner mailbox (`32205fb9`); R1 **50%**.
-Última H0: VAL-01 route/save + route-shadow (`622438d2`); H0 25% sem claim 50%.
+Última H0: VAL-01 multipass + applyOrigin (`41634615`); H0 25% sem claim 50%.
 Última H1: PreparedSector stage + live-publish-shadow (`84814e39`); H1 **32,5%**.
 Última H2: m75 shadow harness (`192fdac4`); H2 **50%** (claim75=false).
 
 [Programa principal](README.md) · [Roadmap e dependências](roadmap.md)
 · [Relatório H0](../sector-runtime-h0-effect-boundary-deep-2026-11-27.md)
 · [H0 VAL-01 route/save](../sector-runtime-h0-val01-route-save-2026-11-28.md)
+· [H0 VAL-01 multipass shadow](../sector-runtime-h0-val01-multipass-shadow-2026-11-28.md)
 · [Relatório H1](../sector-runtime-h1-prepared-sector-2026-11-27.md)
 · [H1 stage/path](../sector-runtime-h1-prepared-stage-path-2026-11-28.md)
 · [H1 LivePublishBridge](../sector-runtime-h1-live-publish-bridge-2026-11-28.md)
@@ -222,7 +223,7 @@ auditoria de todas as implementações antigas para conceder crédito retroativo
 | 3 | H0 | [RAM-01](memory-and-prefetch.md) | Reserva e contabilização de bytes | 25% | Json retido medido/deduplicado no contexto estático; polígonos/wrappers e admissão/contexto/consumidor globais pendentes |
 | 4 | H0 | [VAL-02](validation-and-telemetry.md) | Comparador de outputs e produtores controlados | 25% | BaseTiles + sombra 2×2 + candidatos BiomeItem (incl. TileDamage); falta planeta/mods e streaming |
 | 5 | H0 | [MOD-01](compatibility.md) | Classificar operações por efeito | 25% | Catálogo+enforcement+reconstruct POD; falta call sites produção e Json/custom-terrain |
-| 6 | H0 | [VAL-01](validation-and-telemetry.md) | Benchmark de streaming | 25% | Rota/save/config + route-shadow; falta streaming real/A-B |
+| 6 | H0 | [VAL-01](validation-and-telemetry.md) | Benchmark de streaming | 25% | Rota/save + multipass applyOrigin/route-shadow; falta streaming real/A-B |
 | 7 | H1 | [DAG-02](dependency-scheduler.md) | Grafo persistente e demanda compartilhada | 50% | Path interest + prepared attach sombra; interesse vivo/WS = 75% |
 | 8 | H1 | [DAG-03](dependency-scheduler.md) | Prioridade, justiça e distância correta | 50% | TTL/load/eta/unlock/trace sombra ok; 75% exige integração viva |
 | 9 | H1 | [DAG-05](dependency-scheduler.md) | Cancelamento, falha e invalidação | 25% | Retry/drain sombra; retenção até término físico no executor vivo pendente |
@@ -809,6 +810,8 @@ painel junto com roadmap, relatório e checklist. A regra também consta no
 | 28/11/2026 | Integração H2 m75 192fdac4 | Merge cloud-safe; tip-final HOLD 461813; H5 HOLD | 33,2% |
 | 28/11/2026 | H4 m75 Desktop §6 runbook | Docs-only headless manifest; sem claim 75%; tip-final n/a docs | 33,2% |
 | 28/11/2026 | Integração H4 docs d01b12d0 | Batch pós-H2 192fdac4; H5 HOLD; tip-final HOLD 461813 | 33,2% |
+| 28/11/2026 | H0 VAL-01 multipass/applyOrigin | PassHarness windows + route-shadow admissions; sem claim 50%; H0 25% | 33,2% |
+| 28/11/2026 | Integração H0 41634615 | Merge cloud-safe; tip-final HOLD 461813; H5 HOLD | 33,2% |
 
 Compatibilidade com mods/saves/multiplayer e fallback CPU são gates essenciais.
 Externalização de NPCs permanece suspensa; Linux Clang continua adiado.
