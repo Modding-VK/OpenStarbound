@@ -2,10 +2,10 @@
 
 Atualizado em **28/11/2026**. Branch de integração:
 `cursor/integration-sector-runtime-7342` (H0+H1+H2+H3+H4+H5+R1+R2; não `main`).
-Tip INT: H5 VAL/MOD m75 `ddac6c68` absorvido; tip-final m50 `46199484228` @`77f97c80` intacto.
-programa **96,9%** (190/196). H0/R1 claim100=true; H5 VAL/MOD@75%.
+Tip INT: H5 VAL/MOD m100 `0aa45b03` absorvido; tip-final m50 `46199484228` @`77f97c80` intacto.
+programa **100%** (196/196). H0–H5/R1/R2 claim100; tip-final m75+m100 HOLD.
 Última H4: CLAIM 100% + CI-fix M75CloudChecklist `b5714cc3`.
-Última H5: VAL-03/04/05+MOD-02/03/04 **75%** (`ddac6c68`); GPU-05 100%; H5 **78,6%**.
+Última H5: VAL-03/04/05+MOD-02/03/04 **100%** (`0aa45b03`); GPU-05 100%; H5 **100%**.
 Última H3: CLAIM 100% CPU-04…IO-05; H3 **100%**.
 Última R2: CLAIM 100% REG-03/04/05; R2 **100%**.
 Última R1: CLAIM 100% tip-final `46197314205` WorldRegionM100 PASS (R01B); claim100=true.
@@ -26,6 +26,7 @@ programa **96,9%** (190/196). H0/R1 claim100=true; H5 VAL/MOD@75%.
 · [R1 CLAIM 100%](../sector-runtime-r1-one-hundred-pct-claim-2026-11-28.md)
 · [H5 VAL/MOD m50](../sector-runtime-h5-val-mod-m50-cloud-2026-11-28.md)
 · [H5 VAL/MOD m75](../sector-runtime-h5-val-mod-m75-cloud-2026-11-28.md)
+· [H5 VAL/MOD m100](../sector-runtime-h5-val-mod-m100-cloud-2026-11-28.md)
 · [H0 m75 DAG/RAM/MOD 50%](../sector-runtime-h0-m75-dag-ram-mod-50-2026-11-28.md)
 · [H0 m75 wall-clock harness](../sector-runtime-h0-m75-wallclock-harness-2026-11-28.md)
 · [H0 MOD-01 call sites](../sector-runtime-h0-mod01-call-sites-2026-11-28.md)
@@ -118,10 +119,10 @@ ordem de trabalho. Não é uma estimativa da conclusão de todo o OpenStarbound.
 | Progresso de maturidade de H2 | **100%** — 24 marcos verificados de 24 |
 | Progresso de maturidade de H3 | **100%** — 40 marcos verificados de 40 |
 | Progresso de maturidade de H4 | **100%** — 16 marcos verificados de 16 |
-| Progresso de maturidade de H5 | **78,6%** — 22 marcos verificados de 28 |
+| Progresso de maturidade de H5 | **100%** — 28 marcos verificados de 28 |
 | Progresso de maturidade de R1 | **100%** — 12 marcos verificados de 12 |
 | Progresso de maturidade de R2 | **100%** — 12 marcos verificados de 12 |
-| Progresso de maturidade do programa | **96,9%** — 190 marcos verificados de 196 |
+| Progresso de maturidade do programa | **100%** — 196 marcos verificados de 196 |
 | Contratos com avanço registrado | **49 de 49**; 34 em 100% (H1×10 + H2×6 + H3×10 + H4×4 + GPU-05 + R2×3) |
 | Contratos integralmente aceitos | **34 de 49 (69,4%)** no novo programa |
 | Última evidência de testes | tip-final `46196273661` FAIL R01B; lote R01B+H0 no HEAD;
@@ -129,7 +130,7 @@ ordem de trabalho. Não é uma estimativa da conclusão de todo o OpenStarbound.
 | Ganho de setores/s da nova arquitetura | Ainda não demonstrado por benchmark integrado equivalente |
 | Smoke / instalador local | Pendente base local do usuário; sem smoke até lá |
 
-**Os 96,9% não significam que o jogo esteja só 96,9% pronto.** O runtime anterior
+**Os 100% do painel cloud-safe não significam release ou jogo 100% vivo.** O runtime anterior
 já possui workers, schedulers, IO/decode e previews. O denominador aqui são os
 49 contratos completos do rework, incluindo GPU e simulação regional futura.
 
@@ -155,8 +156,8 @@ Fórmulas:
 - **Contrato:** número de marcos consecutivos verificados × 25%.
 - **Fase de entrada:** soma das notas dos contratos nela cadastrados ÷ número
   desses contratos.
-- **Programa:** soma das notas dos 49 contratos ÷ 49. Hoje: 4750 ÷ 49 = 96,9%
-  arredondado; equivalentemente, 190 ÷ (49 × 4) × 100.
+- **Programa:** soma das notas dos 49 contratos ÷ 49. Hoje: 4900 ÷ 49 = 100%
+  arredondado; equivalentemente, 196 ÷ (49 × 4) × 100.
 
 - **Aceitação integral:** contratos em 100% ÷ 49. Hoje: 34/49 ≈ 69,4%.
 
@@ -180,10 +181,10 @@ obriga concluir todo trabalho transversal para iniciar um protótipo em sombra.
 | 3 | H2 — produtos residentes e prefetch | 6 | 24 / 24 | 100% | Seis contratos em 100% cloud-safe; vivo residual fora |
 | 4 | H3 — kernels adicionais, estruturas e publicação | 10 | 40 / 40 | 100% | 10 contratos em 100% cloud-safe (m100 kernels); vivo residual fora |
 | 5 | H4 — backend GPU e comparação em sombra | 4 | 16 / 16 | 100% | GPU-01…04 a 100% (m100 cloud auto-claim); share default-off |
-| 6 | H5 — seleção de hardware e escala | 7 | 22 / 28 | 78,6% | GPU-05 100%; VAL-03..MOD-04 em 75% (m75 NoAssets) |
+| 6 | H5 — seleção de hardware e escala | 7 | 28 / 28 | 100% | GPU-05 + VAL-03..MOD-04 em 100% (m100 NoAssets adopt) |
 | 7 | R1 — donos regionais e coordenadora | 3 | 12 / 12 | 100% | REG-01/02/WT-05 m100 claim100; vivo residual fora |
 | 8 | R2 — operações entre regiões | 3 | 12 / 12 | 100% | REG-03/04/05 FakePeer m100 claim 100%; sockets OS fora |
-| — | **Total** | **49** | **190 / 196** | **96,9%** | Não equivale a ganho de desempenho ou autorização de release |
+| — | **Total** | **49** | **196 / 196** | **100%** | Painel cloud-safe; não autoriza release `main` |
 
 Essa é uma ordem de prioridade/dependência, não uma proibição de frentes
 paralelas autorizadas pelo roadmap. Setores comuns permanecem prioritários.
@@ -294,12 +295,12 @@ auditoria de todas as implementações antigas para conceder crédito retroativo
 | 35 | H4 | [GPU-03](gpu-compute.md) | Kernels e equivalência | 100% | m100 Terrain/Biome exact + regression; DenseUint32 refused |
 | 36 | H4 | [GPU-04](gpu-compute.md) | Comparação em sombra | 100% | m100 shadow Equal + independent review |
 | 37 | H5 | [GPU-05](gpu-compute.md) | Seleção heterogênea e render | 100% | m100 VAL-05 selection adopt; live GPU publish blocked |
-| 38 | H5 | [VAL-03](validation-and-telemetry.md) | Métricas e marcos de entrega | 75% | m75 NoAssets pack; 100%: Tracy/WorldThread vivo |
-| 39 | H5 | [VAL-04](validation-and-telemetry.md) | Matriz de cenários | 75% | m75 campaign pack; 100%: streaming real |
-| 40 | H5 | [VAL-05](validation-and-telemetry.md) | Gates de adoção e relatório | 75% | m75 adoption pack; 100%: suite completa viva |
-| 41 | H5 | [MOD-02](compatibility.md) | Equivalência e versionamento | 75% | m75 equivalence drills; 100%: mundo completo |
-| 42 | H5 | [MOD-03](compatibility.md) | Perfis de execução e fallback | 75% | m75 recovery/rehearse; 100%: regional persist |
-| 43 | H5 | [MOD-04](compatibility.md) | Subsistemas e plataformas | 75% | m75 matrix pack; 100%: Clang/matriz CI plena |
+| 38 | H5 | [VAL-03](validation-and-telemetry.md) | Métricas e marcos de entrega | 100% | **100% claimed** m100 NoAssets; Tracy/WorldThread vivo §2 fora |
+| 39 | H5 | [VAL-04](validation-and-telemetry.md) | Matriz de cenários | 100% | **100% claimed** m100; streaming real §2 fora |
+| 40 | H5 | [VAL-05](validation-and-telemetry.md) | Gates de adoção e relatório | 100% | **100% claimed** m100 adopt; suite viva §2 fora |
+| 41 | H5 | [MOD-02](compatibility.md) | Equivalência e versionamento | 100% | **100% claimed** m100; mundo/MP §2 fora |
+| 42 | H5 | [MOD-03](compatibility.md) | Perfis de execução e fallback | 100% | **100% claimed** m100; regional persist §2 fora |
+| 43 | H5 | [MOD-04](compatibility.md) | Subsistemas e plataformas | 100% | **100% claimed** m100; Clang §2 adiado |
 | 44 | R1 | [REG-01](regional-threads.md) | Lifecycle e identidade da dona | 100% | **100% claimed** tip-final M100; WorldServer vivo §2 fora |
 | 45 | R1 | [REG-02](regional-threads.md) | Estado local e visões de borda | 100% | **100% claimed**; tiles vivos §2 fora |
 | 46 | R1 | [WT-05](worldthread.md) | Coordenadora do runtime regional | 100% | **100% claimed**; WorldServerThread vivo §2 fora |
@@ -354,19 +355,19 @@ auditoria de todas as implementações antigas para conceder crédito retroativo
 | REG-03 | [m100 claim](../sector-runtime-r2-m100-claim-2026-11-28.md) + FakePeer | **100% claimed**; sockets OS fora |
 | REG-04 | [m100 claim](../sector-runtime-r2-m100-claim-2026-11-28.md) + FakePeer | **100% claimed**; sockets OS fora |
 | REG-05 | [m100 claim](../sector-runtime-r2-m100-claim-2026-11-28.md) + FakePeer | **100% claimed**; sockets OS fora |
-| VAL-03 | [m75](../sector-runtime-h5-val-mod-m75-cloud-2026-11-28.md) | **75% claimed**; Tracy/WorldThread residual |
-| VAL-04 | [m75](../sector-runtime-h5-val-mod-m75-cloud-2026-11-28.md) | **75% claimed**; streaming real residual |
-| VAL-05 | [m75](../sector-runtime-h5-val-mod-m75-cloud-2026-11-28.md) | **75% claimed**; suite completa residual |
-| MOD-02 | [m75](../sector-runtime-h5-val-mod-m75-cloud-2026-11-28.md) | **75% claimed**; mundo/MP residual |
-| MOD-03 | [m75](../sector-runtime-h5-val-mod-m75-cloud-2026-11-28.md) | **75% claimed**; persist residual |
-| MOD-04 | [m75](../sector-runtime-h5-val-mod-m75-cloud-2026-11-28.md) | **75% claimed**; Clang/matriz CI residual |
+| VAL-03 | [m100](../sector-runtime-h5-val-mod-m100-cloud-2026-11-28.md) | **100% claimed**; Tracy/WorldThread §2 fora |
+| VAL-04 | [m100](../sector-runtime-h5-val-mod-m100-cloud-2026-11-28.md) | **100% claimed**; streaming real §2 fora |
+| VAL-05 | [m100](../sector-runtime-h5-val-mod-m100-cloud-2026-11-28.md) | **100% claimed**; suite viva §2 fora |
+| MOD-02 | [m100](../sector-runtime-h5-val-mod-m100-cloud-2026-11-28.md) | **100% claimed**; mundo/MP §2 fora |
+| MOD-03 | [m100](../sector-runtime-h5-val-mod-m100-cloud-2026-11-28.md) | **100% claimed**; persist §2 fora |
+| MOD-04 | [m100](../sector-runtime-h5-val-mod-m100-cloud-2026-11-28.md) | **100% claimed**; Clang §2 adiado |
 | CPU-05 | [scenario campaign](../sector-runtime-h5-scenario-campaign-2026-11-27.md) governor-from-scale | Sem resize ao vivo de WorkerPool nem orçamento processual ligado |
 
 R1 REG-01/02/WT-05 em 25% harness/owner/stub sombra; donas autoritativas OS reais pendentes.
 PreparedSector na integração segue a API H1.
 
-H0 **100%**; H1/H2/H3 **100%**; H4/R2/GPU-05 **100%**; R1 **100%**;
-H5 VAL/MOD **75%** (`ddac6c68`). PreparedSector API H1.
+H0–H5/R1/R2 **100%** painel cloud-safe (`0aa45b03` fecha H5 VAL/MOD).
+PreparedSector API H1. Residual vivo §2 fora; sem release `main`.
 
 Os números de testes e seus limites provêm dos relatórios das respectivas etapas,
 no cenário NoAssets, não de streaming integrado. A criação original do painel
@@ -926,6 +927,7 @@ painel junto com roadmap, relatório e checklist. A regra também consta no
 | 28/11/2026 | tip-final SUCCESS + R1 CLAIM100 | `46197314205` @`b02c191a`; WorldRegionM100 Passed; REG/WT 75→100%; docs-only | 90,8% |
 | 28/11/2026 | H5 VAL/MOD m50 | tip `be3521c0`; 6 contratos 25→50%; H5 16/28; tip-final 1× | 93,9% |
 | 28/11/2026 | H5 VAL/MOD m75 | tip `ddac6c68`; 6 contratos 50→75%; H5 22/28; tip-final m50 intacto | 96,9% |
+| 28/11/2026 | H5 VAL/MOD m100 | tip `0aa45b03`; 6 contratos 75→100%; H5 28/28; programa 196/196; tip-final m50 intacto | 100% |
 
 Compatibilidade com mods/saves/multiplayer e fallback CPU são gates essenciais.
 Externalização de NPCs permanece suspensa; Linux Clang continua adiado.
