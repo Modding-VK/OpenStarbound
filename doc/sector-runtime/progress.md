@@ -2,11 +2,11 @@
 
 Atualizado em **28/11/2026**. Branch de integração:
 `cursor/integration-sector-runtime-7342` (H0+H1+H2+H3+H4+H5+R1+R2; não `main`).
-Tip INT: merge H4 material `aeec0a81` (GlShareDonorRegistry opt-in Desktop PASS)
-após `70db11cc`. Dual_context/multi-driver PASS; live-install gated; wall-clock;
-setores/s; ServerTile private; share donor hook (activation still OFF);
+Tip INT: merge H4 material `b59eda42` (SHARE_WITH + MakeCurrent sync Desktop PASS)
+após `aeec0a81`. Dual_context/multi-driver PASS; live-install gated; wall-clock;
+setores/s; ServerTile private; share donor + SHARE_WITH path wired (activation still OFF);
 marco 50% **sem claim**.
-Última H4: GlShareDonorRegistry (`aeec0a81`); H4 25%→50% em progresso.
+Última H4: SHARE_WITH MakeCurrent (`b59eda42`); H4 25%→50% em progresso.
 Última H5: WorldThreadScale wiring (`1fc652c5`); H5 25%.
 Última H3: TMX cache/reload + flora/replaceBiome + decode/codec (`3bdf1927`); H3 25%.
 Última R2: AuthoritativeOps + REG-03/04/05 sombra (`f86b4d17`).
@@ -20,7 +20,8 @@ marco 50% **sem claim**.
 · [Relatório H1](../sector-runtime-h1-prepared-sector-2026-11-27.md)
 · [Relatório H2](../sector-runtime-h2-prepared-sector-consume-2026-11-27.md)
 · [Relatório H3](../sector-runtime-h3-tmx-shadow-cache-2026-11-27.md)
-· [Relatório H4](../sector-runtime-h4-gpu-m50-gl-share-donor-hook-2026-11-28.md)
+· [Relatório H4](../sector-runtime-h4-gpu-m50-gl-share-with-makecurrent-sync-2026-11-28.md)
+· [GL share donor hook H4](../sector-runtime-h4-gpu-m50-gl-share-donor-hook-2026-11-28.md)
 · [Share design H4](../sector-runtime-h4-gpu-m50-renderer-share-activation-design-2026-11-28.md)
 · [ServerTile private H4](../sector-runtime-h4-gpu-m50-servertile-materialize-private-2026-11-28.md)
 · [Setores/s H4](../sector-runtime-h4-gpu-m50-sector-throughput-2026-11-28.md)
@@ -39,6 +40,7 @@ marco 50% **sem claim**.
 · [Relatório R1](../sector-runtime-r1-thread-stub-cpu-2026-11-27.md)
 · [Relatório R2](../sector-runtime-r2-authoritative-ops-2026-11-27.md)
 · [Backlog geral](../performance-backlog.md)
+
 
 Este é o **painel canônico de progressão** do novo programa de geração/runtime
 de setores, adotado em 08/11/2026. O roadmap continua definindo contratos,
@@ -730,6 +732,9 @@ painel junto com roadmap, relatório e checklist. A regra também consta no
 | 28/11/2026 | Integração H4 material 70db11cc | Merge Gaps 2–3 (ServerTile + share design); tip-final hold se em voo; programa 25,5% | 25,5% |
 | 28/11/2026 | GlShareDonorRegistry opt-in | Application donor hook; share still off; Desktop PASS; H4 permanece 25%; sem claim | 25,5% |
 | 28/11/2026 | Integração H4 material aeec0a81 | Merge idle após Desktop PASS; tip-final hold se em voo; programa 25,5% | 25,5% |
+| 28/11/2026 | Wire SHARE_WITH + WorldThread MakeCurrent sync | Sibling create/claim; activation OFF; Desktop PASS; H4 permanece 25%; sem claim | 25,5% |
+| 28/11/2026 | Integração H4 material b59eda42 | Merge idle após Desktop PASS; tip-final Build no HEAD; programa 25,5% | 25,5% |
+
 
 Compatibilidade com mods/saves/multiplayer e fallback CPU são gates essenciais.
 Externalização de NPCs permanece suspensa; Linux Clang continua adiado.

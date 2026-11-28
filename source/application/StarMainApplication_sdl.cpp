@@ -604,7 +604,7 @@ public:
     if (!m_sdlGlContext)
       throw ApplicationException::format("Application: Could not create OpenGL context: {}", SDL_GetError());
 
-    // Gap-3 donor hook: optional publish. Never SHARE_WITH / never activate share.
+    // Opt-in donor + SHARE_WITH sibling; rendererShareSupported stays false.
     if (m_shareRendererContextOptIn)
       publishGlShareDonorUnlocked();
 
@@ -817,16 +817,75 @@ public:
   }
 
 private:
-  void publishGlShareDonorUnlocked() {
-    if (!m_sdlGlContext)
+  void createSharedComputeSiblingUnlocked() {
+    if (!m_glShareDonorToken.valid() || !m_sdlGlContext || !m_sdlWindow)
       return;
-    auto token = GlShareDonorRegistry::publish((void*)m_sdlGlContext, GlShareDonorRegistry::BackendSdl3);
+    if (GlShareDonorRegistry::hasUnclaimedSharedSibling() || GlShareDonorRegistry::shareSyncWired())
+      return;
+
+    if (!SDL_GL_MakeCurrent(m_sdlWindow, m_sdlGlContext)) {
+      Logger::warn("Application: MakeCurrent(donor) failed before SHARE_WITH: {}", SDL_GetError());
+      return;
+    }
+
+    SDL_Window* sharedWindow = SDL_CreateWindow("worldgen-gl-shared-compute", 64, 64,
+        SDL_WINDOW_OPENGL | SDL_WINDOW_HIDDEN);
+    if (!sharedWindow) {
+      Logger::warn("Application: shared compute window failed: {}", SDL_GetError());
+      return;
+    }
+
+    SDL_GLContext sharedContext = nullptr;
+    static const std::pair<int, int> versions[] = {{4, 6}, {4, 5}, {4, 4}, {4, 3}};
+    for (auto const& ver : versions) {
+      SDL_GL_SetAttribute(SDL_GL_CONTEXT_FLAGS, SDL_GL_CONTEXT_FORWARD_COMPATIBLE_FLAG);
+      SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE);
+      SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, ver.first);
+      SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, ver.second);
+      SDL_GL_SetAttribute(SDL_GL_SHARE_WITH_CURRENT_CONTEXT, 1);
+      sharedContext = SDL_GL_CreateContext(sharedWindow);
+      SDL_GL_SetAttribute(SDL_GL_SHARE_WITH_CURRENT_CONTEXT, 0);
+      if (sharedContext)
+        break;
+    }
+
+    // Restore donor current for the renderer thread before any handoff.
+    if (!SDL_GL_MakeCurrent(m_sdlWindow, m_sdlGlContext)) {
+      Logger::warn("Application: failed to restore donor MakeCurrent after SHARE_WITH: {}",
+          SDL_GetError());
+    }
+
+    if (!sharedContext) {
+      Logger::warn("Application: SDL_GL_CreateContext(SHARE_WITH) failed: {}", SDL_GetError());
+      SDL_DestroyWindow(sharedWindow);
+      return;
+    }
+
+    if (!GlShareDonorRegistry::attachSharedSibling(
+            m_glShareDonorToken, (void*)sharedContext, (void*)sharedWindow)) {
+      Logger::warn("Application: attachSharedSibling failed; destroying shared context");
+      SDL_GL_DestroyContext(sharedContext);
+      SDL_DestroyWindow(sharedWindow);
+      return;
+    }
+
+    Logger::info(
+        "Application: worldgen GL SHARE_WITH sibling created; WorldThread MakeCurrent handoff "
+        "pending; rendererShareSupported stays false; status='{}'",
+        GlShareDonorRegistry::status());
+  }
+
+  void publishGlShareDonorUnlocked() {
+    if (!m_sdlGlContext || !m_sdlWindow)
+      return;
+    auto token = GlShareDonorRegistry::publish(
+        (void*)m_sdlGlContext, (void*)m_sdlWindow, GlShareDonorRegistry::BackendSdl3);
     if (token) {
       m_glShareDonorToken = *token;
       Logger::info(
-          "Application: worldgen GL share donor published (opt-in); activation remains blocked "
-          "until SHARE_WITH sync tip; status='{}'",
+          "Application: worldgen GL share donor published (opt-in); status='{}'",
           GlShareDonorRegistry::status());
+      createSharedComputeSiblingUnlocked();
     } else {
       Logger::warn("Application: failed to publish worldgen GL share donor");
     }
@@ -834,6 +893,12 @@ private:
 
   void revokeGlShareDonorUnlocked() {
     if (m_glShareDonorToken.valid()) {
+      if (auto unclaimed =
+              GlShareDonorRegistry::takeUnclaimedSharedSiblingForDestroy(m_glShareDonorToken)) {
+        SDL_GL_DestroyContext((SDL_GLContext)unclaimed->context);
+        SDL_DestroyWindow((SDL_Window*)unclaimed->window);
+        Logger::info("Application: destroyed unclaimed SHARE_WITH sibling before donor revoke");
+      }
       GlShareDonorRegistry::revoke(m_glShareDonorToken);
       m_glShareDonorToken = {};
       Logger::info("Application: worldgen GL share donor revoked; status='{}'",

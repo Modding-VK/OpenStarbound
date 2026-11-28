@@ -59,6 +59,13 @@ public:
   static bool rendererShareSupported() noexcept;
   static char const* dualContextPrepStatus() noexcept;
 
+  // SHARE_WITH sibling claimed from Application donor (opt-in). Does NOT enable
+  // rendererShareSupported(); activation remains gated until sync is validated.
+  static bool shareSyncWired() noexcept;
+  // Owner-thread MakeCurrent / clear for compute context (hidden or shared sibling).
+  static bool makeCurrentCompute() noexcept;
+  static bool clearComputeCurrent() noexcept;
+
   // Creates (or reuses) the hidden context and reports capabilities. Never claims
   // gpuOpenGlCompute unless compute shaders are actually detected.
   static WorldGenerationComputeCapabilities probeCapabilities() noexcept;

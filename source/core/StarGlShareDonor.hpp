@@ -6,10 +6,10 @@
 
 namespace Star {
 
-// Opaque Application → WorldThread GL share *donor* handle (H4 Gap-3 unlock).
-// Same-process only. Never exposes SDL_GLContext* / native pointers to callers.
-// Publishing a donor does NOT activate renderer↔compute share; SHARE_WITH /
-// MakeCurrent sync remains a separate tip. DenseUint32 unrelated. No 50% claim.
+// Opaque Application → WorldThread GL share donor + optional SHARE_WITH sibling.
+// Same-process only. Public API never returns native GL pointers.
+// Creating a shared sibling does NOT activate rendererShareSupported(); MakeCurrent
+// sync must complete first. DenseUint32 unrelated. No 50% claim.
 
 struct GlShareDonorToken {
   uint64_t id = 0;
@@ -19,16 +19,21 @@ struct GlShareDonorToken {
   bool operator!=(GlShareDonorToken const& o) const noexcept { return id != o.id; }
 };
 
+struct GlShareNativePair {
+  void* context = nullptr;
+  void* window = nullptr;
+};
+
 class GlShareDonorRegistry {
 public:
   static constexpr char const* BackendSdl3 = "SDL3";
 
-  // True once this Application-facing registry API exists in the build.
   static bool hookImplemented() noexcept;
+  static bool shareSyncWired() noexcept; // sibling created (handoff may be pending/claimed)
 
-  // Opt-in publish of the client renderer context as a donor. Pass the native
-  // context only from Application; it is stored privately and never returned.
-  static Maybe<GlShareDonorToken> publish(void* nativeContext, char const* backend) noexcept;
+  // Application: publish donor context + window (needed for MakeCurrent + SHARE_WITH).
+  static Maybe<GlShareDonorToken> publish(
+      void* nativeContext, void* nativeWindow, char const* backend) noexcept;
   static void revoke(GlShareDonorToken token) noexcept;
   static void revokeAll() noexcept;
 
@@ -37,7 +42,25 @@ public:
   static Maybe<GlShareDonorToken> activeToken() noexcept;
   static char const* activeBackend() noexcept;
 
-  // Observation string for probes/Desktop (no native pointers).
+  // Application-thread only: after SHARE_WITH create, attach sibling for WorldThread.
+  // Registry takes bookkeeping; native destroy is caller's duty until claim, then GlDevice's.
+  static bool attachSharedSibling(
+      GlShareDonorToken token, void* sharedContext, void* sharedWindow) noexcept;
+  static bool hasUnclaimedSharedSibling() noexcept;
+
+  // WorldThread / GlDevice: claim ownership of the sibling (at most once).
+  static Maybe<GlShareNativePair> claimSharedSibling(GlShareDonorToken token) noexcept;
+
+  // Restricted: Application MakeCurrent(donor) before SHARE_WITH create.
+  static Maybe<GlShareNativePair> donorNativeForShareCreate(GlShareDonorToken token) noexcept;
+
+  // When Application revokes and sibling was never claimed, returns natives to destroy.
+  static Maybe<GlShareNativePair> takeUnclaimedSharedSiblingForDestroy(
+      GlShareDonorToken token) noexcept;
+
+  // GlDevice notifies registry that claimed sibling was destroyed on shutdown.
+  static void notifyClaimedSiblingDestroyed(GlShareDonorToken token) noexcept;
+
   static char const* status() noexcept;
 
 private:
