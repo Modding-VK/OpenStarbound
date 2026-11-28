@@ -86,6 +86,11 @@ public:
   static char const* lastShareClaimSourceName() noexcept;
   static void clearShareClaimObservation() noexcept;
 
+  // When GlDevice already claimed during createContext/start, the first
+  // claimShareSibling* with obs==none records claimed_*; later calls already_wired.
+  static char const* shareClaimObservationWhenAlreadyWired(
+      ShareClaimSource source, char const* previousObservation) noexcept;
+
   bool active() const noexcept { return m_active; }
   bool shareHandoffOnly() const noexcept { return m_shareHandoffOnly; }
   bool rehearsal() const noexcept { return m_rehearsal; }

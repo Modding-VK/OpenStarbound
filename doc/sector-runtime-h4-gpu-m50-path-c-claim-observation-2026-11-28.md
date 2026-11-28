@@ -29,8 +29,8 @@ Does **not** claim H4 50%.
 - GTest `PathCWorldServerThreadClaimObservation` (stub: `none`/`failed` + `worldserver`)
 - GTest `WorldThreadClaimApiGatedNoActivation` records `handoff_or_probe`
 - Gate string includes `path_c_claim_observation_queryable`
-- Next gate marker (post live-install PASS): Desktop headless Path C smoke
-  on tip-final `de0dcc41` Instalaveis
+- Follow-up fix: first wired+obs==none → `claimed_*` ([doc](sector-runtime-h4-gpu-m50-path-c-first-wired-obs-fix-2026-11-28.md))
+- Next: Desktop Path C smoke **retry** after that fix (no mouse)
 
 ## Evidence (Desktop / headless probe)
 

@@ -3,6 +3,7 @@
 #include "StarGlShareDonor.hpp"
 #include "StarLogging.hpp"
 
+#include <cstring>
 #include <mutex>
 
 namespace Star {
@@ -104,12 +105,25 @@ char const* WorldGenerationComputeRuntime::lastShareClaimSourceName() noexcept {
   return g_lastClaimSourceName;
 }
 
+char const* WorldGenerationComputeRuntime::shareClaimObservationWhenAlreadyWired(
+    ShareClaimSource source, char const* previousObservation) noexcept {
+  // createContext/startOnWorldThread may claim the sibling without recording
+  // observation. First API acknowledgment still reports claimed_* for Path C.
+  if (!previousObservation || std::strcmp(previousObservation, "none") == 0) {
+    return source == ShareClaimSource::WorldServerThread
+        ? "claimed_worldserver"
+        : "claimed_handoff";
+  }
+  return "already_wired";
+}
+
 bool WorldGenerationComputeRuntime::claimShareSiblingOnWorldThread(
     ShareClaimSource source) noexcept {
   char const* srcName = sourceNameOf(source);
   if (WorldGenerationComputeGlDevice::shareSyncWired()) {
     std::lock_guard<std::mutex> lock(g_claimObsMutex);
-    setClaimObservationUnlocked("already_wired", srcName);
+    char const* obs = shareClaimObservationWhenAlreadyWired(source, g_lastClaimObservation);
+    setClaimObservationUnlocked(obs, srcName);
     return true;
   }
   if (!GlShareDonorRegistry::hasUnclaimedSharedSibling()) {

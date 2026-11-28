@@ -42,7 +42,7 @@ Project review + ServerTile semanticComplete remain required for 50%.
 
 ## Next
 
-1. **Desktop** headless Path C smoke on Instalaveis@`de0dcc41` (no mouse)  
+1. **Desktop** Path C smoke **retry** after first-wired obs fix (no mouse)  
 2. ServerTile semanticComplete = parallel backlog (do not invent)  
 3. Project review before any 50% claim  
-**Sem claim 50%.** **No mouse.** **No new H4 code tip until smoke or new residual.**
+**Sem claim 50%.** **No mouse.**
