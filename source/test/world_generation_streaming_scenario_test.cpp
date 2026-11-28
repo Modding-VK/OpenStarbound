@@ -1,6 +1,7 @@
 #include "StarWorldGenerationStreamingScenario.hpp"
 #include "StarWorldGenerationPassHarness.hpp"
 #include "StarWorldGenerationStreamingPassDriver.hpp"
+#include "StarWorldGenerationPlanetSnapshot.hpp"
 
 #include "gtest/gtest.h"
 
@@ -199,4 +200,49 @@ TEST(WorldGenerationStreamingScenarioTest, MultiPassDriverAdvancesRouteShadows) 
   }
   EXPECT_TRUE(sawHot);
   EXPECT_EQ(driven.hotRevisitsRecorded, 1u);
+}
+
+TEST(WorldGenerationStreamingScenarioTest, RouteShadowPlanOverlaysPlanetNoAssetsMatrix) {
+  auto scenario = makeFixedScenario();
+  auto plan = worldGenerationRouteShadowPlan(scenario, /*maxConcurrentShadows=*/4);
+
+  WorldGenerationPlanetSnapshot planet;
+  planet.seed = scenario.seed;
+  planet.worldSize = {128, 128};
+  planet.templateRevision = 1;
+  planet.configFingerprint = scenario.configFingerprint;
+  planet.modsFingerprint = scenario.modsFingerprint;
+  planet.label = "val02-route-shadow-planet";
+  auto grid = worldGenerationPlanetSectorGrid(planet.worldSize, 4);
+  for (size_t i = 0; i < grid.size(); ++i) {
+    WorldGenerationPlanetIdentityFields fields;
+    fields.worldEpoch = 1;
+    fields.sequence = i + 1;
+    fields.sector = grid[i];
+    fields.region = Vec2U(grid[i][0] / 2, grid[i][1] / 2);
+    fields.templateRevision = 1;
+    fields.worldSize = planet.worldSize;
+    fields.tileMinX = int(grid[i][0] * 32);
+    fields.tileMinY = int(grid[i][1] * 32);
+    fields.tileMaxX = fields.tileMinX + 32;
+    fields.tileMaxY = fields.tileMinY + 32;
+    planet.sectors.push_back(worldGenerationPlanetSectorSample(fields));
+  }
+  ASSERT_TRUE(planet.valid());
+
+  std::vector<WorldGenerationPlanetShadowEvent> events;
+  events.reserve(plan.admissions.size());
+  for (auto const& admission : plan.admissions)
+    events.push_back({admission.sectorKey, admission.admitted, admission.reusedHot, admission.refused});
+
+  auto coverage = worldGenerationPlanetApplyShadowEvents(planet, 4, events);
+  EXPECT_EQ(coverage.modsFingerprint, scenario.modsFingerprint);
+  EXPECT_EQ(coverage.planetSectors, 16u);
+  EXPECT_EQ(coverage.eventsOutsidePlanet, 0u); // route keys 0..7 fit in 4×4
+  EXPECT_GE(coverage.shadowedSectors, 4u);
+  EXPECT_FALSE(compareWorldGenerationPlanetSnapshots(planet, planet).differentFields);
+  auto bare = planet;
+  for (auto& sample : bare.sectors)
+    sample.shadowState = WorldGenerationPlanetShadowState::None;
+  EXPECT_NE(worldGenerationPlanetSnapshotFingerprint(planet), worldGenerationPlanetSnapshotFingerprint(bare));
 }

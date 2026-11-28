@@ -36,7 +36,34 @@ uint32_t differentSectorFields(WorldGenerationPlanetSectorSample const& a,
   check(WorldGenerationPlanetField::SectorCoord, a.sector == b.sector);
   check(WorldGenerationPlanetField::IdentityDigest, a.identityDigest == b.identityDigest);
   check(WorldGenerationPlanetField::BlockDigest, a.blockDigest == b.blockDigest);
+  check(WorldGenerationPlanetField::ShadowState, a.shadowState == b.shadowState);
   return result;
+}
+
+WorldGenerationPlanetShadowCoverage coverageFromSamples(WorldGenerationPlanetSnapshot const& snapshot) {
+  WorldGenerationPlanetShadowCoverage coverage;
+  coverage.planetFingerprint = worldGenerationPlanetSnapshotFingerprint(snapshot);
+  coverage.modsFingerprint = snapshot.modsFingerprint;
+  coverage.planetSectors = snapshot.sectors.size();
+  for (auto const& sample : snapshot.sectors) {
+    switch (sample.shadowState) {
+      case WorldGenerationPlanetShadowState::None:
+        break;
+      case WorldGenerationPlanetShadowState::Admitted:
+        ++coverage.shadowedSectors;
+        ++coverage.admittedSectors;
+        break;
+      case WorldGenerationPlanetShadowState::ReusedHot:
+        ++coverage.shadowedSectors;
+        ++coverage.reusedSectors;
+        break;
+      case WorldGenerationPlanetShadowState::Refused:
+        ++coverage.shadowedSectors;
+        ++coverage.refusedSectors;
+        break;
+    }
+  }
+  return coverage;
 }
 }
 
@@ -74,6 +101,41 @@ std::vector<Vec2U> worldGenerationPlanetSectorGrid(Vec2U worldSize, unsigned max
   return grid;
 }
 
+bool worldGenerationPlanetSectorKey(Vec2U sector, unsigned widthInSectors, unsigned& outKey) {
+  if (!widthInSectors || sector[0] >= widthInSectors)
+    return false;
+  outKey = sector[0] + sector[1] * widthInSectors;
+  return true;
+}
+
+bool worldGenerationPlanetSectorCoord(unsigned sectorKey, unsigned widthInSectors, Vec2U& outSector) {
+  if (!widthInSectors)
+    return false;
+  outSector = Vec2U(sectorKey % widthInSectors, sectorKey / widthInSectors);
+  return true;
+}
+
+uint64_t worldGenerationPlanetModsFingerprint(std::vector<uint64_t> const& orderedModKeys) {
+  if (orderedModKeys.empty())
+    return 0;
+  uint64_t hash = mix(0, WorldGenerationPlanetSnapshot::ModelVersion);
+  hash = mix(hash, orderedModKeys.size());
+  for (auto key : orderedModKeys)
+    hash = mix(hash, key);
+  return hash;
+}
+
+WorldGenerationPlanetShadowState worldGenerationPlanetShadowStateFromFlags(
+    bool admitted, bool reusedHot, bool refused) {
+  if (reusedHot)
+    return WorldGenerationPlanetShadowState::ReusedHot;
+  if (refused)
+    return WorldGenerationPlanetShadowState::Refused;
+  if (admitted)
+    return WorldGenerationPlanetShadowState::Admitted;
+  return WorldGenerationPlanetShadowState::None;
+}
+
 uint64_t worldGenerationPlanetIdentityDigest(WorldGenerationPlanetIdentityFields const& fields) {
   uint64_t hash = mix(0, WorldGenerationPlanetIdentityFields::ModelVersion);
   hash = mix(hash, fields.worldEpoch);
@@ -102,6 +164,7 @@ WorldGenerationPlanetSectorSample worldGenerationPlanetSectorSample(
   sample.sector = fields.sector;
   sample.identityDigest = worldGenerationPlanetIdentityDigest(fields);
   sample.blockDigest = blockDigest;
+  sample.shadowState = WorldGenerationPlanetShadowState::None;
   return sample;
 }
 
@@ -112,6 +175,39 @@ void sortWorldGenerationPlanetSectors(std::vector<WorldGenerationPlanetSectorSam
           return a.sector[0] < b.sector[0];
         return a.sector[1] < b.sector[1];
       });
+}
+
+WorldGenerationPlanetShadowCoverage worldGenerationPlanetApplyShadowEvents(
+    WorldGenerationPlanetSnapshot& snapshot, unsigned widthInSectors,
+    std::vector<WorldGenerationPlanetShadowEvent> const& events) {
+  size_t outside = 0;
+  if (!widthInSectors) {
+    outside = events.size();
+  } else {
+    for (auto const& event : events) {
+      Vec2U coord;
+      if (!worldGenerationPlanetSectorCoord(event.sectorKey, widthInSectors, coord)) {
+        ++outside;
+        continue;
+      }
+      auto it = std::find_if(snapshot.sectors.begin(), snapshot.sectors.end(),
+          [&](WorldGenerationPlanetSectorSample const& sample) { return sample.sector == coord; });
+      if (it == snapshot.sectors.end()) {
+        ++outside;
+        continue;
+      }
+      it->shadowState =
+          worldGenerationPlanetShadowStateFromFlags(event.admitted, event.reusedHot, event.refused);
+    }
+  }
+  auto coverage = coverageFromSamples(snapshot);
+  coverage.eventsOutsidePlanet = outside;
+  return coverage;
+}
+
+WorldGenerationPlanetShadowCoverage worldGenerationPlanetShadowCoverage(
+    WorldGenerationPlanetSnapshot const& snapshot) {
+  return coverageFromSamples(snapshot);
 }
 
 uint64_t worldGenerationPlanetSnapshotFingerprint(WorldGenerationPlanetSnapshot const& snapshot) {
@@ -128,6 +224,7 @@ uint64_t worldGenerationPlanetSnapshotFingerprint(WorldGenerationPlanetSnapshot 
     hash = mix(hash, sample.sector[1]);
     hash = mix(hash, sample.identityDigest);
     hash = mix(hash, sample.blockDigest);
+    hash = mix(hash, static_cast<uint64_t>(sample.shadowState));
   }
   return hash;
 }
