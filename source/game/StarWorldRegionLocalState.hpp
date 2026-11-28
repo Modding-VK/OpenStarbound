@@ -50,6 +50,9 @@ public:
   Maybe<WorldRegionLocalInventorySnapshot> snapshot(Vec2U const& region) const;
   bool ownsKind(Vec2U const& region, WorldRegionLocalKind kind) const;
   size_t inventoryCount() const;
+  // Drop inventory when the region owner retires (generation bump).
+  void discard(Vec2U const& region);
+  void clear();
 
 private:
   WorldRegionOwnerRegistry const& m_owners;

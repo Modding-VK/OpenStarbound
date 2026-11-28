@@ -78,6 +78,8 @@ private:
 
   WorldRegionAuthoritativeOwnerLedger const& m_authority;
   bool m_creationAllowed;
+  // Opaque stub id space — must never equal worldEpoch/regionGeneration counters.
+  static constexpr uint64_t StubIdBase = 0xA11C000000000001ull;
   uint64_t m_nextStubThreadId = 0;
   HashMap<Vec2U, shared_ptr<CpuStub>> m_stubs;
 };
