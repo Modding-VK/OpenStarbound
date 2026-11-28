@@ -236,6 +236,7 @@ ADD_EXECUTABLE(world_generation_contract_tests
   world_generation_adoption_gates_test.cpp
   world_generation_h5_m50_contracts_test.cpp
   world_generation_h5_m75_contracts_test.cpp
+  world_generation_h5_m100_contracts_test.cpp
   world_generation_equivalence_version_test.cpp
   world_generation_platform_matrix_test.cpp
   world_generation_scale_metrics_test.cpp

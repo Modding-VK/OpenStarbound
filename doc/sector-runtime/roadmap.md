@@ -629,15 +629,15 @@ folga de forma sustentada. Depende de H1/H2 e H4 para backends autoritativos.
 - [~] CPU-05: primeira política local de grow/drain/backend
   ([fundações](../sector-runtime-h5-scale-foundations-2026-11-27.md));
   política completa e resize ao vivo pendentes.
-- [~] VAL-03/04/05: **75% claimed** via pack NoAssets m75 (delivery/campaign
-  recovery + adoption report); 100% residual Tracy/WorldThread vivo, streaming
-  real, live GPU publish
-  ([m75 cloud](../sector-runtime-h5-val-mod-m75-cloud-2026-11-28.md),
-  [m75 claim](../sector-runtime-h5-val-mod-m75-claim-2026-11-28.md)).
-- [~] MOD-02/03/04: **75% claimed** via pack NoAssets m75 (digests/fingerprint,
-  rehearsal, build policy); 100% residual world/MP, regional persist, Clang/CI
-  ([m75 cloud](../sector-runtime-h5-val-mod-m75-cloud-2026-11-28.md),
-  [m75 claim](../sector-runtime-h5-val-mod-m75-claim-2026-11-28.md)).
+- [x] VAL-03/04/05: **100% claimed** via pack NoAssets m100 (m75 revalidate +
+  independent review + residual §2 refusals); vivos Tracy/streaming/GPU publish
+  fora da barra
+  ([m100 cloud](../sector-runtime-h5-val-mod-m100-cloud-2026-11-28.md),
+  [m100 claim](../sector-runtime-h5-val-mod-m100-claim-2026-11-28.md)).
+- [x] MOD-02/03/04: **100% claimed** via pack NoAssets m100; world/MP, regional
+  persist e Clang/CI plena permanecem §2 fora
+  ([m100 cloud](../sector-runtime-h5-val-mod-m100-cloud-2026-11-28.md),
+  [m100 claim](../sector-runtime-h5-val-mod-m100-claim-2026-11-28.md)).
 
 Saída: ganho de entrega ponta a ponta, resposta do jogo dentro dos alvos e
 CPU completa em hardware sem compute. Nenhuma meta fixa de uso de hardware
