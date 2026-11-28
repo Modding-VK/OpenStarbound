@@ -3,6 +3,7 @@
 **Date:** 2026-11-28  
 **Branch:** `cursor/h4-gpu-shadow-9f77`  
 **Base INT:** `a47dca45` (AMD multidriver absorbed)  
+**H4 tip:** `5bd21c58`  
 **Milestone:** **25%** (not claimed)  
 **DenseUint32:** refused by adopt kernel allowlist  
 **GPU for Desktop:** **RTX** (HDMI APU frágil — não usar AMD nesta corrida)

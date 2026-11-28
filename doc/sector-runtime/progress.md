@@ -2,9 +2,9 @@
 
 Atualizado em **28/11/2026**. Branch: `cursor/h4-gpu-shadow-9f77`
 (frente H4; H0 continua em `Experimental`).
-Base inspecionada: 2º vendor **AMD iGPU PASS** (`e1938529`) + NVIDIA; live
-publish sink; WorldStorage adopt ainda aberto. Multi-driver **PASS**; marco 50%
-**sem claim** (falta review Project + gaps GPU-02 — ver ledger).
+Base inspecionada: tip `5bd21c58` sector-adopt receipt (INT `a47dca45`);
+2º vendor AMD PASS; live publish sink; Desktop RTX/Instalaveis probe pendente.
+Multi-driver **PASS**; marco 50% **sem claim**.
 
 [Programa principal](README.md) · [Roadmap e dependências](roadmap.md)
 · [Último relatório técnico H4](../sector-runtime-h4-gpu-m50-worldstorage-sector-adopt-2026-11-28.md)
@@ -27,7 +27,7 @@ ordem de trabalho. Não é uma estimativa da conclusão de todo o OpenStarbound.
 | Progresso de maturidade do programa | **5,6%** — 11 marcos verificados de 196 |
 | Contratos com avanço registrado | **11 de 49**; todos ainda parciais |
 | Contratos integralmente aceitos | **0 de 49 (0%)** no novo programa |
-| Última evidência de testes | AMD iGPU 2º vendor PASS `e1938529` (gpu_faster=1 ratio≈2.7); NVIDIA+AMD multi-driver; cloud 325/325; H0: 791 padrão +106 RealBlockInfo |
+| Última evidência de testes | SectorAdopt FakeHost cloud 326/326 tip `5bd21c58`; AMD 2º vendor PASS `e1938529`; H0: 791 padrão +106 RealBlockInfo |
 | Ganho de setores/s da nova arquitetura | Ainda não demonstrado por benchmark integrado equivalente |
 
 **Os 5,6% não significam que o jogo esteja só 5,6% pronto.** O runtime anterior
