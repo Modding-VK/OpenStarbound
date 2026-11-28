@@ -41,11 +41,11 @@ entrega material, mesmo quando o percentual continuar igual.
 Frente ativa nesta branch H4: GPU-01…04 (WorldThread + publish stage + prep
 admission→staged; 2º vendor estacionado; sem claim 50%).
 Relatório atual:
-[WorldStorage sector adopt limited](sector-runtime-h4-gpu-m50-worldstorage-sector-adopt-2026-11-28.md),
-[multidriver path](sector-runtime-h4-gpu-m50-multidriver-path-2026-11-28.md),
+[renderer share admission](sector-runtime-h4-gpu-m50-renderer-share-admission-2026-11-28.md),
+[WorldStorage sector adopt](sector-runtime-h4-gpu-m50-worldstorage-sector-adopt-2026-11-28.md),
 [criteria ledger](sector-runtime-h4-gpu-m50-criteria-ledger-nvidia-2026-11-28.md),
 com [GPU-01](sector-runtime-h4-gpu01-compute-interface-2026-11-27.md).
-H4: sector-adopt receipt API + Desktop RTX/Instalaveis probe; **sem claim 50%**.
+H4: INT `81809c0d` absorveu adopt; share admission gated/activation off; Desktop RTX adopt; **sem claim 50%**.
 AMD store: `internal/h4-desktop-gl-probe-amd-igpu-2026-11-28.md`.
 Desktop dual_context NVIDIA: `internal/h4-desktop-gl-probe-dualcontext-2026-11-28.md` (`462e2cbc`).
 H0 continua em `Experimental` com

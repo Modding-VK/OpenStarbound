@@ -12,12 +12,12 @@ moderno quando disponível, mas não fornece uma API de compute de worldgen.
 primeiro marco (25%). **STOP** DenseUint32 horizontal. Desktop: `gain_pipeline`
 `gpu_faster=1` (NVIDIA). WorldThread: `WorldGenerationComputeRuntime` opt-in
 (pump; rehearsal; publish stage; **admission** Terrain/Biome → staged).
-`applyToLiveWorld` sempre recusa. Dual-context: stubs
-(`renderer_share=unsupported`). GPU-05 permanece 0% (seletor heurístico só).
-Desktop: NVIDIA + **AMD iGPU 2º vendor PASS** (`e1938529`, `gpu_faster=1`).
-Multi-driver **PASS**; **sem claim 50%** — falta review Project + WorldStorage
-adopt / renderer share
-([multidriver](../sector-runtime-h4-gpu-m50-multidriver-path-2026-11-28.md),
+`applyToLiveWorld` sempre recusa. Dual-context: WorldThreadHidden; share
+admission gated (`renderer_share=unsupported`, activation off). GPU-05 0%.
+Desktop: NVIDIA + **AMD iGPU 2º vendor PASS**; INT adopt `81809c0d`.
+Multi-driver **PASS**; **sem claim 50%** — review Project + tile mapping +
+share activation
+([share admission](../sector-runtime-h4-gpu-m50-renderer-share-admission-2026-11-28.md),
 [ledger](../sector-runtime-h4-gpu-m50-criteria-ledger-nvidia-2026-11-28.md)).
 
 ## GPU-01 — Interface e capacidades

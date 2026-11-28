@@ -1,11 +1,13 @@
 #include "StarWorldGenerationCompute.hpp"
 #include "StarWorldGenerationComputeGl.hpp"
+#include "StarWorldGenerationComputeRendererShare.hpp"
 #include "StarWorldGenerationComputeRuntime.hpp"
 #include "StarFormat.hpp"
 
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 
 using namespace Star;
 
@@ -312,6 +314,54 @@ int runDualContextWorldThread() {
   runtime.stopOnWorldThread();
   if (rc == 0)
     std::printf("dual_context: WorldThreadHidden OK; renderer_share unsupported (expected)\n");
+  return rc;
+}
+
+// Renderer↔compute share admission: gates named, activation always off.
+int runRendererShareAdmission() {
+  std::printf("--- m50 renderer_share admission ---\n");
+  char const* status = WorldGenerationComputeRendererShareGate::admissionStatus();
+  std::printf("renderer_share_admission: status='%s'\n", status ? status : "");
+  if (!status || !std::strstr(status, "activation=off")
+      || !std::strstr(status, "renderer_share=unsupported"))
+    return 9;
+
+  WorldGenerationComputeRuntime runtime;
+  WorldGenerationComputeRuntime::Options options;
+  options.enabled = true;
+  options.gpuFenceRehearsal = false;
+  options.deferredCompletion = true;
+  runtime.startOnWorldThread(options);
+  if (!runtime.active() || !runtime.rendererShareGate()) {
+    std::printf("renderer_share_admission: runtime start failed\n");
+    return 9;
+  }
+
+  WorldGenerationComputeRendererShareOffer offer;
+  offer.hasDonorContextToken = true;
+  offer.donorSameProcess = true;
+  offer.auditedSyncPlan = true;
+  offer.worldThreadOwnsCompute = true;
+  auto named = runtime.evaluateRendererShare(offer);
+  std::printf("renderer_share_admission: verdict=%s activated=%d reason='%s'\n",
+      WorldGenerationComputeRendererShareGate::shareVerdictName(named.verdict),
+      named.shareActivated ? 1 : 0, named.reason ? named.reason : "");
+
+  int rc = 0;
+  if (named.verdict != WorldGenerationComputeRendererShareVerdict::GatesNamedShareInactive
+      || named.shareActivated
+      || WorldGenerationComputeRuntime::rendererShareSupported())
+    rc = 9;
+
+  offer.requestDenseUint32Share = true;
+  auto dense = runtime.evaluateRendererShare(offer);
+  if (dense.verdict != WorldGenerationComputeRendererShareVerdict::RefusedDenseUint32Policy
+      || dense.shareActivated)
+    rc = 9;
+
+  runtime.stopOnWorldThread();
+  if (rc == 0)
+    std::printf("renderer_share_admission: GatesNamedShareInactive OK; activation off\n");
   return rc;
 }
 
@@ -1286,12 +1336,13 @@ int main() {
   WorldGenerationComputeGlDevice::clearOwnerThread();
   WorldGenerationComputeGlDevice::shutdown();
   rc |= runDualContextWorldThread();
+  rc |= runRendererShareAdmission();
 
   WorldGenerationComputeGlDevice::shutdown();
   if (rc == 0)
     std::printf(
         "PASS: probe + DenseUint32* + TerrainField/Biome CPU↔GPU shadow + deferred pump + "
-        "driver_evidence + gain_pipeline + dual_context\n");
+        "driver_evidence + gain_pipeline + dual_context + renderer_share_admission\n");
   else
     std::printf("FAIL: rc=%d\n", rc);
   return rc == 0 ? 0 : 1;

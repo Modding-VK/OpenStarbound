@@ -3,6 +3,7 @@
 #include "StarWorldGenerationCompute.hpp"
 #include "StarWorldGenerationComputeAdmission.hpp"
 #include "StarWorldGenerationComputePublish.hpp"
+#include "StarWorldGenerationComputeRendererShare.hpp"
 #include "StarWorldGenerationComputeSectorAdopt.hpp"
 #include "StarJson.hpp"
 
@@ -18,8 +19,9 @@ STAR_CLASS(WorldGenerationComputeRuntime);
 // review; live world apply always refuses. Default inactive.
 //
 // Does not claim H4 50%. Real GL on this thread still needs Desktop validation
-// (hidden SDL context is separate from the renderer; dual-context prep is stubbed).
-// Multi-driver evidence remains a separate gate. Backend selection is heuristic.
+// (hidden SDL context is separate from the renderer; share admission is gated
+// but never activated here). Multi-driver evidence remains a separate gate.
+// Backend selection is heuristic.
 class WorldGenerationComputeRuntime {
 public:
   struct Options {
@@ -82,6 +84,12 @@ public:
   WorldGenerationComputeSectorAdopt const* sectorAdopt() const noexcept {
     return m_active ? &m_sectorAdopt : nullptr;
   }
+  WorldGenerationComputeRendererShareGate* rendererShareGate() noexcept {
+    return m_active ? &m_rendererShare : nullptr;
+  }
+  WorldGenerationComputeRendererShareGate const* rendererShareGate() const noexcept {
+    return m_active ? &m_rendererShare : nullptr;
+  }
 
   // Admit Terrain/Biome preparation work (DenseUint32 refused). Empty when inactive.
   WorldGenerationComputeAdmissionRecord admitPreparation(
@@ -92,6 +100,11 @@ public:
   // Observation helpers for dual-context prep (no live sharing claim).
   static char const* dualContextPrepStatus() noexcept;
   static bool rendererShareSupported() noexcept;
+  static char const* rendererShareAdmissionStatus() noexcept;
+
+  // Evaluate share admission while active. Share never activates in this tip.
+  WorldGenerationComputeRendererShareRecord evaluateRendererShare(
+      WorldGenerationComputeRendererShareOffer const& offer) noexcept;
 
 private:
   bool m_active = false;
@@ -103,6 +116,7 @@ private:
   WorldGenerationComputePublishGate m_publishGate;
   WorldGenerationComputeAdmission m_admission;
   WorldGenerationComputeSectorAdopt m_sectorAdopt;
+  WorldGenerationComputeRendererShareGate m_rendererShare;
 };
 
 }

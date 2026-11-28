@@ -3,7 +3,8 @@
 **Date:** 2026-11-28  
 **Branch:** `cursor/h4-gpu-shadow-9f77`  
 **Base INT:** `a47dca45` (AMD multidriver absorbed)  
-**H4 tip:** `5bd21c58`  
+**H4 tip:** `5bd21c58` · INT absorb `81809c0d`  
+**Desktop PASS:** tip `81809c0d` · store `internal/h4-desktop-worldstorage-adopt-2026-11-28.md`  
 **Milestone:** **25%** (not claimed)  
 **DenseUint32:** refused by adopt kernel allowlist  
 **GPU for Desktop:** **RTX** (HDMI APU frágil — não usar AMD nesta corrida)
@@ -32,27 +33,29 @@ records adoption against storage geometry only.
 - Test `SectorAdoptLimitedReceiptWithoutTileMutation` — FakeHost
 - Full `WorldGenerationComputeTest.*` on stub build
 
-## Desktop procedure (RTX + Instalaveis)
+## Desktop procedure (RTX + Instalaveis) — PASS
 
-Auth até **2026-11-29**. Worker: Desktop-V-Pessoal. Tip H4 desta entrega (após
-push) ou INT após absorb.
+Auth ≤ **2026-11-29**. Worker: Desktop-V-Pessoal. Evidência: tip INT
+`81809c0d`, SHA256 probe `2F211D84…`, contract `5B6A6583…`.
 
-1. Checkout tip H4 com este código; CWD preferencial
-   `M:\StarboundTeste\OpenStarbound\Instalaveis` (`sbinit.config` → assets Steam).
-2. Build RelWithDebInfo: `world_generation_sector_adopt_probe` +
-   `world_generation_contract_tests`.
+1. Checkout ≥ `81809c0d` (ou H4 com fixes Desktop absorvidos); CWD
+   `M:\StarboundTeste\OpenStarbound\Instalaveis`.
+2. Build RelWithDebInfo GL-ON: probe + contract tests.
 3. Contract: `--gtest_filter=WorldGenerationComputeTest.SectorAdopt*`
-4. Probe (paths from sbinit — assets packed/unpacked + writable storage):
+4. Probe — **assetDirectories** scan (`packed.pak` + `opensb.pak`); NÃO passar
+   árvore raw como `assetSources` (falha `/preload.config`):
 
 ```bat
-world_generation_sector_adopt_probe.exe "<assetSource>" "<storageDir>" > h4-m50-sector-adopt-run.txt
+world_generation_sector_adopt_probe.exe "<assetDirectory>" "<storageDir>" > h4-m50-sector-adopt-run.txt
 ```
 
-Expect: `PASS: sector adopt limited (receipt only; tiles not mutated)`  
-`tilesMutated=0` · exit 0 · SHA256 privacy-safe no store.
+Expect: `PASS: sector adopt limited (receipt only; tiles not mutated)` ·
+`tilesMutated=0` · exit 0.
 
-5. Relatório store:
-   `internal/h4-desktop-worldstorage-sector-adopt-2026-11-28.md`
+### Fixes absorvidos na H4 (eram locais Desktop)
+
+1. `Sector` cast `(size_t)` — clang `-Wc++11-narrowing` com `(int16_t)`.
+2. Probe usa `assetDirectories` em vez de `assetSources` raw.
 
 ## Non-claims
 
