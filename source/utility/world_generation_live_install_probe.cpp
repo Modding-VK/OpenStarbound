@@ -140,6 +140,7 @@ int main(int argc, char** argv) {
     live.setEnabled(true);
     WorldGenerationComputeLiveInstallOffer offer;
     offer.blockBiomeChannel = &materialize.privateBlockBiomeChannel();
+    offer.environmentBiomeChannel = &materialize.privateEnvironmentBiomeChannel();
     offer.publication = &pub;
     offer.sector = Vec2I(0, 0);
     offer.backupPath = backupDir;
@@ -166,7 +167,8 @@ int main(int argc, char** argv) {
       std::printf("FAIL: install\n");
       return 1;
     }
-    std::printf("PASS: live install limited (BlockBiome; backup gated; DenseUint32 refused)\n");
+    std::printf(
+        "PASS: live install limited (Block+EnvBiome; backup gated; DenseUint32 refused)\n");
     return 0;
   } catch (std::exception const& e) {
     std::printf("FAIL: exception %s\n", e.what());

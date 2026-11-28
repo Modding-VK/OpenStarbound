@@ -175,6 +175,7 @@ char const* WorldGenerationComputeRendererShareGate::activationBlockReasons() no
          "servertile_env_biome_private_shipped;"
          "basetiles_env_biome_channel_private;"
          "runtime_servertile_materialize_wired;"
+         "live_install_optional_env_biome;"
          "next=awaiting_project_review_for_m50";
 }
 

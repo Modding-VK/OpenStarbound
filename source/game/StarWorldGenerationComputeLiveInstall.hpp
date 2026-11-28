@@ -1,5 +1,6 @@
 #pragma once
 
+#include "StarWorldGenerationBaseTiles.hpp"
 #include "StarWorldGenerationComputeBaseTilesMaterialize.hpp"
 #include "StarWorldGenerationComputePublish.hpp"
 #include "StarString.hpp"
@@ -10,8 +11,9 @@ namespace Star {
 
 // GPU-02 / m50 live WorldStorage install (limited, gated):
 // Owner-authorized: only when a save backup copy is verified.
-// Installs BiomeIdBucket → blockBiomeIndex on a loaded sector; snapshots for
-// rollback. Never DenseUint32. Never full ServerTile invent from TerrainField.
+// Installs BiomeIdBucket → blockBiomeIndex; optional environmentBiomeIndex when
+// environmentBiomeChannel is provided. Snapshots for rollback.
+// Never DenseUint32. Never full ServerTile invent from TerrainField.
 // Default disabled. No 50% claim.
 
 enum class WorldGenerationComputeLiveInstallVerdict : uint8_t {
@@ -29,8 +31,10 @@ enum class WorldGenerationComputeLiveInstallVerdict : uint8_t {
 };
 
 struct WorldGenerationComputeLiveInstallOffer {
-  // Prefer private BlockBiome channel; publication used only for kernel check.
+  // Required BlockBiome channel; publication used only for kernel check.
   List<BiomeIndex> const* blockBiomeChannel = nullptr;
+  // Optional EnvironmentBiome channel (same size as block when present).
+  List<BiomeIndex> const* environmentBiomeChannel = nullptr;
   WorldGenerationComputeLivePublication const* publication = nullptr;
   Vec2I sector{0, 0};
   // Absolute/relative path to the backup copy of the save (must exist on Desktop).
@@ -44,6 +48,7 @@ struct WorldGenerationComputeLiveInstallRecord {
   Vec2I sector{0, 0};
   String backupPath;
   size_t tilesMutated = 0;
+  uint32_t appliedBaseTileFields = 0; // WorldGenerationBaseTileField bits
   bool installedToLive = false;
   bool rolledBack = false;
   WorldGenerationComputeLiveInstallVerdict verdict =
@@ -58,6 +63,9 @@ public:
   virtual bool snapshotBlockBiomes(Vec2I const& sector, List<BiomeIndex>& out) = 0;
   virtual bool applyBlockBiomes(Vec2I const& sector, List<BiomeIndex> const& channel) = 0;
   virtual bool restoreBlockBiomes(Vec2I const& sector, List<BiomeIndex> const& snapshot) = 0;
+  virtual bool snapshotEnvironmentBiomes(Vec2I const& sector, List<BiomeIndex>& out) = 0;
+  virtual bool applyEnvironmentBiomes(Vec2I const& sector, List<BiomeIndex> const& channel) = 0;
+  virtual bool restoreEnvironmentBiomes(Vec2I const& sector, List<BiomeIndex> const& snapshot) = 0;
 };
 
 class WorldGenerationComputeLiveInstall {
@@ -74,7 +82,7 @@ public:
   WorldGenerationComputeLiveInstallRecord rollback(
       WorldGenerationComputeLiveInstallHost* host);
 
-  bool hasSnapshot() const noexcept { return !m_snapshot.empty(); }
+  bool hasSnapshot() const noexcept { return !m_snapshotBlock.empty(); }
   WorldGenerationComputeLiveInstallRecord const& lastRecord() const noexcept {
     return m_last;
   }
@@ -87,7 +95,9 @@ public:
 private:
   bool m_enabled = false;
   Vec2I m_snapshotSector{0, 0};
-  List<BiomeIndex> m_snapshot;
+  List<BiomeIndex> m_snapshotBlock;
+  List<BiomeIndex> m_snapshotEnvironment;
+  bool m_snapshotIncludesEnvironment = false;
   WorldGenerationComputeLiveInstallRecord m_last{};
 };
 
