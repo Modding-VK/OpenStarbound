@@ -786,6 +786,7 @@ painel junto com roadmap, relatório e checklist. A regra também consta no
 | 28/11/2026 | Integração H4 SelectionQuery 2c7cbea8 | Merge idle cloud-safe; tip-final hold→Build no HEAD; sem claim extra | 27,6% |
 | 28/11/2026 | H5 GPU-05 SelectionQuery tip `7f58f2c6` | INT `1ecb6c6b`; 64 testes; **HOLD claim 50%** (aguarda Project/user); sem merge INT; H5 permanece 25% | 27,6% |
 | 28/11/2026 | H5 HOLD claim GPU-05 50% | Tip `7f58f2c6` não merge até liberação Project/user; painel sem self-claim; m75 proposta em store |
+| 28/11/2026 | H5 m75 cloud gaps (ACEITA) | Project aceitou barra pós-50%; gtest G05-C/D/E/H/I/L + share default-off; **sem claim 75%**; HOLD 50% `7f58f2c6` | 27,6% |
 
 Compatibilidade com mods/saves/multiplayer e fallback CPU são gates essenciais.
 Externalização de NPCs permanece suspensa; Linux Clang continua adiado.

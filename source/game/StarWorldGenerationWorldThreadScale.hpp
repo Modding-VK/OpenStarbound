@@ -307,4 +307,19 @@ inline WorldGenerationHardwareSelection selectFromCalibratedGainViaSelectionQuer
       queryGpu05BackendSelection(gain, runtime, preferLowLatency));
 }
 
+// Policy markers for m75 negative scenarios (docs + gtest). Not runtime enforcement
+// of networking — only stable contract strings for cloud evidence.
+inline char const* worldGenerationGpu05MultiplayerPolicyMarker() noexcept {
+  return "gpu05_selection_not_remote_authoritative";
 }
+
+inline char const* worldGenerationGpu05SavesPolicyMarker() noexcept {
+  return "gpu05_selection_does_not_write_worldstorage";
+}
+
+inline char const* worldGenerationGpu05SharePolicyMarker() noexcept {
+  return "gpu05_selection_never_activates_share";
+}
+
+}
+
