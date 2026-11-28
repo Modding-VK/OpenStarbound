@@ -34,4 +34,5 @@ Pendente: CI PASS `WorldGenerationH3M75Test.*` + liberação claim (sem self-cla
 ## Validação
 
 `g++ -fsyntax-only` no TU de teste. Suite NoAssets via CI/vcpkg.
-**seventy_five_pct_claim=false**.
+Filtro PASS Sector Runtime `46187494992` @ `e191d7e4` → **CLAIM 75%**
+([claim](sector-runtime-h3-m75-claim-2026-11-28.md); auto).
