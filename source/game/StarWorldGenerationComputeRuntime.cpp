@@ -3,7 +3,32 @@
 #include "StarGlShareDonor.hpp"
 #include "StarLogging.hpp"
 
+#include <mutex>
+
 namespace Star {
+
+namespace {
+
+std::mutex g_claimObsMutex;
+char const* g_lastClaimObservation = "none";
+char const* g_lastClaimSourceName = "none";
+
+void setClaimObservationUnlocked(char const* observation, char const* sourceName) {
+  g_lastClaimObservation = observation ? observation : "none";
+  g_lastClaimSourceName = sourceName ? sourceName : "none";
+}
+
+char const* sourceNameOf(WorldGenerationComputeRuntime::ShareClaimSource source) {
+  switch (source) {
+    case WorldGenerationComputeRuntime::ShareClaimSource::WorldServerThread:
+      return "worldserver";
+    case WorldGenerationComputeRuntime::ShareClaimSource::HandoffOrProbe:
+      return "handoff_or_probe";
+  }
+  return "unknown";
+}
+
+} // namespace
 
 WorldGenerationComputeRuntime::~WorldGenerationComputeRuntime() {
   // Destructor may run off the world thread after join; only tear down if still active.
@@ -58,16 +83,40 @@ void WorldGenerationComputeRuntime::startOnWorldThread(Options options) {
   if (WorldGenerationComputeGlDevice::shareSyncWired()) {
     Logger::info(
         "WorldGenerationComputeRuntime: SHARE_WITH handoff wired_claimed on start; "
-        "status='{}'; rendererShareSupported=0",
-        GlShareDonorRegistry::status());
+        "status='{}'; rendererShareSupported={}",
+        GlShareDonorRegistry::status(),
+        WorldGenerationComputeGlDevice::rendererShareSupported() ? 1 : 0);
   }
 }
 
-bool WorldGenerationComputeRuntime::claimShareSiblingOnWorldThread() noexcept {
-  if (WorldGenerationComputeGlDevice::shareSyncWired())
+void WorldGenerationComputeRuntime::clearShareClaimObservation() noexcept {
+  std::lock_guard<std::mutex> lock(g_claimObsMutex);
+  setClaimObservationUnlocked("none", "none");
+}
+
+char const* WorldGenerationComputeRuntime::lastShareClaimObservation() noexcept {
+  std::lock_guard<std::mutex> lock(g_claimObsMutex);
+  return g_lastClaimObservation;
+}
+
+char const* WorldGenerationComputeRuntime::lastShareClaimSourceName() noexcept {
+  std::lock_guard<std::mutex> lock(g_claimObsMutex);
+  return g_lastClaimSourceName;
+}
+
+bool WorldGenerationComputeRuntime::claimShareSiblingOnWorldThread(
+    ShareClaimSource source) noexcept {
+  char const* srcName = sourceNameOf(source);
+  if (WorldGenerationComputeGlDevice::shareSyncWired()) {
+    std::lock_guard<std::mutex> lock(g_claimObsMutex);
+    setClaimObservationUnlocked("already_wired", srcName);
     return true;
-  if (!GlShareDonorRegistry::hasUnclaimedSharedSibling())
+  }
+  if (!GlShareDonorRegistry::hasUnclaimedSharedSibling()) {
+    std::lock_guard<std::mutex> lock(g_claimObsMutex);
+    setClaimObservationUnlocked("none", srcName);
     return false;
+  }
 
   WorldGenerationComputeGlDevice::adoptOwnerThread();
   bool ok = WorldGenerationComputeGlDevice::claimPendingShareSibling();
@@ -75,15 +124,30 @@ bool WorldGenerationComputeRuntime::claimShareSiblingOnWorldThread() noexcept {
     // Handoff-only ownership when pump was not enabled; stopOnWorldThread must release.
     if (!m_active)
       m_shareHandoffOnly = true;
+    char const* obs = (source == ShareClaimSource::WorldServerThread)
+        ? "claimed_worldserver"
+        : "claimed_handoff";
+    {
+      std::lock_guard<std::mutex> lock(g_claimObsMutex);
+      setClaimObservationUnlocked(obs, srcName);
+    }
     Logger::info(
         "WorldGenerationComputeRuntime: SHARE_WITH sibling claimed on WorldThread; "
-        "share_sync={}; handoff_only={}; rendererShareSupported=0; status='{}'",
-        GlShareDonorRegistry::shareSyncClaimState(), m_shareHandoffOnly ? 1 : 0,
+        "obs={}; source={}; share_sync={}; handoff_only={}; rendererShareSupported={}; "
+        "status='{}'",
+        obs, srcName, GlShareDonorRegistry::shareSyncClaimState(),
+        m_shareHandoffOnly ? 1 : 0,
+        WorldGenerationComputeGlDevice::rendererShareSupported() ? 1 : 0,
         GlShareDonorRegistry::status());
   } else {
+    {
+      std::lock_guard<std::mutex> lock(g_claimObsMutex);
+      setClaimObservationUnlocked("failed", srcName);
+    }
     Logger::warn(
-        "WorldGenerationComputeRuntime: SHARE_WITH sibling claim failed; status='{}'",
-        GlShareDonorRegistry::status());
+        "WorldGenerationComputeRuntime: SHARE_WITH sibling claim failed; source={}; "
+        "status='{}'",
+        srcName, GlShareDonorRegistry::status());
     if (!m_active) {
       WorldGenerationComputeGlDevice::clearOwnerThread();
       WorldGenerationComputeGlDevice::shutdown();

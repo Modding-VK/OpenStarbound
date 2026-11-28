@@ -2,22 +2,21 @@
 
 **Date:** 2026-11-28  
 **Branch:** `cursor/h4-gpu-shadow-9f77`  
-**H4 tip:** independent-review gates · Desktop PASS shared-sibling `4ef6ba4c`  
-**tip-final hold:** `@81809c0d`  
+**H4 tip:** Path C claim observability (after opt-in `4c3eece9` Desktop PASS)  
 **Milestone percentage:** **25%** — **not claimed as 50%**
 
 ## Contract ruling
 
-Multi-driver PASS does **not** authorize 50%. Share **engineering** handoff is
-Desktop PASS; product `rendererShareSupported` stays **OFF** until independent
-review. Project review remains required for 50%.
+Multi-driver PASS does **not** authorize 50%. Share engineering + opt-in product
+flag shipped; Path C claim is now queryable without GUI. Project review and
+live-install evidence remain required for 50%.
 
 ## Criteria still OPEN / PARTIAL (blocks 50%)
 
 | Criterion | Status | Notes |
 | --- | --- | --- |
-| Live BaseTiles / WorldStorage **install** | PARTIAL — gated Desktop PASS | tip `69b7fc8a` |
-| Renderer↔compute **share activation** | PARTIAL — **opt-in** after OT-25 CONDITIONAL | [opt-in tip](sector-runtime-h4-gpu-m50-renderer-share-activation-opt-in-2026-11-28.md); default-off; no RendererShared; republish harden |
+| Live BaseTiles / WorldStorage **install** | PARTIAL — Desktop evidence | next=`desktop_live_install_no_mouse_evidence` |
+| Renderer↔compute **share activation** | PARTIAL — opt-in default-off | tip `4c3eece9`; Path C obs [doc](sector-runtime-h4-gpu-m50-path-c-claim-observation-2026-11-28.md) |
 | Full ServerTile materialize | PARTIAL — private safe | semanticComplete=false (parallel) |
 | Measured GPU-05 / setores/s | PARTIAL — Desktop PASS | tips `200a6b66` / `01b32e10` |
 | Project review | **OPEN** | blocks 50% claim |
@@ -30,17 +29,19 @@ review. Project review remains required for 50%.
 | `b59eda42` SHARE_WITH sync | PASS unclaimed |
 | `1bc1fba7` headless claimed | PASS |
 | `4ef6ba4c` shared-sibling compute+fence | PASS `donor_makecurrent_ok=32` |
+| `4c3eece9` opt-in + republish harden | PASS |
+| Path C claim observation | cloud gtest; probe lines for Desktop |
 
 ## 50% evaluation
 
 | Question | Answer |
 | --- | --- |
 | Claim H4 **50%** now? | **No** |
-| Why not | Project review OPEN; product share OFF; ServerTile semanticComplete=false |
+| Why not | Project review OPEN; live-install evidence OPEN; ServerTile semanticComplete=false |
 
 ## Next
 
-1. **Independent review** of [packet](sector-runtime-h4-gpu-m50-renderer-share-independent-review-2026-11-28.md)  
-2. Only after approval: opt-in `rendererShareSupported` tip  
-3. ServerTile semanticComplete = parallel backlog  
+1. **Desktop live-install** evidence (no mouse) — primary remaining share/install gate  
+2. ServerTile semanticComplete = parallel backlog  
+3. Project review before any 50% claim  
 **Sem claim 50%.** **No mouse.**

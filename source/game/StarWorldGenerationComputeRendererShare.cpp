@@ -162,6 +162,7 @@ char const* WorldGenerationComputeRendererShareGate::activationBlockReasons() no
   return "application_donor_hook_implemented;"
          "share_with_sibling_path_wired;"
          "worldthread_claim_path_implemented;"
+         "path_c_claim_observation_queryable;"
          "headless_share_handoff_desktop_pass;"
          "headless_shared_sibling_compute_desktop_pass;"
          "republish_while_claimed_hardened;"
@@ -170,7 +171,7 @@ char const* WorldGenerationComputeRendererShareGate::activationBlockReasons() no
          "context_role_stays_worldthread_hidden;"
          "dense_uint32_share_refused;"
          "gui_mouse_automation_forbidden;"
-         "next=desktop_headless_opt_in_supported_after_claim";
+         "next=desktop_live_install_no_mouse_evidence";
 }
 
 }
