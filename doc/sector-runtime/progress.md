@@ -2,8 +2,8 @@
 
 Atualizado em **28/11/2026**. Branch de integração:
 `cursor/integration-sector-runtime-7342` (H0+H1+H2+H3+H4+H5+R1+R2; não `main`).
-Tip INT: merge H0 VAL-02 shadow+mods `19549be3` (25%; sem claim 50%)
-após H1 m75 `bd084dad` + H3 residual `b38eae7f`/`8f45dd17`. Dual_context/multi-driver PASS; live-install gated; wall-clock;
+Tip INT: merge H1 m75 gaps latest `50b281eb` (barra ACEITA; claim75=false)
+após VAL-02 shadow+mods `19549be3`/`6ef961e9`. Dual_context/multi-driver PASS; live-install gated; wall-clock;
 setores/s; ServerTile private; SHARE_WITH + shared-sibling; independent-review gates;
 activation opt-in default OFF; marco H4 **50% claimed**.
 Última H4: m75 Desktop §6 runbook (`d01b12d0`); H4 **50%** (claim75=false).
@@ -12,7 +12,7 @@ activation opt-in default OFF; marco H4 **50% claimed**.
 Última R2: m75 gtest OpsM75 (`b3c8c3eb`); R2 **50%** (claim75=false).
 Última R1: m75 gtest gaps (`411ec5be`); R1 **50%** (claim75=false).
 Última H0: VAL-02 shadow+mods (`19549be3`); H0 25% sem claim 50%.
-Última H1: m75 shadow gtest (`bd084dad`); H1 **50%** (barra ACEITA; claim75=false; sem claim adoção).
+Última H1: m75 gaps latest (`50b281eb`); H1 **50%** (barra ACEITA; claim75=false; sem claim adoção).
 Última H2: m75 §6 R04/R05 filter self-contained (`3f277538`); H2 **50%** (claim75=false).
 
 [Programa principal](README.md) · [Roadmap e dependências](roadmap.md)
@@ -27,6 +27,7 @@ activation opt-in default OFF; marco H4 **50% claimed**.
 · [H1 residual 47,5%](../sector-runtime-h1-residual-47-2026-11-28.md)
 · [H1 CPU-01 private context](../sector-runtime-h1-cpu01-private-context-2026-11-28.md)
 · [H1 m75 criteria](../sector-runtime-h1-m75-criteria-proposal-2026-11-28.md)
+· [H1 m75 shadow gaps](../sector-runtime-h1-m75-shadow-gaps-2026-11-28.md)
 · [Relatório H2](../sector-runtime-h2-prepared-sector-consume-2026-11-27.md)
 · [H2 prefetch/cache 50%](../sector-runtime-h2-prefetch-cache-50-2026-11-28.md)
 · [H2 m75 shadow](../sector-runtime-h2-m75-shadow-2026-11-28.md)
@@ -851,6 +852,8 @@ painel junto com roadmap, relatório e checklist. A regra também consta no
 | 28/11/2026 | Integração H3 residual b38eae7f | Merge PR#17 após H1; tip-final 461838 HOLD→1 Build @HEAD final; H5 HOLD | 43,4% |
 | 28/11/2026 | H0 VAL-02 shadow+mods | mods fingerprint + overlay route-shadow; VAL-02 permanece **25%**; **sem claim 50%** | 43,4% |
 | 28/11/2026 | Integração VAL-02 19549be3 | Merge PR#18 após H1/H3 residual; tip-final 461838 HOLD→1 Build @HEAD final; H5 HOLD | 43,4% |
+| 28/11/2026 | H1 m75 gaps latest | WorldGenerationH1M75ShadowTest IDs restantes; barra ACEITA; **claim75=false**; H1 50% | 43,4% |
+| 28/11/2026 | Integração H1 50b281eb | Merge após VAL-02 #18; tip-final 461838 HOLD→1 Build @HEAD final; H5 HOLD | 43,4% |
 
 Compatibilidade com mods/saves/multiplayer e fallback CPU são gates essenciais.
 Externalização de NPCs permanece suspensa; Linux Clang continua adiado.
