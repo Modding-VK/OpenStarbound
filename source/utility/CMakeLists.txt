@@ -68,6 +68,15 @@ IF(STAR_ENABLE_WORLDGEN_GL_COMPUTE)
   ENDIF()
 ENDIF()
 
+# Desktop WorldStorage sector-adopt probe (CPU path; needs Root + assets from Instalaveis).
+ADD_EXECUTABLE (world_generation_sector_adopt_probe
+  $<TARGET_OBJECTS:star_extern> $<TARGET_OBJECTS:star_core> $<TARGET_OBJECTS:star_base> $<TARGET_OBJECTS:star_game>
+  world_generation_sector_adopt_probe.cpp)
+TARGET_LINK_LIBRARIES (world_generation_sector_adopt_probe PRIVATE ${STAR_EXT_LIBS})
+IF(STAR_ENABLE_TRACY)
+  TARGET_LINK_LIBRARIES (world_generation_sector_adopt_probe PRIVATE Tracy::TracyClient)
+ENDIF()
+
 # This benchmark is opt-in because it is a developer tool and requires game assets at runtime.
 ADD_EXECUTABLE (world_benchmark EXCLUDE_FROM_ALL
   $<TARGET_OBJECTS:star_extern> $<TARGET_OBJECTS:star_core> $<TARGET_OBJECTS:star_base> $<TARGET_OBJECTS:star_game>

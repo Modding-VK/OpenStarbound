@@ -7,7 +7,7 @@ publish sink; WorldStorage adopt ainda aberto. Multi-driver **PASS**; marco 50%
 **sem claim** (falta review Project + gaps GPU-02 — ver ledger).
 
 [Programa principal](README.md) · [Roadmap e dependências](roadmap.md)
-· [Último relatório técnico H4](../sector-runtime-h4-gpu-m50-multidriver-path-2026-11-28.md)
+· [Último relatório técnico H4](../sector-runtime-h4-gpu-m50-worldstorage-sector-adopt-2026-11-28.md)
 · [Ledger critérios](../sector-runtime-h4-gpu-m50-criteria-ledger-nvidia-2026-11-28.md)
 · [Último relatório H0](../sector-runtime-h0-sector-shadow-concurrent-ocean-2026-11-26.md)
 · [Backlog geral](../performance-backlog.md)
@@ -480,6 +480,7 @@ painel junto com roadmap, relatório e checklist. A regra também consta no
 | 28/11/2026 | GPU-02 m50 live publish limited + ledger | Sink in-memory opt-in; ledger NVIDIA ≠ claim 50%; 325/325; H4 25% | 5,6% |
 | 28/11/2026 | GPU-02 m50 WorldStorage adopt standby | Adopt ≠ cloud-safe (assets/tiles/compat); standby 2º vendor; H4 25% sem claim | 5,6% |
 | 28/11/2026 | GPU-03/04 m50 2º vendor AMD PASS | INT `e1938529` ATI/AMD Radeon; gpu_faster=1 ratio≈2.7; dual_context OK; multi-driver PASS; H4 25% (review Project) | 5,6% |
+| 28/11/2026 | GPU-02 m50 WorldStorage sector adopt limited | Receipt-only API + probe Desktop RTX/Instalaveis; tilesMutated=0; 326/326; H4 25% sem claim | 5,6% |
 
 Compatibilidade com mods/saves/multiplayer e fallback CPU são gates essenciais.
 Externalização de NPCs permanece suspensa; Linux Clang continua adiado.

@@ -2,6 +2,7 @@
 #include "StarWorldGenerationComputeAdmission.hpp"
 #include "StarWorldGenerationComputeGl.hpp"
 #include "StarWorldGenerationComputePublish.hpp"
+#include "StarWorldGenerationComputeSectorAdopt.hpp"
 #include "StarWorldGenerationComputeRuntime.hpp"
 
 #include "gtest/gtest.h"
@@ -9117,6 +9118,48 @@ TEST(WorldGenerationComputeTest, PublishGateStagesAndRefusesLiveWorld) {
 
   EXPECT_EQ(0u, gate.clearStaged());
   EXPECT_EQ(0u, gate.stagedCount());
+}
+
+TEST(WorldGenerationComputeTest, SectorAdoptLimitedReceiptWithoutTileMutation) {
+  struct FakeHost : WorldGenerationComputeSectorAdoptHost {
+    bool allow = true;
+    bool sectorValid(Vec2I const& sector) const override {
+      return allow && sector[0] == 0 && sector[1] == 0;
+    }
+  };
+
+  WorldGenerationComputeLivePublication pub;
+  pub.identity = makeIdentity(3600, WorldGenerationComputeKernel::TerrainFieldMax2);
+  pub.values = List<uint32_t>{0x0020u};
+  pub.outputFingerprint = WorldGenerationComputeService::fingerprintInput(pub.values);
+  pub.inputFingerprint = pub.outputFingerprint;
+
+  WorldGenerationComputeSectorAdopt adopt;
+  FakeHost host;
+  auto disabled = adopt.adopt(&host, Vec2I(0, 0), pub);
+  EXPECT_EQ(WorldGenerationComputeSectorAdoptVerdict::RefusedDisabled, disabled.verdict);
+  EXPECT_FALSE(disabled.tilesMutated);
+
+  adopt.setEnabled(true);
+  auto noHost = adopt.adopt(nullptr, Vec2I(0, 0), pub);
+  EXPECT_EQ(WorldGenerationComputeSectorAdoptVerdict::RefusedNoStorage, noHost.verdict);
+
+  host.allow = false;
+  auto badSector = adopt.adopt(&host, Vec2I(0, 0), pub);
+  EXPECT_EQ(WorldGenerationComputeSectorAdoptVerdict::RefusedInvalidSector, badSector.verdict);
+
+  host.allow = true;
+  WorldGenerationComputeLivePublication dense = pub;
+  dense.identity.kernel = WorldGenerationComputeKernel::DenseUint32Xor;
+  auto refusedDense = adopt.adopt(&host, Vec2I(0, 0), dense);
+  EXPECT_EQ(WorldGenerationComputeSectorAdoptVerdict::RefusedKernel, refusedDense.verdict);
+
+  auto ok = adopt.adopt(&host, Vec2I(0, 0), pub);
+  EXPECT_EQ(WorldGenerationComputeSectorAdoptVerdict::AdoptedSectorLimited, ok.verdict);
+  EXPECT_FALSE(ok.tilesMutated);
+  EXPECT_TRUE(adopt.hasAdopted(Vec2I(0, 0)));
+  EXPECT_STREQ("AdoptedSectorLimited",
+      WorldGenerationComputeSectorAdopt::adoptVerdictName(ok.verdict));
 }
 
 TEST(WorldGenerationComputeTest, LivePublishLimitedRefusesDenseAndOversized) {
