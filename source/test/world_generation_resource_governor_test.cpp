@@ -102,6 +102,7 @@ TEST(WorldGenerationResourceGovernorTest, PrefersGpuWhenHardwareSelectionDoes) {
   auto advice = adviseWorldGenerationResources(binding, observation, gpuChoice());
   EXPECT_EQ(advice.action, WorldGenerationGovernorAction::PreferGpuBackend);
   EXPECT_EQ(advice.preferredBackend, WorldGenerationHardwareRoutingBackend::Gpu);
+}
 
 TEST(WorldGenerationResourceGovernorTest, DynamicAndContentionSuggestPark) {
   WorldGenerationResourceGovernor governor(WorldGenerationResourceProfile::Dynamic);
@@ -128,4 +129,5 @@ TEST(WorldGenerationResourceGovernorTest, ManualHonorsHardCaps) {
   EXPECT_EQ(9u, detailed.budget.maxDrainMessages);
   EXPECT_EQ(2u, detailed.parkWorkers);
   EXPECT_TRUE(detailed.preferDrain);
+}
 
