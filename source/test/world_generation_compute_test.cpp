@@ -9530,6 +9530,23 @@ TEST(WorldGenerationComputeTest, WorldThreadRuntimePublishGateWiring) {
   EXPECT_EQ(nullptr, runtime.publishGate());
 }
 
+TEST(WorldGenerationComputeTest, TransportTimingApiClearedWithoutGlDispatch) {
+  WorldGenerationComputeGlDevice::clearTransportTiming();
+  auto timing = WorldGenerationComputeGlDevice::lastTransportTiming();
+  EXPECT_FALSE(timing.valid);
+  EXPECT_EQ(0u, timing.uploadUs);
+  EXPECT_EQ(0u, timing.dispatchUs);
+  EXPECT_EQ(0u, timing.fenceUs);
+  EXPECT_EQ(0u, timing.readbackUs);
+
+  List<uint32_t> in{1u, 2u};
+  List<uint32_t> out;
+  EXPECT_FALSE(WorldGenerationComputeGlDevice::dispatch(
+      WorldGenerationComputeKernel::TerrainFieldMax2, 1u, in, 0u, out));
+  timing = WorldGenerationComputeGlDevice::lastTransportTiming();
+  EXPECT_FALSE(timing.valid);
+}
+
 TEST(WorldGenerationComputeTest, LiveInstallGatedRequiresBackupAndSupportsRollback) {
   struct FakeHost : WorldGenerationComputeLiveInstallHost {
     List<BiomeIndex> live;

@@ -13,6 +13,7 @@ namespace Star {
 
 namespace {
 WorldGenerationComputeGlProbeInfo g_info{};
+WorldGenerationComputeGlTransportTiming g_lastTransportTiming{};
 std::once_flag g_once;
 std::mutex g_glMutex;
 std::thread::id g_ownerThread{};
@@ -83,9 +84,21 @@ WorldGenerationComputeGlProbeInfo const& WorldGenerationComputeGlDevice::lastPro
   return g_info;
 }
 
+WorldGenerationComputeGlTransportTiming const&
+WorldGenerationComputeGlDevice::lastTransportTiming() noexcept {
+  std::lock_guard<std::mutex> lock(g_glMutex);
+  return g_lastTransportTiming;
+}
+
+void WorldGenerationComputeGlDevice::clearTransportTiming() noexcept {
+  std::lock_guard<std::mutex> lock(g_glMutex);
+  g_lastTransportTiming = {};
+}
+
 bool WorldGenerationComputeGlDevice::dispatch(WorldGenerationComputeKernel, uint32_t,
     List<uint32_t> const&, uint32_t, List<uint32_t>&) {
   std::lock_guard<std::mutex> lock(g_glMutex);
+  g_lastTransportTiming = {};
   return false;
 }
 
@@ -186,6 +199,7 @@ void WorldGenerationComputeGlDevice::shutdown() noexcept {
 #include "GL/glew.h"
 #include <SDL3/SDL.h>
 
+#include <chrono>
 #include <new>
 #include <thread>
 #include <unordered_map>
@@ -195,6 +209,7 @@ namespace Star {
 namespace {
 
 WorldGenerationComputeGlProbeInfo g_info{};
+WorldGenerationComputeGlTransportTiming g_lastTransportTiming{};
 std::once_flag g_probeOnce;
 std::mutex g_glMutex;
 std::thread::id g_ownerThread{};
@@ -12265,10 +12280,22 @@ WorldGenerationComputeGlProbeInfo const& WorldGenerationComputeGlDevice::lastPro
   return g_info;
 }
 
+WorldGenerationComputeGlTransportTiming const&
+WorldGenerationComputeGlDevice::lastTransportTiming() noexcept {
+  std::lock_guard<std::mutex> lock(g_glMutex);
+  return g_lastTransportTiming;
+}
+
+void WorldGenerationComputeGlDevice::clearTransportTiming() noexcept {
+  std::lock_guard<std::mutex> lock(g_glMutex);
+  g_lastTransportTiming = {};
+}
+
 bool WorldGenerationComputeGlDevice::dispatch(WorldGenerationComputeKernel kernel,
     uint32_t kernelVersion, List<uint32_t> const& input, uint32_t parameter,
     List<uint32_t>& output) {
   std::lock_guard<std::mutex> lock(g_glMutex);
+  g_lastTransportTiming = {};
   if (!ownerAllowsUnlocked())
     return false;
   std::call_once(g_probeOnce, runProbe);
@@ -13174,12 +13201,15 @@ bool WorldGenerationComputeGlDevice::dispatch(WorldGenerationComputeKernel kerne
   if (!program || !SDL_GL_MakeCurrent(g_window, g_context))
     return false;
 
+  using Clock = std::chrono::steady_clock;
   clearGlErrors();
   uint32_t count = (uint32_t)input.size();
+  auto tUpload0 = Clock::now();
   glBindBuffer(GL_SHADER_STORAGE_BUFFER, g_ssbo);
   glBufferData(GL_SHADER_STORAGE_BUFFER, (GLsizeiptr)(count * sizeof(uint32_t)),
       count ? input.ptr() : nullptr, GL_DYNAMIC_COPY);
   glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 0, g_ssbo);
+  auto tUpload1 = Clock::now();
 
   glUseProgram(program);
   GLint locParam = glGetUniformLocation(program, "uParameter");
@@ -13190,26 +13220,47 @@ bool WorldGenerationComputeGlDevice::dispatch(WorldGenerationComputeKernel kerne
     glUniform1ui(locCount, count);
 
   GLuint groups = count == 0 ? 1u : (count + 63u) / 64u;
+  auto tDispatch0 = Clock::now();
   glDispatchCompute(groups, 1, 1);
   glMemoryBarrier(GL_SHADER_STORAGE_BARRIER_BIT | GL_BUFFER_UPDATE_BARRIER_BIT);
+  auto tDispatch1 = Clock::now();
 
   // Synchronous dispatch still waits here; async path uses createFence/pollFence/pumpFences
   // so WorldThread can advance without a blocking ClientWaitSync on the update tick.
   GLsync fence = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
   if (!fence)
     return false;
+  auto tFence0 = Clock::now();
   GLenum wait = glClientWaitSync(fence, GL_SYNC_FLUSH_COMMANDS_BIT, 5'000'000'000ULL);
+  auto tFence1 = Clock::now();
   glDeleteSync(fence);
   if (wait != GL_ALREADY_SIGNALED && wait != GL_CONDITION_SATISFIED)
     return false;
 
   output = List<uint32_t>(count, 0u);
+  auto tRead0 = Clock::now();
   if (count)
     glGetBufferSubData(GL_SHADER_STORAGE_BUFFER, 0, (GLsizeiptr)(count * sizeof(uint32_t)),
         output.ptr());
+  auto tRead1 = Clock::now();
   glBindBuffer(GL_SHADER_STORAGE_BUFFER, 0);
   glUseProgram(0);
-  return !clearGlErrors();
+  if (clearGlErrors())
+    return false;
+
+  WorldGenerationComputeGlTransportTiming timing;
+  timing.wordCount = input.size();
+  timing.uploadUs =
+      (uint64_t)std::chrono::duration_cast<std::chrono::microseconds>(tUpload1 - tUpload0).count();
+  timing.dispatchUs =
+      (uint64_t)std::chrono::duration_cast<std::chrono::microseconds>(tDispatch1 - tDispatch0).count();
+  timing.fenceUs =
+      (uint64_t)std::chrono::duration_cast<std::chrono::microseconds>(tFence1 - tFence0).count();
+  timing.readbackUs =
+      (uint64_t)std::chrono::duration_cast<std::chrono::microseconds>(tRead1 - tRead0).count();
+  timing.valid = true;
+  g_lastTransportTiming = timing;
+  return true;
 }
 
 GLuint terrainProgramFor(WorldGenerationComputeKernel kernel) {
