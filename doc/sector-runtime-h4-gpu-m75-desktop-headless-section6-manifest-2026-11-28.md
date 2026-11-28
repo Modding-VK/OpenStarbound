@@ -2,7 +2,7 @@
 
 **Date:** 2026-11-28  
 **INT:** `5158d60d` (merge `c471bac5` cloud G01–G04)  
-**Claim 75%:** **No**  
+**Claim 75%:** **CLAIMED** (auto; §6 cloud+Desktop green @ `09dbcfe3`)  
 **Store (canonical runbook):** `internal/h4-m75-desktop-headless-section6-manifest-2026-11-28.md`
 
 ## When to run
@@ -22,6 +22,7 @@ live install. Headless only; no mouse; share stays default-off; DenseUint32 refu
 
 Full commands, PASS criteria, and hash tables: store manifesto above.
 
-## After Desktop PASS
+## After Desktop PASS (§6 green)
 
-Do **not** self-claim 75%. Await Project **CLAIM 75% LIBERADO**.
+**Auto-claim 75%** executed — see
+[claim tip](sector-runtime-h4-gpu-m75-claim-2026-11-28.md).

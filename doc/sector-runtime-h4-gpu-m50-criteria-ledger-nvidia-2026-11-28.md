@@ -1,50 +1,36 @@
-# H4 GPU milestone-50 — criteria ledger (CLAIMED 50%)
+# H4 GPU milestones — criteria ledger (CLAIMED 75%)
 
 **Date:** 2026-11-28  
 **Branch:** `cursor/h4-gpu-shadow-9f77`  
-**INT HEAD:** `17ca3f25` (merge `b7d0be6b` ServerTile Block+Env semanticComplete)  
-**Milestone percentage:** **50% — CLAIMED** (Project/user authorized)
+**INT tip-final evidence:** `09dbcfe3` / Build `46188551978`  
+**Milestone percentage:** **75% — CLAIMED** (auto; checklist §6 green)
 
-## Contract ruling
+## m50 (50%) — claimed earlier
 
-Project/user authorized H4 **50%** claim on 2026-11-28. Triad closed:
+Triad: setores/s + Path C `fb4a06df` + ServerTile semanticComplete `b7d0be6b`.
 
-1. **setores/s** — Desktop PASS (`01b32e10` / related harness)
-2. **share** — Path C pós-install smoke PASS (`fb4a06df`) + opt-in default-off
-3. **Full ServerTile** — Block+Env biome-index `semanticComplete=true` (`b7d0be6b` → INT `17ca3f25`)
+## m75 (75%) — AUTO-CLAIM 2026-11-28
 
-**DenseUint32:** refused. Materials/collision/liquid remain out of ServerTile product
-scope beyond the biome-index contract. Product share stays opt-in default-off
-(not default-on). No mouse.
+Bar: `doc/sector-runtime-h4-gpu-m75-criteria-proposal-2026-11-28.md` (Project-accepted).
 
-## Triad (claim basis)
-
-| Criterion | Status | Evidence |
+| Layer | Status | Evidence |
 | --- | --- | --- |
-| setores/s | **PASS** | Desktop measure tips `200a6b66` / `01b32e10` |
-| Share Path C | **PASS** | tip-final `fb4a06df` |
-| Full ServerTile semanticComplete | **PASS** scoped | `b7d0be6b` / INT `17ca3f25` |
-| Project review | **AUTHORIZED** | user: CLAIM 50% LIBERADO |
+| Cloud §6 G01–G04 + T1–T4 | **PASS** | `M75CloudChecklistG01ThroughG04` + Owner/Pump/Staging; tip `c471bac5` |
+| Desktop §6 G01/G03/G04-B/T3/T5 | **PASS** | store result `09dbcfe3`; tip-final `46188551978` |
+| DenseUint32 | refused | permanent |
+| Share product | opt-in default-off | T3 PASS |
+| Mouse / enter-world | not required | headless only |
 
-## Context (not claim blockers)
-
-| Item | Notes |
-| --- | --- |
-| LiveInstall gated + Env optional | Desktop PASS; residual PARTIAL labels only |
-| BaseTiles Block+Env lists | shipped; aligns with ServerTile biome contract |
-| Share product default-on | not required for 50%; opt-in default-off accepted |
-| Materials/collision/liquid | out of scope for this milestone |
-
-## 50% evaluation
+## 75% evaluation
 
 | Question | Answer |
 | --- | --- |
-| Claim H4 **50%** now? | **Yes** — Project/user authorized |
+| Claim H4 **75%** now? | **Yes** — §6 green → auto-claim (Project preference) |
 | DenseUint32? | **No** / refused |
-| Self-claim? | N/A — claim is Project-authorized |
+| Ask user “liberado”? | **No** — auto on checklist |
 
 ## Next
 
-1. Tip-final HOLD Build `46178157858` → Integrator Build @ `17ca3f25` (ops)  
-2. Further channels only if Project asks (materials/liquid still out of scope)  
-**H4 50% claimed.** **No mouse.**
+1. Integrator absorb docs tip (no Build for docs-only)  
+2. H4 100% / GPU-05 / share default-on only if Project defines new bar  
+**H4 75% claimed.** **No mouse.** **No Build.**

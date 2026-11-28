@@ -43,9 +43,9 @@ avança além do stub: a thread dona aplica mailbox exclusiva de kinds/borda/
 checkpoint em sombra local. O tip
 [m75 gtest](../sector-runtime-r1-m75-gtest-2026-11-28.md) acrescenta payloads
 opacos, dual-mode legado/regional, FakeJournal e suite `WorldRegionM75Test`
-sob barra ACEITA — **sem claim 75%**. Os previews não executam simulação ou
-instalação no WorldServer vivo. A WorldThread central ainda é a dona do mundo
-no runtime atual.
+com **CLAIM 75%** sombra local cloud-safe (CI NoAssets PASS). Os previews não
+executam simulação ou instalação no WorldServer vivo (gate 100%). A WorldThread
+central ainda é a dona do mundo no runtime atual.
 
 ## REG-01 — Lifecycle e identidade da dona
 
