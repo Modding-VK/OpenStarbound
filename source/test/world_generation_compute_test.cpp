@@ -9228,6 +9228,9 @@ TEST(WorldGenerationComputeTest, RendererShareAdmissionGatedNeverActivates) {
   EXPECT_NE(nullptr, strstr(blocks, "no_public_client_gl_donor_api"));
   EXPECT_NE(nullptr, strstr(blocks, "not_cloud_safe"));
   EXPECT_NE(nullptr, strstr(blocks, "high_impact_rendering_needs_independent_review"));
+  EXPECT_NE(nullptr, strstr(blocks, "next=application_opt_in_gl_share_donor_hook"));
+  EXPECT_NE(nullptr, strstr(admission, "donor_sync_design=audited"));
+  EXPECT_NE(nullptr, strstr(admission, "application_donor_hook=missing"));
 
   WorldGenerationComputeRendererShareGate gate;
   WorldGenerationComputeRendererShareOffer offer;
@@ -9275,6 +9278,21 @@ TEST(WorldGenerationComputeTest, RendererShareAdmissionGatedNeverActivates) {
       WorldGenerationComputeRendererShareGate::shareVerdictName(named.verdict));
   EXPECT_NE(WorldGenerationComputeGlContextRole::RendererShared,
       WorldGenerationComputeGlDevice::contextRole());
+
+  auto design = WorldGenerationComputeRendererShareGate::auditedDesignTemplate();
+  EXPECT_TRUE(WorldGenerationComputeRendererShareGate::donorSyncDesignDocumented(design));
+  EXPECT_FALSE(WorldGenerationComputeRendererShareGate::activationUnblockedByDesign(design));
+  offer.donorSyncDesign = &design;
+  auto audited = gate.evaluate(offer);
+  EXPECT_EQ(WorldGenerationComputeRendererShareVerdict::DonorSyncDesignAuditedInactive,
+      audited.verdict);
+  EXPECT_FALSE(audited.shareActivated);
+  offer.requestActivation = true;
+  auto stillBlocked = gate.evaluate(offer);
+  EXPECT_EQ(WorldGenerationComputeRendererShareVerdict::RefusedActivationBlocked,
+      stillBlocked.verdict);
+  offer.requestActivation = false;
+  offer.donorSyncDesign = nullptr;
 
   WorldGenerationComputeRuntime runtime;
   WorldGenerationComputeRuntime::Options options;

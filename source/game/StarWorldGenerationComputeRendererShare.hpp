@@ -20,7 +20,21 @@ enum class WorldGenerationComputeRendererShareVerdict : uint8_t {
   RefusedNoSyncPlan = 3,
   RefusedNoWorldThreadOwner = 4,
   RefusedDenseUint32Policy = 5,
-  RefusedActivationBlocked = 6 // explicit activation request refused
+  RefusedActivationBlocked = 6, // explicit activation request refused
+  DonorSyncDesignAuditedInactive = 7 // Gap 3 design complete; hook not live
+};
+
+// Audited donor/sync design checklist (Gap 3). Documentation flags may be true
+// while Application still lacks a real donor hook — activation stays blocked.
+struct WorldGenerationComputeRendererShareDonorSyncDesign {
+  bool donorHookContractDocumented = false;
+  bool threadRolesDocumented = false;
+  bool makeCurrentProtocolDocumented = false;
+  bool fenceOwnershipDocumented = false;
+  bool shutdownOrderDocumented = false;
+  bool sdlShareWithPathDocumented = false;
+  // Live wiring — false until Application exposes opt-in donor.
+  bool applicationDonorHookImplemented = false;
 };
 
 struct WorldGenerationComputeRendererShareOffer {
@@ -31,8 +45,9 @@ struct WorldGenerationComputeRendererShareOffer {
   bool worldThreadOwnsCompute = false;
   // If true, refuse: DenseUint32 horizontal STOP extends to share policy.
   bool requestDenseUint32Share = false;
-  // If true, refuse: activation is documented-blocked in this tip.
+  // If true, refuse until applicationDonorHookImplemented (still blocked today).
   bool requestActivation = false;
+  WorldGenerationComputeRendererShareDonorSyncDesign const* donorSyncDesign = nullptr;
 };
 
 struct WorldGenerationComputeRendererShareRecord {
@@ -61,6 +76,13 @@ public:
   static char const* admissionStatus() noexcept;
   // Why activation is refused even when admission gates are named.
   static char const* activationBlockReasons() noexcept;
+
+  static bool donorSyncDesignDocumented(
+      WorldGenerationComputeRendererShareDonorSyncDesign const& design) noexcept;
+  static bool activationUnblockedByDesign(
+      WorldGenerationComputeRendererShareDonorSyncDesign const& design) noexcept;
+  // Canonical Gap-3 audited checklist (docs true; Application hook false).
+  static WorldGenerationComputeRendererShareDonorSyncDesign auditedDesignTemplate() noexcept;
 
 private:
   WorldGenerationComputeRendererShareRecord m_last{};
