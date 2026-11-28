@@ -1233,3 +1233,14 @@ integração: **nenhum**.
 - PRs base INT: #25 H3 m100, #27 R2 CLAIM100, #28 R1 m100 — veredito: **conteúdo absorvido em `506b9996`**; pode fechar após tip-final/CI. #29 H0 base `h0-foundations`. #8/#26 base `main` (fora do fluxo INT).
 - Gates: tip-final Build `46194873647` **in_progress** @`506b9996` (windows=true, 1× ciclo); CI Sector Runtime `46194862756` **in_progress**. Sem Actions disparadas nesta revisão.
 - `cursor/h3-kernels-9f77` remote MISSING; H3 ativa = `cursor/h3-m100-kernels-cb55`.
+
+## Revisão 2026-11-28T23:00Z — front-review (H5 m50 absorvido; tip-final in_progress)
+
+- INT tip `77f97c80` — programa **93,9%** (184/196). H0–H4/R1/R2/GPU-05 claim100; H5 VAL/MOD **50%**.
+- Material: H5 tip `be3521c0` absorvido (VAL-03/04/05+MOD-02/03/04 →50%; `WorldGenerationH5M50ContractsTest`). Source tip↔INT diff vazio.
+- Ahead vs INT (história tip; conteúdo já in salvo drift CMake): H0=1; H1/H2/H3=3; H4/H5/R1=4; R2=3. **Sem lote material novo** — tip-a-tip proibido.
+- H3: `cursor/h3-kernels-publication-9f77` @ `528785b6` — sem tip novo; claim100 já no painel INT.
+- H5 m75: **liberado** pós-absorb m50 confirmado.
+- PRs base INT: #25 H3 m100 kernels, #27 R2 CLAIM100, #28 R1 m100 (CONFLICTING), #30 H3 CLAIM100 — veredito: **conteúdo absorvido**; pode fechar (não merge wholesale).
+- R2: tip ainda carrega `d11acd42` OpsM75 stale → **não merge** OpsM75.
+- Gates: tip-final Build `46199484228` **in_progress** @`77f97c80` (windows=true, 1× ciclo). Sem Actions disparadas nesta revisão.
