@@ -1,6 +1,7 @@
 #include "StarWorldGenerationStreamingScenario.hpp"
 
 #include <algorithm>
+#include <chrono>
 
 namespace Star {
 
@@ -299,6 +300,61 @@ WorldGenerationStreamingABComparison compareWorldGenerationStreamingAB(
         a.includePlanetOverlay == b.includePlanetOverlay
             && a.planetOverlayFingerprint == b.planetOverlayFingerprint);
   }
+  return result;
+}
+
+WorldGenerationStreamingWallClockSample worldGenerationStreamingWallClockSample(
+    WorldGenerationStreamingScenario const& scenario, uint64_t budgetMilliseconds,
+    size_t maxConcurrentShadows, WorldGenerationMemoryLedger* shadowLedger,
+    WorldGenerationStreamingLiveSectorWork liveWork) {
+  WorldGenerationStreamingWallClockSample sample;
+  if (!scenario.valid() || budgetMilliseconds == 0 || !shadowLedger || maxConcurrentShadows == 0
+      || !liveWork)
+    return sample;
+
+  sample.scenarioFingerprint = worldGenerationStreamingScenarioFingerprint(scenario);
+  WorldGenerationRouteShadowLedger shadows(*shadowLedger);
+  auto const windows = worldGenerationStreamingPassWindows(scenario, budgetMilliseconds);
+  std::vector<unsigned> completedOnce;
+
+  auto const started = std::chrono::steady_clock::now();
+  for (auto const& window : windows) {
+    for (size_t index : window.arrivingWaypointIndexes) {
+      auto const& waypoint = scenario.route[index];
+      bool const alreadyDone =
+          std::find(completedOnce.begin(), completedOnce.end(), waypoint.sectorKey)
+          != completedOnce.end();
+      auto const origin = alreadyDone
+          ? WorldGenerationStreamingSectorOrigin::HotRevisit
+          : worldGenerationStreamingClassify(scenario, waypoint.sectorKey, false);
+      auto const admission =
+          shadows.applyOrigin(waypoint.sectorKey, origin, maxConcurrentShadows);
+      ++sample.sectorsCompleted;
+      if (admission.admitted
+          && (origin == WorldGenerationStreamingSectorOrigin::NewTerrain
+              || origin == WorldGenerationStreamingSectorOrigin::StartupWarmup)) {
+        if (!liveWork(waypoint.sectorKey, origin))
+          return WorldGenerationStreamingWallClockSample{};
+        ++sample.liveSectorsGenerated;
+      }
+      if (!alreadyDone)
+        completedOnce.push_back(waypoint.sectorKey);
+    }
+  }
+  auto const ended = std::chrono::steady_clock::now();
+  sample.elapsedNanoseconds = static_cast<uint64_t>(
+      std::chrono::duration_cast<std::chrono::nanoseconds>(ended - started).count());
+  sample.usedLiveGeneration = sample.liveSectorsGenerated > 0;
+  sample.valid = sample.usedLiveGeneration && sample.elapsedNanoseconds > 0;
+  return sample;
+}
+
+WorldGenerationStreamingWallClockAB compareWorldGenerationStreamingWallClockAB(
+    WorldGenerationStreamingWallClockSample const& a,
+    WorldGenerationStreamingWallClockSample const& b) {
+  WorldGenerationStreamingWallClockAB result;
+  result.a = a;
+  result.b = b;
   return result;
 }
 

@@ -338,3 +338,43 @@ TEST(WorldGenerationStreamingScenarioTest, StreamingABPlanMatchesObserveWithoutW
   // Not a live A/B throughput claim — fingerprints only.
   EXPECT_EQ(planned.scenarioFingerprint, worldGenerationStreamingScenarioFingerprint(scenario));
 }
+
+TEST(WorldGenerationStreamingScenarioTest, WallClockSampleRefusesWithoutLiveWork) {
+  auto scenario = makeFixedScenario();
+  WorldGenerationMemoryLedger ledger;
+  auto sample = worldGenerationStreamingWallClockSample(scenario, 40, 4, &ledger, {});
+  EXPECT_FALSE(sample.valid);
+  EXPECT_FALSE(sample.usedLiveGeneration);
+  EXPECT_EQ(sample.sectorsPerSecond(), 0.0);
+}
+
+TEST(WorldGenerationStreamingScenarioTest, WallClockSampleTimesMockLiveWork) {
+  auto scenario = makeFixedScenario();
+  WorldGenerationMemoryLedger ledger;
+  unsigned liveCalls = 0;
+  auto sample = worldGenerationStreamingWallClockSample(scenario, 40, 4, &ledger,
+      [&](unsigned, WorldGenerationStreamingSectorOrigin) {
+        ++liveCalls;
+        return true;
+      });
+  ASSERT_TRUE(sample.valid);
+  EXPECT_TRUE(sample.usedLiveGeneration);
+  EXPECT_EQ(sample.liveSectorsGenerated, liveCalls);
+  EXPECT_EQ(liveCalls, 7u); // 6 NewTerrain + 1 StartupWarmup; not Saved/HotRevisit
+  EXPECT_GT(sample.elapsedNanoseconds, 0u);
+  EXPECT_GT(sample.sectorsPerSecond(), 0.0);
+  EXPECT_EQ(sample.scenarioFingerprint, worldGenerationStreamingScenarioFingerprint(scenario));
+}
+
+TEST(WorldGenerationStreamingScenarioTest, WallClockABComparesTwoLiveSamples) {
+  auto scenario = makeFixedScenario();
+  WorldGenerationMemoryLedger ledgerA;
+  WorldGenerationMemoryLedger ledgerB;
+  auto work = [](unsigned, WorldGenerationStreamingSectorOrigin) { return true; };
+  auto a = worldGenerationStreamingWallClockSample(scenario, 40, 4, &ledgerA, work);
+  auto b = worldGenerationStreamingWallClockSample(scenario, 40, 4, &ledgerB, work);
+  auto ab = compareWorldGenerationStreamingWallClockAB(a, b);
+  ASSERT_TRUE(ab.bothLive());
+  EXPECT_EQ(ab.a.liveSectorsGenerated, ab.b.liveSectorsGenerated);
+  EXPECT_GT(ab.sectorsPerSecondRatio(), 0.0);
+}

@@ -1,12 +1,12 @@
 # Progressão do projeto — percentuais e ordem das tarefas
 
-Atualizado em **28/11/2026**. Branch: `cursor/h0-foundations-9f77`.
-Base inspecionada: `41634615`;
-última implementação H0: MOD-01 call sites Json/custom-terrain (OT-34)
-(ver [relatório](../sector-runtime-h0-mod01-call-sites-2026-11-28.md)).
+Atualizado em **28/11/2026**. Branch: `cursor/h0-m75-wallclock-harness-013c`
+(base material `6dd848c3`). Claim 50% absorvido INT (`724c038b`); este tip =
+m75 V01-A wall-clock harness (ver [relatório](../sector-runtime-h0-m75-wallclock-harness-2026-11-28.md)).
+**Sem claim 75%.**
 
 [Programa principal](README.md) · [Roadmap e dependências](roadmap.md)
-· [Último relatório técnico](../sector-runtime-h0-mod01-call-sites-2026-11-28.md)
+· [Último relatório técnico](../sector-runtime-h0-m75-wallclock-harness-2026-11-28.md)
 · [Backlog geral](../performance-backlog.md)
 
 Este é o **painel canônico de progressão** do novo programa de geração/runtime
@@ -23,8 +23,8 @@ ordem de trabalho. Não é uma estimativa da conclusão de todo o OpenStarbound.
 | Progresso de maturidade do programa | **3,6%** — 7 marcos verificados de 196 |
 | Contratos com avanço registrado | **7 de 49**; todos ainda parciais |
 | Contratos integralmente aceitos | **0 de 49 (0%)** no novo programa |
-| Última evidência de testes | EffectBoundary+CallSite 15/15 ASan/UBSan (MOD-01 call sites); sem claim 50% |
-| Ganho de setores/s da nova arquitetura | Ainda não demonstrado por benchmark integrado equivalente |
+| Última evidência de testes | Streaming wall-clock harness 45/45 ASan/UBSan (V01-A); live Desktop = V01-B; sem claim 75% |
+| Ganho de setores/s da nova arquitetura | Harness tipado; live wall-clock A/B ainda Desktop (m75) |
 
 **Os 3,6% não significam que o jogo esteja só 3,6% pronto.** O runtime anterior
 já possui workers, schedulers, IO/decode e previews. O denominador aqui são os
@@ -328,6 +328,9 @@ painel junto com roadmap, relatório e checklist. A regra também consta no
 | 28/11/2026 | VAL-01 multipass transcript | Pass windows + observe transcript + driver PassHarness; 11 testes ASan/UBSan. Sem streaming real/A-B. Sem novo marco completo | 3,6% |
 | 28/11/2026 | multipass + route-shadow apply | applyOrigin no driver; 12 testes ASan/UBSan. Sem publish/A-B. Sem novo marco completo | 3,6% |
 | 28/11/2026 | MOD-01 call sites Json/custom-terrain | CallSite gate + Composite capture/reads/prepared reconstruct; 15 testes ASan/UBSan. Sem claim 50%. Sem novo marco completo | 3,6% |
+| 28/11/2026 | H0 m75 wall-clock harness (V01-A) | `streaming-wallclock-ab` + sample/AB API; empty liveWork recusa claim; 45 testes ASan/UBSan. Sem claim 75%; live Root → Desktop | 3,6%* |
+
+\*Percentuais canônicos pós-claim50 no INT; este tip não reabre notas.
 
 Compatibilidade com mods/saves/multiplayer e fallback CPU são gates essenciais.
 Externalização de NPCs permanece suspensa; Linux Clang continua adiado.
