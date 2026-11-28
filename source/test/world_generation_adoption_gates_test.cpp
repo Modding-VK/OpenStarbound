@@ -111,3 +111,30 @@ TEST(WorldGenerationAdoptionGatesTest, ScaleMetricsRequiresHalfPredicateCoverage
   EXPECT_FALSE(evidence.outputComparisonPassed);
   EXPECT_FALSE(evidence.measuredDeliveryGain);
 }
+
+TEST(WorldGenerationAdoptionGatesTest, WorldThreadCalibratedGainWithoutDenseUint32) {
+  WorldGenerationWorldThreadScaleRecorder worldThread;
+  WorldGenerationWorldThreadPumpObservation live;
+  live.runtimeActive = true;
+  live.rehearsal = false;
+  live.lastPumpCompletions = 1;
+  auto sample = worldGenerationDesktopGainPipelineSampleNvidia509aaed0();
+  ASSERT_TRUE(attachCalibratedGainSample(live, sample));
+  EXPECT_TRUE(worldThread.recordPump(live));
+
+  WorldGenerationDeliveryMetricsRecorder delivery;
+  WorldGenerationResourceMetric resources;
+  resources.usefulCpuMs = sample.cpuCost.executionMs;
+  resources.transferBytes = sample.inputElements * sizeof(uint32_t);
+  resources.transferTimingCalibrated = true;
+  resources.coverageComplete = true;
+  delivery.recordResources(resources);
+
+  auto evidence = worldGenerationAdoptionFromWorldThreadScale(
+      worldThread.snapshot(), sample, delivery.snapshot(), true);
+  EXPECT_TRUE(evidence.outputComparisonPassed);
+  EXPECT_TRUE(evidence.measuredDeliveryGain);
+  EXPECT_TRUE(evidence.memoryBounded);
+  EXPECT_FALSE(evidence.gpuBackendAuthoritative);
+  EXPECT_FALSE(evaluateWorldGenerationAdoption(evidence).adopt);
+}

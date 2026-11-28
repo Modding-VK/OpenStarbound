@@ -229,6 +229,25 @@ void WorldServerThread::unloadAll(bool force) {
   }
 }
 
+void WorldServerThread::setWorldThreadCalibratedGainSample(
+    WorldGenerationCalibratedGainSample sample) {
+  RecursiveMutexLocker locker(m_mutex);
+  if (sample.measuredGain())
+    m_worldThreadCalibratedGain = std::move(sample);
+  else
+    m_worldThreadCalibratedGain.reset();
+}
+
+WorldGenerationWorldThreadScaleSnapshot WorldServerThread::worldThreadScaleSnapshot() const {
+  RecursiveMutexLocker locker(m_mutex);
+  return m_worldThreadScale.snapshot();
+}
+
+WorldGenerationComputeSelectionRecord WorldServerThread::lastGpu05Selection() const {
+  RecursiveMutexLocker locker(m_mutex);
+  return m_lastGpu05Selection;
+}
+
 WorldChunks WorldServerThread::readChunks() {
   try {
     RecursiveMutexLocker locker(m_mutex);
@@ -360,11 +379,18 @@ void WorldServerThread::update(WorldServerFidelity fidelity) {
     m_worldServer->update(dt);
 
   // Non-blocking GPU-02 fence pump after world update; never publishes GPU results.
-  // H5 observes active pump ticks only; delivery costs stay uncalibrated here.
+  // H5 observes active pumps; calibrated live pumps consume H4 SelectionQuery.
   if (m_computeRuntime) {
     m_computeRuntime->pumpUpdate();
-    if (m_computeRuntime->active())
-      m_worldThreadScale.recordPump(observeWorldGenerationComputeRuntime(*m_computeRuntime));
+    if (m_computeRuntime->active()) {
+      auto observation = observeWorldGenerationComputeRuntime(*m_computeRuntime);
+      if (m_worldThreadCalibratedGain
+          && attachCalibratedGainSample(observation, *m_worldThreadCalibratedGain)) {
+        m_lastGpu05Selection = queryGpu05BackendSelection(
+            *m_worldThreadCalibratedGain, m_computeRuntime.get(), false);
+      }
+      m_worldThreadScale.recordPump(observation);
+    }
   }
 
   if (m_npcActorBridge) {

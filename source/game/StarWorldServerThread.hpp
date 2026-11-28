@@ -84,6 +84,13 @@ public:
   // into memory, useful for the ship.
   WorldChunks readChunks();
 
+  // H5: inject provenanced Desktop gain_pipeline costs for live (!rehearsal) pumps.
+  // Default unset — rehearsal/cloud never invents delivery timings.
+  void setWorldThreadCalibratedGainSample(WorldGenerationCalibratedGainSample sample);
+  WorldGenerationWorldThreadScaleSnapshot worldThreadScaleSnapshot() const;
+  // Last H4 SelectionQuery decision from a calibrated live pump (GPU-05).
+  WorldGenerationComputeSelectionRecord lastGpu05Selection() const;
+
 protected:
   virtual void run();
 
@@ -99,8 +106,10 @@ private:
   unique_ptr<NpcActorBridge> m_npcActorBridge;
   // GPU-02 opt-in: owned/pumped only on this world thread; never publishes to the live world.
   unique_ptr<WorldGenerationComputeRuntime> m_computeRuntime;
-  // H5 / GPU-05: observe pump signals only; rehearsal never counts as measured gain.
+  // H5 / GPU-05: observe pump signals; SelectionQuery on calibrated live pumps.
   WorldGenerationWorldThreadScaleRecorder m_worldThreadScale;
+  Maybe<WorldGenerationCalibratedGainSample> m_worldThreadCalibratedGain;
+  WorldGenerationComputeSelectionRecord m_lastGpu05Selection;
   WorldId m_worldId;
   WorldServerAction m_updateAction;
 

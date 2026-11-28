@@ -4,6 +4,7 @@
 #include "StarWorldGenerationHardwareSelection.hpp"
 #include "StarWorldGenerationScaleMetrics.hpp"
 #include "StarWorldGenerationScenarioMatrix.hpp"
+#include "StarWorldGenerationWorldThreadScale.hpp"
 
 #include <cstdint>
 
@@ -115,6 +116,30 @@ inline WorldGenerationAdoptionEvidence worldGenerationAdoptionFromScaleMetrics(
       && metrics.resources.coverageComplete;
   evidence.cpuFallbackComplete = !scale.capabilities.gpuComputeAvailable
       || evidence.memoryBounded;
+  evidence.invariantsPassed = false;
+  evidence.equivalentBenchmarkPassed = false;
+  evidence.failureRecoveryCovered = false;
+  evidence.gpuBackendAuthoritative = false;
+  return evidence;
+}
+
+// Map live WorldThread calibrated gain (Desktop gain_pipeline provenance) into
+// VAL-05 evidence without DenseUint32 shadow batches. Never authorizes GPU publish.
+inline WorldGenerationAdoptionEvidence worldGenerationAdoptionFromWorldThreadScale(
+    WorldGenerationWorldThreadScaleSnapshot const& worldThread,
+    WorldGenerationCalibratedGainSample const& sample,
+    WorldGenerationDeliveryMetricsSnapshot const& metrics,
+    bool reportDocumented) noexcept {
+  WorldGenerationAdoptionEvidence evidence;
+  evidence.knownLimitsDocumented = reportDocumented;
+  bool const liveGain = worldThread.measuredGainFromLivePump
+      && worldThread.calibratedSamples > 0
+      && sample.measuredGain();
+  evidence.outputComparisonPassed = liveGain && sample.equalShadow;
+  evidence.measuredDeliveryGain = liveGain;
+  evidence.memoryBounded = metrics.has(WorldGenerationDeliveryMilestone::Resources)
+      && metrics.resources.coverageComplete;
+  evidence.cpuFallbackComplete = evidence.memoryBounded || !liveGain;
   evidence.invariantsPassed = false;
   evidence.equivalentBenchmarkPassed = false;
   evidence.failureRecoveryCovered = false;

@@ -16,10 +16,11 @@ stage; **admission** Terrain/Biome → staged; sector-adopt; BaseTiles
 materialize/mapping limited). `applyToLiveWorld` gated.
 Dual-context: WorldThreadHidden; share activation **opt-in default-off**.
 H4→H5: `SelectionQuery` + Runtime `queryBackendSelection` (transport timing →
-sample → chooseBackend) — **não** aceitação GPU-05 nem H4 75%.
-GPU-05 25%: transport cost model (upload/dispatch/readback) na admissão.
-Multi-driver **PASS**; H4 **50% claimed** (sem claim extra neste tip)
+sample → chooseBackend) tip H5 `7f58f2c6` pronto — **HOLD claim GPU-05 50%**
+até liberação Project/user (sem merge INT até lá).
+Multi-driver **PASS**; H4 **50% claimed** (sem claim extra)
 ([selection query](../sector-runtime-h4-gpu-m50-selection-query-for-gpu05-2026-11-28.md),
+[H5 SelectionQuery consume](../sector-runtime-h5-gpu05-selection-query-consume-2026-11-28.md),
 [GPU-05 transport](../sector-runtime-h4-gpu-m50-gpu05-transport-cost-2026-11-28.md),
 [live-install blocked](../sector-runtime-h4-gpu-m50-live-install-blocked-2026-11-28.md),
 [ledger](../sector-runtime-h4-gpu-m50-criteria-ledger-nvidia-2026-11-28.md)).
@@ -92,27 +93,22 @@ do commit; equivalência de kernel não substitui validade do ticket.
 
 ## GPU-05 — Seleção heterogênea e render
 
-Primeiro recorte (27/11/2026, branch `cursor/h5-hardware-scale-9f77`):
+**Estado: 25%** (tip material `7f58f2c6` pronto; **HOLD claim 50%** até
+Project/user). Branch `cursor/h5-hardware-scale-9f77`.
 [`WorldGenerationHardwareSelector`](../source/game/StarWorldGenerationHardwareSelection.hpp)
-escolhe Cpu/Gpu pelo custo completo de entrega com fallback CPU obrigatório e
-histerese; relatório em
-[hardware selection](../sector-runtime-h5-hardware-selection-2026-11-27.md).
-Segundo recorte: [`WorldGenerationScaleMetricsRecorder`](../source/game/StarWorldGenerationScaleMetrics.hpp)
-agrega observações sombra H4 (incl. HalfSignMask/HalfIsZero/HalfIsNonzero) em
-amostra de roteamento;
-[scale bridge](../sector-runtime-h5-scale-metrics-shadow-bridge-2026-11-27.md).
-Ainda não há publicação autoritativa nem ganho ponta a ponta arquivado no Desktop.
++ [`WorldGenerationWorldThreadScale`](../source/game/StarWorldGenerationWorldThreadScale.hpp)
+consomem H4 `SelectionQuery` / `queryBackendSelection` (INT `1ecb6c6b`) com
+amostra Desktop `gain_pipeline` tip `509aaed0` proveniada. Evidence bundle
+inclui `worldThreadCalibratedGain`. Relatório:
+[SelectionQuery consume](../sector-runtime-h5-gpu05-selection-query-consume-2026-11-28.md).
+Sem DenseUint32 inventado neste caminho. Sem merge INT / self-claim até
+liberação.
 
 Comparar custo CPU com espera GPU + upload + dispatch + fence + readback +
 materialização. Escolher backend por classe/tamanho e prazo, com histerese.
 Lotes antecipados podem amortizar transferências; setor urgente pode ter
 menor latência na CPU. GPU ociosa é capacidade disponível, não prova de ganho
 para qualquer tarefa.
-
-**Superfície H4 pronta para consumo H5 (sem editar H5 aqui):**
-`WorldGenerationComputeSelectionQuery` + Runtime `queryBackendSelection`
-convertem `GlTransportTiming` → sample e consultam o modelo de transporte.
-Política de perfis/prazo de render permanece em H5.
 
 Limitar duração de dispatch e serviço de compute conforme prazo de render.
 Uma carga longa já iniciada pode não ser preemptível. O perfil alto throughput

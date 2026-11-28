@@ -1,5 +1,6 @@
 #include "StarWorldGenerationScaleEvidence.hpp"
 #include "StarWorldGenerationDeliveryMetrics.hpp"
+#include "StarWorldGenerationWorldThreadScale.hpp"
 
 #include "gtest/gtest.h"
 
@@ -210,4 +211,52 @@ TEST(WorldGenerationScaleEvidenceTest, MeasuredGainPrefersDynamicBias) {
   EXPECT_EQ(rec.suggested, WorldGenerationExecutionProfile::DynamicBias);
   EXPECT_TRUE(rec.allowsGpuSelection);
   EXPECT_TRUE(rec.requiresExplicitUserOptIn);
+}
+
+TEST(WorldGenerationScaleEvidenceTest, WorldThreadCalibratedGainBundleWithoutDenseUint32) {
+  // GPU-05 50% path: live WT pump + attested Desktop sample → evidence pack.
+  WorldGenerationWorldThreadScaleRecorder worldThread;
+  WorldGenerationWorldThreadPumpObservation live;
+  live.runtimeActive = true;
+  live.rehearsal = false;
+  live.lastPumpCompletions = 1;
+  auto sample = worldGenerationDesktopGainPipelineSampleNvidia509aaed0();
+  ASSERT_TRUE(attachCalibratedGainSample(live, sample));
+  EXPECT_TRUE(worldThread.recordPump(live));
+  EXPECT_TRUE(worldThread.snapshot().measuredGainFromLivePump);
+
+  WorldGenerationScenarioCampaignRecorder campaign;
+  fillCpuOnlyCampaign(campaign);
+  WorldGenerationDeliveryMetricsRecorder delivery;
+  WorldGenerationResourceMetric resources;
+  resources.usefulCpuMs = sample.cpuCost.executionMs;
+  resources.gpuWaitMs = 0;
+  resources.transferBytes = sample.inputElements * sizeof(uint32_t);
+  resources.transferMs = 0;
+  resources.transferTimingCalibrated = true;
+  resources.coverageComplete = true;
+  delivery.recordResources(resources);
+
+  auto equivalence = worldGenerationScaleEvidenceEquivalence(3, 1, 1);
+  auto bundle = buildWorldGenerationScaleEvidenceFromWorldThread(
+      worldThread, sample, campaign, delivery.snapshot(), true, equivalence);
+
+  EXPECT_TRUE(bundle.worldThreadSignalsReady);
+  EXPECT_TRUE(bundle.worldThreadCalibratedGain);
+  EXPECT_EQ(bundle.calibratedGainTipPrefix, 0x509aaed0u);
+  EXPECT_TRUE(bundle.scaleMeasuredGain);
+  EXPECT_TRUE(bundle.shadowOutputComparison);
+  EXPECT_TRUE(bundle.gatesAuthoritativeGpuBlocked);
+  EXPECT_FALSE(bundle.gatesAdopt);
+  EXPECT_TRUE(bundle.readyForIntegratorReview);
+
+  auto rec = recommendWorldGenerationProfileFromScaleEvidence(
+      bundle, WorldGenerationPerformanceMode::Adaptive);
+  EXPECT_EQ(rec.advice, WorldGenerationScaleProfileAdvice::PreferDynamicBias);
+  EXPECT_TRUE(rec.allowsGpuSelection);
+
+  auto fp = fingerprintWorldGenerationScaleEvidence(bundle);
+  EXPECT_NE(fp, 0u);
+  auto manifest = manifestWorldGenerationScaleEvidence(bundle);
+  EXPECT_EQ(manifest.fingerprint, fp);
 }
