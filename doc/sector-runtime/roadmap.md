@@ -520,11 +520,13 @@ propriedade e efeitos; não é liberada por um kernel GPU aprovado.
   ([relatório](../sector-runtime-r1-local-shadow-owner-2026-11-28.md));
   REG-01/02/WT-05 → 50% em sombra local; sem WorldServer vivo.
 - [x] R1: m75 gtest gaps sob barra ACEITA (FakeInterest/payload/dual-mode/FakeJournal)
-  ([relatório](../sector-runtime-r1-m75-gtest-2026-11-28.md));
-  **sem claim 75%** até checklist Project.
+  ([relatório](../sector-runtime-r1-m75-gtest-2026-11-28.md)).
+- [x] R1: CLAIM 75% REG-01/02/WT-05 sombra local cloud-safe
+  ([claim](../sector-runtime-r1-m75-claim-2026-11-28.md));
+  CI NoAssets `WorldRegionM75Test` PASS @ INT `09dbcfe3`.
 - [ ] R1: REG-01/02 restantes + MOD-01 — WorldStorage / mundo vivo
-  e equivalência integrada (gate 75% vivo / pós-checklist).
-- [ ] R1: WT-05 restante — integração WorldServerThread / legado (gate 75% vivo).
+  e equivalência integrada (gate 100% / vivo).
+- [ ] R1: WT-05 restante — integração WorldServerThread / legado (gate 100% / vivo).
 - [ ] R1/H3: IO-03 restante — journal/.world e recuperação pós-falha.
 - [ ] R2: REG-03/04/05 — intenções multirregião, handoff, falhas e custo real.
 - [ ] R2 posterior: avaliar independência de passos após relógio/rede/save

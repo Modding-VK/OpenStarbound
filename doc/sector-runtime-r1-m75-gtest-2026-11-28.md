@@ -5,10 +5,11 @@ Data: 28/11/2026 UTC. Branch `cursor/r1-regional-owners-9f77`.
 [Local-shadow 50%](sector-runtime-r1-local-shadow-owner-2026-11-28.md)
 · [Progressão](sector-runtime/progress.md)
 
-## Estado: implementação sob barra ACEITA — **sem claim 75%**
+## Estado: tip material absorvido — claim em documento separado
 
 Barra Project: proposta m75 R1 ACEITA (sombra local cloud-safe).
-Claim 75% **proibido** até checklist §7 verde + liberação Project.
+CLAIM 75%: ver [sector-runtime-r1-m75-claim-2026-11-28.md](sector-runtime-r1-m75-claim-2026-11-28.md)
+após CI PASS `WorldRegionM75Test` @ INT `09dbcfe3`.
 
 ## Entrega deste tip
 
@@ -26,7 +27,7 @@ Filtro gtest: `WorldRegionM75Test.*`
 - Compilação isolada `g++ -c` dos TUs + suite m75 OK no cloud.
 - CTest completo via CI/vcpkg.
 
-## Explicitamente não claim
+## Nota
 
-`milestone_pct` permanece **50** até Project liberar após checklist verde.
+Este tip era gaps gtest (`411ec5be`). Claim 75% é tip docs separado.
 Sem WorldServer/WorldStorage/MP vivo. Sem R2.

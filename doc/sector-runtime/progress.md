@@ -5,7 +5,7 @@ Base inspecionada: tip local-shadow owner; H0 permanece no último relatório
 de sombra por setor.
 
 [Programa principal](README.md) · [Roadmap e dependências](roadmap.md)
-· [Último relatório técnico R1](../sector-runtime-r1-m75-gtest-2026-11-28.md)
+· [Último relatório técnico R1](../sector-runtime-r1-m75-claim-2026-11-28.md)
 · [Último relatório H0](../sector-runtime-h0-sector-shadow-concurrent-ocean-2026-11-26.md)
 · [Backlog geral](../performance-backlog.md)
 
@@ -18,13 +18,13 @@ ordem de trabalho. Não é uma estimativa da conclusão de todo o OpenStarbound.
 
 | Indicador | Estado |
 | --- | --- |
-| Frente ativa | R1 nesta branch — owner local-shadow OS thread; H0 continua em `Experimental` |
+| Frente ativa | R1 nesta branch — CLAIM 75% sombra local cloud-safe; H0 continua em `Experimental` |
 | Progresso de maturidade de H0 | **25,0%** — 6 marcos verificados de 24 |
-| Progresso de maturidade de R1 | **50,0%** — 6 marcos verificados de 12 |
-| Progresso de maturidade do programa | **7,1%** — 14 marcos verificados de 196 |
+| Progresso de maturidade de R1 | **75,0%** — 9 marcos verificados de 12 |
+| Progresso de maturidade do programa | **8,7%** — 17 marcos verificados de 196 |
 | Contratos com avanço registrado | **11 de 49**; todos ainda parciais |
 | Contratos integralmente aceitos | **0 de 49 (0%)** no novo programa |
-| Última evidência de testes | R1 regional 40 testes (LocalShadow owner); REG-01/02/WT-05 = 50% sombra |
+| Última evidência de testes | `WorldRegionM75Test` PASS NoAssets @ INT `09dbcfe3` (run 46188547287); REG-01/02/WT-05 = 75% sombra |
 | Ganho de setores/s da nova arquitetura | Ainda não demonstrado por benchmark integrado equivalente |
 
 **Os 3,6% não significam que o jogo esteja só 3,6% pronto.** O runtime anterior
@@ -56,8 +56,8 @@ Fórmulas:
 - **Contrato:** número de marcos consecutivos verificados × 25%.
 - **Fase de entrada:** soma das notas dos contratos nela cadastrados ÷ número
   desses contratos.
-- **Programa:** soma das notas dos 49 contratos ÷ 49. Hoje: 350 ÷ 49 = 7,1%
-  arredondado; equivalentemente, 14 ÷ (49 × 4) × 100.
+- **Programa:** soma das notas dos 49 contratos ÷ 49. Hoje: 425 ÷ 49 = 8,7%
+  arredondado; equivalentemente, 17 ÷ (49 × 4) × 100.
 - **Aceitação integral:** contratos em 100% ÷ 49. Hoje: 0%.
 
 São percentuais de **maturidade comprovada**, não de horas, esforço, linhas de
@@ -81,9 +81,9 @@ obriga concluir todo trabalho transversal para iniciar um protótipo em sombra.
 | 4 | H3 — kernels adicionais, estruturas e publicação | 10 | 1 / 40 | 2,5% | IO-03 barreira regional; demais kernels/publicação pendentes |
 | 5 | H4 — backend GPU e comparação em sombra | 4 | 0 / 16 | 0% | Protótipo pode acompanhar H1/H2; publicação depende do kernel CPU equivalente |
 | 6 | H5 — seleção de hardware e escala | 7 | 0 / 28 | 0% | Produtos/backends validados e custo completo de entrega medido |
-| 7 | R1 — donos regionais e coordenadora | 3 | 6 / 12 | 50,0% | REG-01/02/WT-05 local-shadow owner; WorldServer/WorldStorage = 75% |
+| 7 | R1 — donos regionais e coordenadora | 3 | 9 / 12 | 75,0% | REG-01/02/WT-05 m75 claim 75% sombra; WorldServer/WorldStorage = 100% |
 | 8 | R2 — operações e transferências entre regiões | 3 | 0 / 12 | 0% | Lifecycle/estado de R1, recovery e matriz de multiplayer |
-| — | **Total** | **49** | **14 / 196** | **7,1%** | Não equivale a ganho de desempenho ou autorização de release |
+| — | **Total** | **49** | **17 / 196** | **8,7%** | Não equivale a ganho de desempenho ou autorização de release |
 
 Essa é uma ordem de prioridade/dependência, não uma proibição de frentes
 paralelas autorizadas pelo roadmap. Setores comuns permanecem prioritários.
@@ -190,9 +190,9 @@ de todas as implementações antigas para conceder crédito retroativo.
 | 41 | H5 | [MOD-02](compatibility.md) | Equivalência e versionamento | 0% | Comparar estado, comandos e identidades sem normalização indevida |
 | 42 | H5 | [MOD-03](compatibility.md) | Perfis de execução e fallback | 0% | Adoção/migração com fronteiras seguras |
 | 43 | H5 | [MOD-04](compatibility.md) | Subsistemas e plataformas | 0% | Matriz compatível de geração, scripts, save, rede e hardware |
-| 44 | R1 | [REG-01](regional-threads.md) | Lifecycle e identidade da dona | 50% | Owner local-shadow OS thread; WorldServer/WorldStorage = 75% |
-| 45 | R1 | [REG-02](regional-threads.md) | Estado local e visões de borda | 50% | Kinds/borda exclusivos na thread dona; tiles vivos = 75% |
-| 46 | R1 | [WT-05](worldthread.md) | Coordenadora do runtime regional | 50% | Start/join local-shadow + barreira pós-ACK; WorldServerThread = 75% |
+| 44 | R1 | [REG-01](regional-threads.md) | Lifecycle e identidade da dona | 75% | FakeInterest/forceStop/metrics; WorldServer/WorldStorage = 100% |
+| 45 | R1 | [REG-02](regional-threads.md) | Estado local e visões de borda | 75% | Payloads/tokens + borda monotônica; tiles vivos = 100% |
+| 46 | R1 | [WT-05](worldthread.md) | Coordenadora do runtime regional | 75% | Dual-mode + FakeJournal + interrupt; WorldServerThread = 100% |
 | 47 | R2 | [REG-03](regional-threads.md) | Tempo e operações entre regiões | 0% | Intenções multirregião e ordem autoritativa |
 | 48 | R2 | [REG-04](regional-threads.md) | Transferência de entidades | 0% | Handoff sem dupla autoridade; não é externalização de NPCs |
 | 49 | R2 | [REG-05](regional-threads.md) | Falha, checkpoint e custo de escala | 0% | Recuperação e ganho regional real; avaliar passos independentes só depois |
@@ -208,9 +208,9 @@ de todas as implementações antigas para conceder crédito retroativo.
 | MOD-01 | [Leitores imutáveis](../sector-runtime-h0-distribution-bundles-2026-11-09.md), [proteção da seleção](../sector-runtime-h0-planning-storage-2026-11-09.md) e [lifecycle/scope 2](../sector-runtime-h0-lookup-source-generations-2026-11-09.md) | Metadata não é sincronização/commit nem auditoria de toda mutação; fronteira biomeTransition e integração abertas |
 | VAL-01 | [Harness de passagens](../sector-runtime-h0-streaming-pass-2026-11-09.md), `2131ead3` | Primeiro instrumento auxiliar, não benchmark de streaming real/A-B |
 | CPU-01 | `bfbbf403` … [seletores](../sector-runtime-h0-selector-context-2026-11-26.md) e [composto](../sector-runtime-h0-composite-context-2026-11-26.md) | Falta gates H0 restantes antes de H1 |
-| REG-01 | [LocalShadow owner](../sector-runtime-r1-local-shadow-owner-2026-11-28.md) (além de Authoritative+ThreadStubCpu) | 50% sombra local; 75% exige WorldServer/WorldStorage vivo |
-| REG-02 | LocalShadow kinds/borda exclusivos + [outline](../sector-runtime-r1-border-outline-epoch-2026-11-27.md) | 50% sombra; 75% exige cópia/equivalência de estado vivo |
-| WT-05 | Coordinator start/join LocalShadow + barreira pós-ACK | 50% sombra; 75% exige integração WorldServerThread |
+| REG-01 | [CLAIM 75%](../sector-runtime-r1-m75-claim-2026-11-28.md) + LocalShadow/FakeInterest | 75% sombra cloud-safe; 100% exige WorldServer/WorldStorage vivo |
+| REG-02 | CLAIM 75% payloads/borda + [outline](../sector-runtime-r1-border-outline-epoch-2026-11-27.md) | 75% sombra; 100% exige tiles/estado vivo |
+| WT-05 | CLAIM 75% dual-mode/FakeJournal/interrupt | 75% sombra; 100% exige WorldServerThread |
 | IO-03 | [Checkpoint barrier](../sector-runtime-r1-local-checkpoint-2026-11-27.md) | Sem journal/.world, crash/restart ou sync periódico de storage |
 
 CPU-01 recebe o primeiro marco porque agora existe cálculo com dados próprios
@@ -316,7 +316,8 @@ painel junto com roadmap, relatório e checklist. A regra também consta no
 | 27/11/2026 | R1 thread stub | Stub sombra Running/Join; 34 testes. % R1 permanece 25% | 5,6% |
 | 27/11/2026 | R1 thread CPU | OS thread CPU via Thread::invoke; 35 testes. % R1 permanece 25% | 5,6% |
 | 28/11/2026 | R1 local-shadow owner | Mailbox kinds/borda/checkpoint na OS thread dona; 40 testes. REG-01/02/WT-05 25→50%; R1 25→50%; programa 5,6%→7,1% | 7,1% |
-| 28/11/2026 | R1 m75 gtest gaps | FakeInterest/payload/dual-mode/FakeJournal + `WorldRegionM75Test`; barra ACEITA; **% R1 permanece 50% (sem claim)** | 7,1% |
+| 28/11/2026 | R1 m75 gtest gaps | FakeInterest/payload/dual-mode/FakeJournal + `WorldRegionM75Test`; barra ACEITA; % R1 permanece 50% até CI PASS | 7,1% |
+| 28/11/2026 | R1 CLAIM 75% | Checklist §7 verde; `WorldRegionM75Test` PASS @ INT `09dbcfe3` (run 46188547287); REG-01/02/WT-05 50→75%; R1 50→75%; programa 7,1%→8,7% | 8,7% |
 
 Compatibilidade com mods/saves/multiplayer e fallback CPU são gates essenciais.
 Externalização de NPCs permanece suspensa; Linux Clang continua adiado.

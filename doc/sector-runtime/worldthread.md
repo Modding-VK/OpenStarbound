@@ -92,6 +92,10 @@ WorldThread central evolui para coordenação de relógio, identidade, operaçõ
 globais, transferências e checkpoint. A pool de cálculo auxilia as regiões;
 não executa alternadamente suas simulações como substituta da thread dedicada.
 
+**75% (sombra local cloud-safe):** dual-mode legado/regional, rejeição de pool
+auxiliar, interrupt de passo + FakeJournal, métricas e isolamento multi-epoch —
+suite `WorldRegionM75Test` (CLAIM 75%). Integração `WorldServerThread` viva = 100%.
+
 A migração preserva um caminho legado completo para mods sem contrato
 regional. Uma passagem de modo só ocorre numa fronteira consistente de mundo,
 nunca em meio a callback ou transação de estrutura.
