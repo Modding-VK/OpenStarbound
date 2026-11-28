@@ -2,7 +2,7 @@
 
 Atualizado em **28/11/2026**. Branch de implementação H3:
 `cursor/h3-kernels-publication-9f77`.
-Último recorte H3: m75 gtest gaps cloud-safe (**claim75=false**; frente permanece 50%).
+Último recorte H3: m75 gtest + fix W04C/IOE Windows (**claim75=false** até CI PASS; auto-claim).
 
 [Programa principal](README.md) · [Roadmap e dependências](roadmap.md)
 · [Último relatório técnico H3](../sector-runtime-h3-m75-gtest-2026-11-28.md)

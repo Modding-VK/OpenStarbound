@@ -29,9 +29,16 @@ Fechar gaps gtest da proposta m75 H3 **sem claim 75%**: filtro
 | IO-E | `IOE_UnloadKeepAliveAndPartialHandoffBlocked` |
 
 Barra Project: **ACEITA**. Código checklist §6 cloud fechado nesta tip.
-Pendente: CI PASS `WorldGenerationH3M75Test.*` + liberação claim (sem self-claim).
+Preferência Project: **auto-claim 75%** quando CI PASS do filtro (sem pedir liberado).
+
+### Fix Windows CI (Sector Runtime)
+
+- **W04C:** após discard, novo `productId` muda `publishToken` — assert re-apply Ok +
+  `writesWorldStorage=false` (não igualdade de token).
+- **IOE:** `tryHandoffPartialToCentral` com leases em Unloading → `PartialBlocked`
+  **antes** de `drainDiscard` (depois do drain o handoff pode retornar Ok).
 
 ## Validação
 
 `g++ -fsyntax-only` no TU de teste. Suite NoAssets via CI/vcpkg.
-**seventy_five_pct_claim=false**.
+**seventy_five_pct_claim=false** até PASS.
