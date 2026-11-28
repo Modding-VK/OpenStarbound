@@ -85,6 +85,7 @@ struct WorldGenerationPreparedSectorIdentity {
   WorldGenerationProductRevisionKey residentKey() const {
     // assetGeneration stays 0 for BaseTiles/Empty/Candidates so existing H2
     // cache keys remain stable; opaque tokens distinguish Terrain/Delta only.
+    // worldId partitions multi-world residents (RAM-03 fairness).
     uint64_t assetGeneration = 0;
     if (product == WorldGenerationPreparedProduct::TerrainField
         || product == WorldGenerationPreparedProduct::StageDelta)
@@ -102,7 +103,8 @@ struct WorldGenerationPreparedSectorIdentity {
         task.sector,
         templateRevision,
         tileRevision,
-        assetGeneration};
+        assetGeneration,
+        task.worldEpoch};
   }
 
   WorldGenerationPreparedProductKind payloadKind() const {
@@ -207,6 +209,39 @@ public:
     return WorldGenerationPreparedSector(std::move(identity), &cache, retainedBytes);
   }
 
+  // Beyond first shadow: retain opaque product bytes and expose them via payloadView.
+  static std::optional<WorldGenerationPreparedSector> tryPreparePayload(
+      WorldGenerationProductRevisionCache& cache,
+      WorldGenerationPreparedSectorIdentity identity,
+      ByteArray payload,
+      WorldGenerationMemoryDemand demand = WorldGenerationMemoryDemand::Dependency,
+      uint32_t benefit = 1) {
+    if (!identity.valid() || payload.empty())
+      return std::nullopt;
+    size_t retainedBytes = payload.size();
+    if (!cache.insertPayload(identity.residentKey(), std::move(payload), demand, benefit))
+      return std::nullopt;
+    if (!cache.acquireConsumer(identity.residentKey())) {
+      cache.erase(identity.residentKey());
+      return std::nullopt;
+    }
+    return WorldGenerationPreparedSector(std::move(identity), &cache, retainedBytes);
+  }
+
+  // Share an existing resident with another consumer without a second producer.
+  static std::optional<WorldGenerationPreparedSector> tryShare(
+      WorldGenerationProductRevisionCache& cache,
+      WorldGenerationPreparedSectorIdentity identity) {
+    if (!identity.valid() || !cache.acquireConsumer(identity.residentKey()))
+      return std::nullopt;
+    auto entry = cache.find(identity.residentKey());
+    if (!entry.has_value()) {
+      cache.releaseConsumer(identity.residentKey());
+      return std::nullopt;
+    }
+    return WorldGenerationPreparedSector(std::move(identity), &cache, entry->retainedBytes);
+  }
+
   WorldGenerationPreparedSector(WorldGenerationPreparedSector const&) = delete;
   WorldGenerationPreparedSector& operator=(WorldGenerationPreparedSector const&) = delete;
 
@@ -258,6 +293,14 @@ public:
     view.kind = m_identity.payloadKind();
     view.identity = m_identity.productIdentity();
     view.installAuthorized = false;
+    // Prefer opaque resident payload when present (beyond size-only shadow).
+    if (auto cached = m_cache->payload(m_identity.residentKey())) {
+      view.payloadBytes = cached->size();
+      view.contentToken = m_cache->contentToken(m_identity.residentKey());
+      if (m_identity.product == WorldGenerationPreparedProduct::EmptyProof)
+        view.payloadBytes = 0;
+      return view;
+    }
     switch (m_identity.product) {
       case WorldGenerationPreparedProduct::EmptyProof:
         view.payloadBytes = 0;
@@ -341,6 +384,7 @@ private:
     mix(key.templateRevision);
     mix(key.tileRevision);
     mix(key.assetGeneration);
+    mix(key.worldId);
     return h ? h : 1;
   }
 

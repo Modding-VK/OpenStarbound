@@ -1,5 +1,6 @@
 #pragma once
 
+#include "StarByteArray.hpp"
 #include "StarHash.hpp"
 #include "StarMap.hpp"
 #include "StarVector.hpp"
@@ -37,7 +38,8 @@ struct WorldGenerationProductRetentionLimits {
   size_t hardBytes = 0;
 };
 
-// Minimum resident key: product kind + sector + revisions that gate reuse.
+// Minimum resident key: product kind + sector + revisions + world partition.
+// worldId separates multi-world fairness (RAM-03) without widening validity.
 // Not a content hash, PreparedSector payload, or publish ticket.
 struct WorldGenerationProductRevisionKey {
   WorldGenerationResidentProductKind kind = WorldGenerationResidentProductKind::PrivateBaseTiles;
@@ -45,13 +47,15 @@ struct WorldGenerationProductRevisionKey {
   uint64_t templateRevision = 0;
   uint64_t tileRevision = 0;
   uint64_t assetGeneration = 0;
+  uint64_t worldId = 0;
 
   bool operator==(WorldGenerationProductRevisionKey const& other) const {
     return kind == other.kind
         && sector == other.sector
         && templateRevision == other.templateRevision
         && tileRevision == other.tileRevision
-        && assetGeneration == other.assetGeneration;
+        && assetGeneration == other.assetGeneration
+        && worldId == other.worldId;
   }
   bool operator!=(WorldGenerationProductRevisionKey const& other) const { return !(*this == other); }
 };
@@ -64,6 +68,7 @@ struct hash<WorldGenerationProductRevisionKey> {
     hashCombine(h, hash<uint64_t>()(key.templateRevision));
     hashCombine(h, hash<uint64_t>()(key.tileRevision));
     hashCombine(h, hash<uint64_t>()(key.assetGeneration));
+    hashCombine(h, hash<uint64_t>()(key.worldId));
     return h;
   }
 };
@@ -75,13 +80,19 @@ struct WorldGenerationProductCacheEntry {
   WorldGenerationMemoryDemand demand = WorldGenerationMemoryDemand::Speculative;
   uint32_t benefit = 0;
   uint32_t activeConsumers = 0;
+  // Opaque resident payload beyond size accounting (RAM-02 beyond first shadow).
+  // Empty + hasPayload=false keeps the size-only first-milestone path.
+  ByteArray payload;
+  uint64_t contentToken = 0;
+  bool hasPayload = false;
 };
 
-// Opt-in private product/revision cache with retention (RAM-03) and consumer
-// reuse (RAM-05). Owner-thread only unless the caller synchronizes externally.
-// Hit requires exact key equality. Active consumers are never evicted. Soft/hard
-// byte limits drain speculative/cheap residents first and use hysteresis so a
-// soft drain does not immediately re-admit the same speculation.
+// Opt-in private product/revision cache with retention (RAM-03), consumer reuse
+// (RAM-05), opaque payloads (RAM-02), multi-world fairness and external pressure.
+// Owner-thread only unless the caller synchronizes externally. Hit requires exact
+// key equality. Active consumers are never evicted. Soft/hard byte limits drain
+// speculative/cheap residents first and use hysteresis so a soft drain does not
+// immediately re-admit the same speculation.
 class WorldGenerationProductRevisionCache {
 public:
   explicit WorldGenerationProductRevisionCache(size_t maxEntries = 64,
@@ -104,8 +115,36 @@ public:
   uint64_t invalidations() const { return m_invalidations; }
   uint64_t retentionDrains() const { return m_retentionDrains; }
   uint64_t refusedInserts() const { return m_refusedInserts; }
+  uint64_t externalPressureDrains() const { return m_externalPressureDrains; }
+  uint64_t worldClosures() const { return m_worldClosures; }
   bool retentionEnabled() const { return m_retention.enabled; }
   bool softPressureLatched() const { return m_softPressureLatched; }
+
+  size_t worldRetainedBytes(uint64_t worldId) const {
+    size_t total = 0;
+    for (auto const& pair : m_entries) {
+      if (pair.first.worldId == worldId)
+        total += pair.second.retainedBytes;
+    }
+    return total;
+  }
+
+  size_t distinctWorldCount() const {
+    // Small resident sets: linear scan is enough for shadow fairness.
+    List<uint64_t> seen;
+    for (auto const& pair : m_entries) {
+      bool found = false;
+      for (auto id : seen) {
+        if (id == pair.first.worldId) {
+          found = true;
+          break;
+        }
+      }
+      if (!found)
+        seen.append(pair.first.worldId);
+    }
+    return seen.size();
+  }
 
   bool contains(WorldGenerationProductRevisionKey const& key) const {
     return m_entries.contains(key);
@@ -130,52 +169,38 @@ public:
     return std::nullopt;
   }
 
+  // Size-only resident (first milestone). Prefer insertPayload when bytes exist.
   bool insert(WorldGenerationProductRevisionKey const& key, size_t retainedBytes,
       WorldGenerationMemoryDemand demand = WorldGenerationMemoryDemand::Speculative,
       uint32_t benefit = 0) {
-    if (retainedBytes == 0)
+    ByteArray empty;
+    return insertInternal(key, retainedBytes, demand, benefit, std::move(empty), false, 0);
+  }
+
+  // RAM-02 beyond first shadow: retain opaque product bytes with a content token.
+  bool insertPayload(WorldGenerationProductRevisionKey const& key, ByteArray payload,
+      WorldGenerationMemoryDemand demand = WorldGenerationMemoryDemand::Speculative,
+      uint32_t benefit = 0) {
+    size_t bytes = payload.size();
+    if (bytes == 0)
       return false;
-    if (auto* existing = m_entries.ptr(key)) {
-      m_retainedBytes -= existing->retainedBytes;
-      existing->retainedBytes = retainedBytes;
-      existing->demand = demand;
-      existing->benefit = benefit;
-      existing->insertionSequence = ++m_sequence;
-      existing->lastAccessSequence = existing->insertionSequence;
-      m_retainedBytes += retainedBytes;
-      drainToLimits();
-      return true;
+    uint64_t token = hashPayload(payload);
+    return insertInternal(key, bytes, demand, benefit, std::move(payload), true, token);
+  }
+
+  std::optional<ByteArray> payload(WorldGenerationProductRevisionKey const& key) const {
+    if (auto* entry = m_entries.ptr(key)) {
+      if (!entry->hasPayload)
+        return std::nullopt;
+      return entry->payload;
     }
-    if (m_retention.enabled && m_softPressureLatched
-        && demand == WorldGenerationMemoryDemand::Speculative
-        && m_retainedBytes + retainedBytes > m_retention.resumeBytes) {
-      ++m_refusedInserts;
-      return false;
-    }
-    while (m_entries.size() >= m_maxEntries) {
-      if (!evictVictim(false)) {
-        ++m_refusedInserts;
-        return false;
-      }
-    }
-    if (m_retention.enabled && m_retainedBytes + retainedBytes > m_retention.hardBytes) {
-      while (m_retainedBytes + retainedBytes > m_retention.hardBytes) {
-        if (!evictVictim(false)) {
-          ++m_refusedInserts;
-          return false;
-        }
-      }
-    }
-    WorldGenerationProductCacheEntry entry;
-    entry.retainedBytes = retainedBytes;
-    entry.insertionSequence = ++m_sequence;
-    entry.lastAccessSequence = entry.insertionSequence;
-    entry.demand = demand;
-    entry.benefit = benefit;
-    m_entries.add(key, entry);
-    m_retainedBytes += retainedBytes;
-    drainToLimits();
-    return true;
+    return std::nullopt;
+  }
+
+  uint64_t contentToken(WorldGenerationProductRevisionKey const& key) const {
+    if (auto* entry = m_entries.ptr(key))
+      return entry->contentToken;
+    return 0;
   }
 
   bool acquireConsumer(WorldGenerationProductRevisionKey const& key) {
@@ -253,7 +278,111 @@ public:
     updateSoftLatch();
   }
 
+  // RAM-03: reclaim toward an external (RSS-like) ceiling without measuring RSS.
+  // Drains unpinned residents until retainedBytes <= maxRetainedBytes.
+  size_t applyExternalPressure(size_t maxRetainedBytes) {
+    size_t drained = 0;
+    while (m_retainedBytes > maxRetainedBytes) {
+      if (!evictVictim(false))
+        break;
+      ++drained;
+      ++m_externalPressureDrains;
+      ++m_retentionDrains;
+    }
+    updateSoftLatch();
+    return drained;
+  }
+
+  // RAM-05: drop unreferenced residents for one logical world on close.
+  size_t closeWorld(uint64_t worldId) {
+    size_t removed = 0;
+    List<WorldGenerationProductRevisionKey> doomed;
+    for (auto const& pair : m_entries) {
+      if (pair.first.worldId == worldId && pair.second.activeConsumers == 0)
+        doomed.append(pair.first);
+    }
+    for (auto const& key : doomed) {
+      if (erase(key))
+        ++removed;
+    }
+    if (removed)
+      ++m_worldClosures;
+    return removed;
+  }
+
+  // RAM-05: process teardown — drop every unreferenced resident.
+  size_t flushProcess() {
+    size_t before = m_entries.size();
+    clear();
+    return before >= m_entries.size() ? before - m_entries.size() : 0;
+  }
+
+  static uint64_t hashPayload(ByteArray const& bytes) {
+    uint64_t h = 14695981039346656037ull;
+    char const* p = bytes.ptr();
+    size_t n = bytes.size();
+    for (size_t i = 0; i < n; ++i) {
+      h ^= (uint8_t)p[i];
+      h *= 1099511628211ull;
+    }
+    return h ? h : 1;
+  }
+
 private:
+  bool insertInternal(WorldGenerationProductRevisionKey const& key, size_t retainedBytes,
+      WorldGenerationMemoryDemand demand, uint32_t benefit, ByteArray payload, bool hasPayload,
+      uint64_t contentToken) {
+    if (retainedBytes == 0)
+      return false;
+    if (auto* existing = m_entries.ptr(key)) {
+      m_retainedBytes -= existing->retainedBytes;
+      existing->retainedBytes = retainedBytes;
+      existing->demand = demand;
+      existing->benefit = benefit;
+      existing->insertionSequence = ++m_sequence;
+      existing->lastAccessSequence = existing->insertionSequence;
+      existing->hasPayload = hasPayload;
+      existing->payload = std::move(payload);
+      existing->contentToken = contentToken;
+      m_retainedBytes += retainedBytes;
+      drainToLimits();
+      return true;
+    }
+    if (m_retention.enabled && m_softPressureLatched
+        && demand == WorldGenerationMemoryDemand::Speculative
+        && m_retainedBytes + retainedBytes > m_retention.resumeBytes) {
+      ++m_refusedInserts;
+      return false;
+    }
+    while (m_entries.size() >= m_maxEntries) {
+      if (!evictVictim(false)) {
+        ++m_refusedInserts;
+        return false;
+      }
+    }
+    if (m_retention.enabled && m_retainedBytes + retainedBytes > m_retention.hardBytes) {
+      while (m_retainedBytes + retainedBytes > m_retention.hardBytes) {
+        if (!evictVictim(false)) {
+          ++m_refusedInserts;
+          return false;
+        }
+      }
+    }
+    WorldGenerationProductCacheEntry entry;
+    entry.retainedBytes = retainedBytes;
+    entry.insertionSequence = ++m_sequence;
+    entry.lastAccessSequence = entry.insertionSequence;
+    entry.demand = demand;
+    entry.benefit = benefit;
+    entry.hasPayload = hasPayload;
+    entry.payload = std::move(payload);
+    entry.contentToken = contentToken;
+    m_entries.add(key, entry);
+    m_retainedBytes += retainedBytes;
+    drainToLimits();
+    return true;
+  }
+
   static int demandRank(WorldGenerationMemoryDemand demand) {
     switch (demand) {
       case WorldGenerationMemoryDemand::Visible: return 3;
@@ -263,8 +392,21 @@ private:
     }
   }
 
-  bool betterVictim(WorldGenerationProductCacheEntry const& candidate,
+  bool betterVictim(WorldGenerationProductRevisionKey const& candidateKey,
+      WorldGenerationProductCacheEntry const& candidate,
+      WorldGenerationProductRevisionKey const& incumbentKey,
       WorldGenerationProductCacheEntry const& incumbent) const {
+    // Multi-world fairness: prefer draining worlds above their fair share.
+    size_t worlds = distinctWorldCount();
+    if (worlds > 1) {
+      size_t fairShare = m_retainedBytes / worlds;
+      size_t candBytes = worldRetainedBytes(candidateKey.worldId);
+      size_t incBytes = worldRetainedBytes(incumbentKey.worldId);
+      bool candOver = candBytes > fairShare;
+      bool incOver = incBytes > fairShare;
+      if (candOver != incOver)
+        return candOver;
+    }
     if (demandRank(candidate.demand) != demandRank(incumbent.demand))
       return demandRank(candidate.demand) < demandRank(incumbent.demand);
     if (candidate.benefit != incumbent.benefit)
@@ -284,7 +426,7 @@ private:
         continue;
       if (softOnly && pair.second.demand != WorldGenerationMemoryDemand::Speculative)
         continue;
-      if (!victim || betterVictim(pair.second, *victim)) {
+      if (!victim || betterVictim(pair.first, pair.second, victimKey, *victim)) {
         victimKey = pair.first;
         victim = &pair.second;
       }
@@ -334,6 +476,8 @@ private:
   uint64_t m_invalidations = 0;
   uint64_t m_retentionDrains = 0;
   uint64_t m_refusedInserts = 0;
+  uint64_t m_externalPressureDrains = 0;
+  uint64_t m_worldClosures = 0;
   HashMap<WorldGenerationProductRevisionKey, WorldGenerationProductCacheEntry> m_entries;
 };
 

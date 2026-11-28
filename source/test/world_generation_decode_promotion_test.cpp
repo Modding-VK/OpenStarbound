@@ -47,3 +47,17 @@ TEST(WorldGenerationDecodePromotionTest, DifferentContentCreatesSeparateDecodeWo
   EXPECT_EQ(2u, registry.size());
   EXPECT_NE(&a, &b);
 }
+
+TEST(WorldGenerationDecodePromotionTest, CompletionLedgerRecordsPromoteWithoutInstall) {
+  WorldGenerationDecodePromotionRegistry registry;
+  auto& ticket = registry.request(id(20), WorldGenerationDecodeTargetLoad::Prefetch);
+  ASSERT_TRUE(ticket.completeDecode(128, 0xbeef));
+  EXPECT_EQ(0xbeefu, ticket.contentToken());
+  registry.request(id(21), WorldGenerationDecodeTargetLoad::Visible);
+  EXPECT_TRUE(registry.completePromotion(ticket, id(20)));
+  ASSERT_EQ(1u, registry.completionCount());
+  EXPECT_EQ(0xbeefu, registry.completions()[0].contentToken);
+  EXPECT_EQ(128u, registry.completions()[0].decodedBytes);
+  registry.clearCompletions();
+  EXPECT_EQ(0u, registry.completionCount());
+}

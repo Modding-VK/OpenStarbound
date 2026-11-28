@@ -131,3 +131,25 @@ TEST(WorldGenerationPreparedSectorTest, TerrainFieldsAndStepDeltaExposeOpaquePay
   EXPECT_EQ(0xdefu, deltaHandoff.payload.contentToken);
   EXPECT_FALSE(deltaHandoff.writesWorldStorage);
 }
+
+TEST(WorldGenerationPreparedSectorTest, PayloadPrepareAndShareReuseResident) {
+  WorldGenerationProductRevisionCache cache(4);
+  auto identity = makeIdentity({8, 1}, 2, 3);
+  identity.product = WorldGenerationPreparedProduct::OrderedCandidates;
+  ByteArray payload(48, 'C');
+  auto prepared = WorldGenerationPreparedSector::tryPreparePayload(cache, identity, ByteArray(payload));
+  ASSERT_TRUE(prepared.has_value());
+  auto view = prepared->payloadView();
+  EXPECT_EQ(48u, view.payloadBytes);
+  EXPECT_EQ(WorldGenerationProductRevisionCache::hashPayload(payload), view.contentToken);
+
+  auto shared = WorldGenerationPreparedSector::tryShare(cache, identity);
+  ASSERT_TRUE(shared.has_value());
+  EXPECT_EQ(prepared->productId(), shared->productId());
+  EXPECT_EQ(48u, shared->payloadView().payloadBytes);
+
+  prepared->discard();
+  EXPECT_TRUE(cache.contains(identity.residentKey()));
+  shared->discard();
+  EXPECT_FALSE(cache.contains(identity.residentKey()));
+}

@@ -445,13 +445,14 @@ RAM-01 começa em H0; as caches dependem das versões/produtos de H1.
 
 - [x] CPU-02 (primeiro recorte): identidade/`PreparedSector` residente sem
   publicação ([relatório](../sector-runtime-h2-prepared-sector-2026-11-27.md)).
-- [x] RAM-02 (primeiro recorte): cache por produto/revisão e invalidação seletiva
-  em `cursor/h2-products-prefetch-9f77` ([relatório](../sector-runtime-h2-product-revision-cache-2026-11-27.md)).
-- [x] RAM-03/04/05 + WT-03 + IO-01 (primeiros recortes): retenção/histerese,
-  prefetch, consumidores, batch regional e promoção Prefetch→Visible
-  ([relatório](../sector-runtime-h2-resident-prefetch-batch-io-2026-11-27.md)).
-- [ ] H2 restantes: payloads BaseTiles/`PreparedSector` reais, WorldStorage,
-  WorldThread, justiça multi-mundo e compartilhamento entre etapas.
+- [x] RAM-02 (50% sombra): cache por produto/revisão + payloads opacos/
+  contentToken ([relatório 50%](../sector-runtime-h2-prefetch-cache-50-2026-11-28.md)).
+- [x] RAM-03/04/05 + WT-03 + IO-01 (50% sombra): retenção/histerese/fairness
+  multi-mundo, pressão externa, prefetch com shrink de rota, closeWorld/
+  flushProcess, batch sync drain, promoção Prefetch→Visible com ledger
+  ([relatório](../sector-runtime-h2-resident-prefetch-batch-io-2026-11-27.md),
+  [50%](../sector-runtime-h2-prefetch-cache-50-2026-11-28.md)).
+- [ ] H2 75%+: WorldStorage/SQLite/install vivo, WorldThread, RSS medido.
 
 Saída: ganho em antecipação e revisita, bytes únicos observáveis e ausência
 de crescimento persistente após mudança de rota ou fechamento do mundo.

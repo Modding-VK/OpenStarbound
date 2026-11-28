@@ -39,13 +39,17 @@ struct hash<WorldGenerationRegionDemandKey> {
 class WorldGenerationRegionDemandBatch {
 public:
   explicit WorldGenerationRegionDemandBatch(Vec2U regionOrigin, Vec2U regionSize,
-      uint64_t templateRevision)
-    : m_regionOrigin(regionOrigin), m_regionSize(regionSize), m_templateRevision(templateRevision) {}
+      uint64_t templateRevision, uint64_t worldId = 0)
+    : m_regionOrigin(regionOrigin), m_regionSize(regionSize), m_templateRevision(templateRevision),
+      m_worldId(worldId) {}
 
   Vec2U regionOrigin() const { return m_regionOrigin; }
   Vec2U regionSize() const { return m_regionSize; }
   uint64_t templateRevision() const { return m_templateRevision; }
+  uint64_t worldId() const { return m_worldId; }
   size_t size() const { return m_entries.size(); }
+  uint64_t syncDrainCycles() const { return m_syncDrainCycles; }
+  uint64_t readyTransitions() const { return m_readyTransitions; }
 
   // Plan every sector in the region rectangle before any wait.
   size_t planRegion() {
@@ -83,7 +87,26 @@ public:
   }
 
   bool markReady(Vec2U sector) {
-    return transition(sector, WorldGenerationRegionDemandState::Admitted, WorldGenerationRegionDemandState::Ready);
+    if (!transition(sector, WorldGenerationRegionDemandState::Admitted, WorldGenerationRegionDemandState::Ready))
+      return false;
+    ++m_readyTransitions;
+    return true;
+  }
+
+  // WT-03 beyond first shadow: synchronous admit→ready drain without WorldThread
+  // or Thread::yield. Counts as one startup-style sync drain cycle.
+  size_t markAllAdmittedReady() {
+    size_t count = 0;
+    for (auto& pair : m_entries) {
+      if (pair.second == WorldGenerationRegionDemandState::Admitted) {
+        pair.second = WorldGenerationRegionDemandState::Ready;
+        ++count;
+        ++m_readyTransitions;
+      }
+    }
+    if (count)
+      ++m_syncDrainCycles;
+    return count;
   }
 
   bool markFailed(Vec2U sector) {
@@ -152,6 +175,9 @@ private:
   Vec2U m_regionOrigin{};
   Vec2U m_regionSize{};
   uint64_t m_templateRevision = 0;
+  uint64_t m_worldId = 0;
+  uint64_t m_syncDrainCycles = 0;
+  uint64_t m_readyTransitions = 0;
   HashMap<WorldGenerationRegionDemandKey, WorldGenerationRegionDemandState> m_entries;
 };
 

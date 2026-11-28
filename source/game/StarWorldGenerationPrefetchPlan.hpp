@@ -1,7 +1,9 @@
 #pragma once
 
+#include "StarByteArray.hpp"
 #include "StarList.hpp"
 #include "StarVector.hpp"
+#include "StarWorldGenerationProductRevisionCache.hpp"
 
 #include <cmath>
 #include <cstdint>
@@ -12,7 +14,7 @@ namespace Star {
 // never starts scripts/entities. Callers feed the resulting sectors into a
 // resident cache under Speculative demand and a separate byte budget.
 struct WorldGenerationPrefetchPlan {
-  static constexpr unsigned ModelVersion = 1;
+  static constexpr unsigned ModelVersion = 2;
   List<Vec2U> sectors;
   size_t speculativeBudgetBytes = 0;
   size_t estimatedBytesPerSector = 0;
@@ -100,6 +102,54 @@ inline WorldGenerationPrefetchPlan planWorldGenerationPrefetch(Vec2F position, V
     }
   }
   return plan;
+}
+
+// RAM-04 beyond first shadow: sectors that left the horizon after a route change.
+inline List<Vec2U> staleWorldGenerationPrefetchSectors(WorldGenerationPrefetchPlan const& previous,
+    WorldGenerationPrefetchPlan const& next) {
+  List<Vec2U> stale;
+  for (auto const& sector : previous.sectors) {
+    bool found = false;
+    for (auto const& keep : next.sectors) {
+      if (keep == sector) {
+        found = true;
+        break;
+      }
+    }
+    if (!found)
+      stale.append(sector);
+  }
+  return stale;
+}
+
+// Drop stale speculative residents after direction/teleport invalidates them.
+inline size_t dropStalePrefetchFromCache(WorldGenerationProductRevisionCache& cache,
+    List<Vec2U> const& staleSectors, uint64_t templateRevision, uint64_t tileRevision,
+    uint64_t assetGeneration = 1, uint64_t worldId = 0) {
+  size_t dropped = 0;
+  for (auto const& sector : staleSectors) {
+    WorldGenerationProductRevisionKey key{WorldGenerationResidentProductKind::PrivateBaseTiles, sector,
+        templateRevision, tileRevision, assetGeneration, worldId};
+    if (cache.erase(key))
+      ++dropped;
+  }
+  return dropped;
+}
+
+// Seed opaque speculative payloads for every planned sector (beyond size-only shadow).
+inline size_t seedPrefetchPayloads(WorldGenerationPrefetchPlan const& plan,
+    WorldGenerationProductRevisionCache& cache, uint64_t templateRevision, uint64_t tileRevision,
+    uint64_t worldId = 0, uint64_t assetGeneration = 1) {
+  size_t inserted = 0;
+  size_t bytes = plan.estimatedBytesPerSector ? plan.estimatedBytesPerSector : 1;
+  for (auto const& sector : plan.sectors) {
+    ByteArray payload((size_t)bytes, (char)((sector[0] * 31u) ^ (sector[1] * 17u) ^ (unsigned)worldId));
+    WorldGenerationProductRevisionKey key{WorldGenerationResidentProductKind::PrivateBaseTiles, sector,
+        templateRevision, tileRevision, assetGeneration, worldId};
+    if (cache.insertPayload(key, std::move(payload), WorldGenerationMemoryDemand::Speculative, 0))
+      ++inserted;
+  }
+  return inserted;
 }
 
 }

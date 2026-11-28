@@ -71,10 +71,11 @@ Aceitação: entrada no planeta reproduz output e estado ativo, mas consegue
 executar vários produtores independentes antes da primeira espera. Benchmark
 de startup fica separado do streaming contínuo.
 
-Primeiro recorte H2: `WorldGenerationRegionDemandBatch` planeja/admite/marca
-ready|failed|cancelled por setor da região antes de qualquer espera. Sem
-integração ao WorldThread nem benchmark de startup. Ver
-[relatório](../sector-runtime-h2-resident-prefetch-batch-io-2026-11-27.md).
+50% sombra H2: `WorldGenerationRegionDemandBatch` planeja/admite/marca
+ready|failed|cancelled e `markAllAdmittedReady` (drain sync com ciclos). Sem
+WorldThread vivo nem bench de startup integrado (75%). Ver
+[relatório](../sector-runtime-h2-resident-prefetch-batch-io-2026-11-27.md) e
+[50%](../sector-runtime-h2-prefetch-cache-50-2026-11-28.md).
 
 ## WT-04 — Publicação mais barata
 

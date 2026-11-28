@@ -1,12 +1,12 @@
 # Progressão do projeto — percentuais e ordem das tarefas
 
-Atualizado em **27/11/2026**. Branch: `cursor/h2-products-prefetch-9f77`
+Atualizado em **28/11/2026**. Branch: `cursor/h2-products-prefetch-9f77`
 (H0 permanece em `Experimental`).
-Última implementação de runtime nesta frente: consumo PreparedSector
-(payload/WorldStorage path H1-shaped) no handle H2.
+Última implementação de runtime nesta frente: prefetch/product cache além da
+primeira sombra (H2 contratos em 50%).
 
 [Programa principal](README.md) · [Roadmap e dependências](roadmap.md)
-· [Último relatório técnico](../sector-runtime-h2-prepared-sector-2026-11-27.md)
+· [Último relatório técnico](../sector-runtime-h2-prefetch-cache-50-2026-11-28.md)
 · [Backlog geral](../performance-backlog.md)
 
 Este é o **painel canônico de progressão** do novo programa de geração/runtime
@@ -21,19 +21,20 @@ ordem de trabalho. Não é uma estimativa da conclusão de todo o OpenStarbound.
 | Frente ativa | H2 — produtos residentes e prefetch (branch `cursor/h2-products-prefetch-9f77`); H0 segue em `Experimental` |
 | Progresso de maturidade de H0 | **25,0%** — 6 marcos verificados de 24 |
 | Progresso de maturidade de H1 | **5,0%** — 2 marcos verificados de 40 |
-| Progresso de maturidade de H2 | **25,0%** — 6 marcos verificados de 24 |
-| Progresso de maturidade do programa | **7,1%** — 14 marcos verificados de 196 |
+| Progresso de maturidade de H2 | **50,0%** — 12 marcos verificados de 24 |
+| Progresso de maturidade do programa | **10,2%** — 20 marcos verificados de 196 |
 | Contratos com avanço registrado | **14 de 49**; todos ainda parciais |
 | Contratos integralmente aceitos | **0 de 49 (0%)** no novo programa |
-| Última evidência de testes | H2/CPU-02 consume: 30 testes NoAssets (7 PreparedSector + 23 adjacentes); sem install |
+| Última evidência de testes | H2 50% sombra: payloads/fairness/shrink/close/drain/ledger + PreparedSector payload/share |
 | Ganho de setores/s da nova arquitetura | Ainda não demonstrado por benchmark integrado equivalente |
 
-**Os 7,1% não significam que o jogo esteja só 7,1% pronto.** O runtime anterior
+**Os 10,2% não significam que o jogo esteja só 10,2% pronto.** O runtime anterior
 já possui workers, schedulers, IO/decode e previews. O denominador aqui são os
 49 contratos completos do rework, incluindo GPU e simulação regional futura.
 Recortes de RAM/WT/IO/CPU-02 podem estar implementados/testados e o contrato
-abrangente ainda permanecer em 25%. Quantidade de commits/testes não aumenta
-essa nota automaticamente. Ver o [baseline](baseline.md) para o que já existia.
+abrangente ainda permanecer em 25% (CPU-02) ou exigir vivo para 75%. Quantidade
+de commits/testes não aumenta essa nota automaticamente. Ver o
+[baseline](baseline.md) para o que já existia.
 
 ## Como os percentuais são calculados
 
@@ -57,8 +58,8 @@ Fórmulas:
 - **Contrato:** número de marcos consecutivos verificados × 25%.
 - **Fase de entrada:** soma das notas dos contratos nela cadastrados ÷ número
   desses contratos.
-- **Programa:** soma das notas dos 49 contratos ÷ 49. Hoje: 350 ÷ 49 = 7,1%
-  arredondado; equivalentemente, 14 ÷ (49 × 4) × 100.
+- **Programa:** soma das notas dos 49 contratos ÷ 49. Hoje: 500 ÷ 49 = 10,2%
+  arredondado; equivalentemente, 20 ÷ (49 × 4) × 100.
 - **Aceitação integral:** contratos em 100% ÷ 49. Hoje: 0%.
 
 São percentuais de **maturidade comprovada**, não de horas, esforço, linhas de
@@ -78,13 +79,13 @@ obriga concluir todo trabalho transversal para iniciar um protótipo em sombra.
 | ---: | --- | ---: | ---: | ---: | --- |
 | 1 | H0 — fundações e validação | 6 | 6 / 24 | 25,0% | Invariantes, limites explicitados, comparador e baseline reproduzível para o escopo que será ampliado |
 | 2 | H1 — grafo executivo, CPU e entrega | 10 | 2 / 40 | 5,0% | CPU-01 + primeiro PreparedSector; grafo/executor ainda pendentes |
-| 3 | H2 — produtos residentes e prefetch | 6 | 6 / 24 | 25,0% | Identidade/versionamento de H1 e orçamento de RAM |
+| 3 | H2 — produtos residentes e prefetch | 6 | 12 / 24 | 50,0% | Seis contratos em 50% sombra; 75% exige WorldStorage/WT vivo |
 | 4 | H3 — kernels adicionais, estruturas e publicação | 10 | 0 / 40 | 0% | Contrato por kernel e publicação validável; TMX não bloqueia setor comum |
 | 5 | H4 — backend GPU e comparação em sombra | 4 | 0 / 16 | 0% | Protótipo pode acompanhar H1/H2; publicação depende do kernel CPU equivalente |
 | 6 | H5 — seleção de hardware e escala | 7 | 0 / 28 | 0% | Produtos/backends validados e custo completo de entrega medido |
 | 7 | R1 — donos regionais e coordenadora | 3 | 0 / 12 | 0% | Auditoria de autoridade/efeitos e checkpoint; não basta aprovar GPU |
 | 8 | R2 — operações e transferências entre regiões | 3 | 0 / 12 | 0% | Lifecycle/estado de R1, recovery e matriz de multiplayer |
-| — | **Total** | **49** | **14 / 196** | **7,1%** | Não equivale a ganho de desempenho ou autorização de release |
+| — | **Total** | **49** | **20 / 196** | **10,2%** | Não equivale a ganho de desempenho ou autorização de release |
 
 Essa é uma ordem de prioridade/dependência, não uma proibição de frentes
 paralelas autorizadas pelo roadmap. Setores comuns permanecem prioritários.
@@ -141,10 +142,11 @@ concorrente.
 
 ## Catálogo ordenado das 49 tarefas
 
-As quatorze notas de 25% usam as evidências indicadas após o catálogo. Demais 0%
-significam **sem marco do novo contrato reconhecido nesta leitura do roadmap**,
-não ausência de código relacionado no baseline. Não foi feita nova auditoria
-de todas as implementações antigas para conceder crédito retroativo.
+Seis notas de 50% (contratos H2) e oito de 25% usam as evidências após o
+catálogo. Demais 0% significam **sem marco do novo contrato reconhecido nesta
+leitura do roadmap**, não ausência de código relacionado no baseline. Não foi
+feita nova auditoria de todas as implementações antigas para conceder crédito
+retroativo.
 
 | Ordem | Entrada | ID / contrato | Tarefa | Progresso | Próxima entrega ou lacuna principal |
 | ---: | --- | --- | --- | ---: | --- |
@@ -164,12 +166,12 @@ de todas as implementações antigas para conceder crédito retroativo.
 | 14 | H1 | [WT-01](worldthread.md) | Serviço de conclusões e drenagem | 0% | Drenar trabalho elegível sem esperar rodadas artificiais |
 | 15 | H1 | [WT-02](worldthread.md) | Orçamento produtivo e resposta do jogo | 0% | Usar o orçamento em progresso útil, com motivos de saída explícitos |
 | 16 | H1 | [CPU-05](cpu-and-stages.md) | Governador de recursos e perfis | 0% | Primeira política por fila executável/custo; política completa em H5 |
-| 17 | H2 | [RAM-02](memory-and-prefetch.md) | Camadas de cache e invalidação | 25% | Cache por kind/setor/revisões + invalidação; payloads reais pendentes |
-| 18 | H2 | [RAM-03](memory-and-prefetch.md) | Política de retenção | 25% | Soft/hard + histerese + demanda/benefício; justiça multi-mundo pendente |
-| 19 | H2 | [RAM-04](memory-and-prefetch.md) | Prefetch previsto e dependências | 25% | Plano por velocidade/wrap/orçamento; sem WorldStorage |
-| 20 | H2 | [RAM-05](memory-and-prefetch.md) | Cancelamento e reaproveitamento | 25% | Consumidores ativos preservados; limpeza de processo pendente |
-| 21 | H2 | [WT-03](worldthread.md) | Entrada síncrona em lote | 25% | Batch plan/admit/ready; sem WorldThread/startup bench |
-| 22 | H2 | [IO-01](io-persistence-network.md) | Pipeline único de leitura e promoção | 25% | Ticket Prefetch→Visible; sem SQLite/install |
+| 17 | H2 | [RAM-02](memory-and-prefetch.md) | Camadas de cache e invalidação | 50% | Payloads opacos + contentToken; install vivo = 75% |
+| 18 | H2 | [RAM-03](memory-and-prefetch.md) | Política de retenção | 50% | Fairness multi-mundo + pressão externa; RSS real = 75% |
+| 19 | H2 | [RAM-04](memory-and-prefetch.md) | Prefetch previsto e dependências | 50% | Shrink de rota + seed payloads; WorldStorage load = 75% |
+| 20 | H2 | [RAM-05](memory-and-prefetch.md) | Cancelamento e reaproveitamento | 50% | closeWorld/flushProcess; teardown WorldServer = 75% |
+| 21 | H2 | [WT-03](worldthread.md) | Entrada síncrona em lote | 50% | Sync drain + métricas; WorldThread vivo = 75% |
+| 22 | H2 | [IO-01](io-persistence-network.md) | Pipeline único de leitura e promoção | 50% | contentToken + completion ledger; SQLite/install = 75% |
 | 23 | H3 | [CPU-04](cpu-and-stages.md) | Extração por etapa | 0% | Partes puras de CaveLiquid/Finalize, cada uma com seu contrato |
 | 24 | H3 | [MD-02](microdungeons-and-tmx.md) | Formato intermediário estático TMX | 0% | Separar conteúdo estático da ligação autoritativa |
 | 25 | H3 | [MD-03](microdungeons-and-tmx.md) | Ligação e RNG autoritativos | 0% | Preservar ordem/RNG/efeitos na aplicação |
@@ -210,20 +212,19 @@ de todas as implementações antigas para conceder crédito retroativo.
 | VAL-01 | [Harness de passagens](../sector-runtime-h0-streaming-pass-2026-11-09.md), `2131ead3` | Primeiro instrumento auxiliar, não benchmark de streaming real/A-B |
 | CPU-01 | `bfbbf403` … [seletores](../sector-runtime-h0-selector-context-2026-11-26.md) e [composto](../sector-runtime-h0-composite-context-2026-11-26.md) | Falta gates H0 restantes antes de H1 |
 | CPU-02 | [PreparedSector](../sector-runtime-h2-prepared-sector-2026-11-27.md) + [consume](../sector-runtime-h2-prepared-sector-consume-2026-11-27.md) | Consumo H1-shaped no handle; sem install / store unificado |
-| RAM-02 | [Product revision cache](../sector-runtime-h2-product-revision-cache-2026-11-27.md) | Sem payloads BaseTiles/candidatos reais |
-| RAM-03 | [Retenção/prefetch/batch/IO](../sector-runtime-h2-resident-prefetch-batch-io-2026-11-27.md) | Sem justiça multi-mundo nem pressão RSS externa |
-| RAM-04 | idem | Sem carga WorldStorage nem encolher por stale de rota ao vivo |
-| RAM-05 | idem | Sem limpeza de fechamento de mundo/processo |
-| WT-03 | idem | Sem WorldThread nem benchmark de startup |
-| IO-01 | idem | Sem SQLite, install de tiles nem callbacks |
+| RAM-02 | [cache](../sector-runtime-h2-product-revision-cache-2026-11-27.md) + [50%](../sector-runtime-h2-prefetch-cache-50-2026-11-28.md) | 50% local; install WorldStorage = 75% |
+| RAM-03 | [retenção](../sector-runtime-h2-resident-prefetch-batch-io-2026-11-27.md) + [50%](../sector-runtime-h2-prefetch-cache-50-2026-11-28.md) | 50% local; RSS de processo = 75% |
+| RAM-04 | idem | 50% local; carga Tiles WorldStorage = 75% |
+| RAM-05 | idem | 50% local; teardown WorldServer = 75% |
+| WT-03 | idem | 50% local; WorldThread/startup vivo = 75% |
+| IO-01 | idem | 50% local; SQLite/install = 75% |
 
 CPU-01 recebe o primeiro marco porque agora existe cálculo com dados próprios
 que independe da origem/Root após captura, não só callbacks/catálogos ou contagem
 de testes. Não recebe 50%; não ativa jobs, orçamento ou nova fase de executor.
 CPU-02 recebe o primeiro marco pela identidade/handle residente testada; não
-recebe 50% sem produtos compartilhados reais entre consumidores/etapas.
-RAM-02 recebe o primeiro marco pela camada de chave/invalidação testada; não
-recebe 50% sem payloads residentes reais.
+recebe 50% sem store unificado/install autorizado.
+Os seis contratos H2 alcançaram 50% sombra em 28/11/2026.
 
 Os números de testes e seus limites provêm dos relatórios das respectivas etapas,
 no cenário NoAssets, não de streaming integrado. A criação original do painel
@@ -320,6 +321,7 @@ painel junto com roadmap, relatório e checklist. A regra também consta no
 | 27/11/2026 | H2 RAM-03/04/05 + WT-03 + IO-01 | Retenção/histerese, prefetch, consumidores, batch regional, promoção Prefetch→Visible; 23 testes NoAssets. H2 25%; programa 6,6% | 6,6% |
 | 27/11/2026 | H2/CPU-02 PreparedSector | Identidade/handle residente sem publicação; 27 testes NoAssets (4 novos). CPU-02 0→25%; H1 5,0%; programa 7,1%. H2 independente esgotado | 7,1% |
 | 27/11/2026 | H2/CPU-02 consume | payloadView/worldStoragePath/probeHandoff no handle (H1 @4d014af2); 30 testes; sem install. Sem novo marco completo | 7,1% |
+| 28/11/2026 | H2 prefetch/cache 50% | Payloads opacos, fairness multi-mundo, pressão externa, shrink de rota, closeWorld/flushProcess, sync drain, completion ledger, tryPreparePayload/tryShare. RAM-02…IO-01 25→50%; H2 25%→50%; programa 7,1%→10,2% | 10,2% |
 
 Compatibilidade com mods/saves/multiplayer e fallback CPU são gates essenciais.
 Externalização de NPCs permanece suspensa; Linux Clang continua adiado.
