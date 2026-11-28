@@ -130,7 +130,14 @@ TEST(WorldGenerationEffectBoundaryTest, PlanetSnapshotIsNoAssetsDiagnostic) {
   ASSERT_TRUE(matrix);
   EXPECT_EQ(matrix->kind, WorldGenerationEffectKind::PureKernel);
   EXPECT_FALSE(matrix->mutatesLiveWorld);
-  EXPECT_GE(worldGenerationEffectBoundaryCountForSurface("VAL-02"), 5u);
+  auto mods = worldGenerationEffectBoundaryFind("planet-mods-fingerprint");
+  ASSERT_TRUE(mods);
+  EXPECT_EQ(mods->kind, WorldGenerationEffectKind::PureKernel);
+  auto overlay = worldGenerationEffectBoundaryFind("planet-shadow-overlay");
+  ASSERT_TRUE(overlay);
+  EXPECT_EQ(overlay->kind, WorldGenerationEffectKind::PureKernel);
+  EXPECT_FALSE(overlay->mutatesLiveWorld);
+  EXPECT_GE(worldGenerationEffectBoundaryCountForSurface("VAL-02"), 7u);
 }
 
 TEST(WorldGenerationEffectBoundaryTest, StreamingPassIsNotRealBenchmark) {

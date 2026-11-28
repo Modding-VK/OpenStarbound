@@ -118,9 +118,10 @@ autoritativa. GPU é opcional, com fallback CPU completo.
    [cobertura de memória](../sector-runtime-memory-envelope.md) não é heap completo;
    não ampliar filas/defaults por teste controlado.
 2. **VAL-02, próxima entrega e apoio à primeira:** sequência + payload
-   BiomeItem + planeta NoAssets (matriz de setores); falta mods/streaming/
-   builder terrestre com assets. Manter os controles de colisões de hash
-   como gate de qualquer eliminação de cópias.
+   BiomeItem + planeta NoAssets + mods fingerprint + overlay route-shadow;
+   falta mods instalados reais, streaming A/B e builder terrestre com
+   assets. Manter os controles de colisões de hash como gate de qualquer
+   eliminação de cópias.
 3. **MOD-01:** catálogo + enforcement + call sites Json/custom-terrain no
    composto; defaults auditados sinalizados. Falta produtor BaseTiles completo
    / mais superfícies — não VAL-01.
@@ -148,7 +149,7 @@ de todas as implementações antigas para conceder crédito retroativo.
 | 1 | H0 | [DAG-01](dependency-scheduler.md) | Identidades estáveis | 25% | IDs de colocações e ticket BaseTiles testados; contexto profundo/integração geral pendentes |
 | 2 | H0 | [DAG-04](dependency-scheduler.md) | Conclusões e progresso dentro da passagem | 25% | Mailbox executiva/reação a conclusões; continuação/avanço já corrigidos no recorte |
 | 3 | H0 | [RAM-01](memory-and-prefetch.md) | Reserva e contabilização de bytes | 25% | Json retido medido/deduplicado no contexto estático; polígonos/wrappers e admissão/contexto/consumidor globais pendentes |
-| 4 | H0 | [VAL-02](validation-and-telemetry.md) | Comparador de outputs e produtores controlados | 25% | BaseTiles + sombra 2×2 + candidatos + planeta NoAssets (matriz 4×4); falta mods/streaming/builder terrestre |
+| 4 | H0 | [VAL-02](validation-and-telemetry.md) | Comparador de outputs e produtores controlados | 25% | Planeta NoAssets + mods fingerprint + overlay route-shadow; falta mods reais/streaming A-B/builder terrestre |
 | 5 | H0 | [MOD-01](compatibility.md) | Classificar operações por efeito | 25% | Catálogo+enforcement+call sites Json/custom-terrain; falta produtor BaseTiles completo |
 | 6 | H0 | [VAL-01](validation-and-telemetry.md) | Benchmark de streaming | 25% | Rota/save + multipass/transcript; falta streaming real/A-B |
 | 7 | H1 | [DAG-02](dependency-scheduler.md) | Grafo persistente e demanda compartilhada | 0% | Grafo executivo em sombra, separado das dependências de publicação |
