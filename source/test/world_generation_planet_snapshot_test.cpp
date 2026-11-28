@@ -184,4 +184,84 @@ TEST(WorldGenerationPlanetSnapshotTest, IdentityDigestChangesWithSector) {
   EXPECT_EQ(sample.sector, Vec2U(0, 0));
   EXPECT_EQ(sample.blockDigest, 99u);
   EXPECT_EQ(sample.identityDigest, worldGenerationPlanetIdentityDigest(a));
+  EXPECT_EQ(sample.shadowState, WorldGenerationPlanetShadowState::None);
+}
+
+TEST(WorldGenerationPlanetSnapshotTest, ModsFingerprintIsStableAndEmptyIsZero) {
+  EXPECT_EQ(worldGenerationPlanetModsFingerprint({}), 0u);
+  std::vector<uint64_t> mods{0x1111ULL, 0x2222ULL, 0x3333ULL};
+  auto first = worldGenerationPlanetModsFingerprint(mods);
+  auto second = worldGenerationPlanetModsFingerprint(mods);
+  EXPECT_EQ(first, second);
+  EXPECT_NE(first, 0u);
+  std::swap(mods[0], mods[1]);
+  EXPECT_NE(first, worldGenerationPlanetModsFingerprint(mods));
+
+  auto left = makePlanet();
+  auto right = left;
+  right.modsFingerprint = first;
+  EXPECT_EQ(compareWorldGenerationPlanetSnapshots(left, right).differentFields, mask(Field::ModsFingerprint));
+}
+
+TEST(WorldGenerationPlanetSnapshotTest, SectorKeyRoundTripsForFourByFourGrid) {
+  unsigned key = 0;
+  ASSERT_TRUE(worldGenerationPlanetSectorKey({3, 2}, 4, key));
+  EXPECT_EQ(key, 3u + 2u * 4u);
+  Vec2U coord;
+  ASSERT_TRUE(worldGenerationPlanetSectorCoord(key, 4, coord));
+  EXPECT_EQ(coord, Vec2U(3, 2));
+  EXPECT_FALSE(worldGenerationPlanetSectorKey({4, 0}, 4, key));
+  EXPECT_FALSE(worldGenerationPlanetSectorCoord(0, 0, coord));
+}
+
+TEST(WorldGenerationPlanetSnapshotTest, RouteShadowOverlayBeyondFourSectorMatrix) {
+  auto snapshot = makePlanet({128, 128});
+  ASSERT_EQ(snapshot.sectors.size(), 16u);
+  snapshot.modsFingerprint = worldGenerationPlanetModsFingerprint({0xa11ceULL, 0xb0bULL});
+  snapshot.label = "val02-planet-shadow-mods";
+
+  // Mimic VAL-01 route-shadow admissions across keys 0..7 plus revisit of 1.
+  std::vector<WorldGenerationPlanetShadowEvent> events{
+      {0, true, false, false},
+      {1, true, false, false},
+      {2, false, false, false}, // saved skip → None
+      {3, true, false, false},
+      {4, true, false, false},
+      {5, false, false, true}, // beyond capacity refuse
+      {6, false, false, true},
+      {7, false, false, true},
+      {1, false, true, false}, // hot revisit
+      {99, true, false, false}, // outside 4×4 matrix
+  };
+  auto coverage = worldGenerationPlanetApplyShadowEvents(snapshot, /*widthInSectors=*/4, events);
+  EXPECT_EQ(coverage.modsFingerprint, snapshot.modsFingerprint);
+  EXPECT_EQ(coverage.planetSectors, 16u);
+  EXPECT_EQ(coverage.eventsOutsidePlanet, 1u);
+  EXPECT_EQ(coverage.admittedSectors, 3u); // 0,3,4 (1 overwritten to reused)
+  EXPECT_EQ(coverage.reusedSectors, 1u);
+  EXPECT_EQ(coverage.refusedSectors, 3u);
+  EXPECT_EQ(coverage.shadowedSectors, 7u);
+
+  unsigned key0 = 0;
+  ASSERT_TRUE(worldGenerationPlanetSectorKey({0, 0}, 4, key0));
+  auto it0 = std::find_if(snapshot.sectors.begin(), snapshot.sectors.end(),
+      [](auto const& s) { return s.sector == Vec2U(0, 0); });
+  ASSERT_TRUE(it0 != snapshot.sectors.end());
+  EXPECT_EQ(it0->shadowState, WorldGenerationPlanetShadowState::Admitted);
+
+  auto it1 = std::find_if(snapshot.sectors.begin(), snapshot.sectors.end(),
+      [](auto const& s) { return s.sector == Vec2U(1, 0); });
+  ASSERT_TRUE(it1 != snapshot.sectors.end());
+  EXPECT_EQ(it1->shadowState, WorldGenerationPlanetShadowState::ReusedHot);
+
+  auto left = snapshot;
+  auto right = snapshot;
+  right.sectors[0].shadowState = WorldGenerationPlanetShadowState::None;
+  auto diff = compareWorldGenerationPlanetSnapshots(left, right);
+  EXPECT_EQ(diff.differentFields, mask(Field::ShadowState));
+  EXPECT_FALSE(diff.equal());
+
+  auto recount = worldGenerationPlanetShadowCoverage(snapshot);
+  EXPECT_EQ(recount.admittedSectors, coverage.admittedSectors);
+  EXPECT_EQ(recount.eventsOutsidePlanet, 0u);
 }
