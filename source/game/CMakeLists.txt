@@ -179,6 +179,7 @@ SET (star_game_HEADERS
     StarWorldGenerationExecutiveMailbox.hpp
     StarWorldGenerationExecutiveScheduler.hpp
     StarWorldGenerationPreparedSector.hpp
+    StarWorldGenerationLivePublishBridge.hpp
     StarWorldGenerationResourceGovernor.hpp
     StarWorldGenerationMemory.hpp
     StarWorldGenerationMemoryEnvelope.hpp
@@ -559,6 +560,7 @@ SET (star_game_SOURCES
     StarWorldGenerationExecutiveMailbox.cpp
     StarWorldGenerationExecutiveScheduler.cpp
     StarWorldGenerationPreparedSector.cpp
+    StarWorldGenerationLivePublishBridge.cpp
     StarWorldGenerationResourceGovernor.cpp
     StarWorldGenerationMemory.cpp
     StarWorldGenerationBaseTiles.cpp

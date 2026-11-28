@@ -2,8 +2,8 @@
 
 Atualizado em **28/11/2026**. Branch de integração:
 `cursor/integration-sector-runtime-7342` (H0+H1+H2+H3+H4+H5+R1+R2; não `main`).
-Tip INT: merge H0 VAL-01 route/save `622438d2` (sem claim 50%)
-após H2 `e5e8dcf1`/`dc8a74a5`. Dual_context/multi-driver PASS; live-install gated; wall-clock;
+Tip INT: merge H1 PreparedSector stage/LivePublishBridge `84814e39`
+após H0 `622438d2`/`e2c6c189`. Dual_context/multi-driver PASS; live-install gated; wall-clock;
 setores/s; ServerTile private; SHARE_WITH + shared-sibling; independent-review gates;
 activation opt-in default OFF; marco H4 **50% claimed**.
 Última H4: SelectionQuery for GPU-05 (`2c7cbea8`); H4 **50%** (sem claim extra).
@@ -12,13 +12,15 @@ activation opt-in default OFF; marco H4 **50% claimed**.
 Última R2: AuthoritativeOps + REG-03/04/05 sombra (`f86b4d17`).
 Última R1: local-shadow owner mailbox (`32205fb9`); R1 **50%**.
 Última H0: VAL-01 route/save + route-shadow (`622438d2`); H0 25% sem claim 50%.
-Última H1: PreparedSector payload/WorldStorage path (`4d014af2`); DAG-03 50%.
+Última H1: PreparedSector stage + live-publish-shadow (`84814e39`); H1 **32,5%**.
 Última H2: prefetch/product cache 50% sombra (`e5e8dcf1`); H2 **50%**.
 
 [Programa principal](README.md) · [Roadmap e dependências](roadmap.md)
 · [Relatório H0](../sector-runtime-h0-effect-boundary-deep-2026-11-27.md)
 · [H0 VAL-01 route/save](../sector-runtime-h0-val01-route-save-2026-11-28.md)
 · [Relatório H1](../sector-runtime-h1-prepared-sector-2026-11-27.md)
+· [H1 stage/path](../sector-runtime-h1-prepared-stage-path-2026-11-28.md)
+· [H1 LivePublishBridge](../sector-runtime-h1-live-publish-bridge-2026-11-28.md)
 · [Relatório H2](../sector-runtime-h2-prepared-sector-consume-2026-11-27.md)
 · [H2 prefetch/cache 50%](../sector-runtime-h2-prefetch-cache-50-2026-11-28.md)
 · [Relatório H3](../sector-runtime-h3-tmx-shadow-cache-2026-11-27.md)
@@ -74,14 +76,14 @@ ordem de trabalho. Não é uma estimativa da conclusão de todo o OpenStarbound.
 | --- | --- |
 | Frente ativa | Integração — H0+H1+H2+H3+H4+H5+R1+R2 |
 | Progresso de maturidade de H0 | **25,0%** — 6 marcos verificados de 24 |
-| Progresso de maturidade de H1 | **27,5%** — 11 marcos verificados de 40 |
+| Progresso de maturidade de H1 | **32,5%** — 13 marcos verificados de 40 |
 | Progresso de maturidade de H2 | **50,0%** — 12 marcos verificados de 24 |
 | Progresso de maturidade de H3 | **25,0%** — 10 marcos verificados de 40 |
 | Progresso de maturidade de H4 | **50,0%** — 8 marcos verificados de 16 |
 | Progresso de maturidade de H5 | **25,0%** — 7 marcos verificados de 28 |
 | Progresso de maturidade de R1 | **50,0%** — 6 marcos verificados de 12 |
 | Progresso de maturidade de R2 | **25,0%** — 3 marcos verificados de 12 |
-| Progresso de maturidade do programa | **32,1%** — 63 marcos verificados de 196 |
+| Progresso de maturidade do programa | **33,2%** — 65 marcos verificados de 196 |
 | Contratos com avanço registrado | **49 de 49**; todos ainda parciais |
 | Contratos integralmente aceitos | **0 de 49 (0%)** no novo programa |
 | Última evidência de testes | H4 m50 triad + Project/user CLAIM 50%; tip-final Build @`17ca3f25`;
@@ -89,7 +91,7 @@ ordem de trabalho. Não é uma estimativa da conclusão de todo o OpenStarbound.
 | Ganho de setores/s da nova arquitetura | Ainda não demonstrado por benchmark integrado equivalente |
 | Smoke / instalador local | Pendente base local do usuário; sem smoke até lá |
 
-**Os 32,1% não significam que o jogo esteja só 32,1% pronto.** O runtime anterior
+**Os 33,2% não significam que o jogo esteja só 33,2% pronto.** O runtime anterior
 já possui workers, schedulers, IO/decode e previews. O denominador aqui são os
 49 contratos completos do rework, incluindo GPU e simulação regional futura.
 
@@ -115,8 +117,8 @@ Fórmulas:
 - **Contrato:** número de marcos consecutivos verificados × 25%.
 - **Fase de entrada:** soma das notas dos contratos nela cadastrados ÷ número
   desses contratos.
-- **Programa:** soma das notas dos 49 contratos ÷ 49. Hoje: 1575 ÷ 49 = 32,1%
-  arredondado; equivalentemente, 63 ÷ (49 × 4) × 100.
+- **Programa:** soma das notas dos 49 contratos ÷ 49. Hoje: 1625 ÷ 49 = 33,2%
+  arredondado; equivalentemente, 65 ÷ (49 × 4) × 100.
 
 - **Aceitação integral:** contratos em 100% ÷ 49. Hoje: 0%.
 
@@ -136,14 +138,14 @@ obriga concluir todo trabalho transversal para iniciar um protótipo em sombra.
 | Ordem | Fase de entrada | Contratos | Marcos verificados / total | Progresso | Condição de avanço |
 | ---: | --- | ---: | ---: | ---: | --- |
 | 1 | H0 — fundações e validação | 6 | 6 / 24 | 25,0% | Invariantes, limites explicitados, comparador e baseline reproduzível para o escopo que será ampliado |
-| 2 | H1 — grafo executivo, CPU e entrega | 10 | 11 / 40 | 27,5% | DAG-03 em 50% sombra; demais 9 contratos H1 em 25%; 75% exige caminho vivo |
+| 2 | H1 — grafo executivo, CPU e entrega | 10 | 13 / 40 | 32,5% | DAG-02/03 + CPU-02 em 50% sombra; demais H1 em 25%; 75% exige caminho vivo |
 | 3 | H2 — produtos residentes e prefetch | 6 | 12 / 24 | 50,0% | Seis contratos em 50% sombra; 75% exige WorldStorage/WT vivo |
 | 4 | H3 — kernels adicionais, estruturas e publicação | 10 | 10 / 40 | 25,0% | CPU-04..IO-05 sombra; equivalência viva/publish pendente |
 | 5 | H4 — backend GPU e comparação em sombra | 4 | 8 / 16 | 50,0% | GPU-01…04 a 50% (m50 triad Project-authorized); 75%+ pendente |
 | 6 | H5 — seleção de hardware e escala | 7 | 7 / 28 | 25,0% | Sete contratos em 25%; backends GPU, campanhas reais e adoção pendentes |
 | 7 | R1 — donos regionais e coordenadora | 3 | 6 / 12 | 50,0% | REG-01/02/WT-05 local-shadow owner; WorldServer/WorldStorage = 75% |
 | 8 | R2 — operações e transferências entre regiões | 3 | 3 / 12 | 25,0% | REG-03/04/05 sombra + AuthoritativeOps; multiplayer vivo pendente |
-| — | **Total** | **49** | **63 / 196** | **32,1%** | Não equivale a ganho de desempenho ou autorização de release |
+| — | **Total** | **49** | **65 / 196** | **33,2%** | Não equivale a ganho de desempenho ou autorização de release |
 
 Essa é uma ordem de prioridade/dependência, não uma proibição de frentes
 paralelas autorizadas pelo roadmap. Setores comuns permanecem prioritários.
@@ -218,11 +220,11 @@ auditoria de todas as implementações antigas para conceder crédito retroativo
 | 4 | H0 | [VAL-02](validation-and-telemetry.md) | Comparador de outputs e produtores controlados | 25% | BaseTiles + sombra 2×2 + candidatos BiomeItem (incl. TileDamage); falta planeta/mods e streaming |
 | 5 | H0 | [MOD-01](compatibility.md) | Classificar operações por efeito | 25% | Catálogo+enforcement+reconstruct POD; falta call sites produção e Json/custom-terrain |
 | 6 | H0 | [VAL-01](validation-and-telemetry.md) | Benchmark de streaming | 25% | Rota/save/config + route-shadow; falta streaming real/A-B |
-| 7 | H1 | [DAG-02](dependency-scheduler.md) | Grafo persistente e demanda compartilhada | 25% | Interesse/unload/antecipação sombra ok; interesse vivo/WorldStorage pendente |
+| 7 | H1 | [DAG-02](dependency-scheduler.md) | Grafo persistente e demanda compartilhada | 50% | Path interest + prepared attach sombra; interesse vivo/WS = 75% |
 | 8 | H1 | [DAG-03](dependency-scheduler.md) | Prioridade, justiça e distância correta | 50% | TTL/load/eta/unlock/trace sombra ok; 75% exige integração viva |
 | 9 | H1 | [DAG-05](dependency-scheduler.md) | Cancelamento, falha e invalidação | 25% | Retry/drain sombra; retenção até término físico no executor vivo pendente |
 | 10 | H1 | [CPU-01](cpu-and-stages.md) | Contexto privado de cálculo | 25% | Composto+sombra+handoff+hotReload/loadMods; falta gates H0 antes de H1 |
-| 11 | H1 | [CPU-02](cpu-and-stages.md) | Produto PreparedSector | 25% | payload/path H1 + consume H2 sobre API canônica H1; install vivo pendente |
+| 11 | H1 | [CPU-02](cpu-and-stages.md) | Produto PreparedSector | 50% | tipagem+stage além de probe; install vivo = 75% |
 | 12 | H1 | [MD-01](microdungeons-and-tmx.md) | Seleção leve e identidade | 25% | Candidatos sem halo na sombra; path MicroDungeons vivo pendente |
 | 13 | H1 | [CPU-03](cpu-and-stages.md) | Executor processual e granularidade | 25% | Scheduler sombra startNext/complete; pool/afinidade/lotes multi-setor pendentes |
 | 14 | H1 | [WT-01](worldthread.md) | Serviço de conclusões e drenagem | 25% | drainMailbox sombra; pontos no caminho vivo e fora-de-ordem autoritativo pendentes |
@@ -796,6 +798,8 @@ painel junto com roadmap, relatório e checklist. A regra também consta no
 | 28/11/2026 | Integração H2 e5e8dcf1 | Merge cloud-safe; tip-final acumula; H5 claim HOLD | 32,1% |
 | 28/11/2026 | H0 VAL-01 route/save | StreamingScenario rota/save/config + route-shadow; sem claim 50%; H0 permanece 25% | 32,1% |
 | 28/11/2026 | Integração H0 622438d2 | Merge cloud-safe; tip-final acumula; H5 claim HOLD | 32,1% |
+| 28/11/2026 | H1 PreparedSector stage + LivePublishBridge | DAG-02/CPU-02 25→50%; H1 27,5→32,5%; writesWorldStorage=false | 33,2% |
+| 28/11/2026 | Integração H1 84814e39 | Merge cloud-safe; tip-final único no HEAD após fila; H5 claim HOLD | 33,2% |
 
 Compatibilidade com mods/saves/multiplayer e fallback CPU são gates essenciais.
 Externalização de NPCs permanece suspensa; Linux Clang continua adiado.
