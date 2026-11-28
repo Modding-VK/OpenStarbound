@@ -1,12 +1,12 @@
 # Progressão do projeto — percentuais e ordem das tarefas
 
-Atualizado em **27/11/2026**. Branch: `cursor/h0-foundations-9f77`.
-Base inspecionada: `8206aa7d`;
-última implementação H0: MOD-01 profundo (enforcement + reconstruct PureKernel)
-(ver relatório MOD-01 profundo).
+Atualizado em **28/11/2026**. Branch: `cursor/h0-foundations-9f77`.
+Base inspecionada: `c124f899`;
+última implementação H0: VAL-01 rota/save/config fixos + route-shadow além da 1ª matriz
+(ver [relatório VAL-01 route/save](../sector-runtime-h0-val01-route-save-2026-11-28.md)).
 
 [Programa principal](README.md) · [Roadmap e dependências](roadmap.md)
-· [Último relatório técnico](../sector-runtime-h0-effect-boundary-deep-2026-11-27.md)
+· [Último relatório técnico](../sector-runtime-h0-val01-route-save-2026-11-28.md)
 · [Backlog geral](../performance-backlog.md)
 
 Este é o **painel canônico de progressão** do novo programa de geração/runtime
@@ -23,7 +23,7 @@ ordem de trabalho. Não é uma estimativa da conclusão de todo o OpenStarbound.
 | Progresso de maturidade do programa | **3,6%** — 7 marcos verificados de 196 |
 | Contratos com avanço registrado | **7 de 49**; todos ainda parciais |
 | Contratos integralmente aceitos | **0 de 49 (0%)** no novo programa |
-| Última evidência de testes | EffectBoundary 14/14 (76 entradas) + Composite reconstruct 6/6 + CandidateSequence 13/13; ASan/UBSan |
+| Última evidência de testes | StreamingScenario 8/8 (rota/save + route-shadow) ASan/UBSan; EffectBoundary catálogo +2 (VAL-01/SectorShadow); sem claim 50% |
 | Ganho de setores/s da nova arquitetura | Ainda não demonstrado por benchmark integrado equivalente |
 
 **Os 3,6% não significam que o jogo esteja só 3,6% pronto.** O runtime anterior
@@ -124,10 +124,9 @@ autoritativa. GPU é opcional, com fallback CPU completo.
 3. **MOD-01:** catálogo + enforcement por papel (Worker recusa Authoritative)
    + reconstruct POD do composto; defaults auditados sinalizados. Falta
    amarrar call sites de produção e consumo Json/custom-terrain — não VAL-01.
-4. **VAL-01 + validação de DAG-01/DAG-04:** executar streaming com rota, save,
-   config, assets/mods e estado inicial fixos; medir setores inéditos entregues/s,
-   interesse→entrega e resposta do update/frame. Não pedir apenas outra run
-   sem definir hipótese e comparador.
+4. **VAL-01 + validação de DAG-01/DAG-04:** cenário rota/save/config cloud-safe
+   entregue; falta streaming real com assets/mods, medições setores/s e A/B.
+   Não pedir apenas outra run sem hipótese e comparador.
 5. **H1, após os gates aplicáveis de H0:** DAG-02 em sombra, depois prioridade/
    cancelamento, contexto/produtos/executor CPU e drenagem produtiva, conforme
    a ordem abaixo. Não ampliar filas/defaults com contabilidade parcial.
@@ -151,7 +150,7 @@ de todas as implementações antigas para conceder crédito retroativo.
 | 3 | H0 | [RAM-01](memory-and-prefetch.md) | Reserva e contabilização de bytes | 25% | Json retido medido/deduplicado no contexto estático; polígonos/wrappers e admissão/contexto/consumidor globais pendentes |
 | 4 | H0 | [VAL-02](validation-and-telemetry.md) | Comparador de outputs e produtores controlados | 25% | BaseTiles + sombra 2×2 + candidatos BiomeItem (incl. TileDamage); falta planeta/mods e streaming |
 | 5 | H0 | [MOD-01](compatibility.md) | Classificar operações por efeito | 25% | Catálogo+enforcement+reconstruct POD; falta call sites produção e Json/custom-terrain |
-| 6 | H0 | [VAL-01](validation-and-telemetry.md) | Benchmark de streaming | 25% | Rota/save/config fixos, streaming real e A/B equivalente |
+| 6 | H0 | [VAL-01](validation-and-telemetry.md) | Benchmark de streaming | 25% | Rota/save/config + classificação de origens + route-shadow; falta streaming real/A-B |
 | 7 | H1 | [DAG-02](dependency-scheduler.md) | Grafo persistente e demanda compartilhada | 0% | Grafo executivo em sombra, separado das dependências de publicação |
 | 8 | H1 | [DAG-03](dependency-scheduler.md) | Prioridade, justiça e distância correta | 0% | Prioridade herdada e justiça entre consumidores com wrap |
 | 9 | H1 | [DAG-05](dependency-scheduler.md) | Cancelamento, falha e invalidação | 0% | Retry/drain e retenção até término físico no novo executor |
@@ -205,7 +204,7 @@ de todas as implementações antigas para conceder crédito retroativo.
 | RAM-01 | Recortes `5c3c4c8f` a `e076d96a`, [inventário](memory-and-prefetch.md), [envelope](../sector-runtime-memory-envelope.md) e [último relatório](../sector-runtime-h0-real-sector-sampling-2026-11-10.md) | Json v2 acompanha capturas rastreadas; polígonos/wrappers/layout, admissão completa, consumidor/demanda/provider/fairness e pressão externa pendentes |
 | VAL-02 | [Harness inicial](../sector-runtime-h0-streaming-pass-2026-11-09.md), [comparador de tiles](../sector-runtime-h0-base-tiles-identity-2026-11-09.md), [kernel blockInfo](../sector-runtime-h0-block-info-kernel-2026-11-10.md) e [amostragem/BaseTiles reais](../sector-runtime-h0-real-sector-sampling-2026-11-10.md) | Noise/caches mutáveis, builder de planeta/assets/mods completos/streaming pendentes; controles de hash continuam gates |
 | MOD-01 | Bundles/planning/lookup + [EffectBoundary](../sector-runtime-h0-effect-boundary-2026-11-27.md) + [profundo](../sector-runtime-h0-effect-boundary-deep-2026-11-27.md) | Catálogo+enforcement+reconstruct POD; defaults não normalizados; call sites/Json e integração abertas |
-| VAL-01 | [Harness de passagens](../sector-runtime-h0-streaming-pass-2026-11-09.md), `2131ead3` | Primeiro instrumento auxiliar, não benchmark de streaming real/A-B |
+| VAL-01 | [Harness de passagens](../sector-runtime-h0-streaming-pass-2026-11-09.md), [rota/save + route-shadow](../sector-runtime-h0-val01-route-save-2026-11-28.md) | Cenário fixo + sombras ao longo da rota; sem assets/Steam nem A/B setores/s |
 | CPU-01 | `bfbbf403` … [seletores](../sector-runtime-h0-selector-context-2026-11-26.md) e [composto](../sector-runtime-h0-composite-context-2026-11-26.md) | Falta gates H0 restantes antes de H1 |
 
 CPU-01 recebe o primeiro marco porque agora existe cálculo com dados próprios
@@ -323,6 +322,7 @@ painel junto com roadmap, relatório e checklist. A regra também consta no
 | 27/11/2026 | MOD-01 EffectBoundary expand2 | Pass harness classificado (não VAL-01), Terrestrial/RNG/MD apply; 10 testes. Sem novo marco completo | 3,6% |
 | 27/11/2026 | MOD-01 EffectBoundary complete | Inventário razoável ~74 entradas / ~28 superfícies; 11 testes. Catálogo esgotado; contexto profundo pendente | 3,6% |
 | 27/11/2026 | MOD-01 EffectBoundary deep | Enforcement Owner/Worker + reconstructPureInputs; 14+6 testes; 76 entradas. Call sites/Json ainda abertos. Sem novo marco completo | 3,6% |
+| 28/11/2026 | VAL-01 route/save + route-shadow | Cenário fixo (seed/config/mods/save) + origens + ledger além da 1ª matriz 4 setores; 8 testes ASan/UBSan. Sem streaming real/A-B. Sem novo marco completo | 3,6% |
 
 Compatibilidade com mods/saves/multiplayer e fallback CPU são gates essenciais.
 Externalização de NPCs permanece suspensa; Linux Clang continua adiado.

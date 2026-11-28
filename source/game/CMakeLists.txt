@@ -187,6 +187,7 @@ SET (star_game_HEADERS
     StarWorldGenerationBaseTiles.hpp
     StarWorldGenerationCandidateSequence.hpp
     StarWorldGenerationEffectBoundary.hpp
+    StarWorldGenerationStreamingScenario.hpp
     StarWorldGenerationBlockInfo.hpp
     StarWorldGenerationCustomTerrain.hpp
     StarWorldGenerationBlockInfoStaticInputs.hpp
@@ -491,6 +492,7 @@ SET (star_game_SOURCES
     StarWorldGenerationBaseTiles.cpp
     StarWorldGenerationCandidateSequence.cpp
     StarWorldGenerationEffectBoundary.cpp
+    StarWorldGenerationStreamingScenario.cpp
     StarWorldGenerationCustomTerrain.cpp
     StarWorldGenerationBlockInfoStaticInputs.cpp
     StarTileDamageState.cpp

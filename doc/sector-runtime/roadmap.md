@@ -54,6 +54,13 @@ Ver [relatório e limites](../sector-runtime-h0-streaming-pass-2026-11-09.md).
 Isso não conclui VAL-01/02 nem a mailbox executiva de DAG-04: falta executar
 o streaming real de `WorldStorage`, comparar outputs de mundo/mods e medir A/B.
 
+VAL-01, recorte rota/save/config (28/11/2026): cenário fixo com fingerprints
+de seed/config/mods/save, classificação de origens e ledger de sombras ao
+longo da rota além da primeira matriz de quatro setores — cloud-safe, sem
+assets/Steam. Ver
+[relatório](../sector-runtime-h0-val01-route-save-2026-11-28.md).
+Não conclui o benchmark A/B nem o marco 50%.
+
 RAM-01, recorte inicial em `5c3c4c8f`: reserva antes das cópias de BaseTiles/halo,
 rollback de preparação e registro da pendência antes do dispatch implementados.
 Os limites anteriores são mantidos; bytes de arrays não representam toda

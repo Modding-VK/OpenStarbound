@@ -1,0 +1,134 @@
+#include "StarWorldGenerationStreamingScenario.hpp"
+#include "StarWorldGenerationPassHarness.hpp"
+
+#include "gtest/gtest.h"
+
+using namespace Star;
+
+namespace {
+WorldGenerationStreamingScenario makeFixedScenario() {
+  WorldGenerationStreamingScenario scenario;
+  scenario.seed = 0x05b01ULL;
+  scenario.configFingerprint = 0xc0ffee01ULL;
+  scenario.modsFingerprint = 0x6d0d00ULL;
+  scenario.saveFingerprint = 0x5a5e01ULL;
+  scenario.label = "val01-route-save-cloud";
+  // Beyond first 2×2 / four-sector shadow: eight unique sectors + one revisit.
+  scenario.route = {
+      {0, 0, 0, false},
+      {1, 10, 0, false},
+      {2, 20, 0, true}, // saved
+      {3, 30, 2, false}, // startup warmup
+      {4, 40, 0, false},
+      {5, 50, 0, false},
+      {6, 60, 0, false},
+      {7, 70, 0, false},
+      {1, 80, 0, false}, // hot revisit of sector 1
+  };
+  return scenario;
+}
+}
+
+TEST(WorldGenerationStreamingScenarioTest, FixedRouteSaveConfigFingerprintIsStable) {
+  auto scenario = makeFixedScenario();
+  ASSERT_TRUE(scenario.valid());
+  auto first = worldGenerationStreamingScenarioFingerprint(scenario);
+  auto second = worldGenerationStreamingScenarioFingerprint(scenario);
+  EXPECT_EQ(first, second);
+  scenario.seed ^= 1;
+  EXPECT_NE(first, worldGenerationStreamingScenarioFingerprint(scenario));
+}
+
+TEST(WorldGenerationStreamingScenarioTest, PlanTranscriptClassifiesOrigins) {
+  auto scenario = makeFixedScenario();
+  auto transcript = worldGenerationStreamingPlanTranscript(scenario);
+  EXPECT_EQ(transcript.scenarioFingerprint, worldGenerationStreamingScenarioFingerprint(scenario));
+  ASSERT_EQ(transcript.events.size(), 9u);
+  EXPECT_EQ(transcript.events[0].origin, WorldGenerationStreamingSectorOrigin::NewTerrain);
+  EXPECT_EQ(transcript.events[2].origin, WorldGenerationStreamingSectorOrigin::SavedCompletion);
+  EXPECT_EQ(transcript.events[3].origin, WorldGenerationStreamingSectorOrigin::StartupWarmup);
+  EXPECT_EQ(transcript.events[8].origin, WorldGenerationStreamingSectorOrigin::HotRevisit);
+  EXPECT_EQ(transcript.events[8].sectorKey, 1u);
+  EXPECT_EQ(transcript.newTerrain, 6u);
+  EXPECT_EQ(transcript.savedCompletions, 1u);
+  EXPECT_EQ(transcript.startupWarmups, 1u);
+  EXPECT_EQ(transcript.hotRevisits, 1u);
+  EXPECT_STREQ("HotRevisit", worldGenerationStreamingSectorOriginName(transcript.events[8].origin));
+}
+
+TEST(WorldGenerationStreamingScenarioTest, TranscriptsMatchAcrossRepeatedPlans) {
+  auto scenario = makeFixedScenario();
+  auto a = worldGenerationStreamingPlanTranscript(scenario);
+  auto b = worldGenerationStreamingPlanTranscript(scenario);
+  EXPECT_TRUE(worldGenerationStreamingTranscriptsEqual(a, b));
+}
+
+TEST(WorldGenerationStreamingScenarioTest, PassHarnessFollowsFixedInterestOrder) {
+  auto scenario = makeFixedScenario();
+  WorldGenerationPassHarness harness;
+  for (auto const& waypoint : scenario.route) {
+    if (waypoint.sectorKey == 1 && waypoint.arriveTickMs == 80)
+      continue; // revisit is a second pulse; first enqueue already covers key 1
+    harness.add(waypoint.sectorKey, {}, waypoint.initialLevel);
+  }
+  WorldGenerationPassHarness::Options options;
+  options.budgetMilliseconds = 512;
+  options.candidateLimit = 16;
+  auto result = harness.run(options);
+  ASSERT_FALSE(result.completed.empty());
+  EXPECT_EQ(result.completed.front(), scenario.route.front().sectorKey);
+  EXPECT_GE(result.newSectorsCompleted, 1u);
+}
+
+TEST(WorldGenerationStreamingScenarioTest, SectorIdentityValidForRouteKeys) {
+  for (unsigned key = 0; key < 8; ++key) {
+    auto identity = worldGenerationStreamingSectorIdentity(key);
+    EXPECT_TRUE(identity.valid()) << key;
+    EXPECT_EQ(identity.sectorKey, key);
+  }
+  EXPECT_FALSE(worldGenerationStreamingSectorIdentity(64).valid());
+}
+
+TEST(WorldGenerationStreamingScenarioTest, RouteShadowPlanBeyondFourSectorMatrix) {
+  auto scenario = makeFixedScenario();
+  auto plan = worldGenerationRouteShadowPlan(scenario, /*maxConcurrentShadows=*/4);
+  EXPECT_EQ(plan.maxConcurrentShadows, 4u);
+  EXPECT_GE(plan.admittedCount, 4u);
+  EXPECT_EQ(plan.admissions.size(), 9u);
+  EXPECT_FALSE(plan.admissions[2].admitted); // saved
+  EXPECT_TRUE(plan.admissions[0].admitted);
+  // With max=4 across many NewTerrain admits, sector 1 is typically evicted
+  // before the final revisit — either reuse or refuse is a valid beyond-matrix outcome.
+  EXPECT_TRUE(plan.admissions[8].refused || plan.admissions[8].reusedHot);
+}
+
+TEST(WorldGenerationStreamingScenarioTest, RouteShadowLedgerExecutesPlanWithoutPublish) {
+  auto scenario = makeFixedScenario();
+  auto plan = worldGenerationRouteShadowPlan(scenario, 4);
+  WorldGenerationMemoryLedger ledger;
+  WorldGenerationRouteShadowLedger shadows(ledger);
+  auto observed = shadows.execute(plan);
+  EXPECT_EQ(observed.scenarioFingerprint, plan.scenarioFingerprint);
+  EXPECT_EQ(observed.admittedCount, plan.admittedCount);
+  EXPECT_EQ(observed.admissions.size(), plan.admissions.size());
+  for (size_t i = 0; i < plan.admissions.size(); ++i) {
+    EXPECT_EQ(observed.admissions[i].admitted, plan.admissions[i].admitted) << i;
+    EXPECT_EQ(observed.admissions[i].reusedHot, plan.admissions[i].reusedHot) << i;
+    EXPECT_EQ(observed.admissions[i].refused, plan.admissions[i].refused) << i;
+  }
+  EXPECT_LE(shadows.activeCount(), 4u);
+  shadows.discardAll();
+  EXPECT_EQ(0u, shadows.activeCount());
+  EXPECT_EQ(0u, ledger.snapshot().resources);
+}
+
+TEST(WorldGenerationStreamingScenarioTest, InvalidScenarioRejectsEmptyAndBackwardsTicks) {
+  WorldGenerationStreamingScenario empty;
+  EXPECT_FALSE(empty.valid());
+  auto scenario = makeFixedScenario();
+  scenario.route[3].arriveTickMs = 5;
+  EXPECT_FALSE(scenario.valid());
+  scenario = makeFixedScenario();
+  scenario.route[0].initialLevel = 5;
+  EXPECT_FALSE(scenario.valid());
+}
