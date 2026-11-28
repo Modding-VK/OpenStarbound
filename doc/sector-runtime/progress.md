@@ -3,12 +3,12 @@
 Atualizado em **28/11/2026**. Branch: `cursor/h4-gpu-shadow-9f77`
 (frente H4; H0 continua em `Experimental`).
 Base inspecionada: INT `f5c116fd`; GPU-05 transport model; live install
-**BLOCKED**; share activation BLOCKED (headless wired_claimed Desktop PASS
-`1bc1fba7`; shared-sibling compute tip; GUI mouse forbidden); tip-final hold
-`@81809c0d`. Multi-driver **PASS**; marco 50% **sem claim**.
+**BLOCKED**; share product activation BLOCKED (engineering Desktop PASS
+`1bc1fba7`+`4ef6ba4c`; **independent review** pending; GUI mouse forbidden);
+tip-final hold `@81809c0d`. Multi-driver **PASS**; marco 50% **sem claim**.
 
 [Programa principal](README.md) · [Roadmap e dependências](roadmap.md)
-· [Último relatório técnico H4](../sector-runtime-h4-gpu-m50-gl-share-shared-sibling-compute-2026-11-28.md)
+· [Último relatório técnico H4](../sector-runtime-h4-gpu-m50-renderer-share-independent-review-2026-11-28.md)
 · [Ledger critérios](../sector-runtime-h4-gpu-m50-criteria-ledger-nvidia-2026-11-28.md)
 · [Último relatório H0](../sector-runtime-h0-sector-shadow-concurrent-ocean-2026-11-26.md)
 · [Backlog geral](../performance-backlog.md)
@@ -500,6 +500,8 @@ painel junto com roadmap, relatório e checklist. A regra também consta no
 | 28/11/2026 | Headless SHARE_WITH claim handoff (no mouse) | Probe + /worldgenShareSync; GUI mouse forbidden; H4 25% | 5,6% |
 | 28/11/2026 | Desktop PASS headless wired_claimed | tip 1bc1fba7; no mouse; activation OFF; H4 25% | 5,6% |
 | 28/11/2026 | Shared-sibling compute+fence headless | Donor MakeCurrent + WT dispatch; review next; H4 25% | 5,6% |
+| 28/11/2026 | Desktop PASS shared-sibling compute | tip 4ef6ba4c donor_makecurrent_ok=32; activation OFF | 5,6% |
+| 28/11/2026 | Independent-review packet for share activation | Gates doc; rendererShareSupported still OFF; H4 25% | 5,6% |
 
 Compatibilidade com mods/saves/multiplayer e fallback CPU são gates essenciais.
 Externalização de NPCs permanece suspensa; Linux Clang continua adiado.

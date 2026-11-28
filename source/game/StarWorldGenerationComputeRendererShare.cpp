@@ -42,7 +42,7 @@ WorldGenerationComputeRendererShareRecord WorldGenerationComputeRendererShareGat
     return record;
   }
   if (offer.requestActivation) {
-    // SHARE_WITH sibling path exists; product activation still gated pending Desktop.
+    // Engineering handoff+compute Desktop PASS; product flag stays off until review.
     record.verdict = WorldGenerationComputeRendererShareVerdict::RefusedActivationBlocked;
     if (!offer.donorSyncDesign
         || !activationUnblockedByDesign(*offer.donorSyncDesign))
@@ -122,25 +122,27 @@ char const* WorldGenerationComputeRendererShareGate::shareVerdictName(
 }
 
 char const* WorldGenerationComputeRendererShareGate::admissionStatus() noexcept {
-  // Path is in-tree; runtime wired/claimed lives in GlShareDonorRegistry::status().
+  // Engineering Desktop PASS recorded; product activation waits on independent review.
   return "renderer_share=unsupported; admission=gated; activation=off; "
          "activation_blocked=1; donor_sync_design=audited; "
          "application_donor_hook=implemented; share_sync=path_wired; "
-         "dense_uint32=refused; desktop_client_share=blocked";
+         "headless_handoff=desktop_pass; shared_sibling_compute=desktop_pass; "
+         "independent_review=pending; dense_uint32=refused; "
+         "gui_mouse_automation=forbidden";
 }
 
 char const* WorldGenerationComputeRendererShareGate::activationBlockReasons() noexcept {
-  // Handoff + shared-sibling compute proven headless; product activation needs review.
+  // Desktop PASS tips 1bc1fba7 + 4ef6ba4c; still no product rendererShareSupported.
   return "application_donor_hook_implemented;"
          "share_with_sibling_path_wired;"
          "worldthread_claim_path_implemented;"
-         "headless_share_handoff_probe_implemented;"
-         "headless_shared_sibling_compute_fence_path;"
+         "headless_share_handoff_desktop_pass;"
+         "headless_shared_sibling_compute_desktop_pass;"
          "renderer_share_activation_still_gated;"
          "high_impact_rendering_needs_independent_review;"
-         "not_cloud_safe;"
+         "not_cloud_safe_as_product;"
          "gui_mouse_automation_forbidden;"
-         "next=desktop_headless_shared_sibling_compute_then_independent_review";
+         "next=awaiting_independent_review_for_rendererShareSupported_tip";
 }
 
 }

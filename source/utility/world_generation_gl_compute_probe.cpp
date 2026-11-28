@@ -348,11 +348,11 @@ int runRendererShareAdmission() {
   if (!blocks || !std::strstr(blocks, "application_donor_hook_implemented")
       || !std::strstr(blocks, "share_with_sibling_path_wired")
       || !std::strstr(blocks, "worldthread_claim_path_implemented")
-      || !std::strstr(blocks, "headless_share_handoff_probe_implemented")
-      || !std::strstr(blocks, "headless_shared_sibling_compute_fence_path")
+      || !std::strstr(blocks, "headless_share_handoff_desktop_pass")
+      || !std::strstr(blocks, "headless_shared_sibling_compute_desktop_pass")
       || !std::strstr(blocks, "gui_mouse_automation_forbidden")
       || !std::strstr(blocks,
-             "next=desktop_headless_shared_sibling_compute_then_independent_review"))
+             "next=awaiting_independent_review_for_rendererShareSupported_tip"))
     return 9;
 
   WorldGenerationComputeRendererShareOffer offer;
