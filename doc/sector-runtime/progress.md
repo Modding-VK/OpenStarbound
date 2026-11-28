@@ -2,8 +2,8 @@
 
 Atualizado em **28/11/2026**. Branch de integração:
 `cursor/integration-sector-runtime-7342` (H0+H1+H2+H3+H4+H5+R1+R2; não `main`).
-Tip INT: merge H4 m75 cloud checklist `c471bac5` (G01–G04 gtest; sem claim 75%)
-após H1 `84814e39`/`d525223d`. Dual_context/multi-driver PASS; live-install gated; wall-clock;
+Tip INT: merge H2 m75 shadow `192fdac4` (claim75=false)
+após H4 m75 cloud `c471bac5`/`5158d60d`. Dual_context/multi-driver PASS; live-install gated; wall-clock;
 setores/s; ServerTile private; SHARE_WITH + shared-sibling; independent-review gates;
 activation opt-in default OFF; marco H4 **50% claimed**.
 Última H4: m75 cloud checklist G01–G04 (`c471bac5`); H4 **50%** (seventy_five_pct_claim=false).
@@ -13,7 +13,7 @@ activation opt-in default OFF; marco H4 **50% claimed**.
 Última R1: local-shadow owner mailbox (`32205fb9`); R1 **50%**.
 Última H0: VAL-01 route/save + route-shadow (`622438d2`); H0 25% sem claim 50%.
 Última H1: PreparedSector stage + live-publish-shadow (`84814e39`); H1 **32,5%**.
-Última H2: prefetch/product cache 50% sombra (`e5e8dcf1`); H2 **50%**.
+Última H2: m75 shadow harness (`192fdac4`); H2 **50%** (claim75=false).
 
 [Programa principal](README.md) · [Roadmap e dependências](roadmap.md)
 · [Relatório H0](../sector-runtime-h0-effect-boundary-deep-2026-11-27.md)
@@ -23,6 +23,7 @@ activation opt-in default OFF; marco H4 **50% claimed**.
 · [H1 LivePublishBridge](../sector-runtime-h1-live-publish-bridge-2026-11-28.md)
 · [Relatório H2](../sector-runtime-h2-prepared-sector-consume-2026-11-27.md)
 · [H2 prefetch/cache 50%](../sector-runtime-h2-prefetch-cache-50-2026-11-28.md)
+· [H2 m75 shadow](../sector-runtime-h2-m75-shadow-2026-11-28.md)
 · [Relatório H3](../sector-runtime-h3-tmx-shadow-cache-2026-11-27.md)
 · [Path C claim observation H4](../sector-runtime-h4-gpu-m50-path-c-claim-observation-2026-11-28.md)
 · [Path C first-wired obs fix H4](../sector-runtime-h4-gpu-m50-path-c-first-wired-obs-fix-2026-11-28.md)
@@ -803,6 +804,8 @@ painel junto com roadmap, relatório e checklist. A regra também consta no
 | 28/11/2026 | Integração H1 84814e39 | Merge cloud-safe; tip-final único no HEAD após fila; H5 claim HOLD | 33,2% |
 | 28/11/2026 | H4 m75 bar ACEITA + cloud G01–G04 | Project accepted §5; M75CloudChecklist gtest; sem claim 75%; Desktop pending | 33,2% |
 | 28/11/2026 | Integração H4 m75 cloud c471bac5 | Merge gtest G01–G04; seventy_five_pct_claim=false; tip-final acumula; H5 HOLD | 33,2% |
+| 28/11/2026 | H2 m75 sombra tip | FakeStorage/deps/lifecycle + WorldGenerationH2M75Test; barra ACEITA; **sem claim 75%** | 33,2% |
+| 28/11/2026 | Integração H2 m75 192fdac4 | Merge cloud-safe; tip-final HOLD 461813; H5 HOLD | 33,2% |
 
 Compatibilidade com mods/saves/multiplayer e fallback CPU são gates essenciais.
 Externalização de NPCs permanece suspensa; Linux Clang continua adiado.

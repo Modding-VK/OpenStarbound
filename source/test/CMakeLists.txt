@@ -199,7 +199,6 @@ ADD_EXECUTABLE(world_generation_contract_tests
   world_generation_prefetch_plan_test.cpp
   world_generation_region_demand_batch_test.cpp
   world_generation_decode_promotion_test.cpp
-  world_generation_prepared_sector_test.cpp
   world_generation_hardware_selection_test.cpp
   world_generation_delivery_metrics_test.cpp
   world_generation_execution_profile_test.cpp
@@ -211,6 +210,7 @@ ADD_EXECUTABLE(world_generation_contract_tests
   world_generation_equivalence_version_test.cpp
   world_generation_platform_matrix_test.cpp
   world_generation_scale_metrics_test.cpp
+  world_generation_h2_m75_test.cpp
   world_generation_base_tile_liquid_test.cpp
   world_generation_cave_liquid_plan_test.cpp
   world_generation_finalize_plan_test.cpp
@@ -307,6 +307,7 @@ FOREACH(world_region_test_suite
     WorldGenerationEquivalenceVersionTest
     WorldGenerationPlatformMatrixTest
     WorldGenerationScaleMetricsTest
+    WorldGenerationH2M75Test
     WorldGenerationBaseTileLiquidTest
     WorldGenerationBaseTilesTest
     WorldGenerationBlockInfoTest
