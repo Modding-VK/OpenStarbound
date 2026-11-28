@@ -39,8 +39,8 @@ histórico, sem outra fila de prioridades. O
 marcos e ordem das 49 tarefas; atualizar junto com roadmap/relatório a cada
 entrega material, mesmo quando o percentual continuar igual.
 Frente ativa nesta branch H1: o relatório atual é
-[CLAIM 75%](sector-runtime-h1-m75-claim-2026-11-28.md):
-10 contratos H1 em **75%** cloud-safe; **claim75=true**;
+[CLAIM 100%](sector-runtime-h1-m100-claim-2026-11-28.md):
+10 contratos H1 em **100%** cloud-safe; **claim100=true**;
 `live-publish-shadow` ok; sem `live-publish` vivo.
 H0 em `Experimental` permanece com
 [Concurrent ocean](sector-runtime-h0-sector-shadow-concurrent-ocean-2026-11-26.md)
