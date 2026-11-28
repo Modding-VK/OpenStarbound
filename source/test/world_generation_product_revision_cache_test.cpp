@@ -139,3 +139,60 @@ TEST(WorldGenerationProductRevisionCacheTest, ActiveConsumersSurviveEvictionAndI
   ASSERT_TRUE(cache.releaseConsumer(pinned));
   EXPECT_TRUE(cache.erase(pinned));
 }
+
+TEST(WorldGenerationProductRevisionCacheTest, OpaquePayloadRetainsBytesAndContentToken) {
+  WorldGenerationProductRevisionCache cache(4);
+  auto resident = key(WorldGenerationResidentProductKind::PrivateBaseTiles, {2, 1}, 3, 4, 5);
+  ByteArray payload(64, 'B');
+  ASSERT_TRUE(cache.insertPayload(resident, ByteArray(payload)));
+  auto stored = cache.payload(resident);
+  ASSERT_TRUE(stored.has_value());
+  EXPECT_EQ(64u, stored->size());
+  EXPECT_EQ(WorldGenerationProductRevisionCache::hashPayload(payload), cache.contentToken(resident));
+  EXPECT_EQ(64u, cache.retainedBytes());
+  EXPECT_FALSE(cache.insertPayload(resident, ByteArray()));
+}
+
+TEST(WorldGenerationProductRevisionCacheTest, MultiWorldFairnessPrefersOverShareVictim) {
+  WorldGenerationProductRevisionCache cache(3);
+  auto worldA = key(WorldGenerationResidentProductKind::PureField, {0, 0}, 1);
+  worldA.worldId = 1;
+  auto worldB1 = key(WorldGenerationResidentProductKind::PureField, {1, 0}, 1);
+  worldB1.worldId = 2;
+  auto worldB2 = key(WorldGenerationResidentProductKind::PureField, {2, 0}, 1);
+  worldB2.worldId = 2;
+  auto worldB3 = key(WorldGenerationResidentProductKind::PureField, {3, 0}, 1);
+  worldB3.worldId = 2;
+  ASSERT_TRUE(cache.insert(worldA, 10, WorldGenerationMemoryDemand::Speculative, 1));
+  ASSERT_TRUE(cache.insert(worldB1, 10, WorldGenerationMemoryDemand::Speculative, 1));
+  ASSERT_TRUE(cache.insert(worldB2, 10, WorldGenerationMemoryDemand::Speculative, 1));
+  ASSERT_TRUE(cache.insert(worldB3, 10, WorldGenerationMemoryDemand::Speculative, 1));
+  EXPECT_TRUE(cache.contains(worldA));
+  EXPECT_EQ(3u, cache.size());
+  size_t worldBCount = (cache.contains(worldB1) ? 1u : 0u) + (cache.contains(worldB2) ? 1u : 0u)
+      + (cache.contains(worldB3) ? 1u : 0u);
+  EXPECT_EQ(2u, worldBCount);
+  EXPECT_EQ(2u, cache.distinctWorldCount());
+}
+
+TEST(WorldGenerationProductRevisionCacheTest, ExternalPressureAndWorldCloseFlushProcess) {
+  WorldGenerationProductRevisionCache cache(8);
+  auto a = key(WorldGenerationResidentProductKind::CandidatePlan, {0, 0}, 1);
+  a.worldId = 9;
+  auto b = key(WorldGenerationResidentProductKind::CandidatePlan, {1, 0}, 1);
+  b.worldId = 9;
+  auto other = key(WorldGenerationResidentProductKind::CandidatePlan, {2, 0}, 1);
+  other.worldId = 3;
+  ASSERT_TRUE(cache.insert(a, 40, WorldGenerationMemoryDemand::Speculative, 0));
+  ASSERT_TRUE(cache.insert(b, 40, WorldGenerationMemoryDemand::Speculative, 0));
+  ASSERT_TRUE(cache.insert(other, 40, WorldGenerationMemoryDemand::Visible, 9));
+  EXPECT_EQ(2u, cache.closeWorld(9));
+  EXPECT_FALSE(cache.contains(a));
+  EXPECT_FALSE(cache.contains(b));
+  EXPECT_TRUE(cache.contains(other));
+  EXPECT_GE(cache.applyExternalPressure(0), 1u);
+  EXPECT_EQ(0u, cache.size());
+  ASSERT_TRUE(cache.insert(other, 16, WorldGenerationMemoryDemand::Dependency, 1));
+  EXPECT_EQ(1u, cache.flushProcess());
+  EXPECT_EQ(0u, cache.size());
+}

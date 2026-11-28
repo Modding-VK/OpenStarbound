@@ -44,3 +44,16 @@ TEST(WorldGenerationRegionDemandBatchTest, CannotReadyUnadmittedOrCancelReady) {
   EXPECT_FALSE(batch.cancel({0, 0}));
   EXPECT_TRUE(batch.allReady());
 }
+
+TEST(WorldGenerationRegionDemandBatchTest, SyncDrainMarksAllAdmittedReady) {
+  WorldGenerationRegionDemandBatch batch({0, 0}, {2, 2}, 5, 42);
+  EXPECT_EQ(42u, batch.worldId());
+  ASSERT_EQ(4u, batch.planRegion());
+  EXPECT_EQ(4u, batch.admitAllPlanned());
+  EXPECT_EQ(4u, batch.markAllAdmittedReady());
+  EXPECT_TRUE(batch.allReady());
+  EXPECT_EQ(1u, batch.syncDrainCycles());
+  EXPECT_EQ(4u, batch.readyTransitions());
+  EXPECT_EQ(0u, batch.markAllAdmittedReady());
+  EXPECT_EQ(1u, batch.syncDrainCycles());
+}

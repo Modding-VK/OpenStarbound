@@ -46,3 +46,23 @@ TEST(WorldGenerationPrefetchPlanTest, SpeculativeInsertsFeedResidentCache) {
   EXPECT_EQ(plan.sectors.size(), inserted);
   EXPECT_EQ(plan.sectors.size() * plan.estimatedBytesPerSector, cache.retainedBytes());
 }
+
+TEST(WorldGenerationPrefetchPlanTest, RouteChangeDropsStaleAndSeedsPayloads) {
+  auto forward = planWorldGenerationPrefetch({2, 2}, {1, 0}, 8, 8, 3, 300, 100);
+  auto reverse = planWorldGenerationPrefetch({2, 2}, {-1, 0}, 8, 8, 3, 300, 100);
+  auto stale = staleWorldGenerationPrefetchSectors(forward, reverse);
+  EXPECT_FALSE(stale.empty());
+
+  WorldGenerationProductRevisionCache cache(16);
+  EXPECT_EQ(forward.sectors.size(), seedPrefetchPayloads(forward, cache, 1, 1, 7));
+  EXPECT_EQ(stale.size(), dropStalePrefetchFromCache(cache, stale, 1, 1, 1, 7));
+  for (auto const& sector : stale) {
+    WorldGenerationProductRevisionKey key{WorldGenerationResidentProductKind::PrivateBaseTiles, sector, 1, 1, 1,
+        7};
+    EXPECT_FALSE(cache.contains(key));
+  }
+  EXPECT_EQ(reverse.sectors.size(), seedPrefetchPayloads(reverse, cache, 1, 1, 7));
+  auto first = cache.payload({WorldGenerationResidentProductKind::PrivateBaseTiles, reverse.sectors[0], 1, 1, 1, 7});
+  ASSERT_TRUE(first.has_value());
+  EXPECT_EQ(100u, first->size());
+}

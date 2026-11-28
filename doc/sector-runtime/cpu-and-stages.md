@@ -128,9 +128,11 @@ retêm chave/revisão na cache residente, com `tryConsume` só após
 revalidação do dono e sem publicação. O handle consome as formas H1
 `payloadView` / `worldStoragePath` / `probeHandoff` sem escrever
 WorldStorage (`writesWorldStorage=false`; BaseTiles sombra
-`NotAuthorized`). Ver [identidade](../sector-runtime-h2-prepared-sector-2026-11-27.md)
+`NotAuthorized`). `tryPreparePayload` / `tryShare` retêm bytes opacos e
+compartilham consumidores ([50% H2](../sector-runtime-h2-prefetch-cache-50-2026-11-28.md)).
+Ver [identidade](../sector-runtime-h2-prepared-sector-2026-11-27.md)
 e [consumo](../sector-runtime-h2-prepared-sector-consume-2026-11-27.md).
-Payloads reais tipados e install autorizado continuam abertos.
+Install autorizado e store unificado H1+H2 continuam abertos (CPU-02 25%).
 
 Representar resultados independentes num produto versionado:
 

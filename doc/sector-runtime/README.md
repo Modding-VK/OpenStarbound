@@ -20,7 +20,8 @@ medem marcos de maturidade do novo programa, não tempo restante ou ganho de CPU
 
 O [roadmap H0–H5/R1–R2](roadmap.md) governa a sequência de implementação;
 planos anteriores permanecem como apoio e histórico. Nesta branch a frente
-ativa de implementação é H2 (`cursor/h2-products-prefetch-9f77`); H0 segue
+ativa de implementação é H2 (`cursor/h2-products-prefetch-9f77`, 50% sombra);
+H0 segue
 em `Experimental`. O painel e o
 [relatório PreparedSector](../sector-runtime-h2-prepared-sector-2026-11-27.md)
 registram o estado atual. O primeiro recorte de DAG-01 troca índices de
