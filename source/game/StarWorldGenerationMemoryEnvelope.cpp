@@ -101,4 +101,22 @@ WorldGenerationMemoryAdvice WorldGenerationMemoryPressurePolicy::evaluate(WorldG
   return {m_pressure, Reason::Fits, true};
 }
 
+WorldGenerationMemoryAdmissionDiagnostic worldGenerationMemoryAdmissionDiagnostic(
+    WorldGenerationMemorySnapshot const& snapshot) noexcept {
+  WorldGenerationMemoryAdmissionDiagnostic diagnostic;
+  auto const envelope = worldGenerationMemoryEnvelope(snapshot);
+  diagnostic.envelopeCoherent = envelope.coherent;
+  if (!envelope.coherent)
+    return diagnostic;
+  diagnostic.valid = true;
+  diagnostic.enabled = snapshot.admission.enabled;
+  diagnostic.pressure = snapshot.admission.lastAdvice.pressure;
+  diagnostic.reason = snapshot.admission.lastAdvice.reason;
+  diagnostic.allowRequest = snapshot.admission.lastAdvice.allowRequest;
+  diagnostic.pressureChecks = snapshot.admission.pressureChecks;
+  diagnostic.pressureRefusals = snapshot.admission.pressureRefusals;
+  diagnostic.reservedBytes = snapshot.reservedBytes;
+  return diagnostic;
+}
+
 }

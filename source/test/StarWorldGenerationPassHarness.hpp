@@ -1,6 +1,7 @@
 #pragma once
 
 #include "StarWorldGenerationPass.hpp"
+#include "StarWorldGenerationPassConclusionMailbox.hpp"
 
 #include <algorithm>
 #include <array>
@@ -31,6 +32,8 @@ public:
     // Test-only counterfactual: reinsert the removed unconditional break.
     // This is not a game configuration key or execution of an older binary.
     bool originalContinuationBreak = false;
+    // Optional H0/DAG-04 pass-local conclusion mailbox (same-pass react).
+    WorldGenerationPassConclusionMailbox* conclusionMailbox = nullptr;
   };
 
   struct Result {
@@ -39,6 +42,8 @@ public:
     unsigned newSectorsCompleted = 0;
     unsigned levelsAdvanced = 0;
     unsigned continuedWithContinuation = 0;
+    unsigned conclusionPosted = 0;
+    unsigned conclusionReacted = 0;
     uint64_t elapsedMilliseconds = 0;
   };
 
@@ -113,6 +118,14 @@ public:
         result.completed.push_back(key);
         if (m_roots.at(key).initialLevel == 0)
           ++result.newSectorsCompleted;
+        if (options.conclusionMailbox) {
+          uint64_t token = 0x1a2b3c4dULL ^ (uint64_t(key) << 8) ^ 4u;
+          WorldGenerationPassConclusionMessage message{key, token, m_now, m_now, true};
+          if (options.conclusionMailbox->post(message)) {
+            ++result.conclusionPosted;
+            result.conclusionReacted += options.conclusionMailbox->drainAndReact();
+          }
+        }
       } else if (full) {
         auto decision = pass.afterBlockedVisible(true, continuation);
         stop = decision.stopForContinuation;

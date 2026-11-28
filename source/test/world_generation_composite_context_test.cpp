@@ -224,6 +224,22 @@ TEST(WorldGenerationCompositeContextTest, WorkerCaptureCallSiteRefusesWithoutCon
   EXPECT_EQ(expected, Random::randu64());
 }
 
+TEST(WorldGenerationCompositeContextTest, Dag01TicketValidationAndAdmittedReconstruct) {
+  auto world = Access::planet();
+  auto revision = world->generationRevision();
+  auto ticket = baseTilesIdentity(revision);
+  auto validated = worldGenerationValidateBaseTilesIdentityTicket(ticket);
+  ASSERT_TRUE(validated);
+  EXPECT_TRUE(*validated);
+
+  WorldGenerationMemoryLedger ledger;
+  auto context = WorldGenerationCompositeContext::tryCapture(ledger, selectorIdentity(revision), ticket, *world);
+  ASSERT_TRUE(context.has_value());
+  auto pure = context->reconstructPureInputs();
+  EXPECT_TRUE(pure.baseTiles.matches(ticket));
+  EXPECT_TRUE(context->matches(selectorIdentity(revision), ticket));
+}
+
 TEST(WorldGenerationCompositeContextTest, JsonAndCustomTerrainCallSitesAllowWorkerReads) {
   auto world = Access::planet(JsonObject{{"biomeTransitionThreshold", 0.25}});
   world->addCustomTerrainRegion(PolyF(RectF::withSize({10, 10}, {10, 10})));

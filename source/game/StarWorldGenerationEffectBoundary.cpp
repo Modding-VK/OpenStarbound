@@ -184,6 +184,10 @@ constexpr WorldGenerationEffectBoundary kCatalog[] = {
         "Stable placement/task identities; not deep context/assets"},
     {"pass-continuation", "DAG-04", WorldGenerationEffectKind::PreparedDependency, false, false, true, false,
         "Pass continuation/advance opt-in; not executive mailbox"},
+    {"pass-conclusion-mailbox", "DAG-04", WorldGenerationEffectKind::PreparedDependency, false, false, true, false,
+        "Pass-local conclusion post/consume/react; not H1 ExecutiveMailbox or WorldThread"},
+    {"memory-admission-diagnostic", "Memory", WorldGenerationEffectKind::PreparedDependency, false, false, true, false,
+        "Consumer of admission.lastAdvice beyond envelope-classify; not cancel/OOM"},
 };
 
 bool sameId(char const* a, char const* b) {
