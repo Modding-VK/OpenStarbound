@@ -1,5 +1,6 @@
 #include "StarWorldGenerationCompute.hpp"
 #include "StarWorldGenerationComputeAdmission.hpp"
+#include "StarWorldGenerationComputeBaseTilesMapping.hpp"
 #include "StarWorldGenerationComputeGl.hpp"
 #include "StarWorldGenerationComputePublish.hpp"
 #include "StarWorldGenerationComputeRendererShare.hpp"
@@ -9283,6 +9284,88 @@ TEST(WorldGenerationComputeTest, RendererShareAdmissionGatedNeverActivates) {
       WorldGenerationComputeRendererShareVerdict::GatesNamedShareInactive, viaRuntime.verdict);
   EXPECT_FALSE(viaRuntime.shareActivated);
   EXPECT_FALSE(WorldGenerationComputeRuntime::rendererShareSupported());
+  runtime.stopOnWorldThread();
+}
+
+TEST(WorldGenerationComputeTest, BaseTilesMappingOverlayPlanNeverInstalls) {
+  // uint32 Terrain/Biome publications → BaseTile field *plan* only; no ServerTile write.
+  EXPECT_EQ(1024u, WorldGenerationComputeBaseTilesMapping::sectorTileWordCount());
+
+  WorldGenerationComputeLivePublication biome;
+  biome.identity = makeIdentity(3700, WorldGenerationComputeKernel::BiomeIdBucket);
+  biome.values = List<uint32_t>{1u, 2u, 3u};
+  biome.outputFingerprint = WorldGenerationComputeService::fingerprintInput(biome.values);
+
+  WorldGenerationComputeBaseTilesMapping mapping;
+  WorldGenerationComputeBaseTilesMappingOffer offer;
+  offer.publication = &biome;
+
+  auto disabled = mapping.map(offer);
+  EXPECT_EQ(WorldGenerationComputeBaseTilesMappingVerdict::RefusedDisabled, disabled.verdict);
+  EXPECT_FALSE(disabled.tilesMapped);
+  EXPECT_FALSE(disabled.installedToLive);
+
+  mapping.setEnabled(true);
+  offer.requestInstallToLive = true;
+  auto install = mapping.map(offer);
+  EXPECT_EQ(
+      WorldGenerationComputeBaseTilesMappingVerdict::RefusedInstallToLive, install.verdict);
+
+  offer.requestInstallToLive = false;
+  offer.requestMaterializeServerTiles = true;
+  auto materialize = mapping.map(offer);
+  EXPECT_EQ(WorldGenerationComputeBaseTilesMappingVerdict::RefusedSemanticMaterialize,
+      materialize.verdict);
+
+  offer.requestMaterializeServerTiles = false;
+  WorldGenerationComputeLivePublication dense = biome;
+  dense.identity.kernel = WorldGenerationComputeKernel::DenseUint32Xor;
+  offer.publication = &dense;
+  auto refusedDense = mapping.map(offer);
+  EXPECT_EQ(WorldGenerationComputeBaseTilesMappingVerdict::RefusedKernel, refusedDense.verdict);
+
+  offer.publication = &biome;
+  offer.expectedValueCount = WorldGenerationComputeBaseTilesMapping::sectorTileWordCount();
+  auto shape = mapping.map(offer);
+  EXPECT_EQ(
+      WorldGenerationComputeBaseTilesMappingVerdict::RefusedShapeMismatch, shape.verdict);
+
+  offer.expectedValueCount = 0;
+  auto plan = mapping.map(offer);
+  EXPECT_EQ(WorldGenerationComputeBaseTilesMappingVerdict::OverlayPlanNamed, plan.verdict);
+  EXPECT_FALSE(plan.tilesMapped);
+  EXPECT_FALSE(plan.installedToLive);
+  EXPECT_STREQ("biome_id_bucket", plan.overlayKind);
+  EXPECT_EQ((uint32_t)WorldGenerationBaseTileField::BlockBiome, plan.plannedBaseTileFields);
+  EXPECT_STREQ("OverlayPlanNamed",
+      WorldGenerationComputeBaseTilesMapping::mappingVerdictName(plan.verdict));
+
+  WorldGenerationComputeLivePublication terrain;
+  terrain.identity = makeIdentity(3701, WorldGenerationComputeKernel::TerrainFieldClampU16);
+  terrain.values = List<uint32_t>{0x10u};
+  offer.publication = &terrain;
+  auto terrainPlan = mapping.map(offer);
+  EXPECT_EQ(
+      WorldGenerationComputeBaseTilesMappingVerdict::OverlayPlanNamed, terrainPlan.verdict);
+  EXPECT_EQ(0u, terrainPlan.plannedBaseTileFields);
+  EXPECT_STREQ("terrain_field_clamp_u16", terrainPlan.overlayKind);
+  EXPECT_FALSE(terrainPlan.tilesMapped);
+
+  WorldGenerationComputeRuntime runtime;
+  WorldGenerationComputeRuntime::Options options;
+  options.enabled = true;
+  options.gpuFenceRehearsal = true;
+  options.deferredCompletion = true;
+  options.baseTilesMappingLimited = true;
+  runtime.startOnWorldThread(options);
+  ASSERT_TRUE(runtime.active());
+  ASSERT_NE(nullptr, runtime.baseTilesMapping());
+  offer.publication = &biome;
+  auto viaRuntime = runtime.mapBaseTilesOverlay(offer);
+  EXPECT_EQ(
+      WorldGenerationComputeBaseTilesMappingVerdict::OverlayPlanNamed, viaRuntime.verdict);
+  EXPECT_FALSE(viaRuntime.tilesMapped);
+  EXPECT_FALSE(viaRuntime.installedToLive);
   runtime.stopOnWorldThread();
 }
 

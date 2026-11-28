@@ -2,6 +2,7 @@
 
 #include "StarWorldGenerationCompute.hpp"
 #include "StarWorldGenerationComputeAdmission.hpp"
+#include "StarWorldGenerationComputeBaseTilesMapping.hpp"
 #include "StarWorldGenerationComputePublish.hpp"
 #include "StarWorldGenerationComputeRendererShare.hpp"
 #include "StarWorldGenerationComputeSectorAdopt.hpp"
@@ -36,6 +37,8 @@ public:
     bool livePublishLimited = false;
     // When true, allow sector adopt receipts (tiles still never mutated here).
     bool sectorAdoptLimited = false;
+    // When true, allow BaseTiles overlay mapping plans (still never install tiles).
+    bool baseTilesMappingLimited = false;
   };
 
   WorldGenerationComputeRuntime() = default;
@@ -51,6 +54,7 @@ public:
   //   autoStageReady (bool, default false)
   //   livePublishLimited (bool, default false)
   //   sectorAdoptLimited (bool, default false)
+  //   baseTilesMappingLimited (bool, default false)
   static Options optionsFromConfig(Json const& config) noexcept;
 
   // Must run on the WorldServerThread that will own compute/GL for this world.
@@ -90,6 +94,12 @@ public:
   WorldGenerationComputeRendererShareGate const* rendererShareGate() const noexcept {
     return m_active ? &m_rendererShare : nullptr;
   }
+  WorldGenerationComputeBaseTilesMapping* baseTilesMapping() noexcept {
+    return m_active ? &m_baseTilesMapping : nullptr;
+  }
+  WorldGenerationComputeBaseTilesMapping const* baseTilesMapping() const noexcept {
+    return m_active ? &m_baseTilesMapping : nullptr;
+  }
 
   // Admit Terrain/Biome preparation work (DenseUint32 refused). Empty when inactive.
   WorldGenerationComputeAdmissionRecord admitPreparation(
@@ -106,6 +116,10 @@ public:
   WorldGenerationComputeRendererShareRecord evaluateRendererShare(
       WorldGenerationComputeRendererShareOffer const& offer) noexcept;
 
+  // BaseTiles overlay plan while active. Never materializes/installs tiles.
+  WorldGenerationComputeBaseTilesMappingRecord mapBaseTilesOverlay(
+      WorldGenerationComputeBaseTilesMappingOffer const& offer) noexcept;
+
 private:
   bool m_active = false;
   bool m_rehearsal = false;
@@ -117,6 +131,7 @@ private:
   WorldGenerationComputeAdmission m_admission;
   WorldGenerationComputeSectorAdopt m_sectorAdopt;
   WorldGenerationComputeRendererShareGate m_rendererShare;
+  WorldGenerationComputeBaseTilesMapping m_baseTilesMapping;
 };
 
 }

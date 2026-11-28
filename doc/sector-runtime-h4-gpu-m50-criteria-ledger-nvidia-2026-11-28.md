@@ -2,8 +2,8 @@
 
 **Date:** 2026-11-28  
 **Branch:** `cursor/h4-gpu-shadow-9f77`  
-**H4 tip:** renderer-share activation **BLOCKED** (docs+gate) · INT `79b6651e` (`9d925b90`)  
-**tip-final hold:** `@81809c0d`  
+**H4 tip:** BaseTiles mapping limited (overlay plan) · INT `79b6651e`  
+**tip-final hold:** `@81809c0d` · share activation still BLOCKED (`84d8e5a6`)  
 **Desktop NVIDIA:** `509aaed0` / dual_context `462e2cbc`  
 **Desktop AMD 2º vendor:** INT `e1938529` — store `internal/h4-desktop-gl-probe-amd-igpu-2026-11-28.md`  
 **Milestone percentage:** **25%** — **not claimed as 50%**
@@ -30,7 +30,8 @@ Project review remains required, and GPU-02 still has open gaps
 | ≥2º vendor / driver family | **PASS** | NVIDIA RTX 3050 + AMD Radeon iGPU |
 | Renderer↔compute **share** | PARTIAL — admission OK; **activation BLOCKED** | [blocked](sector-runtime-h4-gpu-m50-renderer-share-activation-blocked-2026-11-28.md); [admission](sector-runtime-h4-gpu-m50-renderer-share-admission-2026-11-28.md) |
 | Limited live publish (in-memory sink) | PASS | tip `7a4d7140` |
-| Live sector / tile / `generateQueue` adoption | PARTIAL — receipt API; Desktop RTX PASS | [sector adopt](sector-runtime-h4-gpu-m50-worldstorage-sector-adopt-2026-11-28.md); INT `81809c0d`; store Desktop adopt; tilesMutated=0 |
+| Live sector / tile / `generateQueue` adoption | PARTIAL — receipt API; Desktop RTX PASS | [sector adopt](sector-runtime-h4-gpu-m50-worldstorage-sector-adopt-2026-11-28.md); INT `81809c0d`; tilesMutated=0 |
+| BaseTiles / tile **mapping** | PARTIAL — overlay plan only (no materialize) | [basetiles mapping](sector-runtime-h4-gpu-m50-basetiles-mapping-limited-2026-11-28.md); tilesMapped=0 |
 | Measured GPU-05 transport cost | OPEN | heuristic only |
 | Project review (harness ≠ setores/s) | **OPEN** — blocks 50% claim | SHA256s ready for review |
 
@@ -40,12 +41,12 @@ Project review remains required, and GPU-02 still has open gaps
 | --- | --- |
 | Multi-driver input for GPU-03/04 closed? | **Yes** — two families, Equal, `gpu_faster=1` |
 | Claim H4 / GPU-* **50%** now? | **No** |
-| Why not | (1) Project review OPEN; (2) BaseTiles/tile mapping OPEN; (3) renderer share **activation BLOCKED**; (4) harness ≠ setores/s |
+| Why not | (1) Project review OPEN; (2) BaseTiles **materialize** still OPEN (plan only); (3) share activation BLOCKED; (4) harness ≠ setores/s |
 
 Percentages stay **GPU-01…04 = 25%**, H4 phase **25%**, program **5,6%** until Project review decides otherwise.
 
 ## Next
 
 1. Project review of NVIDIA + AMD SHA256 manifests  
-2. BaseTiles / real tile mapping (Desktop RTX se precisar; auth ≤ 2026-11-29)  
-3. Renderer share activation **only** after donor API + sync plan + review (not during tip-final hold)
+2. BaseTiles **materialize** (audited; Desktop RTX auth ≤ 2026-11-29) — not this overlay tip  
+3. Renderer share activation **only** after donor API + sync plan + review
