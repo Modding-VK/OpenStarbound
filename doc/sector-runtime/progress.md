@@ -2,12 +2,12 @@
 
 Atualizado em **28/11/2026**. Branch de integração:
 `cursor/integration-sector-runtime-7342` (H0+H1+H2+H3+H4+H5+R1+R2; não `main`).
-Tip INT: lote AUTO-CLAIM 75% docs — H4 `e6a5992b` + H2 `2eaf6047` + H1 `e34469be` + R1 `4a61dce7`
+Tip INT: H5 GPU-05 CLAIM 75% `a63726f1` após lote H4/H2/H1/R1 (`1d6a911e`)
 após H3 CLAIM `528785b6` / R2 `72fdbbab` + tip-final `09dbcfe3`/`461885`.
 setores/s; ServerTile private; SHARE_WITH + shared-sibling; independent-review gates;
 activation opt-in default OFF; marco H4 **75% claimed** (m75 §6 auto).
 Última H4: CLAIM 75% GPU-01…04 (`e6a5992b`); H4 **75%** (Desktop §6 PASS @09dbcfe3).
-Última H5: GPU-05 **50% claimed** (`edb31b64` docs + `3dd58619`); H5 **28,6%**; auto-liberado por checklist; claim75=false.
+Última H5: GPU-05 **75% claimed** (`a63726f1` + Desktop gaps @09dbcfe3); H5 **32,1%**; auto-liberado por checklist; claim75=true.
 Última H3: CLAIM 75% CPU-04…IO-05 (`528785b6`); H3 **75%** (cloud-safe; auto).
 Última R2: CLAIM 75% REG-03/04/05 (`72fdbbab`); R2 **75%** (sem live network/MP).
 Última R1: CLAIM 75% REG-01/02/WT-05 (`4a61dce7`); R1 **75%** (cloud-safe; auto).
@@ -72,6 +72,7 @@ activation opt-in default OFF; marco H4 **75% claimed** (m75 §6 auto).
 · [Sector-adopt H4](../sector-runtime-h4-gpu-m50-worldstorage-sector-adopt-2026-11-28.md)
 · [Multidriver H4](../sector-runtime-h4-gpu-m50-multidriver-path-2026-11-28.md)
 · [Ledger H4](../sector-runtime-h4-gpu-m50-criteria-ledger-nvidia-2026-11-28.md)
+· [H5 GPU-05 CLAIM 75%](../sector-runtime-h5-gpu05-seventy-five-pct-claim-2026-11-28.md)
 · [Relatório H5](../sector-runtime-h5-worldthread-runtime-wire-2026-11-28.md)
 · [Relatório R1](../sector-runtime-r1-thread-stub-cpu-2026-11-27.md)
 · [R1 local-shadow owner](../sector-runtime-r1-local-shadow-owner-2026-11-28.md)
@@ -102,18 +103,18 @@ ordem de trabalho. Não é uma estimativa da conclusão de todo o OpenStarbound.
 | Progresso de maturidade de H2 | **75,0%** — 18 marcos verificados de 24 |
 | Progresso de maturidade de H3 | **75,0%** — 30 marcos verificados de 40 |
 | Progresso de maturidade de H4 | **75,0%** — 12 marcos verificados de 16 |
-| Progresso de maturidade de H5 | **28,6%** — 8 marcos verificados de 28 |
+| Progresso de maturidade de H5 | **32,1%** — 9 marcos verificados de 28 |
 | Progresso de maturidade de R1 | **75,0%** — 9 marcos verificados de 12 |
 | Progresso de maturidade de R2 | **75,0%** — 9 marcos verificados de 12 |
-| Progresso de maturidade do programa | **62,2%** — 122 marcos verificados de 196 |
+| Progresso de maturidade do programa | **62,8%** — 123 marcos verificados de 196 |
 | Contratos com avanço registrado | **49 de 49**; todos ainda parciais |
 | Contratos integralmente aceitos | **0 de 49 (0%)** no novo programa |
 | Última evidência de testes | tip-final `09dbcfe3`/`461885` + AUTO-CLAIM H4/H2/H1/R1 75%;
-|                            | DenseUint32 refused; H4/H2/H1/R1 **75% claimed** (cloud/Desktop §6) |
+|                            | DenseUint32 refused; H4/H2/H1/R1/H5-GPU-05 **75% claimed** |
 | Ganho de setores/s da nova arquitetura | Ainda não demonstrado por benchmark integrado equivalente |
 | Smoke / instalador local | Pendente base local do usuário; sem smoke até lá |
 
-**Os 62,2% não significam que o jogo esteja só 62,2% pronto.** O runtime anterior
+**Os 62,8% não significam que o jogo esteja só 62,8% pronto.** O runtime anterior
 já possui workers, schedulers, IO/decode e previews. O denominador aqui são os
 49 contratos completos do rework, incluindo GPU e simulação regional futura.
 
@@ -139,8 +140,8 @@ Fórmulas:
 - **Contrato:** número de marcos consecutivos verificados × 25%.
 - **Fase de entrada:** soma das notas dos contratos nela cadastrados ÷ número
   desses contratos.
-- **Programa:** soma das notas dos 49 contratos ÷ 49. Hoje: 3050 ÷ 49 = 62,2%
-  arredondado; equivalentemente, 122 ÷ (49 × 4) × 100.
+- **Programa:** soma das notas dos 49 contratos ÷ 49. Hoje: 3075 ÷ 49 = 62,8%
+  arredondado; equivalentemente, 123 ÷ (49 × 4) × 100.
 
 - **Aceitação integral:** contratos em 100% ÷ 49. Hoje: 0%.
 
@@ -164,10 +165,10 @@ obriga concluir todo trabalho transversal para iniciar um protótipo em sombra.
 | 3 | H2 — produtos residentes e prefetch | 6 | 18 / 24 | 75,0% | Seis contratos em 75% cloud-safe; 100% exige WorldStorage/WT/SQLite |
 | 4 | H3 — kernels adicionais, estruturas e publicação | 10 | 30 / 40 | 75,0% | 10 contratos em 75% cloud-safe (barra ACEITA); 100% = vivo |
 | 5 | H4 — backend GPU e comparação em sombra | 4 | 12 / 16 | 75,0% | GPU-01…04 a 75% (m75 §6 auto-claim); 100% pendente |
-| 6 | H5 — seleção de hardware e escala | 7 | 8 / 28 | 28,6% | GPU-05 50% claimed (liberado); demais H5 25%; claim75=false |
+| 6 | H5 — seleção de hardware e escala | 7 | 9 / 28 | 32,1% | GPU-05 75% claimed (m75 cloud+Desktop); demais H5 25%; claim75=true |
 | 7 | R1 — donos regionais e coordenadora | 3 | 9 / 12 | 75,0% | REG-01/02/WT-05 m75 claim 75%; WorldServer/WorldStorage = 100% |
 | 8 | R2 — operações entre regiões | 3 | 9 / 12 | 75,0% | REG-03/04/05 m75 claim 75%; rede/MP vivo = 100% |
-| — | **Total** | **49** | **122 / 196** | **62,2%** | Não equivale a ganho de desempenho ou autorização de release |
+| — | **Total** | **49** | **123 / 196** | **62,8%** | Não equivale a ganho de desempenho ou autorização de release |
 
 Essa é uma ordem de prioridade/dependência, não uma proibição de frentes
 paralelas autorizadas pelo roadmap. Setores comuns permanecem prioritários.
@@ -277,7 +278,7 @@ auditoria de todas as implementações antigas para conceder crédito retroativo
 | 34 | H4 | [GPU-02](gpu-compute.md) | Contexto e buffers em voo | 75% | owner/foreign refuse + failContext CPU redo; share opt-in off |
 | 35 | H4 | [GPU-03](gpu-compute.md) | Kernels e equivalência | 75% | Terrain/Biome exact + Desktop equal=1 produção-shaped; DenseUint32 refused |
 | 36 | H4 | [GPU-04](gpu-compute.md) | Comparação em sombra | 75% | shadow batch + stale fingerprint + multi-driver |
-| 37 | H5 | [GPU-05](gpu-compute.md) | Seleção heterogênea e render | 50% | SelectionQuery+gain+evidence+m75; adopt=75%; claim75=false |
+| 37 | H5 | [GPU-05](gpu-compute.md) | Seleção heterogênea e render | 75% | m75 cloud+Desktop G05-F/G/T3/T5; adopt=100%/VAL-05 |
 | 38 | H5 | [VAL-03](validation-and-telemetry.md) | Métricas e marcos de entrega | 25% | transferMs calibrado + bridge; sem Tracy/WorldThread |
 | 39 | H5 | [VAL-04](validation-and-telemetry.md) | Matriz de cenários | 25% | Campaign recorder + skip tipado; streaming real pendente |
 | 40 | H5 | [VAL-05](validation-and-telemetry.md) | Gates de adoção e relatório | 25% | ScaleMetrics→evidence + summary; adopt segue fechado sem suite completa |
@@ -334,7 +335,7 @@ auditoria de todas as implementações antigas para conceder crédito retroativo
 | GPU-02 | owner/failContext + Path C / share opt-in off | Sem 100%; adopt live gated; DenseUint32 refused |
 | GPU-03 | Terrain/Biome exact + Desktop equal=1 @ `09dbcfe3` | Sem 100%; liquids/Finalize out of m75 |
 | GPU-04 | shadow batch + multi-driver + stale fingerprint | Sem 100%; mods payload / GUI enter-world out |
-| GPU-05 | [SelectionQuery](../sector-runtime-h5-gpu05-selection-query-consume-2026-11-28.md) + [m75](../sector-runtime-h5-gpu05-m75-cloud-gaps-2026-11-28.md) + [claim 50%](../sector-runtime-h5-gpu05-fifty-pct-claim-2026-11-28.md) | **50% claimed** (checklist auto-liberado); adopt/live/75% pendente; claim75=false |
+| GPU-05 | [claim 75%](../sector-runtime-h5-gpu05-seventy-five-pct-claim-2026-11-28.md) + Desktop gaps @09dbcfe3 | **75% claimed**; adopt autoritativo = 100%/VAL-05; DenseUint32 refused |
 | VAL-03 | [fundações](../sector-runtime-h5-scale-foundations-2026-11-27.md) + [gates/metrics](../sector-runtime-h5-scale-gates-metrics-2026-11-27.md) | Sem instrumentação no WorldThread/Tracy nem cobertura completa de pipeline |
 | VAL-04 | [scenario campaign](../sector-runtime-h5-scenario-campaign-2026-11-27.md) | Sem streaming/A-B real; skips nao contam como pass |
 | VAL-05 | [gates/metrics](../sector-runtime-h5-scale-gates-metrics-2026-11-27.md) | Adoção permanece falsa sob evidência parcial; sem gate de pipeline completo |
@@ -887,6 +888,8 @@ painel junto com roadmap, relatório e checklist. A regra também consta no
 | 28/11/2026 | H1 AUTO-CLAIM 75% | H1M75Shadow NoAssets PASS; 10 contratos 50→75%; H1 20/40→30/40 | 60,7% |
 | 28/11/2026 | R1 AUTO-CLAIM 75% | WorldRegionM75 PASS; REG-01/02/WT-05 50→75%; R1 6/12→9/12 | 62,2% |
 | 28/11/2026 | Integração claims H4+H2+H1+R1 | Docs-only lote INT (`e6a5992b`/`2eaf6047`/`e34469be`/`4a61dce7`); **sem Build** | 62,2% |
+| 28/11/2026 | H5 GPU-05 CLAIM 75% | Desktop G05-F/G/T3/T5 PASS @09dbcfe3; GPU-05 50→75%; H5 8/28→9/28 | 62,8% |
+| 28/11/2026 | Integração H5 a63726f1 | Docs claim lote INT; **sem Build** | 62,8% |
 
 Compatibilidade com mods/saves/multiplayer e fallback CPU são gates essenciais.
 Externalização de NPCs permanece suspensa; Linux Clang continua adiado.

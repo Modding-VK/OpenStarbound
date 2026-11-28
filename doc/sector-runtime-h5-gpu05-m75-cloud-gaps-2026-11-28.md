@@ -34,16 +34,14 @@ Store: `internal/h5-m75-criteria-proposal-2026-11-28.md` (status ACEITA).
 
 Já cobertos antes (tip `7f58f2c6`): G05-A/B/G/J parciais + SelectionQuery consume.
 
-## Ainda abertos para claim 75% (não neste tip)
+## Claim 75% (posterior)
 
-- Pré-condição: merge INT do tip `3dd58619` (50% já claimed)
-- G05-F Desktop revalidação `gpu_faster=1`/`equal=1` (headless, sem mouse)
-- G05-G attestation tipPrefix Desktop no tip sob review
-- T5 manifesto Desktop hashes no relatório m75 de claim
-- Checklist §5 completa → claim 75% **auto-liberado** (sem pedir user)
+Checklist §5 cloud **permanece verde**. Desktop G05-F/G/T3/T5 **PASS** @ tip-final
+`09dbcfe3` → claim 75% auto-liberado em
+[seventy-five-pct-claim](sector-runtime-h5-gpu05-seventy-five-pct-claim-2026-11-28.md).
 
 ## Validação
 
 Filtro `WorldGenerationWorldThreadScaleTest.*`: **12/12 PASS**.  
-Filtro H5+SelectionQuery: **68/68 PASS**.  
-Sem DenseUint32. Share default-off. Sem claim 75%.
+Filtro H5+SelectionQuery: **68/68 PASS** (cloud); Desktop contract **69/69**.  
+Sem DenseUint32. Share default-off.
