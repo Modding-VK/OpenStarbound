@@ -46,8 +46,10 @@ Relatório atual:
 [criteria ledger NVIDIA](sector-runtime-h4-gpu-m50-criteria-ledger-nvidia-2026-11-28.md),
 [multidriver path](sector-runtime-h4-gpu-m50-multidriver-path-2026-11-28.md),
 com [GPU-01](sector-runtime-h4-gpu01-compute-interface-2026-11-27.md).
-H4 **standby**: WorldStorage adopt não cloud-safe; aguarda 2º vendor ou autorização Desktop+assets.
-Desktop dual_context PASS: store `internal/h4-desktop-gl-probe-dualcontext-2026-11-28.md` (tip `462e2cbc`).
+H4: 2º vendor AMD PASS (`e1938529`); multi-driver OK; **sem claim 50%** até review Project.
+WorldStorage adopt continua não cloud-safe.
+AMD store: `internal/h4-desktop-gl-probe-amd-igpu-2026-11-28.md`.
+Desktop dual_context NVIDIA: `internal/h4-desktop-gl-probe-dualcontext-2026-11-28.md` (`462e2cbc`).
 H0 continua em `Experimental` com
 [Concurrent ocean](sector-runtime-h0-sector-shadow-concurrent-ocean-2026-11-26.md)
 e

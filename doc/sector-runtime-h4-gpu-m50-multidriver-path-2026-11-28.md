@@ -1,84 +1,56 @@
-# H4 GPU milestone-50 — multi-driver path (bloqueio restante do 50%)
+# H4 GPU milestone-50 — multi-driver path
 
 **Date:** 2026-11-28  
-**Branch:** `cursor/h4-gpu-shadow-9f77` (prep tip `85ab73ba`; Desktop INT evidence `509aaed0`)  
-**Milestone:** **25%** — **não claimar 50%** até o 2º vendor + review Project.
+**Branch:** `cursor/h4-gpu-shadow-9f77`  
+**Milestone:** **25%** — **não claimar 50%** até review Project (2º vendor agora PASS).
 
-## Evidência já consumida (1 vendor)
+## Evidência consumida
+
+### Vendor 1 — NVIDIA
 
 | Item | Valor |
 | --- | --- |
-| Host | Desktop V Pessoal — NVIDIA GeForce RTX 3050 |
-| Driver | 621.40 / GL 4.6 |
-| Tip | `509aaed0` (INT merge de `85ab73ba`) |
-| `gain_pipeline` | `gpu_faster=1`, ratio ≈ **17.4** (passes=32) / **23.3** (passes=64) |
-| `driver_evidence` | vendor NVIDIA; terrain/biome verdict Equal |
+| Host | Desktop V Pessoal — GeForce RTX 3050 |
+| Driver / GL | 621.40 / 4.6 |
+| Tips | `509aaed0` (gain), `462e2cbc` (dual_context) |
+| `gain_pipeline` | `gpu_faster=1`, ratio ≈ 15–23 |
 | Store | `internal/h4-desktop-gl-probe-gain-pipeline-2026-11-28.md` |
 
-Single-kernel continua `gpu_faster=0` (controle negativo). Equality OK.
+### Vendor 2 — AMD iGPU — **PASS**
 
-## O que falta para inputs do gate 50% (GPU-03/04)
-
-1. **≥2º vendor / família de driver** com o mesmo harness diagnostic  
-   - Exemplos aceitáveis: Intel (UHD/Arc), AMD (Radeon), ou segundo NVIDIA com **família/driver major diferente** documentada  
-   - Mesma máquina com só outro driver patch NVIDIA **não** basta como 2º vendor
-2. **Project review** dos logs/SHA256 (ganho harness ≠ adoção de worldgen GPU)
-3. **WorldThread** wiring (GPU-02 restante) — fora deste tip; não confundir com multi-driver
-4. Sem DenseUint32 horizontal
-
-## Como coletar o 2º vendor
-
-### Build (igual ao checklist Desktop)
-
-```bat
-cmake -S source -B ../build-h4-gl ^
-  -DSTAR_ENABLE_WORLDGEN_GL_COMPUTE=ON -DSTAR_BUILD_GUI=ON ^
-  -DBUILD_TESTING=ON -DSTAR_ENABLE_TRACY=OFF
-cmake --build ../build-h4-gl --config RelWithDebInfo --target world_generation_gl_compute_probe
-```
-
-### Rodar (mínimo multi-driver)
-
-```bat
-set STAR_WORLDGEN_GL_GAIN_REPEATS=65536
-set STAR_WORLDGEN_GL_GAIN_ITERS=8
-set STAR_WORLDGEN_GL_GAIN_PASSES=32
-world_generation_gl_compute_probe.exe > h4-m50-gl-probe-vendor2-run.txt
-```
-
-### Linhas obrigatórias no log
-
-- `gl: version=... vendor=... renderer=...`
-- shadows TerrainField*/BiomeIdBucket `verdict=0`
-- `gain_pipeline: ... equal=1` (preferir `gpu_faster=1`; se `0`, documentar corpus/passes e não forçar claim)
-- `driver_evidence vendor='...' renderer='...' caps_fp=... shadow_fp=... terrain_verdict=0 biome_verdict=0`
-- exit `0`
-
-### Comparação com NVIDIA (509aaed0)
-
-| Campo | Expectativa |
+| Item | Valor |
 | --- | --- |
-| terrain/biome verdict | Equal (0) em ambos |
-| `shadow_fp` | Idealmente igual para o mesmo tip/corpus; se divergir, anexar divergences e **não** publicar GPU |
-| `caps_fp` | Pode diferir (limites do device) — registrar, não falhar só por isso |
-| `gpu_faster` | Preferível 1; 0 no 2º vendor bloqueia claim de ganho multi-driver |
+| Host | Desktop V Pessoal — Ryzen 5600G Radeon iGPU |
+| Tip INT | **`e1938529`** |
+| `gl: vendor` | `ATI Technologies Inc.` |
+| `gl: renderer` | `AMD Radeon(TM) Graphics` |
+| `gl: version` | `4.6.0 Core Profile Context 26.11.2.261109` |
+| `gain_pipeline` | `gpu_faster=1`, ratio ≈ **2.707**, equal=1 |
+| dual_context | WorldThreadHidden OK |
+| RealGl* | 3 PASSED |
+| Probe log | `h4-m50-gl-probe-amd-igpu-run.txt` · 66216 B · SHA256 `424F2A69D998C5E8094E92F8EF2A6C6CA88B3CCDFCD98F19283CEEF1B70876B3` |
+| Contract log | `h4-m50-gl-contract-amd-igpu-run.txt` · 2262 B · SHA256 `4DE3E92F13F842EFD9EEF4CFD6A9893DD899CFB1086A20423857524CA590AD60` |
+| Store | `internal/h4-desktop-gl-probe-amd-igpu-2026-11-28.md` |
 
-Manifesto privacy-safe: nome do log, bytes, SHA256, UTC, `git rev-parse --short HEAD`, vendor/renderer — sem paths pessoais.
+Método: primary display temporário na AMD (HDMI APU); layout NVIDIA restaurado após probe.  
+Ratio AMD ≠ NVIDIA — esperado; prova família/driver distinta, não throughput cruzado.
+
+## Gate 50% (GPU-03/04)
+
+| Item | Estado |
+| --- | --- |
+| ≥2º vendor | **PASS** (NVIDIA + AMD) |
+| Project review SHA256 | **OPEN** |
+| Harness ≠ setores/s produção | documentado |
 
 ## Não fazer
 
-- Não claimar H4 **50%** com um único vendor
-- Não mergear INT / não Actions sem pedido
+- Não claimar H4 **50%** só porque o 2º vendor passou
 - Não retomar DenseUint32 horizontal
-- Não tratar ratio 17–23 no harness diagnostic como throughput de setores/s de produção
+- Não tratar ratio 2.7 (AMD) ou 17–23 (NVIDIA) como throughput de setores/s
 
-## Próximo acionável
+## Próximo
 
-H4 entrou em **standby** neste path (28/11/2026): WorldStorage sector adopt
-não é cloud-safe
-([standby](sector-runtime-h4-gpu-m50-worldstorage-adopt-standby-2026-11-28.md)).
-
-1. Agendar worker no 2º vendor (Desktop alternativo / lab) com tip INT ≥ `8a38889f` / H4 standby tip  
-2. H4 consome `driver_evidence` + `gain_pipeline` do 2º log  
-3. Só então Project avalia inputs do marco 50%  
-4. WorldStorage adopt só com host Desktop+assets e tip auditado separado
+1. Project review dos manifests NVIDIA + AMD  
+2. WorldStorage adopt só com Desktop+assets ([standby](sector-runtime-h4-gpu-m50-worldstorage-adopt-standby-2026-11-28.md))  
+3. Atualizar [ledger](sector-runtime-h4-gpu-m50-criteria-ledger-nvidia-2026-11-28.md) se Project autorizar mudança de %

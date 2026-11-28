@@ -14,12 +14,11 @@ primeiro marco (25%). **STOP** DenseUint32 horizontal. Desktop: `gain_pipeline`
 (pump; rehearsal; publish stage; **admission** Terrain/Biome → staged).
 `applyToLiveWorld` sempre recusa. Dual-context: stubs
 (`renderer_share=unsupported`). GPU-05 permanece 0% (seletor heurístico só).
-Desktop dual_context **PASS** INT `462e2cbc`. Live publish limitado = sink
-in-memory. WorldStorage sector adopt **não é cloud-safe** → H4 em
-**standby 2º vendor**
-([standby](../sector-runtime-h4-gpu-m50-worldstorage-adopt-standby-2026-11-28.md)).
-**NVIDIA-only não autoriza 50%**
-([ledger](../sector-runtime-h4-gpu-m50-criteria-ledger-nvidia-2026-11-28.md)).
+Desktop: NVIDIA + **AMD iGPU 2º vendor PASS** (`e1938529`, `gpu_faster=1`).
+Multi-driver **PASS**; **sem claim 50%** — falta review Project + WorldStorage
+adopt / renderer share
+([multidriver](../sector-runtime-h4-gpu-m50-multidriver-path-2026-11-28.md),
+[ledger](../sector-runtime-h4-gpu-m50-criteria-ledger-nvidia-2026-11-28.md)).
 
 ## GPU-01 — Interface e capacidades
 

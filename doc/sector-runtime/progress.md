@@ -2,13 +2,13 @@
 
 Atualizado em **28/11/2026**. Branch: `cursor/h4-gpu-shadow-9f77`
 (frente H4; H0 continua em `Experimental`).
-Base inspecionada: Desktop dual_context PASS + live publish sink; WorldStorage
-adopt **não cloud-safe** → H4 em **standby 2º vendor**; marco 50% **sem claim**
-(NVIDIA-only **não** autoriza 50% — ver ledger).
+Base inspecionada: 2º vendor **AMD iGPU PASS** (`e1938529`) + NVIDIA; live
+publish sink; WorldStorage adopt ainda aberto. Multi-driver **PASS**; marco 50%
+**sem claim** (falta review Project + gaps GPU-02 — ver ledger).
 
 [Programa principal](README.md) · [Roadmap e dependências](roadmap.md)
-· [Último relatório técnico H4](../sector-runtime-h4-gpu-m50-worldstorage-adopt-standby-2026-11-28.md)
-· [Ledger critérios NVIDIA](../sector-runtime-h4-gpu-m50-criteria-ledger-nvidia-2026-11-28.md)
+· [Último relatório técnico H4](../sector-runtime-h4-gpu-m50-multidriver-path-2026-11-28.md)
+· [Ledger critérios](../sector-runtime-h4-gpu-m50-criteria-ledger-nvidia-2026-11-28.md)
 · [Último relatório H0](../sector-runtime-h0-sector-shadow-concurrent-ocean-2026-11-26.md)
 · [Backlog geral](../performance-backlog.md)
 
@@ -21,13 +21,13 @@ ordem de trabalho. Não é uma estimativa da conclusão de todo o OpenStarbound.
 
 | Indicador | Estado |
 | --- | --- |
-| Frente ativa | H4 em **standby 2º vendor** (`cursor/h4-gpu-shadow-9f77`); H0 em `Experimental` |
+| Frente ativa | H4 (`cursor/h4-gpu-shadow-9f77`); 2º vendor AMD PASS; aguarda review Project; H0 em `Experimental` |
 | Progresso de maturidade de H0 | **25,0%** — 6 marcos verificados de 24 |
 | Progresso de maturidade de H4 | **25,0%** — 4 marcos verificados de 16 |
 | Progresso de maturidade do programa | **5,6%** — 11 marcos verificados de 196 |
 | Contratos com avanço registrado | **11 de 49**; todos ainda parciais |
 | Contratos integralmente aceitos | **0 de 49 (0%)** no novo programa |
-| Última evidência de testes | Live-publish limited + dual_context Desktop `462e2cbc`; cloud 325/325; 2º vendor estacionado; H0: 791 padrão +106 RealBlockInfo |
+| Última evidência de testes | AMD iGPU 2º vendor PASS `e1938529` (gpu_faster=1 ratio≈2.7); NVIDIA+AMD multi-driver; cloud 325/325; H0: 791 padrão +106 RealBlockInfo |
 | Ganho de setores/s da nova arquitetura | Ainda não demonstrado por benchmark integrado equivalente |
 
 **Os 5,6% não significam que o jogo esteja só 5,6% pronto.** O runtime anterior
@@ -184,8 +184,8 @@ de todas as implementações antigas para conceder crédito retroativo.
 | 32 | H3 | [IO-05](io-persistence-network.md) | Pacotes e aplicação no cliente | 0% | Medir entrega até o cliente, não apenas commit |
 | 33 | H4 | [GPU-01](gpu-compute.md) | Interface e capacidades CPU/GPU | 25% | submitNamed+runNamedKernel; probe GL opt-in |
 | 34 | H4 | [GPU-02](gpu-compute.md) | Contexto e buffers em voo | 25% | dual_context + sink OK; WorldStorage adopt não cloud-safe → standby 2º vendor |
-| 35 | H4 | [GPU-03](gpu-compute.md) | Kernels e equivalência | 25% | gain_pipeline `gpu_faster=1` (NVIDIA); 2º vendor / WorldThread pendentes |
-| 36 | H4 | [GPU-04](gpu-compute.md) | Comparação em sombra | 25% | `driver_evidence` NVIDIA OK; ≥2º vendor pendente |
+| 35 | H4 | [GPU-03](gpu-compute.md) | Kernels e equivalência | 25% | NVIDIA+AMD `gpu_faster=1`; 50% bloqueado por review Project |
+| 36 | H4 | [GPU-04](gpu-compute.md) | Comparação em sombra | 25% | multi-driver PASS; 50% bloqueado por review Project |
 | 37 | H5 | [GPU-05](gpu-compute.md) | Seleção heterogênea e render | 0% | Escolher backend pelo custo de entrega, incluindo transporte |
 | 38 | H5 | [VAL-03](validation-and-telemetry.md) | Métricas e marcos de entrega | 0% | Cobertura integral do novo pipeline e CPU/RAM/VRAM |
 | 39 | H5 | [VAL-04](validation-and-telemetry.md) | Matriz de cenários | 0% | Escala, mundos, memória, GPU/fallback e multiplayer |
@@ -213,8 +213,8 @@ de todas as implementações antigas para conceder crédito retroativo.
 | CPU-01 | `bfbbf403` … [seletores](../sector-runtime-h0-selector-context-2026-11-26.md) e [composto](../sector-runtime-h0-composite-context-2026-11-26.md) | Falta gates H0 restantes antes de H1 |
 | GPU-01 | [named/backend](../sector-runtime-h4-gpu01-03-bswap-named-backend-2026-11-27.md) + [submitNamed](../sector-runtime-h4-gpu01-03-bitset-submitnamed-2026-11-27.md) | Sem 50% (publicação versionada / caps driver completas) |
 | GPU-02 | [standby WorldStorage](../sector-runtime-h4-gpu-m50-worldstorage-adopt-standby-2026-11-28.md) + sink + dual_context | Adopt live não cloud-safe; 2º vendor bloqueia 50% |
-| GPU-03 | [gain pipeline](../sector-runtime-h4-gpu-m50-gain-pipeline-2026-11-28.md) + Desktop `509aaed0` (`gpu_faster=1`) | Um vendor; sem 50% |
-| GPU-04 | [driver_evidence NVIDIA](../sector-runtime-h4-gpu-m50-multidriver-path-2026-11-28.md) | Falta ≥2º vendor; sem 50% |
+| GPU-03 | [multidriver](../sector-runtime-h4-gpu-m50-multidriver-path-2026-11-28.md) NVIDIA+AMD `gpu_faster=1` | Review Project; harness≠setores/s; sem claim 50% |
+| GPU-04 | [multidriver](../sector-runtime-h4-gpu-m50-multidriver-path-2026-11-28.md) AMD `e1938529` + NVIDIA | Review Project; sem claim 50% |
 
 CPU-01 recebe o primeiro marco porque agora existe cálculo com dados próprios
 que independe da origem/Root após captura, não só callbacks/catálogos ou contagem
@@ -479,6 +479,7 @@ painel junto com roadmap, relatório e checklist. A regra também consta no
 | 28/11/2026 | GPU-02 m50 dual_context Desktop PASS | INT `462e2cbc` WorldThreadHidden OK; probe SHA256 `9D52D121…`; H4 25% | 5,6% |
 | 28/11/2026 | GPU-02 m50 live publish limited + ledger | Sink in-memory opt-in; ledger NVIDIA ≠ claim 50%; 325/325; H4 25% | 5,6% |
 | 28/11/2026 | GPU-02 m50 WorldStorage adopt standby | Adopt ≠ cloud-safe (assets/tiles/compat); standby 2º vendor; H4 25% sem claim | 5,6% |
+| 28/11/2026 | GPU-03/04 m50 2º vendor AMD PASS | INT `e1938529` ATI/AMD Radeon; gpu_faster=1 ratio≈2.7; dual_context OK; multi-driver PASS; H4 25% (review Project) | 5,6% |
 
 Compatibilidade com mods/saves/multiplayer e fallback CPU são gates essenciais.
 Externalização de NPCs permanece suspensa; Linux Clang continua adiado.
