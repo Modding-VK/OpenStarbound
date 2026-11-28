@@ -70,6 +70,23 @@ TEST(WorldGenerationMemoryAdmissionTest, SpeculationLeavesTheHardHeadroomForDepe
   EXPECT_EQ(ledger.snapshot().admission.lastAdvice.reason, Reason::AtHardLimit);
 }
 
+TEST(WorldGenerationMemoryAdmissionTest, AdmissionDiagnosticConsumesAdviceBeyondEnvelope) {
+  WorldGenerationMemoryLedger ledger(1000, Limits);
+  auto spec = ledger.withDemand(Demand::Speculative);
+  auto held = spec.reserve(Class::BaseTilesArray, 100);
+  ASSERT_TRUE(held);
+  EXPECT_FALSE(spec.reserve(Class::MicroDungeonHalo, 1));
+  auto diagnostic = worldGenerationMemoryAdmissionDiagnostic(ledger.snapshot());
+  ASSERT_TRUE(diagnostic.valid);
+  EXPECT_TRUE(diagnostic.envelopeCoherent);
+  EXPECT_TRUE(diagnostic.enabled);
+  EXPECT_EQ(diagnostic.reason, Reason::SpeculationPaused);
+  EXPECT_FALSE(diagnostic.allowRequest);
+  EXPECT_EQ(diagnostic.reservedBytes, 100u);
+  EXPECT_GE(diagnostic.pressureChecks, 2u);
+  EXPECT_GE(diagnostic.pressureRefusals, 1u);
+}
+
 TEST(WorldGenerationMemoryAdmissionTest, DifferentClassesCannotMultiplyTheScopedBudget) {
   WorldGenerationMemoryLedger ledger(1000, Limits); auto spec = ledger.withDemand(Demand::Speculative);
   auto array = spec.reserve(Class::BaseTilesArray, 60), estimate = spec.reserve(Class::MicroDungeonNameEstimate, 40);

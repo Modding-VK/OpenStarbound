@@ -62,11 +62,16 @@ TEST(WorldRegionAuthorityTest, AuthoritativeWritesRequirePromotion) {
   EXPECT_EQ(runtime.confirmAuthoritativeCheckpoint({0, 0}, 1), WorldRegionCheckpointNoteResult::NotAuthoritative);
 
   EXPECT_EQ(runtime.promoteAuthoritative({0, 0}), WorldRegionAuthorityPromoteResult::Promoted);
+  // Authoritative writes auto-start the owner local-shadow OS thread.
   EXPECT_EQ(runtime.publishAuthoritativeBorder({0, 0}, {{{0, 0}, true, 1}}), WorldRegionBorderCaptureResult::Captured);
   EXPECT_EQ(runtime.declareAuthoritativeLocalKinds({0, 0}, worldRegionLocalKindMask(WorldRegionLocalKind::Tiles)),
       WorldRegionLocalDeclareResult::Declared);
   EXPECT_EQ(runtime.confirmAuthoritativeCheckpoint({0, 0}, 1), WorldRegionCheckpointNoteResult::Noted);
+  EXPECT_EQ(WorldRegionLocalShadowPhase::Running, runtime.localShadowPhase({0, 0}));
   auto auth = runtime.authoritativeOwner({0, 0});
   ASSERT_TRUE(auth);
   EXPECT_EQ(Vec2U(0, 0), auth->region);
+  auto inventory = runtime.localInventory({0, 0});
+  ASSERT_TRUE(inventory);
+  EXPECT_EQ(worldRegionLocalKindMask(WorldRegionLocalKind::Tiles), inventory->kinds);
 }

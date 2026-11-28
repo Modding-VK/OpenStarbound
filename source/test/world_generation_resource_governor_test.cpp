@@ -103,3 +103,31 @@ TEST(WorldGenerationResourceGovernorTest, PrefersGpuWhenHardwareSelectionDoes) {
   EXPECT_EQ(advice.action, WorldGenerationGovernorAction::PreferGpuBackend);
   EXPECT_EQ(advice.preferredBackend, WorldGenerationHardwareRoutingBackend::Gpu);
 }
+
+TEST(WorldGenerationResourceGovernorTest, DynamicAndContentionSuggestPark) {
+  WorldGenerationResourceGovernor governor(WorldGenerationResourceProfile::Dynamic);
+  WorldGenerationResourceObservation obs;
+  obs.executableFrontier = 10;
+  obs.dynamicBias = 100;
+  obs.renderBusyUnits = 5;
+  obs.gpuBusyUnits = 0;
+  obs.activeWorkers = 8;
+  auto detailed = governor.suggestDetailed(obs);
+  EXPECT_LE(detailed.budget.maxStarts, 2u);
+  EXPECT_GT(detailed.parkWorkers, 0u);
+}
+
+TEST(WorldGenerationResourceGovernorTest, ManualHonorsHardCaps) {
+  WorldGenerationResourceGovernor governor(WorldGenerationResourceProfile::Manual);
+  WorldGenerationResourceObservation obs;
+  obs.manualMaxStarts = 3;
+  obs.manualMaxDrain = 9;
+  obs.mailboxDepth = 2;
+  obs.activeWorkers = 5;
+  auto detailed = governor.suggestDetailed(obs);
+  EXPECT_EQ(3u, detailed.budget.maxStarts);
+  EXPECT_EQ(9u, detailed.budget.maxDrainMessages);
+  EXPECT_EQ(2u, detailed.parkWorkers);
+  EXPECT_TRUE(detailed.preferDrain);
+}
+

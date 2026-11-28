@@ -35,8 +35,13 @@ WorldRegionLocalDeclareResult WorldRegionLocalStateLedger::declareKinds(WorldReg
     return WorldRegionLocalDeclareResult::RegionDraining;
 
   if (auto inventory = m_inventories.ptr(owner.region)) {
-    if (inventory->owner != owner)
-      return WorldRegionLocalDeclareResult::OwnerMismatch;
+    if (inventory->owner != owner) {
+      // Prior-generation inventory left after retire — reclaim for current owner.
+      inventory->owner = owner;
+      inventory->kinds = kinds;
+      inventory->stateRevision = 1;
+      return WorldRegionLocalDeclareResult::Declared;
+    }
     auto merged = static_cast<uint8_t>(inventory->kinds | kinds);
     if (merged == inventory->kinds)
       return WorldRegionLocalDeclareResult::Unchanged;
@@ -51,6 +56,14 @@ WorldRegionLocalDeclareResult WorldRegionLocalStateLedger::declareKinds(WorldReg
   created.stateRevision = 1;
   m_inventories[owner.region] = created;
   return WorldRegionLocalDeclareResult::Declared;
+}
+
+void WorldRegionLocalStateLedger::discard(Vec2U const& region) {
+  m_inventories.remove(region);
+}
+
+void WorldRegionLocalStateLedger::clear() {
+  m_inventories.clear();
 }
 
 }

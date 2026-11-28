@@ -54,6 +54,18 @@ Ver [relatório e limites](../sector-runtime-h0-streaming-pass-2026-11-09.md).
 Isso não conclui VAL-01/02 nem a mailbox executiva de DAG-04: falta executar
 o streaming real de `WorldStorage`, comparar outputs de mundo/mods e medir A/B.
 
+VAL-01, recorte rota/save/config (28/11/2026): cenário fixo com fingerprints
+de seed/config/mods/save, classificação de origens e ledger de sombras ao
+longo da rota além da primeira matriz de quatro setores — cloud-safe, sem
+assets/Steam. Ver
+[relatório](../sector-runtime-h0-val01-route-save-2026-11-28.md).
+Não conclui o benchmark A/B nem o marco 50%.
+
+VAL-01, multipass/transcript (28/11/2026): janelas de passagem + transcript
+observado amarrado ao PassHarness (HotRevisit sem regenerar). Ver
+[relatório](../sector-runtime-h0-val01-multipass-2026-11-28.md).
+Ainda 25%; sem A/B.
+
 RAM-01, recorte inicial em `5c3c4c8f`: reserva antes das cópias de BaseTiles/halo,
 rollback de preparação e registro da pendência antes do dispatch implementados.
 Os limites anteriores são mantidos; bytes de arrays não representam toda
@@ -460,13 +472,14 @@ RAM-01 começa em H0; as caches dependem das versões/produtos de H1.
   ([prepared](../sector-runtime-h1-prepared-sector-2026-11-27.md)); o relatório
   H2 de identidade ([h2](../sector-runtime-h2-prepared-sector-2026-11-27.md))
   permanece como evidência histórica da frente, sem substituir o header H1.
-- [x] RAM-02 (primeiro recorte): cache por produto/revisão e invalidação seletiva
-  em `cursor/h2-products-prefetch-9f77` ([relatório](../sector-runtime-h2-product-revision-cache-2026-11-27.md)).
-- [x] RAM-03/04/05 + WT-03 + IO-01 (primeiros recortes): retenção/histerese,
-  prefetch, consumidores, batch regional e promoção Prefetch→Visible
-  ([relatório](../sector-runtime-h2-resident-prefetch-batch-io-2026-11-27.md)).
-- [ ] H2 restantes: payloads BaseTiles/`PreparedSector` reais, WorldStorage,
-  WorldThread, justiça multi-mundo e compartilhamento entre etapas.
+- [x] RAM-02 (50% sombra): cache por produto/revisão + payloads opacos/
+  contentToken ([relatório 50%](../sector-runtime-h2-prefetch-cache-50-2026-11-28.md)).
+- [x] RAM-03/04/05 + WT-03 + IO-01 (50% sombra): retenção/histerese/fairness
+  multi-mundo, pressão externa, prefetch com shrink de rota, closeWorld/
+  flushProcess, batch sync drain, promoção Prefetch→Visible com ledger
+  ([relatório](../sector-runtime-h2-resident-prefetch-batch-io-2026-11-27.md),
+  [50%](../sector-runtime-h2-prefetch-cache-50-2026-11-28.md)).
+- [ ] H2 75%+: WorldStorage/SQLite/install vivo, WorldThread, RSS medido.
 
 Saída: ganho em antecipação e revisita, bytes únicos observáveis e ausência
 de crescimento persistente após mudança de rota ou fechamento do mundo.
@@ -514,10 +527,13 @@ Propósito: reduzir trabalho serial após o desbloqueio do pipeline.
   sem rede/`.world`.
 - [x] Integração cruzada sombra (pós-25%): WT-04 frontier → IO-03 unit →
   IO-05 packet
-  ([relatório](../sector-runtime-h3-shadow-integration-2026-11-27.md));
-  sem publish vivo; não eleva contratos a 50%.
-- [ ] Além do primeiro recorte: decode TMX via Assets; equivalência viva /
-  publish autoritativo só com `apis_ready` live-publish.
+  ([relatório](../sector-runtime-h3-shadow-integration-2026-11-27.md)).
+- [x] PublicationLiveShadow 50% local: consome `live-publish-shadow` (H1)
+  com `writesWorldStorage=false`
+  ([relatório](../sector-runtime-h3-publication-live-shadow-2026-11-28.md));
+  CPU-04…IO-05 em 50% sombra; 75% exige vivo.
+- [ ] 75%/vivo: equivalência viva / publish autoritativo com
+  `apis_ready` live-publish (Desktop/install).
 
 Saída: custo serial menor por setor/estrutura, com save, scripts e rede
 equivalentes. Cada kernel pode avançar separadamente; uma dungeon composta
@@ -646,9 +662,17 @@ propriedade e efeitos; não é liberada por um kernel GPU aprovado.
 - [x] R1: stub OS thread em CPU (`Thread::invoke`)
   ([relatório](../sector-runtime-r1-thread-stub-cpu-2026-11-27.md));
   sem WorldServer vivo; maturidade permanece 25%.
+- [x] R1: owner local-shadow OS thread (mailbox kinds/borda/checkpoint)
+  ([relatório](../sector-runtime-r1-local-shadow-owner-2026-11-28.md));
+  REG-01/02/WT-05 → 50% em sombra local; sem WorldServer vivo.
+- [x] R1: m75 gtest gaps sob barra ACEITA (FakeInterest/payload/dual-mode/FakeJournal)
+  ([relatório](../sector-runtime-r1-m75-gtest-2026-11-28.md)).
+- [x] R1: CLAIM 75% REG-01/02/WT-05 sombra local cloud-safe
+  ([claim](../sector-runtime-r1-m75-claim-2026-11-28.md));
+  CI NoAssets `WorldRegionM75Test` PASS @ INT `09dbcfe3`.
 - [ ] R1: REG-01/02 restantes + MOD-01 — WorldStorage / mundo vivo
-  e equivalência integrada.
-- [ ] R1: WT-05 restante — integração WorldServerThread / legado.
+  e equivalência integrada (gate 100% / vivo).
+- [ ] R1: WT-05 restante — integração WorldServerThread / legado (gate 100% / vivo).
 - [ ] R1/H3: IO-03 restante — journal/.world e recuperação pós-falha.
 - [ ] R2: REG-03/04/05 — intenções multirregião, handoff, falhas e custo real.
   Sombra + gate `WorldRegionAuthoritativeOps` (consome R1

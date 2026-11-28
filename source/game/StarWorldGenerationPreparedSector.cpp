@@ -1,4 +1,6 @@
 #include "StarWorldGenerationPreparedSector.hpp"
+#include "StarMathCommon.hpp"
+#include "StarSet.hpp"
 
 namespace Star {
 
@@ -9,10 +11,47 @@ bool WorldGenerationPreparedProductIdentity::operator==(
       && placementEpoch == other.placementEpoch;
 }
 
+bool WorldGenerationPreparedTerrainFieldsPayload::valid() const {
+  return fieldRevision != 0 && width != 0 && height != 0 && sampleBytes != 0;
+}
+
+uint64_t WorldGenerationPreparedTerrainFieldsPayload::contentToken() const {
+  uint64_t h = fieldRevision;
+  h ^= biomeToken + 0x9e3779b97f4a7c15ull + (h << 6) + (h >> 2);
+  h ^= terrainToken + 0x9e3779b97f4a7c15ull + (h << 6) + (h >> 2);
+  h ^= ((uint64_t)width << 32) | height;
+  h ^= sampleBytes;
+  return h ? h : 1;
+}
+
+bool WorldGenerationPreparedStepDeltaPayload::valid() const {
+  return semanticVersion != 0 && deltaBytes != 0;
+}
+
+uint64_t WorldGenerationPreparedStepDeltaPayload::contentToken() const {
+  uint64_t h = semanticVersion;
+  h ^= readSetToken + 0x9e3779b97f4a7c15ull + (h << 6) + (h >> 2);
+  h ^= writeSetToken + 0x9e3779b97f4a7c15ull + (h << 6) + (h >> 2);
+  h ^= (uint64_t)stageCode << 56;
+  h ^= deltaBytes;
+  return h ? h : 1;
+}
+
 bool WorldGenerationPreparedWorldStoragePath::operator==(
     WorldGenerationPreparedWorldStoragePath const& other) const {
   return worldEpoch == other.worldEpoch && sector == other.sector && productId == other.productId
       && kind == other.kind;
+}
+
+bool WorldGenerationPreparedWorldStoragePath::operator<(
+    WorldGenerationPreparedWorldStoragePath const& other) const {
+  if (worldEpoch != other.worldEpoch)
+    return worldEpoch < other.worldEpoch;
+  if (sector != other.sector)
+    return sector < other.sector;
+  if (productId != other.productId)
+    return productId < other.productId;
+  return (uint8_t)kind < (uint8_t)other.kind;
 }
 
 bool WorldGenerationPreparedSectorProduct::matches(
@@ -70,13 +109,72 @@ WorldGenerationPreparedPayloadView WorldGenerationPreparedSectorStore::buildPayl
       }
       break;
     case WorldGenerationPreparedProductKind::TerrainFields:
+      if (product.terrainFields && product.terrainFields->valid()) {
+        view.payloadBytes = product.terrainFields->sampleBytes;
+        view.contentToken = product.terrainFields->contentToken();
+      } else {
+        view.payloadBytes = product.opaquePayloadBytes;
+        view.contentToken = product.opaqueContentToken ? product.opaqueContentToken
+                                                       : hashIdentity(product.identity);
+      }
+      break;
     case WorldGenerationPreparedProductKind::StepDelta:
-      view.payloadBytes = product.opaquePayloadBytes;
-      view.contentToken = product.opaqueContentToken ? product.opaqueContentToken
-                                                     : hashIdentity(product.identity);
+      if (product.stepDelta && product.stepDelta->valid()) {
+        view.payloadBytes = product.stepDelta->deltaBytes;
+        view.contentToken = product.stepDelta->contentToken();
+      } else {
+        view.payloadBytes = product.opaquePayloadBytes;
+        view.contentToken = product.opaqueContentToken ? product.opaqueContentToken
+                                                       : hashIdentity(product.identity);
+      }
       break;
   }
   return view;
+}
+
+List<WorldGenerationMicroDungeonCandidate> WorldGenerationPreparedSectorStore::selectOrderedCandidates(
+    WorldGenerationPreparedProductIdentity const& identity,
+    uint64_t templateContentToken,
+    List<String> const& dungeonCatalog,
+    uint64_t selectionSeed,
+    size_t maxCandidates) {
+  List<WorldGenerationMicroDungeonCandidate> selected;
+  if (dungeonCatalog.empty() || maxCandidates == 0)
+    return selected;
+  uint64_t state = selectionSeed ^ templateContentToken ^ hashIdentity(identity);
+  if (!state)
+    state = 1;
+  size_t catalogSize = dungeonCatalog.size();
+  size_t want = min(maxCandidates, catalogSize);
+  Set<size_t> used;
+  while (selected.size() < want) {
+    state ^= state << 13;
+    state ^= state >> 7;
+    state ^= state << 17;
+    size_t index = (size_t)(state % catalogSize);
+    size_t guard = 0;
+    while (used.contains(index) && guard < catalogSize) {
+      index = (index + 1) % catalogSize;
+      ++guard;
+    }
+    if (used.contains(index))
+      break;
+    used.add(index);
+    WorldGenerationMicroDungeonCandidate candidate;
+    candidate.placementId = (WorldGenerationPlacementId)(selected.size() + 1);
+    candidate.dungeonName = dungeonCatalog[index];
+    candidate.position = {
+        identity.sector[0] * 32 + (int)(state & 31),
+        identity.sector[1] * 32 + (int)((state >> 5) & 31)};
+    candidate.seed = state;
+    selected.append(std::move(candidate));
+  }
+  return selected;
+}
+
+bool WorldGenerationPreparedSectorStore::placementEpochStale(
+    WorldGenerationPreparedSectorProduct const& product, uint64_t livePlacementEpoch) {
+  return product.identity.placementEpoch != livePlacementEpoch;
 }
 
 WorldGenerationPreparedSectorProduct WorldGenerationPreparedSectorStore::makeEmpty(
@@ -113,12 +211,36 @@ WorldGenerationPreparedSectorProduct WorldGenerationPreparedSectorStore::makeBas
 }
 
 WorldGenerationPreparedSectorProduct WorldGenerationPreparedSectorStore::makeTerrainFields(
+    WorldGenerationPreparedProductIdentity identity,
+    WorldGenerationPreparedTerrainFieldsPayload payload) {
+  WorldGenerationPreparedSectorProduct product;
+  product.identity = std::move(identity);
+  product.kind = WorldGenerationPreparedProductKind::TerrainFields;
+  product.opaqueContentToken = payload.contentToken();
+  product.opaquePayloadBytes = payload.sampleBytes;
+  product.terrainFields = std::move(payload);
+  return product;
+}
+
+WorldGenerationPreparedSectorProduct WorldGenerationPreparedSectorStore::makeTerrainFields(
     WorldGenerationPreparedProductIdentity identity, uint64_t contentToken, size_t payloadBytes) {
   WorldGenerationPreparedSectorProduct product;
   product.identity = std::move(identity);
   product.kind = WorldGenerationPreparedProductKind::TerrainFields;
   product.opaqueContentToken = contentToken;
   product.opaquePayloadBytes = payloadBytes;
+  return product;
+}
+
+WorldGenerationPreparedSectorProduct WorldGenerationPreparedSectorStore::makeStepDelta(
+    WorldGenerationPreparedProductIdentity identity,
+    WorldGenerationPreparedStepDeltaPayload payload) {
+  WorldGenerationPreparedSectorProduct product;
+  product.identity = std::move(identity);
+  product.kind = WorldGenerationPreparedProductKind::StepDelta;
+  product.opaqueContentToken = payload.contentToken();
+  product.opaquePayloadBytes = payload.deltaBytes;
+  product.stepDelta = std::move(payload);
   return product;
 }
 
@@ -179,6 +301,7 @@ size_t WorldGenerationPreparedSectorStore::invalidateStale(
   }
   for (auto id : stale)
     m_products.remove(id);
+  discardStagedForSector(live.sector);
   return stale.size();
 }
 
@@ -222,22 +345,123 @@ WorldGenerationPreparedHandoff WorldGenerationPreparedSectorStore::probeHandoff(
     handoff.outcome = WorldGenerationPreparedHandoffOutcome::NotAuthorized;
     return handoff;
   }
+  if (it->second.kind == WorldGenerationPreparedProductKind::TerrainFields) {
+    if (!(it->second.terrainFields && it->second.terrainFields->valid())
+        && it->second.opaquePayloadBytes == 0) {
+      handoff.outcome = WorldGenerationPreparedHandoffOutcome::EmptyPayload;
+      return handoff;
+    }
+  }
+  if (it->second.kind == WorldGenerationPreparedProductKind::StepDelta) {
+    if (!(it->second.stepDelta && it->second.stepDelta->valid())
+        && it->second.opaquePayloadBytes == 0) {
+      handoff.outcome = WorldGenerationPreparedHandoffOutcome::EmptyPayload;
+      return handoff;
+    }
+  }
   if (it->second.kind != WorldGenerationPreparedProductKind::Empty
-      && handoff.payload.payloadBytes == 0
-      && it->second.kind != WorldGenerationPreparedProductKind::OrderedCandidates) {
+      && it->second.kind != WorldGenerationPreparedProductKind::OrderedCandidates
+      && it->second.kind != WorldGenerationPreparedProductKind::TerrainFields
+      && it->second.kind != WorldGenerationPreparedProductKind::StepDelta
+      && it->second.kind != WorldGenerationPreparedProductKind::BaseTilesPrivate
+      && handoff.payload.payloadBytes == 0) {
     handoff.outcome = WorldGenerationPreparedHandoffOutcome::EmptyPayload;
     return handoff;
   }
   // Empty proof and ordered candidates are Ready without WorldStorage writes.
-  // BaseTilesPrivate Ready only when installAuthorized (not in default shadow).
-  if (it->second.kind == WorldGenerationPreparedProductKind::BaseTilesPrivate) {
-    handoff.outcome = WorldGenerationPreparedHandoffOutcome::Ready;
-    handoff.writesWorldStorage = false; // probe never writes
-    return handoff;
-  }
+  // BaseTilesPrivate Ready only when installAuthorized (via authorizeBaseTilesInstall).
+  // Terrain/Delta Ready with typed or opaque payload. Probe/stage never write.
   handoff.outcome = WorldGenerationPreparedHandoffOutcome::Ready;
   handoff.writesWorldStorage = false;
   return handoff;
+}
+
+bool WorldGenerationPreparedSectorStore::authorizeBaseTilesInstall(WorldGenerationPreparedProductId id) {
+  auto it = m_products.find(id);
+  if (it == m_products.end())
+    return false;
+  if (it->second.kind != WorldGenerationPreparedProductKind::BaseTilesPrivate)
+    return false;
+  if (!it->second.baseTiles || !it->second.baseTiles->ticket.valid())
+    return false;
+  it->second.baseTiles->installAuthorized = true;
+  return true;
+}
+
+WorldGenerationPreparedHandoff WorldGenerationPreparedSectorStore::stageHandoff(uint64_t worldEpoch,
+    WorldGenerationPreparedProductId id, WorldGenerationPreparedProductIdentity const& liveIdentity) {
+  auto handoff = probeHandoff(worldEpoch, id, liveIdentity);
+  if (handoff.outcome != WorldGenerationPreparedHandoffOutcome::Ready)
+    return handoff;
+
+  WorldGenerationPreparedStagedEntry entry;
+  entry.path = handoff.path;
+  entry.productId = id;
+  entry.state = WorldGenerationPreparedStageState::Staged;
+  entry.payload = handoff.payload;
+  entry.writesWorldStorage = false;
+  m_staged[handoff.path] = entry;
+  handoff.writesWorldStorage = false;
+  return handoff;
+}
+
+Maybe<WorldGenerationPreparedStagedEntry> WorldGenerationPreparedSectorStore::staged(
+    WorldGenerationPreparedWorldStoragePath const& path) const {
+  auto it = m_staged.find(path);
+  if (it == m_staged.end())
+    return {};
+  return it->second;
+}
+
+WorldGenerationPreparedHandoff WorldGenerationPreparedSectorStore::revalidateStaged(
+    WorldGenerationPreparedWorldStoragePath const& path,
+    WorldGenerationPreparedProductIdentity const& liveIdentity) {
+  WorldGenerationPreparedHandoff handoff;
+  handoff.path = path;
+  auto stagedIt = m_staged.find(path);
+  if (stagedIt == m_staged.end()) {
+    handoff.outcome = WorldGenerationPreparedHandoffOutcome::MissingProduct;
+    return handoff;
+  }
+  auto productId = stagedIt->second.productId;
+  handoff = probeHandoff(path.worldEpoch, productId, liveIdentity);
+  handoff.path = path;
+  if (handoff.outcome == WorldGenerationPreparedHandoffOutcome::Ready) {
+    stagedIt->second.state = WorldGenerationPreparedStageState::Revalidated;
+    stagedIt->second.payload = handoff.payload;
+    stagedIt->second.writesWorldStorage = false;
+  } else {
+    stagedIt->second.state = WorldGenerationPreparedStageState::Discarded;
+    stagedIt->second.writesWorldStorage = false;
+  }
+  handoff.writesWorldStorage = false;
+  return handoff;
+}
+
+bool WorldGenerationPreparedSectorStore::discardStaged(
+    WorldGenerationPreparedWorldStoragePath const& path) {
+  auto it = m_staged.find(path);
+  if (it == m_staged.end())
+    return false;
+  it->second.state = WorldGenerationPreparedStageState::Discarded;
+  it->second.writesWorldStorage = false;
+  m_staged.remove(path);
+  return true;
+}
+
+size_t WorldGenerationPreparedSectorStore::discardStagedForSector(Vec2I const& sector) {
+  List<WorldGenerationPreparedWorldStoragePath> victims;
+  for (auto const& entry : m_staged) {
+    if (entry.first.sector == sector)
+      victims.append(entry.first);
+  }
+  for (auto const& path : victims)
+    m_staged.remove(path);
+  return victims.size();
+}
+
+size_t WorldGenerationPreparedSectorStore::stagedCount() const {
+  return m_staged.size();
 }
 
 }

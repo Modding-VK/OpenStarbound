@@ -39,7 +39,7 @@ histórico, sem outra fila de prioridades. O
 marcos e ordem das 49 tarefas; atualizar junto com roadmap/relatório a cada
 entrega material, mesmo quando o percentual continuar igual.
 Branch de integração: `cursor/integration-sector-runtime-7342` (H0+H1+H2+H3+H4+H5+R1+R2).
-Tip INT: H4 material `4c3eece9` (harden republish-while-claimed + rendererShareSupported opt-in/default-off).
+Tip INT: `16a6712a` H1/H2 CLAIM100 + R1/H4 CI-fix; tip-final Build `46196273661`; programa 159/196 (81,1%).
 H4 m50: dual_context/multi-driver PASS; live-install gated; wall-clock; setores/s;
 ServerTile private; SHARE_WITH + shared-sibling; independent-review; activation opt-in default OFF
 (WorldThreadHidden; DenseUint32 refused); **sem claim 50%**.
@@ -65,6 +65,9 @@ Frente desta branch (`cursor/r2-regional-ops-9f77`): R2 AuthoritativeOps. O
 H5 (probe Desktop 44/44 @ `62fba03a`): [scale evidence bundle](sector-runtime-h5-scale-evidence-bundle-2026-11-27.md), [scenario campaign](sector-runtime-h5-scenario-campaign-2026-11-27.md), [gates/metrics](sector-runtime-h5-scale-gates-metrics-2026-11-27.md). `da430a98` retido até probe 46/46.
 H5 Desktop probe: `da430a98` 46/46 + `ffce0834` 48/48 — [attestation](sector-runtime-h5-desktop-probe-attestation-2026-11-27.md), [profile advice](sector-runtime-h5-scale-profile-advice-2026-11-27.md).
 H5 tip `f1bddd2b` (Desktop 49/49 fingerprint) absorvido; H5 standby. [fingerprint](sector-runtime-h5-scale-evidence-fingerprint-2026-11-27.md).
+H1: [LivePublishBridge](sector-runtime-h1-live-publish-bridge-2026-11-28.md) · [stage/path](sector-runtime-h1-prepared-stage-path-2026-11-28.md).
+H1 residual: [47,5%](sector-runtime-h1-residual-47-2026-11-28.md).
+H1 CPU-01: [private context](sector-runtime-h1-cpu01-private-context-2026-11-28.md).
 O primeiro recorte de DAG-01 está implementado/testado sem assets; a aceitação
 integrada permanece pendente. DAG-04 tem o recorte de continuação/avanço
 corrigido opt-in e VAL-01/02 têm harness sintético inicial, com 26 testes H0
@@ -299,8 +302,11 @@ executivo e o planejador menor são propostas, ainda não implementadas.
   ([TMX Assets-fixture](sector-runtime-h3-tmx-shadow-assets-2026-11-27.md)).
 - [x] H3 cache/reload TMX sombra (MD-02 adicional; sem elevação a 50%)
   ([TMX cache](sector-runtime-h3-tmx-shadow-cache-2026-11-27.md)).
-- [ ] H3 além do primeiro recorte: equivalência viva / publish autoritativo
-  só com `apis_ready` live-publish.
+- [x] H3 PublicationLiveShadow 50% local via `live-publish-shadow`
+  ([live-shadow](sector-runtime-h3-publication-live-shadow-2026-11-28.md));
+  writesWorldStorage=false; sem claim 75%.
+- [ ] H3 75%/vivo: equivalência viva / publish autoritativo só com
+  `apis_ready` live-publish (Desktop/install).
 - [ ] H4/H5: GPU compute opcional, comparação CPU/GPU em sombra, seleção por
   custo e orçamento de VRAM/latência; manter execução CPU independente.
   Recorte inicial H5: seletor por custo com fallback CPU

@@ -9399,8 +9399,12 @@ TEST(WorldGenerationComputeTest, RendererShareAdmissionGatedNeverActivates) {
   EXPECT_NE(nullptr, strstr(blocks, "live_install_optional_env_biome"));
   EXPECT_NE(nullptr, strstr(blocks, "servertile_block_env_semantic_complete"));
   EXPECT_NE(nullptr, strstr(blocks, "h4_m50_fifty_pct_claimed"));
+  EXPECT_NE(nullptr, strstr(blocks, "h4_m75_seventy_five_pct_claimed"));
   EXPECT_NE(nullptr, strstr(blocks, "gpu05_h4_selection_query_surface"));
-  EXPECT_NE(nullptr, strstr(blocks, "next=h4_idle_await_project_75_or_h5_consume"));
+  EXPECT_NE(nullptr, strstr(blocks, "m100_bar_liberated_checklist_open"));
+  EXPECT_NE(nullptr, strstr(blocks, "remote_client_gpu_not_authoritative"));
+  EXPECT_NE(nullptr, strstr(blocks, "share_default_off_adopted"));
+  EXPECT_NE(nullptr, strstr(blocks, "next=m100_cloud_auto_claim_on_green"));
   EXPECT_TRUE(GlShareDonorRegistry::hookImplemented());
   EXPECT_FALSE(WorldGenerationComputeGlDevice::rendererShareSupported());
   EXPECT_FALSE(WorldGenerationComputeGlDevice::claimPendingShareSibling());
@@ -10138,6 +10142,337 @@ TEST(WorldGenerationComputeTest, SelectionQueryH4SurfaceForGpu05) {
   auto inactive = runtime.queryBackendSelection(offer);
   EXPECT_TRUE(inactive.refusedInvalidOffer);
   EXPECT_STREQ("refused_runtime_inactive", inactive.decision.reason);
+}
+
+TEST(WorldGenerationComputeTest, M75CloudChecklistG01ThroughG04) {
+  // Official m75 bar (Project-accepted). Cloud-first evidence only.
+  // No 75% claim. DenseUint32 refused. Share stays default-off.
+  // G03-E RNG: N/A — Terrain/Biome preparation kernels have no RNG stream.
+
+  // --- G01-A/C/D: Runtime caps + stub probe + stable fingerprint ---
+  WorldGenerationComputeRuntime runtime;
+  WorldGenerationComputeRuntime::Options options;
+  options.enabled = true;
+  options.gpuFenceRehearsal = true;
+  options.deferredCompletion = true;
+  options.autoStageReady = false;
+  runtime.startOnWorldThread(options);
+  ASSERT_TRUE(runtime.active());
+  ASSERT_NE(nullptr, runtime.service());
+  auto const& caps = runtime.service()->capabilities();
+  EXPECT_TRUE(caps.cpuReference);
+  EXPECT_FALSE(caps.gpuOpenGlCompute); // cloud stub / no pretend GPU
+  uint64_t fpCapsA = WorldGenerationComputeService::fingerprintCapabilities(caps);
+  uint64_t fpCapsB = WorldGenerationComputeService::fingerprintCapabilities(caps);
+  EXPECT_EQ(fpCapsA, fpCapsB);
+  EXPECT_STREQ("CpuReference",
+      WorldGenerationComputeService::backendName(WorldGenerationComputeBackend::CpuReference));
+
+  auto probe = WorldGenerationComputeGlDevice::probeCapabilities();
+  EXPECT_TRUE(probe.cpuReference);
+  auto const& probeInfo = WorldGenerationComputeGlDevice::lastProbeInfo();
+  // G01-C: build may compile with STAR_ENABLE_WORLDGEN_GL_COMPUTE (CI tip-final).
+  // Stub builds: buildEnabled=false + failureReason. GL-ON: buildEnabled=true and
+  // either real compute **or** explicit failureReason — never pretend GPU.
+  if (WorldGenerationComputeGlDevice::isBuildEnabled()) {
+    EXPECT_TRUE(probeInfo.buildEnabled);
+    if (!probe.gpuOpenGlCompute) {
+      EXPECT_NE(nullptr, probeInfo.failureReason);
+      EXPECT_NE('\0', probeInfo.failureReason[0]);
+    }
+  } else {
+    EXPECT_FALSE(probe.gpuOpenGlCompute);
+    EXPECT_FALSE(probeInfo.buildEnabled);
+    EXPECT_NE(nullptr, probeInfo.failureReason);
+    EXPECT_NE('\0', probeInfo.failureReason[0]);
+  }
+
+  // T3 share default-off
+  EXPECT_FALSE(WorldGenerationComputeGlDevice::rendererShareSupported());
+  EXPECT_NE(nullptr, strstr(WorldGenerationComputeGlDevice::dualContextPrepStatus(),
+      "renderer_share=opt_in_off"));
+
+  // --- G03-A/B: closed Terrain/Biome set + edge corpus sizes ---
+  EXPECT_EQ(0x0020u,
+      WorldGenerationComputeService::runKernel(
+          WorldGenerationComputeKernel::TerrainFieldMax2, 1u, List<uint32_t>{0x00200010u}, 0u)[0]);
+  EXPECT_EQ(0x0010u,
+      WorldGenerationComputeService::runKernel(
+          WorldGenerationComputeKernel::TerrainFieldMin2, 1u, List<uint32_t>{0x00200010u}, 0u)[0]);
+  EXPECT_EQ(0x00ffu,
+      WorldGenerationComputeService::runKernel(
+          WorldGenerationComputeKernel::TerrainFieldClampU16, 1u, List<uint32_t>{0x12340123u},
+          0x00ffu)[0]);
+  EXPECT_EQ(0x0012u,
+      WorldGenerationComputeService::runKernel(
+          WorldGenerationComputeKernel::BiomeIdBucket, 1u, List<uint32_t>{0x00000123u}, 0x10u)[0]);
+
+  WorldGenerationComputeAdmissionRequest emptyReq;
+  emptyReq.identity = makeIdentity(7501, WorldGenerationComputeKernel::TerrainFieldMax2);
+  auto emptyAdmitted = runtime.admitPreparation(std::move(emptyReq));
+  EXPECT_EQ(WorldGenerationComputeAdmissionVerdict::RefusedEmpty, emptyAdmitted.verdict);
+
+  List<uint32_t> oneWord{0x00200010u};
+  List<uint32_t> sectorWords;
+  sectorWords.reserve(WorldSectorSize * WorldSectorSize);
+  for (size_t i = 0; i < WorldSectorSize * WorldSectorSize; ++i)
+    sectorWords.append((uint32_t)(0x00010000u + (i & 0xffffu)));
+  EXPECT_NE(WorldGenerationComputeService::fingerprintInput(oneWord),
+      WorldGenerationComputeService::fingerprintInput(sectorWords));
+
+  // DenseUint32 STOP (T2)
+  WorldGenerationComputeAdmissionRequest dense;
+  dense.identity = makeIdentity(7502, WorldGenerationComputeKernel::DenseUint32Xor);
+  dense.input = List<uint32_t>{1u, 2u};
+  EXPECT_EQ(WorldGenerationComputeAdmissionVerdict::RefusedKernel,
+      runtime.admitPreparation(std::move(dense)).verdict);
+
+  // --- G04-A / G03-A shadow Equal on closed set ---
+  auto* service = runtime.service();
+  WorldGenerationComputeKernel m75Kernels[] = {
+      WorldGenerationComputeKernel::TerrainFieldMax2,
+      WorldGenerationComputeKernel::TerrainFieldMin2,
+      WorldGenerationComputeKernel::TerrainFieldClampU16,
+      WorldGenerationComputeKernel::BiomeIdBucket};
+  uint32_t m75Params[] = {0u, 0u, 0xffffu, 0x10u};
+  List<WorldGenerationComputeService::ShadowBatchItem> batchItems;
+  for (size_t i = 0; i < 4; ++i) {
+    WorldGenerationComputeService::ShadowBatchItem item;
+    item.identity = makeIdentity(7510 + i, m75Kernels[i]);
+    item.parameter = m75Params[i];
+    batchItems.append(item);
+  }
+  auto batchReports = service->compareShadowBatch(oneWord, std::move(batchItems),
+      WorldGenerationComputeBackend::CpuReference, WorldGenerationComputeBackend::CpuReference);
+  ASSERT_EQ(4u, batchReports.size());
+  for (auto const& report : batchReports)
+    EXPECT_EQ(WorldGenerationComputeShadowVerdict::Equal, report.verdict);
+
+  // G03-D divergent → never Equal
+  auto primary = WorldGenerationComputeService::runKernel(
+      WorldGenerationComputeKernel::TerrainFieldMax2, 1u, oneWord, 0u);
+  auto shadow = primary;
+  shadow[0] ^= 0xffffffffu;
+  auto diverged = WorldGenerationComputeService::compareShadowBuffers(
+      makeIdentity(7520, WorldGenerationComputeKernel::TerrainFieldMax2), oneWord, 0u, primary,
+      shadow);
+  EXPECT_EQ(WorldGenerationComputeShadowVerdict::Diverged, diverged.verdict);
+  EXPECT_TRUE(diverged.reproducer.valid);
+
+  // --- G01-B / G04-D: cancel one of two; cancelled never stages ---
+  WorldGenerationComputeAdmissionRequest a;
+  a.identity = makeIdentity(7530, WorldGenerationComputeKernel::TerrainFieldMax2);
+  a.input = oneWord;
+  WorldGenerationComputeAdmissionRequest b = a;
+  b.identity.sequence = 7531;
+  auto admA = runtime.admitPreparation(std::move(a));
+  auto admB = runtime.admitPreparation(std::move(b));
+  EXPECT_EQ(WorldGenerationComputeAdmissionVerdict::Admitted, admA.verdict);
+  EXPECT_EQ(WorldGenerationComputeAdmissionVerdict::Admitted, admB.verdict);
+  EXPECT_EQ(2u, runtime.admission()->pendingCount());
+  EXPECT_TRUE(service->cancel(admB.ticket));
+  EXPECT_GE(runtime.pumpUpdate(), 1u);
+  size_t stagedAfterCancel = runtime.stageReadyOpen();
+  EXPECT_EQ(1u, stagedAfterCancel);
+  EXPECT_EQ(1u, runtime.publishGate()->stagedCount());
+  EXPECT_EQ(WorldGenerationComputePublishVerdict::RefusedLiveWorld,
+      runtime.publishGate()->applyToLiveWorld(runtime.publishGate()->listStaged()[0]));
+
+  // --- G04-C: stale fingerprint refuses stage ---
+  WorldGenerationComputeAdmissionRequest c;
+  c.identity = makeIdentity(7540, WorldGenerationComputeKernel::BiomeIdBucket);
+  c.input = List<uint32_t>{0x00000123u};
+  auto admC = runtime.admitPreparation(std::move(c));
+  EXPECT_EQ(WorldGenerationComputeAdmissionVerdict::Admitted, admC.verdict);
+  EXPECT_GE(runtime.pumpUpdate(), 1u);
+  uint64_t wrongFp = admC.inputFingerprint ^ 0xdeadbeefu;
+  auto stale = runtime.publishGate()->stageReady(
+      *service, admC.ticket, admC.identity, wrongFp);
+  EXPECT_EQ(WorldGenerationComputePublishVerdict::StaleIdentity, stale.verdict);
+
+  // --- G02-D/E: failContext → CPU redo; staging observable; no live publish ---
+  WorldGenerationComputeAdmissionRequest d;
+  d.identity = makeIdentity(7550, WorldGenerationComputeKernel::TerrainFieldMin2);
+  d.input = oneWord;
+  auto admD = runtime.admitPreparation(std::move(d));
+  EXPECT_EQ(WorldGenerationComputeAdmissionVerdict::Admitted, admD.verdict);
+  auto snap = service->stagingSnapshot();
+  EXPECT_GE(snap.peakOpenTickets, 1u);
+  EXPECT_EQ(1u, service->failContext()); // recovers open ticket on CPU
+  size_t stagedRecovered = runtime.stageReadyOpen();
+  EXPECT_EQ(1u, stagedRecovered); // CPU redo may stage
+  auto recovered = runtime.publishGate()->listStaged();
+  ASSERT_FALSE(recovered.empty());
+  EXPECT_EQ(WorldGenerationComputeBackend::CpuReference, recovered.back().backend);
+  EXPECT_EQ(WorldGenerationComputePublishVerdict::RefusedLiveWorld,
+      runtime.publishGate()->applyToLiveWorld(recovered.back()));
+
+  // T1 CPU fallback still works after failContext (new submit)
+  WorldGenerationComputeAdmissionRequest e;
+  e.identity = makeIdentity(7560, WorldGenerationComputeKernel::TerrainFieldMax2);
+  e.input = oneWord;
+  auto admE = runtime.admitPreparation(std::move(e));
+  EXPECT_EQ(WorldGenerationComputeAdmissionVerdict::Admitted, admE.verdict);
+  EXPECT_EQ(WorldGenerationComputeBackend::CpuReference, admE.backend);
+  EXPECT_GE(runtime.pumpUpdate(), 1u);
+  EXPECT_EQ(1u, runtime.stageReadyOpen());
+
+  // G02-C dual-context stub role
+  EXPECT_EQ(WorldGenerationComputeGlContextRole::Inactive,
+      WorldGenerationComputeGlDevice::contextRole());
+  EXPECT_STREQ("Inactive",
+      WorldGenerationComputeGlDevice::contextRoleName(
+          WorldGenerationComputeGlContextRole::Inactive));
+  EXPECT_STREQ("WorldThreadHidden",
+      WorldGenerationComputeGlDevice::contextRoleName(
+          WorldGenerationComputeGlContextRole::WorldThreadHidden));
+  EXPECT_STREQ("RendererShared",
+      WorldGenerationComputeGlDevice::contextRoleName(
+          WorldGenerationComputeGlContextRole::RendererShared));
+
+  runtime.stopOnWorldThread();
+  EXPECT_FALSE(runtime.active());
+}
+
+TEST(WorldGenerationComputeTest, M100CloudChecklistAdoptionAndRegression) {
+  // Official m100 bar (Project-liberated). Cloud-first; no Desktop manifesto.
+  // DenseUint32 refused. Share stays default-off. LiveInstall gated.
+  // Closes GPU-01..04 acceptance + adoption posture + m75 regression.
+
+  // --- T3 / D01 posture: share opt-in default-off ---
+  EXPECT_FALSE(WorldGenerationComputeGlDevice::rendererShareSupported());
+  EXPECT_FALSE(GlShareDonorRegistry::productShareOptIn());
+  EXPECT_NE(nullptr, strstr(WorldGenerationComputeGlDevice::dualContextPrepStatus(),
+      "renderer_share=opt_in_off"));
+  char const* m100Blocks = WorldGenerationComputeRendererShareGate::activationBlockReasons();
+  EXPECT_NE(nullptr, strstr(m100Blocks, "remote_client_gpu_not_authoritative"));
+  EXPECT_NE(nullptr, strstr(m100Blocks, "m100_bar_liberated_checklist_open"));
+  EXPECT_NE(nullptr, strstr(m100Blocks, "share_default_off_adopted"));
+  EXPECT_NE(nullptr, strstr(m100Blocks, "h4_m75_seventy_five_pct_claimed"));
+
+  // --- A01 / T1: Runtime opt-in caps + CPU fallback ---
+  WorldGenerationComputeRuntime runtime;
+  WorldGenerationComputeRuntime::Options options;
+  options.enabled = true;
+  options.gpuFenceRehearsal = true;
+  options.deferredCompletion = true;
+  options.autoStageReady = false;
+  runtime.startOnWorldThread(options);
+  ASSERT_TRUE(runtime.active());
+  ASSERT_NE(nullptr, runtime.service());
+  EXPECT_TRUE(runtime.service()->capabilities().cpuReference);
+  EXPECT_FALSE(runtime.service()->capabilities().gpuOpenGlCompute);
+
+  // --- T2 / A03: DenseUint32 refused in admission ---
+  EXPECT_FALSE(WorldGenerationComputeAdmission::isPreparationKernel(
+      WorldGenerationComputeKernel::DenseUint32Xor));
+  WorldGenerationComputeAdmissionRequest dense;
+  dense.identity = makeIdentity(10001, WorldGenerationComputeKernel::DenseUint32Xor);
+  dense.input = List<uint32_t>{1u, 2u};
+  EXPECT_EQ(WorldGenerationComputeAdmissionVerdict::RefusedKernel,
+      runtime.admitPreparation(std::move(dense)).verdict);
+
+  // --- A03: closed Terrain/Biome exact CPU ---
+  List<uint32_t> oneWord{0x00200010u};
+  EXPECT_EQ(0x0020u,
+      WorldGenerationComputeService::runKernel(
+          WorldGenerationComputeKernel::TerrainFieldMax2, 1u, oneWord, 0u)[0]);
+  EXPECT_EQ(0x0010u,
+      WorldGenerationComputeService::runKernel(
+          WorldGenerationComputeKernel::TerrainFieldMin2, 1u, oneWord, 0u)[0]);
+
+  // --- A04: shadow Equal + divergent never Equal ---
+  WorldGenerationComputeService::ShadowBatchItem item;
+  item.identity = makeIdentity(10010, WorldGenerationComputeKernel::TerrainFieldMax2);
+  item.parameter = 0u;
+  List<WorldGenerationComputeService::ShadowBatchItem> batch{item};
+  auto reports = runtime.service()->compareShadowBatch(oneWord, std::move(batch),
+      WorldGenerationComputeBackend::CpuReference, WorldGenerationComputeBackend::CpuReference);
+  ASSERT_EQ(1u, reports.size());
+  EXPECT_EQ(WorldGenerationComputeShadowVerdict::Equal, reports[0].verdict);
+
+  // --- A01/A04/T4: admit → cancel → never stage cancelled; live refuse ---
+  WorldGenerationComputeAdmissionRequest a;
+  a.identity = makeIdentity(10020, WorldGenerationComputeKernel::TerrainFieldMax2);
+  a.input = oneWord;
+  WorldGenerationComputeAdmissionRequest b = a;
+  b.identity.sequence = 10021;
+  auto admA = runtime.admitPreparation(std::move(a));
+  auto admB = runtime.admitPreparation(std::move(b));
+  EXPECT_EQ(WorldGenerationComputeAdmissionVerdict::Admitted, admA.verdict);
+  EXPECT_EQ(WorldGenerationComputeAdmissionVerdict::Admitted, admB.verdict);
+  EXPECT_TRUE(runtime.service()->cancel(admB.ticket));
+  EXPECT_GE(runtime.pumpUpdate(), 1u);
+  EXPECT_EQ(1u, runtime.stageReadyOpen());
+  EXPECT_EQ(WorldGenerationComputePublishVerdict::RefusedLiveWorld,
+      runtime.publishGate()->applyToLiveWorld(runtime.publishGate()->listStaged()[0]));
+
+  // --- A02: failContext → CPU redo; staging observable ---
+  WorldGenerationComputeAdmissionRequest d;
+  d.identity = makeIdentity(10030, WorldGenerationComputeKernel::TerrainFieldMin2);
+  d.input = oneWord;
+  auto admD = runtime.admitPreparation(std::move(d));
+  EXPECT_EQ(WorldGenerationComputeAdmissionVerdict::Admitted, admD.verdict);
+  EXPECT_GE(runtime.service()->stagingSnapshot().peakOpenTickets, 1u);
+  EXPECT_EQ(1u, runtime.service()->failContext());
+  EXPECT_EQ(1u, runtime.stageReadyOpen());
+  auto recovered = runtime.publishGate()->listStaged();
+  ASSERT_FALSE(recovered.empty());
+  EXPECT_EQ(WorldGenerationComputeBackend::CpuReference, recovered.back().backend);
+
+  // --- D02: LiveInstall gated default-off; DenseUint32 refused when enabled ---
+  struct M100FakeHost : WorldGenerationComputeLiveInstallHost {
+    bool sectorReady(Vec2I const&) override { return true; }
+    bool snapshotBlockBiomes(Vec2I const&, List<BiomeIndex>&) override { return false; }
+    bool applyBlockBiomes(Vec2I const&, List<BiomeIndex> const&) override { return false; }
+    bool restoreBlockBiomes(Vec2I const&, List<BiomeIndex> const&) override { return false; }
+    bool snapshotEnvironmentBiomes(Vec2I const&, List<BiomeIndex>&) override { return false; }
+    bool applyEnvironmentBiomes(Vec2I const&, List<BiomeIndex> const&) override { return false; }
+    bool restoreEnvironmentBiomes(Vec2I const&, List<BiomeIndex> const&) override {
+      return false;
+    }
+  };
+  WorldGenerationComputeLiveInstall gate;
+  M100FakeHost host;
+  WorldGenerationComputeLiveInstallOffer offer;
+  WorldGenerationComputeLivePublication pub;
+  pub.identity = makeIdentity(10040, WorldGenerationComputeKernel::BiomeIdBucket);
+  pub.values = List<uint32_t>{1u};
+  List<BiomeIndex> channel{(BiomeIndex)1};
+  offer.blockBiomeChannel = &channel;
+  offer.publication = &pub;
+  offer.backupPath = "M:/fake/backup";
+  offer.backupCopyVerified = true;
+  EXPECT_EQ(WorldGenerationComputeLiveInstallVerdict::RefusedDisabled,
+      gate.install(&host, offer).verdict);
+  gate.setEnabled(true);
+  WorldGenerationComputeLivePublication densePub = pub;
+  densePub.identity.kernel = WorldGenerationComputeKernel::DenseUint32Xor;
+  offer.publication = &densePub;
+  EXPECT_EQ(WorldGenerationComputeLiveInstallVerdict::RefusedKernel,
+      gate.install(&host, offer).verdict);
+
+  // --- P01: production-shaped setores/s meter ---
+  WorldGenerationComputeSectorThroughput meter;
+  meter.setEnabled(true);
+  WorldGenerationComputeSectorThroughputOffer thr;
+  thr.sectors = 64;
+  thr.wordsPerSector = WorldGenerationComputeSectorThroughput::productionWordsPerSector();
+  thr.stackPasses = 1;
+  thr.cpuWallUs = 2'000'000ull;
+  thr.gpuWallUs = 1'000'000ull;
+  thr.equalOk = true;
+  thr.gpuAvailable = true;
+  auto rec = meter.measure(thr);
+  EXPECT_EQ(WorldGenerationComputeSectorThroughputVerdict::MeasuredProductionShaped, rec.verdict);
+  EXPECT_TRUE(rec.gpuFaster);
+
+  // --- H5 handoff surface present (not GPU-05 claim) ---
+  EXPECT_NE(nullptr, WorldGenerationComputeSelectionQuery::contractMarker());
+  EXPECT_FALSE(runtime.rendererShareSupported());
+
+  runtime.stopOnWorldThread();
+  EXPECT_FALSE(runtime.active());
 }
 
 TEST(WorldGenerationComputeTest, PreparationAdmissionStagesWithoutLiveApply) {

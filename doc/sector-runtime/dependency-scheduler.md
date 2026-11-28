@@ -84,6 +84,11 @@ Recorte seguinte (27/11/2026): `applyInterest` / `clearInterest` /
 bloqueia unload. Ver
 [interest/priority](../sector-runtime-h1-executive-interest-priority-2026-11-27.md).
 
+Recorte H1 28/11/2026: `applyWorldStoragePathInterest` + retain no unload;
+`attachPrepared` ligado ao produto/path. DAG-02 em **50%** local; 75% exige
+interesse/WorldStorage vivos. Ver
+[stage path](../sector-runtime-h1-prepared-stage-path-2026-11-28.md).
+
 ## DAG-03 — Prioridade, justiça e distância correta
 
 Definir prioridade por classe de interesse, prazo estimado de chegada, idade
@@ -161,6 +166,11 @@ documentado; falha de geração essencial não vira sucesso vazio.
 Primeiro recorte H1 sombra (27/11/2026): invalidate/cancel/executing/drain/retry
 em `WorldGenerationExecutiveShadowGraph`. Ver
 [cancel/mailbox](../sector-runtime-h1-executive-cancel-mailbox-2026-11-27.md).
+
+Recorte 28/11/2026: retenção de chave de tarefa (`taskKeyRetained`) até
+`confirmProducerStopped`; drain bloqueado enquanto retida. DAG-05 em **50%**
+local; 75% exige executor vivo. Ver
+[residual](../sector-runtime-h1-residual-47-2026-11-28.md).
 
 ## Interfaces e aceitação
 

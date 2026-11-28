@@ -9,7 +9,7 @@ using namespace Star;
 
 TEST(WorldGenerationEffectBoundaryTest, CatalogSatisfiesH0Invariants) {
   EXPECT_TRUE(worldGenerationEffectBoundaryCatalogValid());
-  EXPECT_GE(worldGenerationEffectBoundaryCount(), 76u);
+  EXPECT_GE(worldGenerationEffectBoundaryCount(), 83u);
 }
 
 TEST(WorldGenerationEffectBoundaryTest, IdsAreUniqueAndFindable) {
@@ -109,14 +109,44 @@ TEST(WorldGenerationEffectBoundaryTest, RemainingH0FoundationSurfacesClassified)
            "assets-clear-cache", "root-reload-rebuild", "block-info-static-inputs",
            "real-sector-sampling", "worker-cache-thread-local", "hash-collision-gate",
            "config-lazy-json", "sector-shadow-ocean", "sector-shadow-island",
-           "sector-shadow-noise-cache", "dependency-identity", "pass-continuation"}) {
+           "sector-shadow-noise-cache", "dependency-identity", "pass-continuation",
+           "pass-conclusion-mailbox", "memory-admission-diagnostic"}) {
     auto entry = worldGenerationEffectBoundaryFind(id);
     ASSERT_TRUE(entry) << id;
     EXPECT_FALSE(entry->kind == WorldGenerationEffectKind::MultiRegionEffect) << id;
   }
-  EXPECT_GE(worldGenerationEffectBoundaryCountForSurface("Memory"), 6u);
+  EXPECT_GE(worldGenerationEffectBoundaryCountForSurface("Memory"), 7u);
+  EXPECT_GE(worldGenerationEffectBoundaryCountForSurface("DAG-04"), 2u);
   EXPECT_GE(worldGenerationEffectBoundaryCountForSurface("SectorShadow"), 5u);
   EXPECT_GE(worldGenerationEffectBoundaryCountForSurface("BaseTiles"), 6u);
+}
+
+TEST(WorldGenerationEffectBoundaryTest, PlanetSnapshotIsNoAssetsDiagnostic) {
+  auto compare = worldGenerationEffectBoundaryFind("planet-snapshot-compare");
+  ASSERT_TRUE(compare);
+  EXPECT_EQ(compare->kind, WorldGenerationEffectKind::PureKernel);
+  EXPECT_FALSE(compare->mutatesLiveWorld);
+  EXPECT_FALSE(compare->mayInvokeScript);
+  EXPECT_STREQ(compare->surface, "VAL-02");
+  auto matrix = worldGenerationEffectBoundaryFind("planet-sector-matrix");
+  ASSERT_TRUE(matrix);
+  EXPECT_EQ(matrix->kind, WorldGenerationEffectKind::PureKernel);
+  EXPECT_FALSE(matrix->mutatesLiveWorld);
+  auto mods = worldGenerationEffectBoundaryFind("planet-mods-fingerprint");
+  ASSERT_TRUE(mods);
+  EXPECT_EQ(mods->kind, WorldGenerationEffectKind::PureKernel);
+  auto overlay = worldGenerationEffectBoundaryFind("planet-shadow-overlay");
+  ASSERT_TRUE(overlay);
+  EXPECT_EQ(overlay->kind, WorldGenerationEffectKind::PureKernel);
+  EXPECT_FALSE(overlay->mutatesLiveWorld);
+  auto ab = worldGenerationEffectBoundaryFind("streaming-ab-compare");
+  ASSERT_TRUE(ab);
+  EXPECT_EQ(ab->kind, WorldGenerationEffectKind::PureKernel);
+  EXPECT_FALSE(ab->mutatesLiveWorld);
+  auto abShadow = worldGenerationEffectBoundaryFind("streaming-ab-shadow-plan");
+  ASSERT_TRUE(abShadow);
+  EXPECT_EQ(abShadow->kind, WorldGenerationEffectKind::PureKernel);
+  EXPECT_GE(worldGenerationEffectBoundaryCountForSurface("VAL-02"), 9u);
 }
 
 TEST(WorldGenerationEffectBoundaryTest, StreamingPassIsNotRealBenchmark) {
@@ -124,6 +154,24 @@ TEST(WorldGenerationEffectBoundaryTest, StreamingPassIsNotRealBenchmark) {
   ASSERT_TRUE(pass);
   EXPECT_EQ(pass->kind, WorldGenerationEffectKind::PreparedDependency);
   EXPECT_FALSE(pass->mutatesLiveWorld);
+  auto routeSave = worldGenerationEffectBoundaryFind("streaming-scenario-route-save");
+  ASSERT_TRUE(routeSave);
+  EXPECT_EQ(routeSave->kind, WorldGenerationEffectKind::PreparedDependency);
+  EXPECT_FALSE(routeSave->mutatesLiveWorld);
+  auto multipass = worldGenerationEffectBoundaryFind("streaming-multipass-driver");
+  ASSERT_TRUE(multipass);
+  EXPECT_EQ(multipass->kind, WorldGenerationEffectKind::PreparedDependency);
+  EXPECT_FALSE(multipass->mutatesLiveWorld);
+  auto routeShadow = worldGenerationEffectBoundaryFind("route-shadow-ledger");
+  ASSERT_TRUE(routeShadow);
+  EXPECT_TRUE(routeShadow->requiresOwnerThread);
+  EXPECT_FALSE(routeShadow->mutatesLiveWorld);
+  auto wallclock = worldGenerationEffectBoundaryFind("streaming-wallclock-ab");
+  ASSERT_TRUE(wallclock);
+  EXPECT_EQ(wallclock->kind, WorldGenerationEffectKind::PreparedDependency);
+  EXPECT_TRUE(wallclock->requiresOwnerThread);
+  EXPECT_FALSE(wallclock->mutatesLiveWorld);
+  EXPECT_GE(worldGenerationEffectBoundaryCountForSurface("VAL-01"), 4u);
   auto apply = worldGenerationEffectBoundaryFind("microdungeon-plan-apply");
   ASSERT_TRUE(apply);
   EXPECT_EQ(apply->kind, WorldGenerationEffectKind::AuthoritativeCallback);
@@ -136,6 +184,17 @@ TEST(WorldGenerationEffectBoundaryTest, MemoryAndLookupRefuseWithoutLiveMutation
   ASSERT_TRUE(admit);
   EXPECT_FALSE(admit->mutatesLiveWorld);
   EXPECT_TRUE(admit->requiresOwnerThread);
+
+  auto diagnostic = worldGenerationEffectBoundaryFind("memory-admission-diagnostic");
+  ASSERT_TRUE(diagnostic);
+  EXPECT_EQ(diagnostic->kind, WorldGenerationEffectKind::PreparedDependency);
+  EXPECT_TRUE(diagnostic->requiresOwnerThread);
+  EXPECT_FALSE(diagnostic->mutatesLiveWorld);
+
+  auto mailbox = worldGenerationEffectBoundaryFind("pass-conclusion-mailbox");
+  ASSERT_TRUE(mailbox);
+  EXPECT_STREQ(mailbox->surface, "DAG-04");
+  EXPECT_TRUE(mailbox->requiresOwnerThread);
 
   auto refuse = worldGenerationEffectBoundaryFind("memory-ledger-refuse");
   ASSERT_TRUE(refuse);
@@ -225,6 +284,15 @@ TEST(WorldGenerationEffectBoundaryTest, EnforcementRefusesUnknownAndNamesDecisio
   auto enforce = worldGenerationEffectBoundaryFind("effect-boundary-enforce");
   ASSERT_TRUE(enforce);
   EXPECT_EQ(enforce->kind, WorldGenerationEffectKind::PureKernel);
+  for (auto id : {"composite-config-float-read", "composite-custom-terrain-weight",
+           "composite-prepared-static-reconstruct"}) {
+    auto entry = worldGenerationEffectBoundaryFind(id);
+    ASSERT_TRUE(entry) << id;
+    EXPECT_EQ(entry->kind, WorldGenerationEffectKind::PreparedDependency) << id;
+    EXPECT_TRUE(worldGenerationEffectBoundaryAllows(id, WorldGenerationEffectExecutionRole::Worker)) << id;
+  }
+  EXPECT_FALSE(worldGenerationEffectBoundaryAllows(
+      "composite-context-capture", WorldGenerationEffectExecutionRole::Worker));
   EXPECT_GE(worldGenerationEffectBoundaryCountForSurface("EffectBoundary"), 1u);
-  EXPECT_GE(worldGenerationEffectBoundaryCountForSurface("CompositeContext"), 3u);
+  EXPECT_GE(worldGenerationEffectBoundaryCountForSurface("CompositeContext"), 6u);
 }

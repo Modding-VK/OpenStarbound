@@ -37,4 +37,23 @@ struct WorldGenerationMemoryEnvelope {
 
 WorldGenerationMemoryEnvelope worldGenerationMemoryEnvelope(WorldGenerationMemorySnapshot const& usage) noexcept;
 
+// RAM-01 m75: diagnostic consumer of admission advice beyond envelope-classify.
+// Pure read of snapshot.admission + reservedBytes; refuses incoherent envelopes.
+// Not a reservation, cancel, WorldStorage, or OOM probe.
+struct WorldGenerationMemoryAdmissionDiagnostic {
+  static constexpr unsigned ModelVersion = 1;
+  bool valid = false;
+  bool enabled = false;
+  WorldGenerationMemoryPressure pressure = WorldGenerationMemoryPressure::Unrestricted;
+  WorldGenerationMemoryAdviceReason reason = WorldGenerationMemoryAdviceReason::Disabled;
+  bool allowRequest = false;
+  size_t pressureChecks = 0;
+  size_t pressureRefusals = 0;
+  size_t reservedBytes = 0;
+  bool envelopeCoherent = false;
+};
+
+WorldGenerationMemoryAdmissionDiagnostic worldGenerationMemoryAdmissionDiagnostic(
+    WorldGenerationMemorySnapshot const& snapshot) noexcept;
+
 }

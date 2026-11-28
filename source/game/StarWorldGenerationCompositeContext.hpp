@@ -2,6 +2,7 @@
 
 #include "StarWorldGenerationBaseTiles.hpp"
 #include "StarWorldGenerationBlockInfoStaticInputs.hpp"
+#include "StarWorldGenerationEffectCallSite.hpp"
 #include "StarWorldGenerationSelectorContext.hpp"
 #include "StarWorldTemplateTypes.hpp"
 
@@ -26,13 +27,17 @@ public:
   // Validate identities and live revision first. Selector admission/RNG runs
   // only after those checks succeed; refused selector admission consumes no
   // seed. Static Json/custom-terrain capture follows on the same ledger.
+  // MOD-01: gated by composite-context-capture for the requesting role.
   static std::optional<WorldGenerationCompositeContext> tryCapture(
       WorldGenerationMemoryLedger& ledger,
       WorldGenerationSelectorContextIdentity selectorIdentity,
       WorldGenerationBaseTilesIdentity baseTilesIdentity,
       WorldTemplate const& source,
       bool measureJson = true,
-      size_t maximumJsonValues = 32768) {
+      size_t maximumJsonValues = 32768,
+      WorldGenerationEffectExecutionRole role = WorldGenerationEffectExecutionRole::Owner) {
+    if (!worldGenerationEffectBoundaryAllows("composite-context-capture", role))
+      return std::nullopt;
     if (!selectorIdentity.valid() || !baseTilesIdentity.valid())
       return std::nullopt;
     if (selectorIdentity.templateRevision != baseTilesIdentity.templateRevision)
@@ -65,12 +70,29 @@ public:
     return m_selectors.matches(selectorIdentity) && baseTilesIdentity.matches(m_baseTiles);
   }
 
-  float configFloat(char const* key, float fallback) const {
-    return m_staticInputs.configFloat(key, fallback);
+  // MOD-01 call sites: Json/custom-terrain consumption of admitted static
+  // inputs. Default Diagnostic mirrors prior unscoped reads; Worker remains
+  // allowed (PreparedDependency without owner/script/live flags).
+  float configFloat(char const* key, float fallback,
+      WorldGenerationEffectExecutionRole role = WorldGenerationEffectExecutionRole::Diagnostic) const {
+    auto value = tryConfigFloat(key, fallback, role);
+    return value ? *value : fallback;
   }
-  pair<float, float> customTerrainWeighting(int x, int y) const {
-    return m_staticInputs.customTerrainWeighting(x, y);
+  Maybe<float> tryConfigFloat(char const* key, float fallback, WorldGenerationEffectExecutionRole role) const {
+    return worldGenerationEffectCallSite("composite-config-float-read", role,
+        [&] { return m_staticInputs.configFloat(key, fallback); });
   }
+
+  pair<float, float> customTerrainWeighting(int x, int y,
+      WorldGenerationEffectExecutionRole role = WorldGenerationEffectExecutionRole::Diagnostic) const {
+    auto value = tryCustomTerrainWeighting(x, y, role);
+    return value ? *value : pair<float, float>{0.0f, 0.0f};
+  }
+  Maybe<pair<float, float>> tryCustomTerrainWeighting(int x, int y, WorldGenerationEffectExecutionRole role) const {
+    return worldGenerationEffectCallSite("composite-custom-terrain-weight", role,
+        [&] { return m_staticInputs.customTerrainWeighting(x, y); });
+  }
+
   TerrainSelectorParameters terrain() const { return m_selectors.terrain(); }
   TerrainSelectorParameters foregroundCave() const { return m_selectors.foregroundCave(); }
   TerrainSelectorParameters backgroundCave() const { return m_selectors.backgroundCave(); }
@@ -89,6 +111,29 @@ public:
 
   PureInputs reconstructPureInputs() const {
     return PureInputs{terrain(), foregroundCave(), backgroundCave(), m_baseTiles};
+  }
+
+  // PreparedDependency slice: Json measurement flags + custom-terrain region
+  // cardinality from the admitted composite. Gated by catalog call sites; does
+  // not copy Json trees or polygons. Worker-safe for admitted composites.
+  struct PreparedStaticInputs {
+    static constexpr unsigned ModelVersion = 1;
+    bool jsonStorageMeasured = false;
+    bool jsonStorageModelComplete = false;
+    size_t customTerrainRegionCount = 0;
+    uint64_t templateRevision = 0;
+  };
+
+  Maybe<PreparedStaticInputs> reconstructPreparedStaticInputs(
+      WorldGenerationEffectExecutionRole role = WorldGenerationEffectExecutionRole::Diagnostic) const {
+    return worldGenerationEffectCallSite("composite-prepared-static-reconstruct", role, [&] {
+      PreparedStaticInputs prepared;
+      prepared.jsonStorageMeasured = m_staticInputs.jsonStorageMeasured();
+      prepared.jsonStorageModelComplete = m_staticInputs.jsonStorageModelComplete();
+      prepared.customTerrainRegionCount = m_staticInputs.customTerrainRegionCount();
+      prepared.templateRevision = m_staticInputs.templateRevision();
+      return prepared;
+    });
   }
 
 private:

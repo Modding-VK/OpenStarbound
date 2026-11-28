@@ -14,6 +14,18 @@ bool WorldGenerationExecutiveConsumerId::operator<(WorldGenerationExecutiveConsu
   return sequence < rhs.sequence;
 }
 
+bool WorldGenerationExecutivePathInterestKey::operator==(
+    WorldGenerationExecutivePathInterestKey const& rhs) const {
+  return worldEpoch == rhs.worldEpoch && sector == rhs.sector;
+}
+
+bool WorldGenerationExecutivePathInterestKey::operator<(
+    WorldGenerationExecutivePathInterestKey const& rhs) const {
+  if (worldEpoch != rhs.worldEpoch)
+    return worldEpoch < rhs.worldEpoch;
+  return sector < rhs.sector;
+}
+
 bool WorldGenerationExecutiveShadowGraph::containsEdge(List<WorldGenerationDependencyEdge> const& edges,
     WorldGenerationDependencyEdge const& edge) {
   return std::find_if(edges.begin(), edges.end(), [&](WorldGenerationDependencyEdge const& candidate) {
@@ -235,12 +247,39 @@ bool WorldGenerationExecutiveShadowGraph::markExecuting(WorldGenerationDependenc
   auto it = m_nodes.find(node);
   if (it == m_nodes.end())
     return false;
-  if (it->second.preparationPhase == WorldGenerationExecutiveNodePhase::Discarded)
+  if (it->second.preparationPhase == WorldGenerationExecutiveNodePhase::Discarded
+      && !it->second.taskKeyRetained)
     return false;
   it->second.executing = executing;
-  if (executing && it->second.preparationPhase == WorldGenerationExecutiveNodePhase::Reserved)
-    it->second.preparationPhase = WorldGenerationExecutiveNodePhase::Preparing;
+  if (executing) {
+    ++it->second.taskIncarnation;
+    it->second.taskKeyRetained = true;
+    if (it->second.preparationPhase == WorldGenerationExecutiveNodePhase::Reserved)
+      it->second.preparationPhase = WorldGenerationExecutiveNodePhase::Preparing;
+  }
   return true;
+}
+
+bool WorldGenerationExecutiveShadowGraph::confirmProducerStopped(
+    WorldGenerationDependencyNode const& node, uint64_t expectedIncarnation) {
+  auto it = m_nodes.find(node);
+  if (it == m_nodes.end())
+    return false;
+  if (!it->second.taskKeyRetained)
+    return false;
+  if (expectedIncarnation != 0 && it->second.taskIncarnation != expectedIncarnation)
+    return false;
+  if (it->second.executing)
+    return false;
+  it->second.taskKeyRetained = false;
+  return true;
+}
+
+bool WorldGenerationExecutiveShadowGraph::taskKeyRetained(WorldGenerationDependencyNode const& node) const {
+  auto it = m_nodes.find(node);
+  if (it == m_nodes.end())
+    return false;
+  return it->second.taskKeyRetained;
 }
 
 bool WorldGenerationExecutiveShadowGraph::invalidate(WorldGenerationDependencyNode const& node) {
@@ -248,6 +287,7 @@ bool WorldGenerationExecutiveShadowGraph::invalidate(WorldGenerationDependencyNo
   if (it == m_nodes.end())
     return false;
   it->second.publishAuthorized = false;
+  it->second.prepared.reset();
   if (!it->second.executing) {
     it->second.preparationPhase = WorldGenerationExecutiveNodePhase::Discarded;
     it->second.publicationPhase = WorldGenerationExecutiveNodePhase::Discarded;
@@ -261,6 +301,7 @@ bool WorldGenerationExecutiveShadowGraph::cancel(WorldGenerationDependencyNode c
     return false;
   it->second.publishAuthorized = false;
   it->second.consumers.clear();
+  it->second.prepared.reset();
   if (it->second.executing)
     return true;
   it->second.preparationPhase = WorldGenerationExecutiveNodePhase::Discarded;
@@ -276,6 +317,9 @@ size_t WorldGenerationExecutiveShadowGraph::drainDiscarded() {
         && entry.second.publicationPhase != WorldGenerationExecutiveNodePhase::Discarded)
       continue;
     if (entry.second.executing)
+      continue;
+    // DAG-05: keep exclusion of the task key until producer stop is confirmed.
+    if (entry.second.taskKeyRetained)
       continue;
     victims.append(entry.first);
   }
@@ -302,6 +346,8 @@ bool WorldGenerationExecutiveShadowGraph::noteRetry(WorldGenerationDependencyNod
     return false;
   if (it->second.retryCount >= retryLimit)
     return false;
+  if (it->second.taskKeyRetained)
+    return false;
   ++it->second.retryCount;
   it->second.publishAuthorized = true;
   it->second.executing = false;
@@ -312,6 +358,8 @@ bool WorldGenerationExecutiveShadowGraph::noteRetry(WorldGenerationDependencyNod
 
 size_t WorldGenerationExecutiveShadowGraph::unloadSector(Vec2U const& sector) {
   size_t discarded = 0;
+  if (pathInterestRetainsSector(sector))
+    return 0;
   List<WorldGenerationDependencyNode> victims;
   for (auto const& entry : m_nodes) {
     if (entry.first.sector != sector)
@@ -330,6 +378,7 @@ size_t WorldGenerationExecutiveShadowGraph::unloadSector(Vec2U const& sector) {
     it->second.preparationPhase = WorldGenerationExecutiveNodePhase::Discarded;
     it->second.publicationPhase = WorldGenerationExecutiveNodePhase::Discarded;
     it->second.consumers.clear();
+    it->second.prepared.reset();
     ++discarded;
   }
   eraseWhere(m_preparationEdges, [&](WorldGenerationDependencyEdge const& edge) {
@@ -342,6 +391,93 @@ size_t WorldGenerationExecutiveShadowGraph::unloadSector(Vec2U const& sector) {
     m_nodes.erase(node);
   refreshAllCounts();
   return discarded;
+}
+
+bool WorldGenerationExecutiveShadowGraph::pathInterestRetainsSector(Vec2U const& sector) const {
+  Vec2I keySector{(int)sector[0], (int)sector[1]};
+  for (auto const& entry : m_pathInterest) {
+    if (entry.first.sector == keySector && !entry.second.empty())
+      return true;
+  }
+  return false;
+}
+
+size_t WorldGenerationExecutiveShadowGraph::applyWorldStoragePathInterest(
+    WorldGenerationExecutiveConsumerId const& consumer, uint64_t worldEpoch, Vec2I const& sector,
+    WorldGenerationDependencyPlan const& plan, size_t estimatedCostPerNode) {
+  auto applied = applyInterest(consumer, plan, estimatedCostPerNode);
+  WorldGenerationExecutivePathInterestKey key{worldEpoch, sector};
+  m_pathInterest[key].add(consumer);
+  return applied;
+}
+
+size_t WorldGenerationExecutiveShadowGraph::clearWorldStoragePathInterest(
+    WorldGenerationExecutiveConsumerId const& consumer, uint64_t worldEpoch, Vec2I const& sector) {
+  auto cleared = clearInterest(consumer);
+  WorldGenerationExecutivePathInterestKey key{worldEpoch, sector};
+  auto it = m_pathInterest.find(key);
+  if (it != m_pathInterest.end()) {
+    it->second.remove(consumer);
+    if (it->second.empty())
+      m_pathInterest.remove(key);
+  }
+  return cleared;
+}
+
+size_t WorldGenerationExecutiveShadowGraph::pathInterestCount(uint64_t worldEpoch,
+    Vec2I const& sector) const {
+  WorldGenerationExecutivePathInterestKey key{worldEpoch, sector};
+  auto it = m_pathInterest.find(key);
+  if (it == m_pathInterest.end())
+    return 0;
+  return it->second.size();
+}
+
+bool WorldGenerationExecutiveShadowGraph::attachPrepared(WorldGenerationDependencyNode const& node,
+    WorldGenerationExecutivePreparedAttachment attachment) {
+  auto it = m_nodes.find(node);
+  if (it == m_nodes.end())
+    return false;
+  if (it->second.preparationPhase != WorldGenerationExecutiveNodePhase::Prepared
+      && it->second.preparationPhase != WorldGenerationExecutiveNodePhase::Eligible
+      && it->second.preparationPhase != WorldGenerationExecutiveNodePhase::Published)
+    return false;
+  if (it->second.preparationPhase == WorldGenerationExecutiveNodePhase::Discarded)
+    return false;
+  it->second.prepared = std::move(attachment);
+  return true;
+}
+
+Maybe<WorldGenerationExecutivePreparedAttachment> WorldGenerationExecutiveShadowGraph::preparedAttachment(
+    WorldGenerationDependencyNode const& node) const {
+  auto it = m_nodes.find(node);
+  if (it == m_nodes.end())
+    return {};
+  return it->second.prepared;
+}
+
+bool WorldGenerationExecutiveShadowGraph::clearPreparedAttachment(
+    WorldGenerationDependencyNode const& node) {
+  auto it = m_nodes.find(node);
+  if (it == m_nodes.end())
+    return false;
+  if (!it->second.prepared)
+    return false;
+  it->second.prepared.reset();
+  return true;
+}
+
+size_t WorldGenerationExecutiveShadowGraph::clearPreparedAttachmentsForSector(Vec2U const& sector) {
+  size_t cleared = 0;
+  for (auto& entry : m_nodes) {
+    if (entry.first.sector != sector)
+      continue;
+    if (!entry.second.prepared)
+      continue;
+    entry.second.prepared.reset();
+    ++cleared;
+  }
+  return cleared;
 }
 
 size_t WorldGenerationExecutiveShadowGraph::activeConsumerCount() const {

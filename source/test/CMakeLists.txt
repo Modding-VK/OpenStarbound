@@ -117,6 +117,9 @@ ADD_EXECUTABLE(world_generation_contract_tests
   ../game/StarWorldGenerationExecutiveMailbox.cpp
   ../game/StarWorldGenerationExecutiveScheduler.cpp
   ../game/StarWorldGenerationPreparedSector.cpp
+  ../game/StarWorldGenerationLivePublishBridge.cpp
+  ../game/StarWorldGenerationPrivateComputeContext.cpp
+  ../game/StarWorldGenerationH1ShadowAdoption.cpp
   ../game/StarWorldGenerationResourceGovernor.cpp
   ../game/StarWorldGenerationTasks.cpp
   ../game/StarWorldGenerationCompute.cpp
@@ -134,10 +137,14 @@ ADD_EXECUTABLE(world_generation_contract_tests
   ../game/StarWorldGenerationComputeLiveInstall.cpp
   ../game/StarWorldGenerationComputeRuntime.cpp
   ../game/StarWorldGenerationMemory.cpp
+  ../game/StarWorldGenerationPreparedSector.cpp
+  ../game/StarWorldGenerationLivePublishBridge.cpp
   ../game/StarLiquidTypes.cpp
   ../game/StarWorldGenerationBaseTiles.cpp
   ../game/StarWorldGenerationCandidateSequence.cpp
+  ../game/StarWorldGenerationPlanetSnapshot.cpp
   ../game/StarWorldGenerationEffectBoundary.cpp
+  ../game/StarWorldGenerationStreamingScenario.cpp
   ../game/StarWorldGenerationCustomTerrain.cpp
   ../game/StarTerrainSelector.cpp
   ../game/StarWorldGenerationBlockInfoStaticInputs.cpp
@@ -156,6 +163,17 @@ ADD_EXECUTABLE(world_generation_contract_tests
   ../game/StarWorldRegionOwner.cpp
   ../game/StarWorldRegionAuthority.cpp
   ../game/StarWorldRegionAuthoritativeOps.cpp
+  ../game/StarWorldRegionBorder.cpp
+  ../game/StarWorldRegionLocalState.cpp
+  ../game/StarWorldRegionCheckpoint.cpp
+  ../game/StarWorldRegionThreadStub.cpp
+  ../game/StarWorldRegionLocalShadow.cpp
+  ../game/StarWorldRegionRuntime.cpp
+  ../game/StarWorldRegionOpsLocalShadow.cpp
+  ../game/StarWorldRegionFakeJournal.cpp
+  ../game/StarWorldRegionFakeStorage.cpp
+  ../game/StarWorldRegionOpsM75.cpp
+  ../game/StarWorldRegionOpsM100.cpp
   gtest/gtest-all.cc
   core_tests_main.cpp
   world_region_partition_test.cpp
@@ -170,18 +188,32 @@ ADD_EXECUTABLE(world_generation_contract_tests
   world_region_entity_handoff_test.cpp
   world_region_recovery_test.cpp
   world_region_authoritative_ops_test.cpp
+  world_region_local_shadow_test.cpp
+  world_region_m75_test.cpp
+  world_region_m100_test.cpp
+  world_region_ops_local_shadow_test.cpp
+  world_region_ops_m75_test.cpp
+  world_region_ops_m100_test.cpp
   world_generation_dependency_test.cpp
   world_generation_executive_shadow_test.cpp
   world_generation_executive_priority_test.cpp
   world_generation_executive_mailbox_test.cpp
   world_generation_executive_scheduler_test.cpp
   world_generation_prepared_sector_test.cpp
+  world_generation_live_publish_bridge_test.cpp
+  world_generation_private_compute_context_test.cpp
+  world_generation_h1_m75_shadow_test.cpp
+  world_generation_h1_m100_shadow_test.cpp
   world_generation_resource_governor_test.cpp
   world_generation_pass_test.cpp
   StarWorldGenerationPassHarness.hpp
   world_generation_placement_queue_test.cpp
   world_generation_candidate_sequence_test.cpp
+  world_generation_planet_snapshot_test.cpp
   world_generation_effect_boundary_test.cpp
+  world_generation_effect_call_site_test.cpp
+  world_generation_streaming_scenario_test.cpp
+  StarWorldGenerationStreamingPassDriver.hpp
   world_generation_tasks_test.cpp
   world_generation_compute_test.cpp
   world_generation_memory_test.cpp
@@ -194,7 +226,6 @@ ADD_EXECUTABLE(world_generation_contract_tests
   world_generation_prefetch_plan_test.cpp
   world_generation_region_demand_batch_test.cpp
   world_generation_decode_promotion_test.cpp
-  world_generation_prepared_sector_test.cpp
   world_generation_hardware_selection_test.cpp
   world_generation_delivery_metrics_test.cpp
   world_generation_execution_profile_test.cpp
@@ -206,6 +237,8 @@ ADD_EXECUTABLE(world_generation_contract_tests
   world_generation_equivalence_version_test.cpp
   world_generation_platform_matrix_test.cpp
   world_generation_scale_metrics_test.cpp
+  world_generation_h2_m75_test.cpp
+  world_generation_h2_m100_test.cpp
   world_generation_base_tile_liquid_test.cpp
   world_generation_cave_liquid_plan_test.cpp
   world_generation_finalize_plan_test.cpp
@@ -219,6 +252,11 @@ ADD_EXECUTABLE(world_generation_contract_tests
   world_generation_structure_command_plan_test.cpp
   world_generation_structure_batch_staging_test.cpp
   world_generation_publication_pass_test.cpp
+  world_generation_prepared_sector_test.cpp
+  world_generation_live_publish_bridge_test.cpp
+  world_generation_publication_live_shadow_test.cpp
+  world_generation_h3_m75_test.cpp
+  world_generation_h3_m100_test.cpp
   world_generation_shadow_db_test.cpp
   world_generation_shadow_checkpoint_test.cpp
   world_generation_shadow_unload_test.cpp
@@ -265,17 +303,29 @@ FOREACH(world_region_test_suite
     WorldRegionCheckpointTest
     WorldRegionAuthorityTest
     WorldRegionThreadStubTest
+    WorldRegionLocalShadowTest
+    WorldRegionM75Test
+    WorldRegionM100Test
     WorldGenerationDependencyTest
     WorldGenerationExecutiveShadowTest
     WorldGenerationExecutivePriorityTest
     WorldGenerationExecutiveMailboxTest
     WorldGenerationExecutiveSchedulerTest
     WorldGenerationPreparedSectorTest
+    WorldGenerationLivePublishBridgeTest
+    WorldGenerationPrivateComputeContextTest
+    WorldGenerationH1M75ShadowTest
+    WorldGenerationH1M100ShadowTest
     WorldGenerationResourceGovernorTest
     WorldGenerationPassTest
+    WorldGenerationPublicationLiveShadowTest
+    WorldGenerationH3M75Test
+    WorldGenerationH3M100Test
     WorldGenerationPlacementQueueTest
     WorldGenerationCandidateSequenceTest
     WorldGenerationEffectBoundaryTest
+    WorldGenerationEffectCallSiteTest
+    WorldGenerationStreamingScenarioTest
     WorldGenerationTasksTest
     WorldGenerationComputeTest
     WorldGenerationMemoryTest
@@ -299,6 +349,8 @@ FOREACH(world_region_test_suite
     WorldGenerationEquivalenceVersionTest
     WorldGenerationPlatformMatrixTest
     WorldGenerationScaleMetricsTest
+    WorldGenerationH2M75Test
+    WorldGenerationH2M100Test
     WorldGenerationBaseTileLiquidTest
     WorldGenerationBaseTilesTest
     WorldGenerationBlockInfoTest
@@ -334,6 +386,9 @@ FOREACH(world_region_test_suite
     WorldRegionEntityHandoffTest
     WorldRegionRecoveryTest
     WorldRegionAuthoritativeOpsTest
+    WorldRegionOpsLocalShadowTest
+    WorldRegionOpsM75Test
+    WorldRegionOpsM100Test
     WorldRegionObservationTest)
   ADD_TEST(NAME world_generation_contract_${world_region_test_suite}
     COMMAND $<TARGET_FILE:world_generation_contract_tests>

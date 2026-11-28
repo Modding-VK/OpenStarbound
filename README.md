@@ -52,6 +52,8 @@ For the current state and the next work, start here:
 - [H4 GPU probe harness](doc/sector-runtime-h4-gpu-probe-harness-2026-11-27.md)
 - [Latest H5 report: scale foundations (VAL/MOD/CPU)](doc/sector-runtime-h5-scale-foundations-2026-11-27.md)
 - [Latest R1 report: OS thread CPU stub](doc/sector-runtime-r1-thread-stub-cpu-2026-11-27.md)
+- [Latest R1 report: owner local-shadow OS thread](doc/sector-runtime-r1-local-shadow-owner-2026-11-28.md)
+- [Latest R1 report: CLAIM 75% local-shadow](doc/sector-runtime-r1-m75-claim-2026-11-28.md)
 - [R1 OS thread stub shadow](doc/sector-runtime-r1-thread-stub-shadow-2026-11-27.md)
 - [H2 product revision cache](doc/sector-runtime-h2-product-revision-cache-2026-11-27.md)
 - [Latest R2 report: authoritative ops](doc/sector-runtime-r2-authoritative-ops-2026-11-27.md)

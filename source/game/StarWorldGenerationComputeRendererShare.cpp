@@ -178,8 +178,12 @@ char const* WorldGenerationComputeRendererShareGate::activationBlockReasons() no
          "live_install_optional_env_biome;"
          "servertile_block_env_semantic_complete;"
          "h4_m50_fifty_pct_claimed;"
+         "h4_m75_seventy_five_pct_claimed;"
          "gpu05_h4_selection_query_surface;"
-         "next=h4_idle_await_project_75_or_h5_consume";
+         "m100_bar_liberated_checklist_open;"
+         "remote_client_gpu_not_authoritative;"
+         "share_default_off_adopted;"
+         "next=m100_cloud_auto_claim_on_green";
 }
 
 }

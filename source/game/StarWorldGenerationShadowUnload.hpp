@@ -231,7 +231,10 @@ public:
       auto const& lease = entry.second;
       if (lease.view.state == WorldGenerationShadowLeaseState::Unloading
           || lease.view.state == WorldGenerationShadowLeaseState::Producing
-          || lease.view.state == WorldGenerationShadowLeaseState::Ready) {
+          || lease.view.state == WorldGenerationShadowLeaseState::Ready
+          || lease.view.state == WorldGenerationShadowLeaseState::KeepAlive) {
+        // KeepAlive after unload is still a partial sector — never hand off to
+        // a central owner while retained private state remains (IO-E).
         unloadingOrPartial = true;
         break;
       }

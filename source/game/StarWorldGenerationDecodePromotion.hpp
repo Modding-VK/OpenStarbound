@@ -49,6 +49,7 @@ public:
   WorldGenerationDecodePromotionState state() const { return m_state; }
   bool hasDecodedBytes() const { return m_decodedBytes != 0; }
   size_t decodedBytes() const { return m_decodedBytes; }
+  uint64_t contentToken() const { return m_contentToken; }
 
   // Same in-flight identity upgrades Prefetch→Visible without a new decode.
   bool upgradeToVisible() {
@@ -60,10 +61,11 @@ public:
     return true;
   }
 
-  bool completeDecode(size_t bytes) {
+  bool completeDecode(size_t bytes, uint64_t contentToken = 0) {
     if (bytes == 0 || m_state != WorldGenerationDecodePromotionState::PendingDecode)
       return false;
     m_decodedBytes = bytes;
+    m_contentToken = contentToken ? contentToken : (uint64_t)bytes;
     m_state = WorldGenerationDecodePromotionState::Decoded;
     return true;
   }
@@ -102,6 +104,14 @@ private:
   WorldGenerationDecodeTargetLoad m_target = WorldGenerationDecodeTargetLoad::Prefetch;
   WorldGenerationDecodePromotionState m_state = WorldGenerationDecodePromotionState::PendingDecode;
   size_t m_decodedBytes = 0;
+  uint64_t m_contentToken = 0;
+};
+
+// IO-01 beyond first shadow: completion record without SQLite/install callbacks.
+struct WorldGenerationDecodePromotionCompletion {
+  WorldGenerationDecodePromotionIdentity identity;
+  uint64_t contentToken = 0;
+  size_t decodedBytes = 0;
 };
 
 // Registry of in-flight decode tickets keyed by sector/content, not by the
@@ -132,10 +142,28 @@ public:
     return m_tickets[m_tickets.size() - 1];
   }
 
+  // Promote and record completion for consumers that need a callback-shaped hook
+  // without touching WorldStorage or SQLite.
+  bool completePromotion(WorldGenerationDecodePromotionTicket& ticket,
+      WorldGenerationDecodePromotionIdentity const& live) {
+    if (!ticket.tryPromote(live))
+      return false;
+    WorldGenerationDecodePromotionCompletion completion;
+    completion.identity = ticket.identity();
+    completion.contentToken = ticket.contentToken();
+    completion.decodedBytes = ticket.decodedBytes();
+    m_completions.append(completion);
+    return true;
+  }
+
   size_t size() const { return m_tickets.size(); }
+  size_t completionCount() const { return m_completions.size(); }
+  List<WorldGenerationDecodePromotionCompletion> const& completions() const { return m_completions; }
+  void clearCompletions() { m_completions.clear(); }
 
 private:
   List<WorldGenerationDecodePromotionTicket> m_tickets;
+  List<WorldGenerationDecodePromotionCompletion> m_completions;
 };
 
 }

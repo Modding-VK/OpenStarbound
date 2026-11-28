@@ -1204,3 +1204,32 @@ integração: **nenhum**.
 - Sync / Front-review com ahead h*/r*=0 e tip-final Build SUCCESS: **não** push tip só-docs.
 - Atualizar só `store/integration.md` local nesses ticks.
 - Push docs no INT somente se houver mudança material de política ou merge de código.
+
+## Revisão 2026-11-28T20:02Z — front-review (material absorvido; tip-final HOLD)
+- INT tip `fe593d31` (H3 m75 #16/`028d5d99` + #17/`b38eae7f`; H1 m75 `50b281eb`; H0 VAL-02 #18/`19549be3`; governor fix `154d7192`).
+- Ahead vs INT: h1/h2/h3/h4/r1/r2=0; h0=1 (só merge GH `c6f10101` de #18 — conteúdo `19549be3` já in); **h5=3 HOLD**.
+- H3: `cursor/h3-kernels-publication-9f77` @ `b38eae7f` (m75 + MD-D/IO-D/E; claim75=false) — absorvido.
+- PRs abertos com base na INT: nenhum. (PR #8 H1 e #6 H2 baseiam `main`, tips já in INT.)
+- Gates: tip-final `46183824393` **in_progress** @`59c0e90a` (H3 m75); HEAD avançou → sem 2º Build até terminal → 1 Build @HEAD final. `461826` failure (governor braces) corrigido em `154d7192`.
+- H5: **HOLD** (claim/liberation pending). Sem Actions disparadas nesta revisão. Sem spam tips-docs.
+
+## Revisão 2026-11-28T21:33Z — front-review (claims m75 absorvidos; idle material)
+
+- INT tip `5b638106` — programa **62,8%** (123/196). Tip-final Build `46188551978` SUCCESS @`09dbcfe3`.
+- Claims docs-only absorvidos (sem Build): H4 `e6a5992b`, H2 `2eaf6047`, H1 `e34469be`, R1 `4a61dce7`, H5 `a63726f1` (+ lote H3 `528785b6` / R2 `72fdbbab` anteriores).
+- Ahead vs INT (SHAs tip; conteúdo claim já in INT): H0=1 tree-vazio; H1/H2/H5/R1=1 docs; H4=2 docs; H3=3 (claim+micro expects); R2=1 tip **stale** `d11acd42` (não merge — INT `09dbcfe3` superior).
+- Material seguro pendente: **0**. Conflitos worktree: **0**. PRs base INT abertos: **nenhum**.
+- H3: `cursor/h3-kernels-publication-9f77` @ `528785b6` — claim75 absorvido; source bridge/unload idêntico; residual test expect não urgente.
+- H4/H5: m75 Desktop §6 / gaps PASS @`09dbcfe3`; GPU-01…05 **75%**. HOLD off. Sem Actions nesta revisão.
+
+
+## Revisão 2026-11-28T22:06Z — front-review (lote m100 absorvido; tip-final in_progress)
+
+- INT tip `506b9996` — programa **67,9%** (133/196); aceitação integral **8/49** (H4×4 + GPU-05 + R2×3).
+- Lote material absorvido cirurgicamente (não tip-a-tip): H1 `65411a23`, H2 `ac2f67bd`, H3 `ebda0002` (branch `cursor/h3-m100-kernels-cb55`), H4 `7fb1a55c`, H5 `46db51bb`, R1 `44d2cfbc`, R2 OpsM100 `05a6d83b`/`264ef719`, H0 docs CLAIM50 `724c038b`.
+- Ahead vs INT (história tip; **conteúdo source já in** — blobs chave SAME): H1/H2/H5/R1=2; H3=1; H4=3; R2=3. Wholesale merge **não** — tips atrás de INT.
+- R2: tip inclui `d11acd42` OpsM75 regressivo → **não merge** OpsM75; só OpsM100 absorvido.
+- Marcos: H4 **100%**; R2 **100%**; GPU-05 **100%**; H0 VAL-01/02 **50%**; H1/H2/H3/R1 **75%** (claim100=false até CI).
+- PRs base INT: #25 H3 m100, #27 R2 CLAIM100, #28 R1 m100 — veredito: **conteúdo absorvido em `506b9996`**; pode fechar após tip-final/CI. #29 H0 base `h0-foundations`. #8/#26 base `main` (fora do fluxo INT).
+- Gates: tip-final Build `46194873647` **in_progress** @`506b9996` (windows=true, 1× ciclo); CI Sector Runtime `46194862756` **in_progress**. Sem Actions disparadas nesta revisão.
+- `cursor/h3-kernels-9f77` remote MISSING; H3 ativa = `cursor/h3-m100-kernels-cb55`.

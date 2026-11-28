@@ -208,3 +208,58 @@ TEST(WorldGenerationCompositeContextTest, ReconstructPureInputsMatchesMaterializ
   ASSERT_TRUE(WorldGenerationCompositeContext::tryCapture(verify, selectors, baseTiles, *world).has_value());
   EXPECT_EQ(nextAfterCapture, Random::randu64());
 }
+
+TEST(WorldGenerationCompositeContextTest, WorkerCaptureCallSiteRefusesWithoutConsumingRng) {
+  auto world = Access::planet();
+  auto revision = world->generationRevision();
+  RandomSource reference(333);
+  auto expected = reference.randu64();
+
+  Random::init(333);
+  WorldGenerationMemoryLedger ledger;
+  auto refused = WorldGenerationCompositeContext::tryCapture(ledger, selectorIdentity(revision),
+      baseTilesIdentity(revision), *world, true, 32768, WorldGenerationEffectExecutionRole::Worker);
+  EXPECT_FALSE(refused.has_value());
+  EXPECT_EQ(0u, ledger.snapshot().resources);
+  EXPECT_EQ(expected, Random::randu64());
+}
+
+TEST(WorldGenerationCompositeContextTest, Dag01TicketValidationAndAdmittedReconstruct) {
+  auto world = Access::planet();
+  auto revision = world->generationRevision();
+  auto ticket = baseTilesIdentity(revision);
+  auto validated = worldGenerationValidateBaseTilesIdentityTicket(ticket);
+  ASSERT_TRUE(validated);
+  EXPECT_TRUE(*validated);
+
+  WorldGenerationMemoryLedger ledger;
+  auto context = WorldGenerationCompositeContext::tryCapture(ledger, selectorIdentity(revision), ticket, *world);
+  ASSERT_TRUE(context.has_value());
+  auto pure = context->reconstructPureInputs();
+  EXPECT_TRUE(pure.baseTiles.matches(ticket));
+  EXPECT_TRUE(context->matches(selectorIdentity(revision), ticket));
+}
+
+TEST(WorldGenerationCompositeContextTest, JsonAndCustomTerrainCallSitesAllowWorkerReads) {
+  auto world = Access::planet(JsonObject{{"biomeTransitionThreshold", 0.25}});
+  world->addCustomTerrainRegion(PolyF(RectF::withSize({10, 10}, {10, 10})));
+  auto revision = world->generationRevision();
+  WorldGenerationMemoryLedger ledger;
+  auto context = WorldGenerationCompositeContext::tryCapture(ledger, selectorIdentity(revision),
+      baseTilesIdentity(revision), *world);
+  ASSERT_TRUE(context.has_value());
+
+  auto cfg = context->tryConfigFloat("biomeTransitionThreshold", 0.f, WorldGenerationEffectExecutionRole::Worker);
+  ASSERT_TRUE(cfg);
+  EXPECT_EQ(bits(0.25f), bits(*cfg));
+  auto weight = context->tryCustomTerrainWeighting(15, 15, WorldGenerationEffectExecutionRole::Worker);
+  ASSERT_TRUE(weight);
+  EXPECT_GT(weight->second, 0.f);
+
+  auto prepared = context->reconstructPreparedStaticInputs(WorldGenerationEffectExecutionRole::Worker);
+  ASSERT_TRUE(prepared);
+  EXPECT_EQ(1u, WorldGenerationCompositeContext::PreparedStaticInputs::ModelVersion);
+  EXPECT_EQ(1u, prepared->customTerrainRegionCount);
+  EXPECT_EQ(revision, prepared->templateRevision);
+  EXPECT_TRUE(prepared->jsonStorageMeasured);
+}
