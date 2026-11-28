@@ -41,7 +41,8 @@ Status: `GlShareDonorRegistry::status()` / Controller `worldGenerationGlShareDon
 
 ## Next unlock
 
-`next=wire_sdl_gl_share_with_and_worldthread_makecurrent_sync` (separate tip + review).
+Done in-tree: [SHARE_WITH + MakeCurrent sync](sector-runtime-h4-gpu-m50-gl-share-with-makecurrent-sync-2026-11-28.md).
+Activation still blocked pending Desktop validation + review.
 
 ## Non-claims
 

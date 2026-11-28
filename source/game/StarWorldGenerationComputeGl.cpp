@@ -1,5 +1,6 @@
 #include "StarWorldGenerationComputeGl.hpp"
 #include "StarFormat.hpp"
+#include "StarGlShareDonor.hpp"
 
 #include <mutex>
 #include <string>
@@ -53,8 +54,21 @@ bool WorldGenerationComputeGlDevice::rendererShareSupported() noexcept {
   return false;
 }
 
+bool WorldGenerationComputeGlDevice::shareSyncWired() noexcept {
+  return false;
+}
+
+bool WorldGenerationComputeGlDevice::makeCurrentCompute() noexcept {
+  return false;
+}
+
+bool WorldGenerationComputeGlDevice::clearComputeCurrent() noexcept {
+  return false;
+}
+
 char const* WorldGenerationComputeGlDevice::dualContextPrepStatus() noexcept {
-  return "stub_build; role=Inactive; renderer_share=unsupported; desktop_validation=n/a";
+  return "stub_build; role=Inactive; renderer_share=unsupported; share_sync=not_wired; "
+         "desktop_validation=n/a";
 }
 
 WorldGenerationComputeCapabilities WorldGenerationComputeGlDevice::probeCapabilities() noexcept {
@@ -217,6 +231,8 @@ bool g_hasOwnerThread = false;
 uint64_t g_nextFenceId = 1;
 SDL_Window* g_window = nullptr;
 SDL_GLContext g_context = nullptr;
+bool g_shareSyncWired = false;
+GlShareDonorToken g_claimedSiblingToken{};
 
 struct GlFenceEntry {
   WorldGenerationComputeGlFenceStatus status = WorldGenerationComputeGlFenceStatus::Pending;
@@ -11414,6 +11430,11 @@ void destroyContextUnlocked() {
     SDL_DestroyWindow(g_window);
     g_window = nullptr;
   }
+  if (g_claimedSiblingToken.valid()) {
+    GlShareDonorRegistry::notifyClaimedSiblingDestroyed(g_claimedSiblingToken);
+    g_claimedSiblingToken = {};
+  }
+  g_shareSyncWired = false;
 }
 
 bool createContext(std::string& failure) {
@@ -11422,36 +11443,67 @@ bool createContext(std::string& failure) {
     return false;
   }
 
-  g_window = SDL_CreateWindow("worldgen-gl-compute-probe", 64, 64,
-      SDL_WINDOW_OPENGL | SDL_WINDOW_HIDDEN);
-  if (!g_window) {
-    failure = strf("SDL_CreateWindow failed: {}", SDL_GetError());
-    return false;
-  }
+  g_shareSyncWired = false;
+  g_claimedSiblingToken = {};
+  bool usedSharedSibling = false;
 
-  static const std::pair<int, int> versions[] = {
-      {4, 6}, {4, 5}, {4, 4}, {4, 3}};
-  for (auto const& ver : versions) {
-    SDL_GL_SetAttribute(SDL_GL_CONTEXT_FLAGS, SDL_GL_CONTEXT_FORWARD_COMPATIBLE_FLAG);
-    SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE);
-    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, ver.first);
-    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, ver.second);
-    g_context = SDL_GL_CreateContext(g_window);
-    if (g_context) {
-      g_info.contextMajor = ver.first;
-      g_info.contextMinor = ver.second;
-      break;
+  // Prefer Application-created SHARE_WITH sibling (MakeCurrent handoff to owner thread).
+  if (auto token = GlShareDonorRegistry::activeToken()) {
+    if (auto sibling = GlShareDonorRegistry::claimSharedSibling(*token)) {
+      g_window = (SDL_Window*)sibling->window;
+      g_context = (SDL_GLContext)sibling->context;
+      g_claimedSiblingToken = *token;
+      g_shareSyncWired = true;
+      usedSharedSibling = true;
+      g_info.contextMajor = 0;
+      g_info.contextMinor = 0;
+      if (!SDL_GL_MakeCurrent(g_window, g_context)) {
+        failure = strf("SDL_GL_MakeCurrent(shared sibling) failed: {}", SDL_GetError());
+        SDL_GL_DestroyContext(g_context);
+        SDL_DestroyWindow(g_window);
+        g_context = nullptr;
+        g_window = nullptr;
+        GlShareDonorRegistry::notifyClaimedSiblingDestroyed(g_claimedSiblingToken);
+        g_claimedSiblingToken = {};
+        g_shareSyncWired = false;
+        return false;
+      }
     }
   }
-  if (!g_context) {
-    failure = strf("SDL_GL_CreateContext failed (need GL 4.3+): {}", SDL_GetError());
-    destroyContextUnlocked();
-    return false;
-  }
-  if (!SDL_GL_MakeCurrent(g_window, g_context)) {
-    failure = strf("SDL_GL_MakeCurrent failed: {}", SDL_GetError());
-    destroyContextUnlocked();
-    return false;
+
+  if (!usedSharedSibling) {
+    g_window = SDL_CreateWindow("worldgen-gl-compute-probe", 64, 64,
+        SDL_WINDOW_OPENGL | SDL_WINDOW_HIDDEN);
+    if (!g_window) {
+      failure = strf("SDL_CreateWindow failed: {}", SDL_GetError());
+      return false;
+    }
+
+    static const std::pair<int, int> versions[] = {
+        {4, 6}, {4, 5}, {4, 4}, {4, 3}};
+    for (auto const& ver : versions) {
+      SDL_GL_SetAttribute(SDL_GL_CONTEXT_FLAGS, SDL_GL_CONTEXT_FORWARD_COMPATIBLE_FLAG);
+      SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE);
+      SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, ver.first);
+      SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, ver.second);
+      SDL_GL_SetAttribute(SDL_GL_SHARE_WITH_CURRENT_CONTEXT, 0);
+      g_context = SDL_GL_CreateContext(g_window);
+      if (g_context) {
+        g_info.contextMajor = ver.first;
+        g_info.contextMinor = ver.second;
+        break;
+      }
+    }
+    if (!g_context) {
+      failure = strf("SDL_GL_CreateContext failed (need GL 4.3+): {}", SDL_GetError());
+      destroyContextUnlocked();
+      return false;
+    }
+    if (!SDL_GL_MakeCurrent(g_window, g_context)) {
+      failure = strf("SDL_GL_MakeCurrent failed: {}", SDL_GetError());
+      destroyContextUnlocked();
+      return false;
+    }
   }
 
   glewExperimental = GL_TRUE;
@@ -12218,8 +12270,8 @@ bool WorldGenerationComputeGlDevice::isBuildEnabled() noexcept {
 }
 
 WorldGenerationComputeGlContextRole WorldGenerationComputeGlDevice::contextRole() noexcept {
-  // Hidden SDL compute context owned by WorldThread when a probe has succeeded.
-  // RendererShared is reserved — share with the client renderer is not implemented.
+  // Hidden or SHARE_WITH sibling owned by WorldThread when probe succeeded.
+  // RendererShared stays reserved until activation tip (still false).
   std::lock_guard<std::mutex> lock(g_glMutex);
   if (!g_info.computeAvailable || !g_context)
     return WorldGenerationComputeGlContextRole::Inactive;
@@ -12237,17 +12289,41 @@ char const* WorldGenerationComputeGlDevice::contextRoleName(
 }
 
 bool WorldGenerationComputeGlDevice::rendererShareSupported() noexcept {
+  // Sync may be wired; product activation of client-renderer share remains off.
   return false;
 }
 
+bool WorldGenerationComputeGlDevice::shareSyncWired() noexcept {
+  std::lock_guard<std::mutex> lock(g_glMutex);
+  return g_shareSyncWired;
+}
+
+bool WorldGenerationComputeGlDevice::makeCurrentCompute() noexcept {
+  std::lock_guard<std::mutex> lock(g_glMutex);
+  if (!ownerAllowsUnlocked() || !g_window || !g_context)
+    return false;
+  return SDL_GL_MakeCurrent(g_window, g_context);
+}
+
+bool WorldGenerationComputeGlDevice::clearComputeCurrent() noexcept {
+  std::lock_guard<std::mutex> lock(g_glMutex);
+  if (!ownerAllowsUnlocked())
+    return false;
+  // Detach compute current so Application may MakeCurrent(donor) safely.
+  return SDL_GL_MakeCurrent(g_window, nullptr) || SDL_GL_MakeCurrent(nullptr, nullptr);
+}
+
 char const* WorldGenerationComputeGlDevice::dualContextPrepStatus() noexcept {
-  // Desktop V tip 462e2cbc observed WorldThreadHidden (rehearsal off). Share still unsupported.
   auto role = contextRole();
+  bool wired = shareSyncWired();
+  if (role == WorldGenerationComputeGlContextRole::WorldThreadHidden && wired)
+    return "gl_build; role=WorldThreadHidden; share_sync=wired_claimed; "
+           "renderer_share=unsupported; desktop_validation=share_with_handoff_ok";
   if (role == WorldGenerationComputeGlContextRole::WorldThreadHidden)
-    return "gl_build; role=WorldThreadHidden; renderer_share=unsupported; "
-           "desktop_validation=worldthread_hidden_ok";
-  return "gl_build; role=Inactive; renderer_share=unsupported; "
-         "desktop_validation=worldthread_hidden_ok";
+    return "gl_build; role=WorldThreadHidden; share_sync=not_wired; "
+           "renderer_share=unsupported; desktop_validation=worldthread_hidden_ok";
+  return "gl_build; role=Inactive; share_sync=not_wired; renderer_share=unsupported; "
+         "desktop_validation=pending";
 }
 
 WorldGenerationComputeCapabilities WorldGenerationComputeGlDevice::probeCapabilities() noexcept {

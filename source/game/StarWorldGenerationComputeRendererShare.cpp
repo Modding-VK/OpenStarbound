@@ -42,13 +42,13 @@ WorldGenerationComputeRendererShareRecord WorldGenerationComputeRendererShareGat
     return record;
   }
   if (offer.requestActivation) {
-    // Donor hook may exist; SHARE_WITH / MakeCurrent sync is still not wired.
+    // SHARE_WITH sibling path exists; product activation still gated pending Desktop.
     record.verdict = WorldGenerationComputeRendererShareVerdict::RefusedActivationBlocked;
     if (!offer.donorSyncDesign
         || !activationUnblockedByDesign(*offer.donorSyncDesign))
       record.reason = "activation_blocked_see_activationBlockReasons";
     else
-      record.reason = "activation_blocked_share_sync_not_wired";
+      record.reason = "activation_blocked_pending_desktop_share_sync_validation";
     m_last = record;
     return record;
   }
@@ -122,20 +122,21 @@ char const* WorldGenerationComputeRendererShareGate::shareVerdictName(
 }
 
 char const* WorldGenerationComputeRendererShareGate::admissionStatus() noexcept {
+  // Path is in-tree; runtime wired/claimed lives in GlShareDonorRegistry::status().
   return "renderer_share=unsupported; admission=gated; activation=off; "
          "activation_blocked=1; donor_sync_design=audited; "
-         "application_donor_hook=implemented; share_sync=not_wired; "
+         "application_donor_hook=implemented; share_sync=path_wired; "
          "dense_uint32=refused; desktop_client_share=blocked";
 }
 
 char const* WorldGenerationComputeRendererShareGate::activationBlockReasons() noexcept {
-  // Donor hook exists; remaining blockers are sync wiring + review.
+  // SHARE_WITH create + MakeCurrent APIs exist; product activation still gated.
   return "application_donor_hook_implemented;"
-         "worldthread_vs_application_thread_unsynchronized;"
-         "hidden_sdl_context_no_share_with_current;"
+         "share_with_sibling_path_wired;"
+         "renderer_share_activation_still_gated;"
          "high_impact_rendering_needs_independent_review;"
          "not_cloud_safe;"
-         "next=wire_sdl_gl_share_with_and_worldthread_makecurrent_sync";
+         "next=desktop_validate_share_with_makecurrent_then_review_activation";
 }
 
 }

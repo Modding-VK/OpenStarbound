@@ -8,7 +8,8 @@
 ## Verdict
 
 **Activation remains BLOCKED.** Design audited; Application **opt-in donor hook**
-exists ([hook](sector-runtime-h4-gpu-m50-gl-share-donor-hook-2026-11-28.md)) but
+exists ([hook](sector-runtime-h4-gpu-m50-gl-share-donor-hook-2026-11-28.md);
+[SHARE_WITH sync](sector-runtime-h4-gpu-m50-gl-share-with-makecurrent-sync-2026-11-28.md)) but
 `SHARE_WITH` / MakeCurrent sync is **not wired**.
 `rendererShareSupported()=false`; `contextRole≠RendererShared`.
 
