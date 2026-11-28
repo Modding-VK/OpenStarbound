@@ -21,6 +21,7 @@ WorldGenerationComputeRuntime::Options WorldGenerationComputeRuntime::optionsFro
     options.deferredCompletion = block.getBool("deferredCompletion", true);
     options.autoStageReady = block.getBool("autoStageReady", false);
     options.livePublishLimited = block.getBool("livePublishLimited", false);
+    options.sectorAdoptLimited = block.getBool("sectorAdoptLimited", false);
   } catch (...) {
     // Config parse failures leave the runtime inactive (safe default).
     options = {};
@@ -43,6 +44,7 @@ void WorldGenerationComputeRuntime::startOnWorldThread(Options options) {
   m_rehearsal = options.gpuFenceRehearsal;
   m_autoStageReady = options.autoStageReady;
   m_publishGate.setLivePublishLimited(options.livePublishLimited);
+  m_sectorAdopt.setEnabled(options.sectorAdoptLimited);
   m_lastPumpCompletions = 0;
   m_lastAutoStaged = 0;
   m_active = true;
@@ -71,6 +73,8 @@ void WorldGenerationComputeRuntime::stopOnWorldThread() {
   m_publishGate.clearStaged();
   m_publishGate.clearLivePublication();
   m_publishGate.setLivePublishLimited(false);
+  m_sectorAdopt.clear();
+  m_sectorAdopt.setEnabled(false);
   m_admission.clearPending();
   m_active = false;
   m_rehearsal = false;

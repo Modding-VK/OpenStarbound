@@ -3,6 +3,7 @@
 #include "StarWorldGenerationCompute.hpp"
 #include "StarWorldGenerationComputeAdmission.hpp"
 #include "StarWorldGenerationComputePublish.hpp"
+#include "StarWorldGenerationComputeSectorAdopt.hpp"
 #include "StarJson.hpp"
 
 #include <memory>
@@ -31,6 +32,8 @@ public:
     bool autoStageReady = false;
     // When true, allow limited live publish into the in-memory sink (not WorldStorage).
     bool livePublishLimited = false;
+    // When true, allow sector adopt receipts (tiles still never mutated here).
+    bool sectorAdoptLimited = false;
   };
 
   WorldGenerationComputeRuntime() = default;
@@ -45,6 +48,7 @@ public:
   //   deferredCompletion (bool, default true)
   //   autoStageReady (bool, default false)
   //   livePublishLimited (bool, default false)
+  //   sectorAdoptLimited (bool, default false)
   static Options optionsFromConfig(Json const& config) noexcept;
 
   // Must run on the WorldServerThread that will own compute/GL for this world.
@@ -72,6 +76,12 @@ public:
   WorldGenerationComputeAdmission const* admission() const noexcept {
     return m_active ? &m_admission : nullptr;
   }
+  WorldGenerationComputeSectorAdopt* sectorAdopt() noexcept {
+    return m_active ? &m_sectorAdopt : nullptr;
+  }
+  WorldGenerationComputeSectorAdopt const* sectorAdopt() const noexcept {
+    return m_active ? &m_sectorAdopt : nullptr;
+  }
 
   // Admit Terrain/Biome preparation work (DenseUint32 refused). Empty when inactive.
   WorldGenerationComputeAdmissionRecord admitPreparation(
@@ -92,6 +102,7 @@ private:
   std::unique_ptr<WorldGenerationComputeService> m_service;
   WorldGenerationComputePublishGate m_publishGate;
   WorldGenerationComputeAdmission m_admission;
+  WorldGenerationComputeSectorAdopt m_sectorAdopt;
 };
 
 }

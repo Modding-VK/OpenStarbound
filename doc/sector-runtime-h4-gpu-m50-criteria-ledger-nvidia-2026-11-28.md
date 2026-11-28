@@ -29,7 +29,7 @@ Project review remains required, and GPU-02 still has open gaps
 | ≥2º vendor / driver family | **PASS** | NVIDIA RTX 3050 + AMD Radeon iGPU |
 | Renderer↔compute **share** | OPEN | `renderer_share=0` |
 | Limited live publish (in-memory sink) | PASS | tip `7a4d7140` |
-| Live sector / tile / `generateQueue` adoption | OPEN / not cloud-safe | [standby](sector-runtime-h4-gpu-m50-worldstorage-adopt-standby-2026-11-28.md) |
+| Live sector / tile / `generateQueue` adoption | PARTIAL — receipt API (tiles never mutated) | [sector adopt](sector-runtime-h4-gpu-m50-worldstorage-sector-adopt-2026-11-28.md); Desktop probe pending |
 | Measured GPU-05 transport cost | OPEN | heuristic only |
 | Project review (harness ≠ setores/s) | **OPEN** — blocks 50% claim | SHA256s ready for review |
 
