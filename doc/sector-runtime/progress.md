@@ -507,6 +507,7 @@ painel junto com roadmap, relatório e checklist. A regra também consta no
 | 28/11/2026 | Path C first-wired obs fix | wired+obs=none → claimed_*; Desktop smoke retry; H4 25% | 5,6% |
 | 28/11/2026 | Desktop Path C smoke PASS fb4a06df | claimed_handoff + path_c_obs; share ladder closed headless; H4 25% | 5,6% |
 | 28/11/2026 | ServerTile private EnvironmentBiome | BlockBiome\|EnvBiome; semanticComplete=false; H4 25% | 5,6% |
+| 28/11/2026 | BaseTiles private EnvironmentBiome channel | lists Block+Env; next=Project review; H4 25% | 5,6% |
 
 Compatibilidade com mods/saves/multiplayer e fallback CPU são gates essenciais.
 Externalização de NPCs permanece suspensa; Linux Clang continua adiado.

@@ -1,18 +1,21 @@
 #pragma once
 
+#include "StarWorldGenerationBaseTiles.hpp"
 #include "StarWorldGenerationComputePublish.hpp"
 #include "StarWorldLayout.hpp"
 
 namespace Star {
 
 // GPU-02 / m50 BaseTiles materialize (limited, cloud-safe):
-// BiomeIdBucket publications → private BlockBiome channel (List<BiomeIndex>).
-// Never allocates a full ServerTileSectorArray from uint32 (semantic gap).
+// BiomeIdBucket publications → private BlockBiome + EnvironmentBiome channels
+// (List<BiomeIndex> each; same clamped ids). Never allocates a full
+// ServerTileSectorArray from uint32 here (use ServerTile materialize for that).
 // Never installs into WorldStorage / generateQueue. TerrainField* refused.
-// DenseUint32 refused. Opt-in. No 50% claim.
+// DenseUint32 refused. Opt-in. semanticComplete N/A (channel lists only).
+// No 50% claim.
 
 enum class WorldGenerationComputeBaseTilesMaterializeVerdict : uint8_t {
-  MaterializedBlockBiomePrivate = 0,
+  MaterializedBlockBiomePrivate = 0, // also fills EnvironmentBiome channel
   RefusedDisabled = 1,
   RefusedNoPublication = 2,
   RefusedKernel = 3,
@@ -24,7 +27,7 @@ enum class WorldGenerationComputeBaseTilesMaterializeVerdict : uint8_t {
 struct WorldGenerationComputeBaseTilesMaterializeOffer {
   WorldGenerationComputeLivePublication const* publication = nullptr;
   bool requestInstallToLive = false;
-  // Full ServerTile array from uint32 remains semantically blocked.
+  // Full ServerTile array from uint32 remains semantically blocked here.
   bool requestFullServerTileArray = false;
 };
 
@@ -32,6 +35,8 @@ struct WorldGenerationComputeBaseTilesMaterializeRecord {
   WorldGenerationComputeTicket ticket{};
   WorldGenerationComputeInputIdentity identity{};
   List<BiomeIndex> blockBiomeChannel;
+  List<BiomeIndex> environmentBiomeChannel;
+  uint32_t appliedBaseTileFields = 0; // WorldGenerationBaseTileField bits
   size_t tilesMaterialized = 0;
   bool installedToLive = false; // always false in this tip
   bool fullServerTiles = false; // always false in this tip
@@ -53,7 +58,10 @@ public:
     return m_last;
   }
   List<BiomeIndex> const& privateBlockBiomeChannel() const noexcept {
-    return m_channel;
+    return m_blockChannel;
+  }
+  List<BiomeIndex> const& privateEnvironmentBiomeChannel() const noexcept {
+    return m_environmentChannel;
   }
   size_t clear() noexcept;
 
@@ -63,7 +71,8 @@ public:
 
 private:
   bool m_enabled = false;
-  List<BiomeIndex> m_channel;
+  List<BiomeIndex> m_blockChannel;
+  List<BiomeIndex> m_environmentChannel;
   WorldGenerationComputeBaseTilesMaterializeRecord m_last{};
 };
 

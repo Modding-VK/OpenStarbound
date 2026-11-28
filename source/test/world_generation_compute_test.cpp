@@ -9393,7 +9393,9 @@ TEST(WorldGenerationComputeTest, RendererShareAdmissionGatedNeverActivates) {
   EXPECT_NE(nullptr, strstr(blocks, "product_opt_in_default_off"));
   EXPECT_NE(nullptr, strstr(blocks, "context_role_stays_worldthread_hidden"));
   EXPECT_NE(nullptr, strstr(blocks, "gui_mouse_automation_forbidden"));
-  EXPECT_NE(nullptr, strstr(blocks, "next=servertile_env_biome_private_then_project_review"));
+  EXPECT_NE(nullptr, strstr(blocks, "servertile_env_biome_private_shipped"));
+  EXPECT_NE(nullptr, strstr(blocks, "basetiles_env_biome_channel_private"));
+  EXPECT_NE(nullptr, strstr(blocks, "next=awaiting_project_review_for_m50"));
   EXPECT_TRUE(GlShareDonorRegistry::hookImplemented());
   EXPECT_FALSE(WorldGenerationComputeGlDevice::rendererShareSupported());
   EXPECT_FALSE(WorldGenerationComputeGlDevice::claimPendingShareSibling());
@@ -9625,13 +9627,20 @@ TEST(WorldGenerationComputeTest, BaseTilesMaterializeBlockBiomePrivateNeverInsta
       ok.verdict);
   EXPECT_EQ(n, ok.tilesMaterialized);
   EXPECT_EQ(n, ok.blockBiomeChannel.size());
+  EXPECT_EQ(n, ok.environmentBiomeChannel.size());
+  EXPECT_EQ((uint32_t)WorldGenerationBaseTileField::BlockBiome
+          | (uint32_t)WorldGenerationBaseTileField::EnvironmentBiome,
+      ok.appliedBaseTileFields);
   EXPECT_FALSE(ok.installedToLive);
   EXPECT_FALSE(ok.fullServerTiles);
   EXPECT_EQ((BiomeIndex)0, ok.blockBiomeChannel[0]);
+  EXPECT_EQ((BiomeIndex)0, ok.environmentBiomeChannel[0]);
   EXPECT_EQ((BiomeIndex)199, ok.blockBiomeChannel[199]);
+  EXPECT_EQ((BiomeIndex)199, ok.environmentBiomeChannel[199]);
   EXPECT_STREQ("MaterializedBlockBiomePrivate",
       WorldGenerationComputeBaseTilesMaterialize::materializeVerdictName(ok.verdict));
   EXPECT_EQ(n, mat.privateBlockBiomeChannel().size());
+  EXPECT_EQ(n, mat.privateEnvironmentBiomeChannel().size());
 
   WorldGenerationComputeRuntime runtime;
   WorldGenerationComputeRuntime::Options options;
@@ -9645,6 +9654,7 @@ TEST(WorldGenerationComputeTest, BaseTilesMaterializeBlockBiomePrivateNeverInsta
   auto via = runtime.materializeBaseTilesBlockBiome(offer);
   EXPECT_EQ(WorldGenerationComputeBaseTilesMaterializeVerdict::MaterializedBlockBiomePrivate,
       via.verdict);
+  EXPECT_EQ(n, via.environmentBiomeChannel.size());
   EXPECT_FALSE(via.installedToLive);
   runtime.stopOnWorldThread();
 }

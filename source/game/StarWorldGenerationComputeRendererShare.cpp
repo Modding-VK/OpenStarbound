@@ -172,7 +172,9 @@ char const* WorldGenerationComputeRendererShareGate::activationBlockReasons() no
          "context_role_stays_worldthread_hidden;"
          "dense_uint32_share_refused;"
          "gui_mouse_automation_forbidden;"
-         "next=servertile_env_biome_private_then_project_review";
+         "servertile_env_biome_private_shipped;"
+         "basetiles_env_biome_channel_private;"
+         "next=awaiting_project_review_for_m50";
 }
 
 }
