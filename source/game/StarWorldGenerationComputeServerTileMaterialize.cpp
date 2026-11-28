@@ -76,18 +76,20 @@ WorldGenerationComputeServerTileMaterialize::materialize(
     for (size_t x = 0; x < WorldSectorSize; ++x) {
       uint32_t word = pub.values[i++];
       uint32_t clamped = word > 255u ? 255u : word;
-      // Apply only BlockBiome; preserve all other ServerTile fields from base/default.
+      // BiomeIdBucket → BlockBiome + EnvironmentBiome; preserve other fields.
       (*sector)(x, y).blockBiomeIndex = (BiomeIndex)clamped;
+      (*sector)(x, y).environmentBiomeIndex = (BiomeIndex)clamped;
     }
   }
 
   m_sector = std::move(sector);
   record.tilesMaterialized = need;
   record.appliedBaseTileFields =
-      (uint32_t)WorldGenerationBaseTileField::BlockBiome;
+      (uint32_t)WorldGenerationBaseTileField::BlockBiome
+      | (uint32_t)WorldGenerationBaseTileField::EnvironmentBiome;
   record.privateServerTileArray = true;
   record.installedToLive = false;
-  // Full structural array yes; product semantic completeness still open
+  // Two biome channels applied; product semantic completeness still open
   // (materials/collision/liquid/… not sourced from compute pubs yet).
   record.semanticComplete = false;
   record.verdict =
