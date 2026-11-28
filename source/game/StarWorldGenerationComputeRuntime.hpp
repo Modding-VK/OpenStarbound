@@ -3,6 +3,7 @@
 #include "StarWorldGenerationCompute.hpp"
 #include "StarWorldGenerationComputeAdmission.hpp"
 #include "StarWorldGenerationComputeBaseTilesMapping.hpp"
+#include "StarWorldGenerationComputeBaseTilesMaterialize.hpp"
 #include "StarWorldGenerationComputePublish.hpp"
 #include "StarWorldGenerationComputeRendererShare.hpp"
 #include "StarWorldGenerationComputeSectorAdopt.hpp"
@@ -39,6 +40,8 @@ public:
     bool sectorAdoptLimited = false;
     // When true, allow BaseTiles overlay mapping plans (still never install tiles).
     bool baseTilesMappingLimited = false;
+    // When true, allow private BlockBiome channel materialize (never WorldStorage).
+    bool baseTilesMaterializeLimited = false;
   };
 
   WorldGenerationComputeRuntime() = default;
@@ -55,6 +58,7 @@ public:
   //   livePublishLimited (bool, default false)
   //   sectorAdoptLimited (bool, default false)
   //   baseTilesMappingLimited (bool, default false)
+  //   baseTilesMaterializeLimited (bool, default false)
   static Options optionsFromConfig(Json const& config) noexcept;
 
   // Must run on the WorldServerThread that will own compute/GL for this world.
@@ -100,6 +104,12 @@ public:
   WorldGenerationComputeBaseTilesMapping const* baseTilesMapping() const noexcept {
     return m_active ? &m_baseTilesMapping : nullptr;
   }
+  WorldGenerationComputeBaseTilesMaterialize* baseTilesMaterialize() noexcept {
+    return m_active ? &m_baseTilesMaterialize : nullptr;
+  }
+  WorldGenerationComputeBaseTilesMaterialize const* baseTilesMaterialize() const noexcept {
+    return m_active ? &m_baseTilesMaterialize : nullptr;
+  }
 
   // Admit Terrain/Biome preparation work (DenseUint32 refused). Empty when inactive.
   WorldGenerationComputeAdmissionRecord admitPreparation(
@@ -120,6 +130,10 @@ public:
   WorldGenerationComputeBaseTilesMappingRecord mapBaseTilesOverlay(
       WorldGenerationComputeBaseTilesMappingOffer const& offer) noexcept;
 
+  // Private BlockBiome channel materialize while active. Never WorldStorage.
+  WorldGenerationComputeBaseTilesMaterializeRecord materializeBaseTilesBlockBiome(
+      WorldGenerationComputeBaseTilesMaterializeOffer const& offer);
+
 private:
   bool m_active = false;
   bool m_rehearsal = false;
@@ -132,6 +146,7 @@ private:
   WorldGenerationComputeSectorAdopt m_sectorAdopt;
   WorldGenerationComputeRendererShareGate m_rendererShare;
   WorldGenerationComputeBaseTilesMapping m_baseTilesMapping;
+  WorldGenerationComputeBaseTilesMaterialize m_baseTilesMaterialize;
 };
 
 }
