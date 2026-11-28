@@ -9221,6 +9221,7 @@ TEST(WorldGenerationComputeTest, GlShareDonorRegistryOpaqueNoNativeLeak) {
   EXPECT_TRUE(GlShareDonorRegistry::hookImplemented());
   EXPECT_FALSE(GlShareDonorRegistry::hasActiveDonor());
   EXPECT_FALSE(GlShareDonorRegistry::shareSyncWired());
+  EXPECT_STREQ("not_wired", GlShareDonorRegistry::shareSyncClaimState());
   EXPECT_NE(nullptr, strstr(GlShareDonorRegistry::status(), "hook=implemented"));
   EXPECT_NE(nullptr, strstr(GlShareDonorRegistry::status(), "share_activation=blocked"));
 
@@ -9239,6 +9240,7 @@ TEST(WorldGenerationComputeTest, GlShareDonorRegistryOpaqueNoNativeLeak) {
   EXPECT_TRUE(GlShareDonorRegistry::attachSharedSibling(*token, &sharedCtx, &sharedWin));
   EXPECT_TRUE(GlShareDonorRegistry::shareSyncWired());
   EXPECT_TRUE(GlShareDonorRegistry::hasUnclaimedSharedSibling());
+  EXPECT_STREQ("wired_unclaimed", GlShareDonorRegistry::shareSyncClaimState());
   EXPECT_NE(nullptr, strstr(GlShareDonorRegistry::status(), "share_sync=wired_unclaimed"));
 
   auto claimed = GlShareDonorRegistry::claimSharedSibling(*token);
@@ -9246,14 +9248,28 @@ TEST(WorldGenerationComputeTest, GlShareDonorRegistryOpaqueNoNativeLeak) {
   EXPECT_EQ(&sharedCtx, claimed->context);
   EXPECT_EQ(&sharedWin, claimed->window);
   EXPECT_FALSE(GlShareDonorRegistry::hasUnclaimedSharedSibling());
+  EXPECT_STREQ("wired_claimed", GlShareDonorRegistry::shareSyncClaimState());
   EXPECT_NE(nullptr, strstr(GlShareDonorRegistry::status(), "share_sync=wired_claimed"));
 
   GlShareDonorRegistry::notifyClaimedSiblingDestroyed(*token);
   EXPECT_FALSE(GlShareDonorRegistry::shareSyncWired());
+  EXPECT_STREQ("not_wired", GlShareDonorRegistry::shareSyncClaimState());
 
   GlShareDonorRegistry::revoke(*token);
   EXPECT_FALSE(GlShareDonorRegistry::hasActiveDonor());
   EXPECT_FALSE(GlShareDonorRegistry::isValid(*token));
+}
+
+TEST(WorldGenerationComputeTest, WorldThreadClaimApiGatedNoActivation) {
+  // Claim API is present; without a live sibling / GL handoff it must not activate share.
+  GlShareDonorRegistry::revokeAll();
+  WorldGenerationComputeRuntime runtime;
+  EXPECT_FALSE(runtime.claimShareSiblingOnWorldThread());
+  EXPECT_FALSE(runtime.shareHandoffOnly());
+  EXPECT_FALSE(runtime.active());
+  EXPECT_FALSE(WorldGenerationComputeGlDevice::rendererShareSupported());
+  EXPECT_FALSE(WorldGenerationComputeRuntime::rendererShareSupported());
+  EXPECT_STREQ("not_wired", GlShareDonorRegistry::shareSyncClaimState());
 }
 
 TEST(WorldGenerationComputeTest, RendererShareAdmissionGatedNeverActivates) {
@@ -9271,16 +9287,18 @@ TEST(WorldGenerationComputeTest, RendererShareAdmissionGatedNeverActivates) {
   ASSERT_NE(nullptr, blocks);
   EXPECT_NE(nullptr, strstr(blocks, "application_donor_hook_implemented"));
   EXPECT_NE(nullptr, strstr(blocks, "share_with_sibling_path_wired"));
+  EXPECT_NE(nullptr, strstr(blocks, "worldthread_claim_path_implemented"));
   EXPECT_NE(nullptr, strstr(blocks, "not_cloud_safe"));
   EXPECT_NE(nullptr, strstr(blocks, "high_impact_rendering_needs_independent_review"));
   EXPECT_NE(nullptr,
-      strstr(blocks, "next=desktop_validate_share_with_makecurrent_then_review_activation"));
+      strstr(blocks, "next=desktop_validate_wired_claimed_then_review_activation"));
   EXPECT_NE(nullptr, strstr(admission, "donor_sync_design=audited"));
   EXPECT_NE(nullptr, strstr(admission, "application_donor_hook=implemented"));
   EXPECT_NE(nullptr, strstr(admission, "share_sync=path_wired"));
   EXPECT_NE(nullptr, strstr(admission, "activation=off"));
   EXPECT_TRUE(GlShareDonorRegistry::hookImplemented());
   EXPECT_FALSE(WorldGenerationComputeGlDevice::rendererShareSupported());
+  EXPECT_FALSE(WorldGenerationComputeGlDevice::claimPendingShareSibling());
 
   WorldGenerationComputeRendererShareGate gate;
   WorldGenerationComputeRendererShareOffer offer;
@@ -9343,7 +9361,7 @@ TEST(WorldGenerationComputeTest, RendererShareAdmissionGatedNeverActivates) {
   EXPECT_EQ(WorldGenerationComputeRendererShareVerdict::RefusedActivationBlocked,
       stillBlocked.verdict);
   EXPECT_STREQ(
-      "activation_blocked_pending_desktop_share_sync_validation", stillBlocked.reason);
+      "activation_blocked_pending_desktop_wired_claimed_validation", stillBlocked.reason);
   offer.requestActivation = false;
   offer.donorSyncDesign = nullptr;
 

@@ -3,12 +3,12 @@
 Atualizado em **28/11/2026**. Branch: `cursor/h4-gpu-shadow-9f77`
 (frente H4; H0 continua em `Experimental`).
 Base inspecionada: INT `f5c116fd`; GPU-05 transport model; live install
-**BLOCKED**; share activation BLOCKED (SHARE_WITH path wired; Desktop
-validation OPEN); tip-final hold `@81809c0d`.
+**BLOCKED**; share activation BLOCKED (WorldThread claim path in; Desktop
+`wired_claimed` OPEN); tip-final hold `@81809c0d`.
 Multi-driver **PASS**; marco 50% **sem claim**.
 
 [Programa principal](README.md) · [Roadmap e dependências](roadmap.md)
-· [Último relatório técnico H4](../sector-runtime-h4-gpu-m50-gl-share-with-makecurrent-sync-2026-11-28.md)
+· [Último relatório técnico H4](../sector-runtime-h4-gpu-m50-gl-share-worldthread-claim-2026-11-28.md)
 · [Ledger critérios](../sector-runtime-h4-gpu-m50-criteria-ledger-nvidia-2026-11-28.md)
 · [Último relatório H0](../sector-runtime-h0-sector-shadow-concurrent-ocean-2026-11-26.md)
 · [Backlog geral](../performance-backlog.md)
@@ -496,6 +496,7 @@ painel junto com roadmap, relatório e checklist. A regra também consta no
 | 28/11/2026 | Gap 3 share design audited; activation BLOCKED | DonorSyncDesign + next=Application donor hook; H4 25% | 5,6% |
 | 28/11/2026 | Application opt-in GL share donor hook | GlShareDonorRegistry + SdlPlatform; activation still BLOCKED sync; H4 25% | 5,6% |
 | 28/11/2026 | Wire SHARE_WITH + WorldThread MakeCurrent sync | Sibling create/claim; CXX_EXTENSIONS OFF; activation OFF; H4 25% | 5,6% |
+| 28/11/2026 | WorldThread SHARE_WITH claim (wired_claimed) | Handoff even se pump off; gates docs; activation OFF; H4 25% | 5,6% |
 
 Compatibilidade com mods/saves/multiplayer e fallback CPU são gates essenciais.
 Externalização de NPCs permanece suspensa; Linux Clang continua adiado.

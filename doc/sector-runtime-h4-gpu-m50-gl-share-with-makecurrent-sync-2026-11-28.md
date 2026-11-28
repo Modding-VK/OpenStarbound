@@ -54,8 +54,8 @@ Safe Application→WorldThread GL sibling handoff **before** any product
 
 ## Next unlock
 
-`next=desktop_validate_share_with_makecurrent_then_review_activation`
-(separate tip + independent review before product activation).
+Done in-tree: [WorldThread claim / wired_claimed](sector-runtime-h4-gpu-m50-gl-share-worldthread-claim-2026-11-28.md).
+Activation still blocked pending Desktop `wired_claimed` validation + review.
 
 ## Non-claims
 

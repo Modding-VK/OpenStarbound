@@ -67,7 +67,13 @@ public:
   size_t pumpUpdate(size_t maxCompletions = 0);
   void stopOnWorldThread();
 
+  // Claim Application SHARE_WITH sibling on this WorldThread (MakeCurrent).
+  // Works even when worldThreadPump is off (handoff-only). Does NOT enable
+  // rendererShareSupported() / product share activation.
+  bool claimShareSiblingOnWorldThread() noexcept;
+
   bool active() const noexcept { return m_active; }
+  bool shareHandoffOnly() const noexcept { return m_shareHandoffOnly; }
   bool rehearsal() const noexcept { return m_rehearsal; }
   bool autoStageReady() const noexcept { return m_autoStageReady; }
   size_t lastPumpCompletions() const noexcept { return m_lastPumpCompletions; }
@@ -136,6 +142,7 @@ public:
 
 private:
   bool m_active = false;
+  bool m_shareHandoffOnly = false;
   bool m_rehearsal = false;
   bool m_autoStageReady = false;
   size_t m_lastPumpCompletions = 0;

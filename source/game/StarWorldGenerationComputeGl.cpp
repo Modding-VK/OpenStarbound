@@ -1,6 +1,7 @@
 #include "StarWorldGenerationComputeGl.hpp"
 #include "StarFormat.hpp"
 #include "StarGlShareDonor.hpp"
+#include "StarLogging.hpp"
 
 #include <mutex>
 #include <string>
@@ -55,6 +56,10 @@ bool WorldGenerationComputeGlDevice::rendererShareSupported() noexcept {
 }
 
 bool WorldGenerationComputeGlDevice::shareSyncWired() noexcept {
+  return false;
+}
+
+bool WorldGenerationComputeGlDevice::claimPendingShareSibling() noexcept {
   return false;
 }
 
@@ -11468,6 +11473,10 @@ bool createContext(std::string& failure) {
         g_shareSyncWired = false;
         return false;
       }
+      Logger::info(
+          "WorldGenerationComputeGl: SHARE_WITH sibling claimed on WorldThread; "
+          "share_sync={}; rendererShareSupported stays false; status='{}'",
+          GlShareDonorRegistry::shareSyncClaimState(), GlShareDonorRegistry::status());
     }
   }
 
@@ -12296,6 +12305,21 @@ bool WorldGenerationComputeGlDevice::rendererShareSupported() noexcept {
 bool WorldGenerationComputeGlDevice::shareSyncWired() noexcept {
   std::lock_guard<std::mutex> lock(g_glMutex);
   return g_shareSyncWired;
+}
+
+bool WorldGenerationComputeGlDevice::claimPendingShareSibling() noexcept {
+  {
+    std::lock_guard<std::mutex> lock(g_glMutex);
+    if (!ownerAllowsUnlocked())
+      return false;
+    if (g_shareSyncWired && g_context && g_window)
+      return true;
+  }
+  if (!GlShareDonorRegistry::hasUnclaimedSharedSibling())
+    return false;
+  // Full probe → createContext prefers claimSharedSibling + MakeCurrent + programs.
+  (void)probeCapabilities();
+  return shareSyncWired();
 }
 
 bool WorldGenerationComputeGlDevice::makeCurrentCompute() noexcept {

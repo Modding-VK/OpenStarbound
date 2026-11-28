@@ -263,6 +263,9 @@ void WorldServerThread::run() {
     m_computeRuntime = make_unique<WorldGenerationComputeRuntime>();
     m_computeRuntime->startOnWorldThread(
         WorldGenerationComputeRuntime::optionsFromConfig(root.configuration()->currentConfiguration()));
+    // SHARE_WITH handoff: claim Application sibling even when worldThreadPump is off.
+    // Does not activate rendererShareSupported / product share.
+    m_computeRuntime->claimShareSiblingOnWorldThread();
 
     while (!m_stop && !m_errorOccurred) {
       STAR_TRACE_ZONE("WorldServerThread tick");

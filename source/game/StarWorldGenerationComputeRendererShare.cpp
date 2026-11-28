@@ -48,7 +48,7 @@ WorldGenerationComputeRendererShareRecord WorldGenerationComputeRendererShareGat
         || !activationUnblockedByDesign(*offer.donorSyncDesign))
       record.reason = "activation_blocked_see_activationBlockReasons";
     else
-      record.reason = "activation_blocked_pending_desktop_share_sync_validation";
+      record.reason = "activation_blocked_pending_desktop_wired_claimed_validation";
     m_last = record;
     return record;
   }
@@ -130,13 +130,14 @@ char const* WorldGenerationComputeRendererShareGate::admissionStatus() noexcept 
 }
 
 char const* WorldGenerationComputeRendererShareGate::activationBlockReasons() noexcept {
-  // SHARE_WITH create + MakeCurrent APIs exist; product activation still gated.
+  // Sibling create + WorldThread claim path exist; product activation still gated.
   return "application_donor_hook_implemented;"
          "share_with_sibling_path_wired;"
+         "worldthread_claim_path_implemented;"
          "renderer_share_activation_still_gated;"
          "high_impact_rendering_needs_independent_review;"
          "not_cloud_safe;"
-         "next=desktop_validate_share_with_makecurrent_then_review_activation";
+         "next=desktop_validate_wired_claimed_then_review_activation";
 }
 
 }

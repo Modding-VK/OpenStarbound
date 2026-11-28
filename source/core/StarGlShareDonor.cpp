@@ -45,6 +45,13 @@ bool GlShareDonorRegistry::shareSyncWired() noexcept {
   return g_sharedContext != nullptr && g_sharedWindow != nullptr;
 }
 
+char const* GlShareDonorRegistry::shareSyncClaimState() noexcept {
+  std::lock_guard<std::mutex> lock(g_mutex);
+  if (!g_sharedContext || !g_sharedWindow)
+    return "not_wired";
+  return g_sharedClaimed ? "wired_claimed" : "wired_unclaimed";
+}
+
 Maybe<GlShareDonorToken> GlShareDonorRegistry::publish(
     void* nativeContext, void* nativeWindow, char const* backend) noexcept {
   if (!nativeContext || !nativeWindow || !backend || backend[0] == '\0')

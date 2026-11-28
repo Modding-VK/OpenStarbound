@@ -342,8 +342,9 @@ int runRendererShareAdmission() {
   std::printf("renderer_share_admission: blocks='%s'\n", blocks ? blocks : "");
   if (!blocks || !std::strstr(blocks, "application_donor_hook_implemented")
       || !std::strstr(blocks, "share_with_sibling_path_wired")
+      || !std::strstr(blocks, "worldthread_claim_path_implemented")
       || !std::strstr(blocks,
-             "next=desktop_validate_share_with_makecurrent_then_review_activation"))
+             "next=desktop_validate_wired_claimed_then_review_activation"))
     return 9;
 
   WorldGenerationComputeRendererShareOffer offer;

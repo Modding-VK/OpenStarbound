@@ -62,6 +62,8 @@ public:
   // SHARE_WITH sibling claimed from Application donor (opt-in). Does NOT enable
   // rendererShareSupported(); activation remains gated until sync is validated.
   static bool shareSyncWired() noexcept;
+  // WorldThread: claim pending SHARE_WITH sibling (MakeCurrent). No product activate.
+  static bool claimPendingShareSibling() noexcept;
   // Owner-thread MakeCurrent / clear for compute context (hidden or shared sibling).
   static bool makeCurrentCompute() noexcept;
   static bool clearComputeCurrent() noexcept;
