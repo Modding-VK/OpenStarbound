@@ -110,6 +110,7 @@ ADD_EXECUTABLE(world_generation_contract_tests
   ../game/StarWorldGenerationExecutiveMailbox.cpp
   ../game/StarWorldGenerationExecutiveScheduler.cpp
   ../game/StarWorldGenerationPreparedSector.cpp
+  ../game/StarWorldGenerationLivePublishBridge.cpp
   ../game/StarWorldGenerationResourceGovernor.cpp
   ../game/StarWorldGenerationTasks.cpp
   ../game/StarWorldGenerationMemory.cpp
@@ -136,6 +137,7 @@ ADD_EXECUTABLE(world_generation_contract_tests
   world_generation_executive_mailbox_test.cpp
   world_generation_executive_scheduler_test.cpp
   world_generation_prepared_sector_test.cpp
+  world_generation_live_publish_bridge_test.cpp
   world_generation_resource_governor_test.cpp
   world_generation_pass_test.cpp
   StarWorldGenerationPassHarness.hpp
@@ -188,6 +190,7 @@ FOREACH(world_region_test_suite
     WorldGenerationExecutiveMailboxTest
     WorldGenerationExecutiveSchedulerTest
     WorldGenerationPreparedSectorTest
+    WorldGenerationLivePublishBridgeTest
     WorldGenerationResourceGovernorTest
     WorldGenerationPassTest
     WorldGenerationPlacementQueueTest

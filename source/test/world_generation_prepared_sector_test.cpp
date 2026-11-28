@@ -116,22 +116,135 @@ TEST(WorldGenerationPreparedSectorTest, HandoffReportsStaleAndBaseTilesNotAuthor
   EXPECT_EQ(1024u, store.payloadView(id)->payloadBytes);
 }
 
-TEST(WorldGenerationPreparedSectorTest, TerrainFieldsAndStepDeltaExposeOpaquePayload) {
+TEST(WorldGenerationPreparedSectorTest, TerrainFieldsAndStepDeltaExposeTypedPayload) {
   WorldGenerationPreparedSectorStore store;
   WorldGenerationPreparedProductIdentity identity{{4, 5}, 1, 2, 3};
+  WorldGenerationPreparedTerrainFieldsPayload terrainPayload;
+  terrainPayload.fieldRevision = 9;
+  terrainPayload.width = 32;
+  terrainPayload.height = 32;
+  terrainPayload.biomeToken = 0xabc;
+  terrainPayload.terrainToken = 0x123;
+  terrainPayload.sampleBytes = 64;
   auto terrainId = store.put(
-      WorldGenerationPreparedSectorStore::makeTerrainFields(identity, 0xabc, 64));
+      WorldGenerationPreparedSectorStore::makeTerrainFields(identity, terrainPayload));
+
+  WorldGenerationPreparedStepDeltaPayload deltaPayload;
+  deltaPayload.stageCode = 2;
+  deltaPayload.readSetToken = 0x11;
+  deltaPayload.writeSetToken = 0x22;
+  deltaPayload.semanticVersion = 7;
+  deltaPayload.deltaBytes = 128;
   auto deltaId = store.put(
-      WorldGenerationPreparedSectorStore::makeStepDelta(identity, 0xdef, 128));
+      WorldGenerationPreparedSectorStore::makeStepDelta(identity, deltaPayload));
 
   auto terrain = store.payloadView(terrainId);
   ASSERT_TRUE(terrain);
   EXPECT_EQ(WorldGenerationPreparedProductKind::TerrainFields, terrain->kind);
   EXPECT_EQ(64u, terrain->payloadBytes);
-  EXPECT_EQ(0xabcu, terrain->contentToken);
+  EXPECT_EQ(terrainPayload.contentToken(), terrain->contentToken);
+
+  auto product = store.get(terrainId);
+  ASSERT_TRUE(product);
+  ASSERT_TRUE(product->terrainFields);
+  EXPECT_TRUE(product->terrainFields->valid());
+  EXPECT_EQ(0xabcu, product->terrainFields->biomeToken);
 
   auto deltaHandoff = store.probeHandoff(3, deltaId, identity);
   EXPECT_EQ(WorldGenerationPreparedHandoffOutcome::Ready, deltaHandoff.outcome);
   EXPECT_EQ(128u, deltaHandoff.payload.payloadBytes);
+  EXPECT_EQ(deltaPayload.contentToken(), deltaHandoff.payload.contentToken);
   EXPECT_FALSE(deltaHandoff.writesWorldStorage);
+}
+
+TEST(WorldGenerationPreparedSectorTest, StageHandoffBeyondProbeWithoutWorldStorageWrite) {
+  WorldGenerationPreparedSectorStore store;
+  WorldGenerationPreparedProductIdentity identity{{6, 7}, 3, 4, 5};
+  WorldGenerationPreparedTerrainFieldsPayload payload;
+  payload.fieldRevision = 1;
+  payload.width = 16;
+  payload.height = 16;
+  payload.biomeToken = 1;
+  payload.terrainToken = 2;
+  payload.sampleBytes = 48;
+  auto id = store.put(WorldGenerationPreparedSectorStore::makeTerrainFields(identity, payload));
+
+  auto staged = store.stageHandoff(4, id, identity);
+  EXPECT_EQ(WorldGenerationPreparedHandoffOutcome::Ready, staged.outcome);
+  EXPECT_FALSE(staged.writesWorldStorage);
+  EXPECT_EQ(1u, store.stagedCount());
+
+  auto entry = store.staged(staged.path);
+  ASSERT_TRUE(entry);
+  EXPECT_EQ(WorldGenerationPreparedStageState::Staged, entry->state);
+  EXPECT_EQ(id, entry->productId);
+  EXPECT_FALSE(entry->writesWorldStorage);
+
+  auto revalidated = store.revalidateStaged(staged.path, identity);
+  EXPECT_EQ(WorldGenerationPreparedHandoffOutcome::Ready, revalidated.outcome);
+  EXPECT_FALSE(revalidated.writesWorldStorage);
+  auto after = store.staged(staged.path);
+  ASSERT_TRUE(after);
+  EXPECT_EQ(WorldGenerationPreparedStageState::Revalidated, after->state);
+
+  WorldGenerationPreparedProductIdentity stale = identity;
+  stale.placementEpoch = 99;
+  auto staleRevalidate = store.revalidateStaged(staged.path, stale);
+  EXPECT_EQ(WorldGenerationPreparedHandoffOutcome::StaleIdentity, staleRevalidate.outcome);
+  EXPECT_FALSE(staleRevalidate.writesWorldStorage);
+
+  EXPECT_TRUE(store.discardStaged(staged.path));
+  EXPECT_EQ(0u, store.stagedCount());
+  EXPECT_FALSE(store.staged(staged.path));
+}
+
+TEST(WorldGenerationPreparedSectorTest, OpaqueTerrainAndDeltaFactoriesRemainCompatible) {
+  WorldGenerationPreparedSectorStore store;
+  WorldGenerationPreparedProductIdentity identity{{8, 9}, 1, 1, 1};
+  auto terrainId = store.put(
+      WorldGenerationPreparedSectorStore::makeTerrainFields(identity, 0xabc, 64));
+  auto deltaId = store.put(
+      WorldGenerationPreparedSectorStore::makeStepDelta(identity, 0xdef, 128));
+  auto terrain = store.payloadView(terrainId);
+  ASSERT_TRUE(terrain);
+  EXPECT_EQ(64u, terrain->payloadBytes);
+  EXPECT_EQ(0xabcu, terrain->contentToken);
+  auto delta = store.probeHandoff(2, deltaId, identity);
+  EXPECT_EQ(WorldGenerationPreparedHandoffOutcome::Ready, delta.outcome);
+  EXPECT_EQ(128u, delta.payload.payloadBytes);
+  EXPECT_FALSE(delta.writesWorldStorage);
+}
+
+TEST(WorldGenerationPreparedSectorTest, AuthorizeBaseTilesThenStageStillNeverWrites) {
+  WorldGenerationPreparedSectorStore store;
+  WorldGenerationPreparedProductIdentity identity{{0, 0}, 7, 0, 0};
+  WorldGenerationBaseTilesIdentity ticket{
+      {1, 1, {0, 0}, {0, 0}, WorldGenerationTaskStage::BaseTiles},
+      5,
+      7,
+      {128, 128},
+      RectI(0, 0, 32, 32)};
+  auto id = store.put(WorldGenerationPreparedSectorStore::makeBaseTilesPrivate(
+      identity, ticket, 1024));
+
+  auto denied = store.probeHandoff(1, id, identity);
+  EXPECT_EQ(WorldGenerationPreparedHandoffOutcome::NotAuthorized, denied.outcome);
+
+  ASSERT_TRUE(store.authorizeBaseTilesInstall(id));
+  auto ready = store.probeHandoff(1, id, identity);
+  EXPECT_EQ(WorldGenerationPreparedHandoffOutcome::Ready, ready.outcome);
+  EXPECT_TRUE(ready.payload.installAuthorized);
+  EXPECT_FALSE(ready.writesWorldStorage);
+
+  auto staged = store.stageHandoff(1, id, identity);
+  EXPECT_EQ(WorldGenerationPreparedHandoffOutcome::Ready, staged.outcome);
+  EXPECT_FALSE(staged.writesWorldStorage);
+  auto entry = store.staged(staged.path);
+  ASSERT_TRUE(entry);
+  EXPECT_FALSE(entry->writesWorldStorage);
+
+  auto product = store.get(id);
+  ASSERT_TRUE(product);
+  EXPECT_TRUE(product->canInstall());
+  EXPECT_FALSE(product->mutatesPersistedLevel());
 }

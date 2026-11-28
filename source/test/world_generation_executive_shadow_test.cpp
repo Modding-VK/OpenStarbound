@@ -2,6 +2,7 @@
 
 #include "StarWorldGenerationDependency.hpp"
 #include "StarWorldGenerationExecutiveShadow.hpp"
+#include "StarWorldGenerationPreparedSector.hpp"
 
 using namespace Star;
 
@@ -218,4 +219,46 @@ TEST(WorldGenerationExecutiveShadowTest, CompareRecordsMissingAndExtraPreparatio
   auto missing = empty.comparePreparationToPlan(smaller);
   ASSERT_EQ(1u, missing.size());
   EXPECT_EQ(WorldGenerationExecutiveDivergenceKind::MissingNode, missing[0].kind);
+}
+
+TEST(WorldGenerationExecutiveShadowTest, WorldStoragePathInterestRetainsSectorWithoutLiveWrite) {
+  auto plan = WorldGenerationDependencyGraph::build({4, 7}, 1, crossNeighbors);
+  WorldGenerationExecutiveShadowGraph shadow;
+  WorldGenerationExecutiveConsumerId consumer{9, 1};
+  Vec2I sector{4, 7};
+  EXPECT_EQ(plan.nodes.size(),
+      shadow.applyWorldStoragePathInterest(consumer, 9, sector, plan));
+  EXPECT_EQ(1u, shadow.pathInterestCount(9, sector));
+
+  shadow.clearInterest(consumer);
+  // Path interest alone retains the sector even after node demand is cleared.
+  EXPECT_EQ(0u, shadow.unloadSector({4, 7}));
+  EXPECT_TRUE(shadow.contains({{4, 7}, 1}));
+
+  shadow.clearWorldStoragePathInterest(consumer, 9, sector);
+  EXPECT_EQ(0u, shadow.pathInterestCount(9, sector));
+  EXPECT_GT(shadow.unloadSector({4, 7}), 0u);
+  EXPECT_FALSE(shadow.contains({{4, 7}, 1}));
+}
+
+TEST(WorldGenerationExecutiveShadowTest, AttachPreparedClearsOnInvalidate) {
+  auto plan = WorldGenerationDependencyGraph::build({4, 7}, 1, crossNeighbors);
+  WorldGenerationExecutiveShadowGraph shadow;
+  shadow.applyInterest({1, 4}, plan);
+  WorldGenerationDependencyNode root{{4, 7}, 1};
+  ASSERT_TRUE(shadow.markPrepared(root));
+
+  WorldGenerationExecutivePreparedAttachment attachment;
+  attachment.productId = 42;
+  attachment.path.worldEpoch = 1;
+  attachment.path.sector = {4, 7};
+  attachment.path.productId = 42;
+  attachment.path.kind = WorldGenerationPreparedProductKind::TerrainFields;
+  ASSERT_TRUE(shadow.attachPrepared(root, attachment));
+  auto attached = shadow.preparedAttachment(root);
+  ASSERT_TRUE(attached);
+  EXPECT_EQ(42u, attached->productId);
+
+  ASSERT_TRUE(shadow.invalidate(root));
+  EXPECT_FALSE(shadow.preparedAttachment(root));
 }

@@ -39,7 +39,10 @@ histórico, sem outra fila de prioridades. O
 marcos e ordem das 49 tarefas; atualizar junto com roadmap/relatório a cada
 entrega material, mesmo quando o percentual continuar igual.
 Frente ativa nesta branch H1: o relatório atual é
-[PreparedSector payload/path](sector-runtime-h1-prepared-sector-2026-11-27.md).
+[LivePublishBridge](sector-runtime-h1-live-publish-bridge-2026-11-28.md)
+(+ [stage/path](sector-runtime-h1-prepared-stage-path-2026-11-28.md)):
+CPU-02 + DAG-02 em 50% sombra; `live-publish-shadow` cloud-safe; frente H1
+**32,5%** (sem claim 50% global; sem claim `live-publish` vivo).
 H0 em `Experimental` permanece com
 [Concurrent ocean](sector-runtime-h0-sector-shadow-concurrent-ocean-2026-11-26.md)
 e o [contrato de cobertura/exclusões](sector-runtime-memory-envelope.md).

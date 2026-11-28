@@ -146,6 +146,14 @@ Empty/OrderedCandidates/BaseTilesPrivate/TerrainFields/StepDelta, expõe
 `payloadView` / `worldStoragePath` / `probeHandoff` sem escrever WorldStorage.
 Ver [prepared sector](../sector-runtime-h1-prepared-sector-2026-11-27.md).
 
+Recorte H1 28/11/2026: Terrain/Delta tipados, `stageHandoff` /
+`revalidateStaged` / `discardStaged`, `authorizeBaseTilesInstall` sem write.
+CPU-02 em **50%** local; 75% exige install vivo. Ver
+[stage path](../sector-runtime-h1-prepared-stage-path-2026-11-28.md).
+Bridge cloud-safe `LivePublishBridge` (`live-publish-shadow`) faz commit-prep
+sobre staged slots sem WorldStorage write; `LiveDeferred` recusado até Desktop.
+Ver [bridge](../sector-runtime-h1-live-publish-bridge-2026-11-28.md).
+
 ## CPU-03 — Executor processual e granularidade
 
 Coordenar a capacidade CPU usada pelos mundos, decode, compressão e tarefas

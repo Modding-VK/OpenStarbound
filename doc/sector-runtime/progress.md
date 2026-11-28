@@ -1,11 +1,12 @@
 # Progressão do projeto — percentuais e ordem das tarefas
 
-Atualizado em **27/11/2026**. Branch H1: `cursor/h1-graph-cpu-9f77`
+Atualizado em **28/11/2026**. Branch H1: `cursor/h1-graph-cpu-9f77`
 (H0 continua em `Experimental`).
-Última implementação H1: PreparedSector payload/WorldStorage path (sombra).
+Última implementação H1: PreparedSector stage/typed + LivePublishBridge sombra
++ DAG-02 path interest.
 
 [Programa principal](README.md) · [Roadmap e dependências](roadmap.md)
-· [Último relatório técnico](../sector-runtime-h1-prepared-sector-2026-11-27.md)
+· [Último relatório técnico](../sector-runtime-h1-live-publish-bridge-2026-11-28.md)
 · [Backlog geral](../performance-backlog.md)
 
 Este é o **painel canônico de progressão** do novo programa de geração/runtime
@@ -19,11 +20,11 @@ ordem de trabalho. Não é uma estimativa da conclusão de todo o OpenStarbound.
 | --- | --- |
 | Frente ativa | H1 — grafo executivo (esta branch); H0 permanece em `Experimental` |
 | Progresso de maturidade de H0 | **25,0%** — 6 marcos verificados de 24 |
-| Progresso de maturidade de H1 | **27,5%** — 11 marcos verificados de 40 |
-| Progresso de maturidade do programa | **8,7%** — 17 marcos verificados de 196 |
+| Progresso de maturidade de H1 | **32,5%** — 13 marcos verificados de 40 |
+| Progresso de maturidade do programa | **9,7%** — 19 marcos verificados de 196 |
 | Contratos com avanço registrado | **16 de 49**; todos ainda parciais |
 | Contratos integralmente aceitos | **0 de 49 (0%)** no novo programa |
-| Última evidência de testes | PreparedSector payload/path (7 testes) + suite H1 sombra; ASan/UBSan; sem Actions |
+| Última evidência de testes | stage/typed + LivePublishBridge (4) + DAG-02 path; syntax-check; sem Actions |
 | Ganho de setores/s da nova arquitetura | Ainda não demonstrado por benchmark integrado equivalente |
 
 **Os 8,7% não significam que o jogo esteja só 8,7% pronto.** O runtime anterior
@@ -75,7 +76,7 @@ obriga concluir todo trabalho transversal para iniciar um protótipo em sombra.
 | Ordem | Fase de entrada | Contratos | Marcos verificados / total | Progresso | Condição de avanço |
 | ---: | --- | ---: | ---: | ---: | --- |
 | 1 | H0 — fundações e validação | 6 | 6 / 24 | 25,0% | Invariantes, limites explicitados, comparador e baseline reproduzível para o escopo que será ampliado |
-| 2 | H1 — grafo executivo, CPU e entrega | 10 | 11 / 40 | 27,5% | DAG-03 em 50% sombra; demais 9 contratos H1 em 25%; 75% exige caminho vivo |
+| 2 | H1 — grafo executivo, CPU e entrega | 10 | 13 / 40 | 32,5% | DAG-02/03 + CPU-02 em 50% sombra; demais 7 contratos H1 em 25%; 75% exige caminho vivo |
 | 3 | H2 — produtos residentes e prefetch | 6 | 0 / 24 | 0% | Identidade/versionamento de H1 e orçamento de RAM |
 | 4 | H3 — kernels adicionais, estruturas e publicação | 10 | 0 / 40 | 0% | Contrato por kernel e publicação validável; TMX não bloqueia setor comum |
 | 5 | H4 — backend GPU e comparação em sombra | 4 | 0 / 16 | 0% | Protótipo pode acompanhar H1/H2; publicação depende do kernel CPU equivalente |
@@ -128,10 +129,9 @@ autoritativa. GPU é opcional, com fallback CPU completo.
    config, assets/mods e estado inicial fixos; medir setores inéditos entregues/s,
    interesse→entrega e resposta do update/frame. Não pedir apenas outra run
    sem definir hipótese e comparador.
-5. **H1 nesta branch:** DAG-03 em 50% sombra; demais contratos H1 em 25%.
-   Payload/WorldStorage path sombra entregue para H2 (`payloadView` /
-   `probeHandoff`). 75%/install vivo só via Project/integração. Não publicar
-   no mundo vivo.
+5. **H1 nesta branch:** DAG-02/03 + CPU-02 em 50% sombra; demais contratos H1
+   em 25%. Stage/typed PreparedSector + path interest entregues. 75%/install
+   vivo só via Project/integração/Desktop. Não publicar no mundo vivo.
 
 RAM-01 não exige contabilizar cada heap do motor antes de qualquer protótipo
 H1; exige identificar o escopo coberto, as exclusões e os limites antes da
@@ -140,10 +140,11 @@ concorrente.
 
 ## Catálogo ordenado das 49 tarefas
 
-Quinze notas de 25% e uma de 50% (DAG-03) usam as evidências após o catálogo.
-Demais 0% significam **sem marco do novo contrato reconhecido nesta leitura do
-roadmap**, não ausência de código relacionado no baseline. Não foi feita nova
-auditoria de todas as implementações antigas para conceder crédito retroativo.
+Treze notas de 25% e três de 50% (DAG-02, DAG-03, CPU-02) usam as evidências
+após o catálogo. Demais 0% significam **sem marco do novo contrato reconhecido
+nesta leitura do roadmap**, não ausência de código relacionado no baseline.
+Não foi feita nova auditoria de todas as implementações antigas para conceder
+crédito retroativo.
 
 | Ordem | Entrada | ID / contrato | Tarefa | Progresso | Próxima entrega ou lacuna principal |
 | ---: | --- | --- | --- | ---: | --- |
@@ -153,11 +154,11 @@ auditoria de todas as implementações antigas para conceder crédito retroativo
 | 4 | H0 | [VAL-02](validation-and-telemetry.md) | Comparador de outputs e produtores controlados | 25% | Root/layout/seletores simples/LRU reais e BaseTiles 32×32 comparados; noise/caches mutáveis, planeta/mods e streaming pendentes |
 | 5 | H0 | [MOD-01](compatibility.md) | Classificar operações por efeito | 25% | Config lazy preserva ramos/falhas, custom terrain Root-free; adapter normal conserva Assets e restante do contexto é pendente |
 | 6 | H0 | [VAL-01](validation-and-telemetry.md) | Benchmark de streaming | 25% | Rota/save/config fixos, streaming real e A/B equivalente |
-| 7 | H1 | [DAG-02](dependency-scheduler.md) | Grafo persistente e demanda compartilhada | 25% | Interesse/unload/antecipação sombra ok; interesse vivo/WorldStorage pendente |
+| 7 | H1 | [DAG-02](dependency-scheduler.md) | Grafo persistente e demanda compartilhada | 50% | Path interest + prepared attach sombra ok; interesse vivo/WS real = 75% |
 | 8 | H1 | [DAG-03](dependency-scheduler.md) | Prioridade, justiça e distância correta | 50% | TTL/load/eta/unlock/trace sombra ok; 75% exige integração viva |
 | 9 | H1 | [DAG-05](dependency-scheduler.md) | Cancelamento, falha e invalidação | 25% | Retry/drain sombra; retenção até término físico no executor vivo pendente |
 | 10 | H1 | [CPU-01](cpu-and-stages.md) | Contexto privado de cálculo | 25% | Composto+sombra+handoff+hotReload/loadMods; falta gates H0 antes de H1 |
-| 11 | H1 | [CPU-02](cpu-and-stages.md) | Produto PreparedSector | 25% | payload/path WorldStorage sombra ok; install vivo e tipagem completa Terrain/Delta pendentes |
+| 11 | H1 | [CPU-02](cpu-and-stages.md) | Produto PreparedSector | 50% | tipagem+stage além de probe ok; install vivo = 75% |
 | 12 | H1 | [MD-01](microdungeons-and-tmx.md) | Seleção leve e identidade | 25% | Candidatos sem halo na sombra; path MicroDungeons vivo pendente |
 | 13 | H1 | [CPU-03](cpu-and-stages.md) | Executor processual e granularidade | 25% | Scheduler sombra startNext/complete; pool/afinidade/lotes multi-setor pendentes |
 | 14 | H1 | [WT-01](worldthread.md) | Serviço de conclusões e drenagem | 25% | drainMailbox sombra; pontos no caminho vivo e fora-de-ordem autoritativo pendentes |
@@ -208,19 +209,18 @@ auditoria de todas as implementações antigas para conceder crédito retroativo
 | MOD-01 | [Leitores imutáveis](../sector-runtime-h0-distribution-bundles-2026-11-09.md), [proteção da seleção](../sector-runtime-h0-planning-storage-2026-11-09.md) e [lifecycle/scope 2](../sector-runtime-h0-lookup-source-generations-2026-11-09.md) | Metadata não é sincronização/commit nem auditoria de toda mutação; fronteira biomeTransition e integração abertas |
 | VAL-01 | [Harness de passagens](../sector-runtime-h0-streaming-pass-2026-11-09.md), `2131ead3` | Primeiro instrumento auxiliar, não benchmark de streaming real/A-B |
 | CPU-01 | `bfbbf403` … [seletores](../sector-runtime-h0-selector-context-2026-11-26.md) e [composto](../sector-runtime-h0-composite-context-2026-11-26.md) | Falta gates H0 restantes antes de H1 |
-| DAG-02 | [grafo](../sector-runtime-h1-executive-shadow-2026-11-27.md) + [interesse](../sector-runtime-h1-executive-interest-priority-2026-11-27.md) | Sem interesse vivo/WorldStorage; antecipação ainda só na sombra |
+| DAG-02 | [grafo](../sector-runtime-h1-executive-shadow-2026-11-27.md) + [path interest](../sector-runtime-h1-prepared-stage-path-2026-11-28.md) | 50% local; interesse/WorldStorage vivos = 75% |
 | DAG-03 | [priority](../sector-runtime-h1-executive-interest-priority-2026-11-27.md) | 50% local; sem integração viva / mods / saves (75%) |
 | DAG-05 | [cancel/mailbox](../sector-runtime-h1-executive-cancel-mailbox-2026-11-27.md) | Sem prova de parada do produtor vivo nem retenção física de chave de tarefa |
 | CPU-03 | [scheduler](../sector-runtime-h1-executive-cancel-mailbox-2026-11-27.md) | Sem pool física, afinidade, classes IO/GPU ou lote multi-setor |
 | WT-01 | [scheduler](../sector-runtime-h1-executive-cancel-mailbox-2026-11-27.md) | Sem pontos de drenagem no WorldThread vivo nem completions fora de ordem autoritativos |
 | WT-02 | [runPass](../sector-runtime-h1-executive-cancel-mailbox-2026-11-27.md) | Sem orçamento de frame no WorldThread, overrun de operação indivisível nem modo high-throughput vivo |
-| CPU-02 | [prepared](../sector-runtime-h1-prepared-sector-2026-11-27.md) | Sem BaseTiles/delta no produto nem consumo autoritativo vivo |
+| CPU-02 | [stage path](../sector-runtime-h1-prepared-stage-path-2026-11-28.md) | 50% local; install/consumo autoritativo vivo = 75% |
 | MD-01 | [prepared](../sector-runtime-h1-prepared-sector-2026-11-27.md) | Sem seleção a partir do template privado vivo nem invalidação por nova colocação real |
 | CPU-05 | [governor](../sector-runtime-h1-resource-governor-2026-11-27.md) | Sem redimensionar pools, medir render/GPU nem estacionar workers físicos |
 
-CPU-01 e os demais contratos H1 (exceto DAG-03) permanecem em 25% sombra.
-DAG-03 alcançou 50% com TTL/carga/herança/eta/trace locais; 75% continua
-bloqueado sem caminho vivo.
+DAG-02/03 e CPU-02 em 50% sombra local. Demais contratos H1 em 25%.
+75% continua bloqueado sem caminho vivo / install / assets.
 
 Os números de testes e seus limites provêm dos relatórios das respectivas etapas,
 no cenário NoAssets, não de streaming integrado. A criação original do painel
@@ -321,6 +321,7 @@ painel junto com roadmap, relatório e checklist. A regra também consta no
 | 27/11/2026 | CPU-05 governor | suggest Balanced/HighThroughput; 4 testes. CPU-05 0→25%; H1 22,5%→25%; programa 7,7%→8,2% | 8,2% |
 | 27/11/2026 | DAG-03 TTL/load/trace | TTL sem renovação, load Background, eta/unlock, selectFairTraced; 8 Priority*. DAG-03 25→50%; H1 25%→27,5%; programa 8,2%→8,7% | 8,7% |
 | 27/11/2026 | PreparedSector payload/path | payloadView/worldStoragePath/probeHandoff + TerrainFields/StepDelta opacos; 7 Prepared* testes. CPU-02 permanece 25% (sem install vivo) | 8,7% |
+| 28/11/2026 | PreparedSector stage + DAG-02 path + live-publish-shadow | tipagem Terrain/Delta, stage/revalidate/authorize; path interest + attachPrepared; LivePublishBridge commit-prep Shadow (LiveDeferred recusado). CPU-02 e DAG-02 25→50%; H1 27,5%→32,5%; programa 8,7%→9,7%. Sem claim live-publish vivo | 9,7% |
 
 Compatibilidade com mods/saves/multiplayer e fallback CPU são gates essenciais.
 Externalização de NPCs permanece suspensa; Linux Clang continua adiado.
