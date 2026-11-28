@@ -112,6 +112,7 @@ ADD_EXECUTABLE(world_generation_contract_tests
   ../game/StarWorldGenerationPreparedSector.cpp
   ../game/StarWorldGenerationLivePublishBridge.cpp
   ../game/StarWorldGenerationPrivateComputeContext.cpp
+  ../game/StarWorldGenerationH1ShadowAdoption.cpp
   ../game/StarWorldGenerationResourceGovernor.cpp
   ../game/StarWorldGenerationTasks.cpp
   ../game/StarWorldGenerationMemory.cpp
@@ -141,6 +142,7 @@ ADD_EXECUTABLE(world_generation_contract_tests
   world_generation_live_publish_bridge_test.cpp
   world_generation_private_compute_context_test.cpp
   world_generation_h1_m75_shadow_test.cpp
+  world_generation_h1_m100_shadow_test.cpp
   world_generation_resource_governor_test.cpp
   world_generation_pass_test.cpp
   StarWorldGenerationPassHarness.hpp
@@ -196,6 +198,7 @@ FOREACH(world_region_test_suite
     WorldGenerationLivePublishBridgeTest
     WorldGenerationPrivateComputeContextTest
     WorldGenerationH1M75ShadowTest
+    WorldGenerationH1M100ShadowTest
     WorldGenerationResourceGovernorTest
     WorldGenerationPassTest
     WorldGenerationPlacementQueueTest
