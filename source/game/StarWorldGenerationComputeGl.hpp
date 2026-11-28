@@ -27,6 +27,17 @@ struct WorldGenerationComputeGlProbeInfo {
   char const* failureReason = "";
 };
 
+// GPU-05 wall-clock stages from the last successful `dispatch` (Desktop probe).
+// Zeros when dispatch fails or GL build is off. Not a setores/s / 50% claim.
+struct WorldGenerationComputeGlTransportTiming {
+  size_t wordCount = 0;
+  uint64_t uploadUs = 0;
+  uint64_t dispatchUs = 0;
+  uint64_t fenceUs = 0;
+  uint64_t readbackUs = 0;
+  bool valid = false;
+};
+
 // Fence status/ticket types live in StarWorldGenerationCompute.hpp.
 
 // Dual-context prep (m50 stub): WorldThread owns a hidden SDL compute context.
@@ -53,6 +64,10 @@ public:
   static WorldGenerationComputeCapabilities probeCapabilities() noexcept;
 
   static WorldGenerationComputeGlProbeInfo const& lastProbeInfo() noexcept;
+
+  // Last upload/dispatch/fence/readback sample from `dispatch` (wall-clock us).
+  static WorldGenerationComputeGlTransportTiming const& lastTransportTiming() noexcept;
+  static void clearTransportTiming() noexcept;
 
   // Exact-integer DenseUint32* / TerrainField* dispatch. Returns false on any GL error
   // or if compute is unavailable. Uses SSBO + fence; does not publish world data.

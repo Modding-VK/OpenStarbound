@@ -66,6 +66,15 @@ IF(STAR_ENABLE_WORLDGEN_GL_COMPUTE)
   IF(STAR_ENABLE_TRACY)
     TARGET_LINK_LIBRARIES (world_generation_gl_compute_probe PRIVATE Tracy::TracyClient)
   ENDIF()
+
+  # Desktop wall-clock upload/dispatch/fence/readback → TransportCostModel sample.
+  ADD_EXECUTABLE (world_generation_transport_wallclock_probe
+    $<TARGET_OBJECTS:star_extern> $<TARGET_OBJECTS:star_core> $<TARGET_OBJECTS:star_base> $<TARGET_OBJECTS:star_game>
+    world_generation_transport_wallclock_probe.cpp)
+  TARGET_LINK_LIBRARIES (world_generation_transport_wallclock_probe PRIVATE ${STAR_EXT_LIBS})
+  IF(STAR_ENABLE_TRACY)
+    TARGET_LINK_LIBRARIES (world_generation_transport_wallclock_probe PRIVATE Tracy::TracyClient)
+  ENDIF()
 ENDIF()
 
 # Desktop WorldStorage sector-adopt probe (CPU path; needs Root + assets from Instalaveis).
