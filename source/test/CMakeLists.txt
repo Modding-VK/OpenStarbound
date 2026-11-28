@@ -142,6 +142,7 @@ ADD_EXECUTABLE(world_generation_contract_tests
   world_generation_prepared_sector_test.cpp
   world_generation_h2_m75_test.cpp
   world_generation_h2_m100_test.cpp
+  world_generation_h2_streaming_prefetch_test.cpp
   world_generation_base_tile_liquid_test.cpp
   world_generation_base_tiles_test.cpp
   world_generation_block_info_test.cpp
@@ -194,6 +195,7 @@ FOREACH(world_region_test_suite
     WorldGenerationPreparedSectorTest
     WorldGenerationH2M75Test
     WorldGenerationH2M100Test
+    WorldGenerationH2StreamingPrefetchTest
     WorldGenerationBaseTileLiquidTest
     WorldGenerationBaseTilesTest
     WorldGenerationBlockInfoTest
