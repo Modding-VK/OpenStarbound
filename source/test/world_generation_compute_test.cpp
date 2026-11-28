@@ -3,6 +3,7 @@
 #include "StarWorldGenerationComputeBaseTilesMapping.hpp"
 #include "StarWorldGenerationComputeBaseTilesMaterialize.hpp"
 #include "StarWorldGenerationComputeTransportCost.hpp"
+#include "StarWorldGenerationComputeLiveInstall.hpp"
 #include "StarWorldGenerationComputeGl.hpp"
 #include "StarWorldGenerationComputePublish.hpp"
 #include "StarWorldGenerationComputeRendererShare.hpp"
@@ -9527,6 +9528,82 @@ TEST(WorldGenerationComputeTest, WorldThreadRuntimePublishGateWiring) {
 
   runtime.stopOnWorldThread();
   EXPECT_EQ(nullptr, runtime.publishGate());
+}
+
+TEST(WorldGenerationComputeTest, LiveInstallGatedRequiresBackupAndSupportsRollback) {
+  struct FakeHost : WorldGenerationComputeLiveInstallHost {
+    List<BiomeIndex> live;
+    bool sectorReady(Vec2I const&) override {
+      if (live.empty()) {
+        live.reserve(WorldGenerationComputeLiveInstall::sectorTileWordCount());
+        for (size_t i = 0; i < WorldGenerationComputeLiveInstall::sectorTileWordCount(); ++i)
+          live.append((BiomeIndex)0);
+      }
+      return true;
+    }
+    bool snapshotBlockBiomes(Vec2I const&, List<BiomeIndex>& out) override {
+      out = live;
+      return out.size() == WorldGenerationComputeLiveInstall::sectorTileWordCount();
+    }
+    bool applyBlockBiomes(Vec2I const&, List<BiomeIndex> const& channel) override {
+      live = channel;
+      return true;
+    }
+    bool restoreBlockBiomes(Vec2I const&, List<BiomeIndex> const& snapshot) override {
+      live = snapshot;
+      return true;
+    }
+  };
+
+  size_t const n = WorldGenerationComputeLiveInstall::sectorTileWordCount();
+  List<BiomeIndex> channel;
+  for (size_t i = 0; i < n; ++i)
+    channel.append((BiomeIndex)((i % 17u) + 1u));
+
+  WorldGenerationComputeLivePublication pub;
+  pub.identity = makeIdentity(4000, WorldGenerationComputeKernel::BiomeIdBucket);
+  pub.values = List<uint32_t>();
+  for (auto b : channel)
+    pub.values.append((uint32_t)b);
+
+  WorldGenerationComputeLiveInstall gate;
+  FakeHost host;
+  WorldGenerationComputeLiveInstallOffer offer;
+  offer.blockBiomeChannel = &channel;
+  offer.publication = &pub;
+  offer.backupPath = "M:/fake/backup";
+  offer.backupCopyVerified = true;
+
+  EXPECT_EQ(WorldGenerationComputeLiveInstallVerdict::RefusedDisabled,
+      gate.install(&host, offer).verdict);
+
+  gate.setEnabled(true);
+  offer.backupPath = "";
+  EXPECT_EQ(WorldGenerationComputeLiveInstallVerdict::RefusedNoBackupPath,
+      gate.install(&host, offer).verdict);
+  offer.backupPath = "M:/fake/backup";
+  offer.backupCopyVerified = false;
+  EXPECT_EQ(WorldGenerationComputeLiveInstallVerdict::RefusedBackupNotVerified,
+      gate.install(&host, offer).verdict);
+  offer.backupCopyVerified = true;
+
+  WorldGenerationComputeLivePublication dense = pub;
+  dense.identity.kernel = WorldGenerationComputeKernel::DenseUint32Xor;
+  offer.publication = &dense;
+  EXPECT_EQ(WorldGenerationComputeLiveInstallVerdict::RefusedKernel,
+      gate.install(&host, offer).verdict);
+  offer.publication = &pub;
+
+  auto ok = gate.install(&host, offer);
+  EXPECT_EQ(WorldGenerationComputeLiveInstallVerdict::InstalledLiveLimited, ok.verdict);
+  EXPECT_TRUE(ok.installedToLive);
+  EXPECT_EQ(n, ok.tilesMutated);
+  EXPECT_EQ((BiomeIndex)1, host.live[0]);
+
+  auto rb = gate.rollback(&host);
+  EXPECT_EQ(WorldGenerationComputeLiveInstallVerdict::RolledBack, rb.verdict);
+  EXPECT_TRUE(rb.rolledBack);
+  EXPECT_EQ((BiomeIndex)0, host.live[0]);
 }
 
 TEST(WorldGenerationComputeTest, TransportCostModelMeasuredSampleRoutesGpu) {

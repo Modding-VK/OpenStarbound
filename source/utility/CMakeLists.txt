@@ -77,6 +77,15 @@ IF(STAR_ENABLE_TRACY)
   TARGET_LINK_LIBRARIES (world_generation_sector_adopt_probe PRIVATE Tracy::TracyClient)
 ENDIF()
 
+# Desktop live-install probe (gated: requires verified save backup + rollback).
+ADD_EXECUTABLE (world_generation_live_install_probe
+  $<TARGET_OBJECTS:star_extern> $<TARGET_OBJECTS:star_core> $<TARGET_OBJECTS:star_base> $<TARGET_OBJECTS:star_game>
+  world_generation_live_install_probe.cpp)
+TARGET_LINK_LIBRARIES (world_generation_live_install_probe PRIVATE ${STAR_EXT_LIBS})
+IF(STAR_ENABLE_TRACY)
+  TARGET_LINK_LIBRARIES (world_generation_live_install_probe PRIVATE Tracy::TracyClient)
+ENDIF()
+
 # This benchmark is opt-in because it is a developer tool and requires game assets at runtime.
 ADD_EXECUTABLE (world_benchmark EXCLUDE_FROM_ALL
   $<TARGET_OBJECTS:star_extern> $<TARGET_OBJECTS:star_core> $<TARGET_OBJECTS:star_base> $<TARGET_OBJECTS:star_game>
