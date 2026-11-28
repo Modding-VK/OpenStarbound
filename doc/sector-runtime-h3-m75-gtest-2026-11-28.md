@@ -31,14 +31,13 @@ Fechar gaps gtest da proposta m75 H3 **sem claim 75%**: filtro
 Barra Project: **ACEITA**. Código checklist §6 cloud fechado nesta tip.
 Preferência Project: **auto-claim 75%** quando CI PASS do filtro (sem pedir liberado).
 
-### Fix Windows CI (Sector Runtime)
+### Fix Windows CI (Sector Runtime / INT `e191d7e4`)
 
-- **W04C:** após discard, novo `productId` muda `publishToken` — assert re-apply Ok +
-  `writesWorldStorage=false` (não igualdade de token).
-- **IOE:** `tryHandoffPartialToCentral` com leases em Unloading → `PartialBlocked`
-  **antes** de `drainDiscard` (depois do drain o handoff pode retornar Ok).
+- **W04C:** `publishToken` content-addressed (omite `productId`) → discard+reapply
+  mantém token estável.
+- **IOE:** `KeepAlive` também bloqueia `tryHandoffPartialToCentral` (setor parcial).
 
 ## Validação
 
 `g++ -fsyntax-only` no TU de teste. Suite NoAssets via CI/vcpkg.
-**seventy_five_pct_claim=false** até PASS.
+**seventy_five_pct_claim=false** até PASS → **auto-claim**.

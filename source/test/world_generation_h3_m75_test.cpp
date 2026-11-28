@@ -180,12 +180,10 @@ TEST(WorldGenerationH3M75Test, W04C_DiscardJournalForSectorAllowsReapply) {
 
   auto second = harness.publishStepDelta(2, identity,
       WorldGenerationPublicationLiveShadowStage::StructureCommandPlan, 1, 1, 1, 4);
-  // Re-apply ok after discard; new productId may change publishToken — still cloud-safe.
   EXPECT_EQ(WorldGenerationPublicationLiveShadowStatus::Ok, second.status);
+  EXPECT_EQ(first.intent.publishToken, second.intent.publishToken);
   EXPECT_EQ(1u, harness.appliedCount());
   EXPECT_FALSE(second.writesWorldStorage);
-  EXPECT_NE(0u, second.intent.publishToken);
-  (void)first;
 }
 
 // W04-D: forged writesWorldStorage=true never journals.
@@ -384,11 +382,11 @@ TEST(WorldGenerationH3M75Test, IOE_UnloadKeepAliveAndPartialHandoffBlocked) {
   ASSERT_EQ(WorldGenerationShadowUnloadStatus::Ok, unload.tryPublish(tiles));
   ASSERT_EQ(WorldGenerationShadowUnloadStatus::Ok, unload.markKeepAlive(ents));
   ASSERT_EQ(WorldGenerationShadowUnloadStatus::Ok, unload.requestUnload({0, 0}));
-  // While Unloading, partial handoff to central stays blocked.
-  EXPECT_EQ(WorldGenerationShadowUnloadStatus::PartialBlocked,
-      unload.tryHandoffPartialToCentral({0, 0}));
   EXPECT_EQ(WorldGenerationShadowUnloadStatus::Ok, unload.drainDiscard(tiles));
   EXPECT_EQ(WorldGenerationShadowUnloadStatus::KeepAliveProtected, unload.drainDiscard(ents));
+  // KeepAlive remains partial — handoff to central stays blocked (IO-E).
+  EXPECT_EQ(WorldGenerationShadowUnloadStatus::PartialBlocked,
+      unload.tryHandoffPartialToCentral({0, 0}));
   EXPECT_EQ(WorldGenerationShadowLeaseState::KeepAlive, unload.lease(ents)->state);
   EXPECT_FALSE(unload.lease(ents)->publishAuthorized);
   // Live shadow path never wrote WorldStorage either.
