@@ -136,6 +136,7 @@ ADD_EXECUTABLE(world_generation_contract_tests
   ../game/StarWorldRegionOpsLocalShadow.cpp
   ../game/StarWorldRegionFakeJournal.cpp
   ../game/StarWorldRegionOpsM75.cpp
+  ../game/StarWorldRegionOpsM100.cpp
   gtest/gtest-all.cc
   core_tests_main.cpp
   world_region_partition_test.cpp
@@ -145,6 +146,7 @@ ADD_EXECUTABLE(world_generation_contract_tests
   world_region_authoritative_ops_test.cpp
   world_region_ops_local_shadow_test.cpp
   world_region_ops_m75_test.cpp
+  world_region_ops_m100_test.cpp
   world_generation_dependency_test.cpp
   world_generation_pass_test.cpp
   StarWorldGenerationPassHarness.hpp
@@ -238,6 +240,7 @@ FOREACH(world_region_test_suite
     WorldRegionAuthoritativeOpsTest
     WorldRegionOpsLocalShadowTest
     WorldRegionOpsM75Test
+    WorldRegionOpsM100Test
     WorldRegionObservationTest)
   ADD_TEST(NAME world_generation_contract_${world_region_test_suite}
     COMMAND $<TARGET_FILE:world_generation_contract_tests>

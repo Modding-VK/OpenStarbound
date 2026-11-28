@@ -217,6 +217,7 @@ SET (star_game_HEADERS
     StarWorldRegionOpsLocalShadow.hpp
     StarWorldRegionFakeJournal.hpp
     StarWorldRegionOpsM75.hpp
+    StarWorldRegionOpsM100.hpp
     StarWorldImpl.hpp
     StarWorldLayout.hpp
     StarWorldParameters.hpp
@@ -525,6 +526,7 @@ SET (star_game_SOURCES
     StarWorldRegionOpsLocalShadow.cpp
     StarWorldRegionFakeJournal.cpp
     StarWorldRegionOpsM75.cpp
+    StarWorldRegionOpsM100.cpp
     StarWorldLayout.cpp
     StarWorldParameters.cpp
     StarWorldPerformance.cpp
