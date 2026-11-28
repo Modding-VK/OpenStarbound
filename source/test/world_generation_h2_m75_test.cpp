@@ -87,12 +87,12 @@ TEST(WorldGenerationH2M75Test, R02_PreparedSectorPayloadTokenAndNotAuthorized) {
       {64, 64},
       RectI(0, 0, 32, 32)};
   ASSERT_TRUE(ticket.valid());
-  auto id = store.put(WorldGenerationPreparedSectorStore::makeBaseTilesPrivate(identity, ticket, 32));
-  auto view = store.payloadView(id);
-  ASSERT_TRUE(view.has_value());
+  auto productId = store.put(WorldGenerationPreparedSectorStore::makeBaseTilesPrivate(identity, ticket, 32));
+  auto view = store.payloadView(productId);
+  ASSERT_TRUE(view.isValid());
   EXPECT_EQ(32u, view->payloadBytes);
   EXPECT_NE(0u, view->contentToken);
-  auto handoff = store.probeHandoff(7, id, identity);
+  auto handoff = store.probeHandoff(7, productId, identity);
   EXPECT_EQ(WorldGenerationPreparedHandoffOutcome::NotAuthorized, handoff.outcome);
   EXPECT_FALSE(handoff.writesWorldStorage);
 }
@@ -250,7 +250,7 @@ TEST(WorldGenerationH2M75Test, R05_ShareSurvivesPartialDiscard) {
   EXPECT_EQ(first, shared);
   EXPECT_EQ(1u, store.size());
   auto view = store.payloadView(shared);
-  ASSERT_TRUE(view.has_value());
+  ASSERT_TRUE(view.isValid());
   EXPECT_EQ(24u, view->payloadBytes);
   EXPECT_FALSE(store.probeHandoff(8, shared, identity).writesWorldStorage);
   EXPECT_TRUE(store.erase(first));
@@ -377,16 +377,16 @@ TEST(WorldGenerationH2M75Test, I01_FakeStoragePromoteStaleAndCacheBridge) {
 
 TEST(WorldGenerationH2M75Test, I01_CancelNeverPromotesAndT1NoWrite) {
   WorldGenerationDecodePromotionRegistry registry;
-  WorldGenerationDecodePromotionIdentity id{2, 3, {0, 0}, 1, 5};
-  auto& ticket = registry.request(id, WorldGenerationDecodeTargetLoad::Visible);
+  WorldGenerationDecodePromotionIdentity decodeId{2, 3, {0, 0}, 1, 5};
+  auto& ticket = registry.request(decodeId, WorldGenerationDecodeTargetLoad::Visible);
   ASSERT_TRUE(ticket.completeDecode(8, 0x11));
   EXPECT_TRUE(ticket.cancel());
-  EXPECT_FALSE(registry.completePromotion(ticket, id));
+  EXPECT_FALSE(registry.completePromotion(ticket, decodeId));
 
   WorldGenerationPreparedSectorStore store;
   auto identity = makeIdentity({0, 0}, 1, 1, 2);
-  auto id = store.put(WorldGenerationPreparedSectorStore::makeOrderedCandidates(identity, {}));
-  auto handoff = store.probeHandoff(2, id, identity);
+  auto productId = store.put(WorldGenerationPreparedSectorStore::makeOrderedCandidates(identity, {}));
+  auto handoff = store.probeHandoff(2, productId, identity);
   EXPECT_EQ(WorldGenerationPreparedHandoffOutcome::Ready, handoff.outcome);
   EXPECT_FALSE(handoff.writesWorldStorage);
 }
@@ -419,11 +419,11 @@ TEST(WorldGenerationH2M75Test, T3_StaleAfterCloseNeverReadyAndT4WorldIsolation) 
 
   WorldGenerationPreparedSectorStore store;
   auto identity = makeIdentity({0, 0}, 1, 1, 10);
-  auto id = store.put(WorldGenerationPreparedSectorStore::makeTerrainFields(identity, 0x78u, 8));
-  EXPECT_TRUE(store.erase(id));
+  auto productId = store.put(WorldGenerationPreparedSectorStore::makeTerrainFields(identity, 0x78u, 8));
+  EXPECT_TRUE(store.erase(productId));
   // Discarded product must not remain shareable / Ready for a stale live expectation.
-  EXPECT_FALSE(store.contains(id));
-  EXPECT_FALSE(store.payloadView(id).has_value());
+  EXPECT_FALSE(store.contains(productId));
+  EXPECT_FALSE(store.payloadView(productId).isValid());
 }
 
 TEST(WorldGenerationH2M75Test, R04_TeleportDropsStaleHorizon) {
