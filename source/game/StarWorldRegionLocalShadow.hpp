@@ -156,7 +156,9 @@ private:
   WorldRegionAuthoritativeOwnerLedger const& m_authority;
   WorldRegionOwnerRegistry const& m_owners;
   bool m_creationAllowed;
-  uint64_t m_nextStubThreadId = 0;
+  // High counter space so opaque stub ids never collide with small
+  // regionGeneration / worldEpoch identity fields in T3 harnesses.
+  uint64_t m_nextStubThreadId = 0x52534c5300000000ull;
   HashMap<Vec2U, shared_ptr<Worker>> m_workers;
   WorldRegionLocalShadowMetrics m_metrics;
 };

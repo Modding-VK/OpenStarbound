@@ -77,6 +77,9 @@ TEST(WorldRegionLocalShadowTest, CheckpointAckThenBarrierAdvance) {
   EXPECT_EQ(runtime.confirmAuthoritativeCheckpoint({0, 0}, 1), WorldRegionCheckpointNoteResult::Noted);
   EXPECT_EQ(runtime.advanceCheckpoint(1), WorldRegionCheckpointAdvanceResult::WaitingOnOwners);
   EXPECT_EQ(runtime.confirmAuthoritativeCheckpoint({1, 0}, 1), WorldRegionCheckpointNoteResult::Noted);
+  // Pending journal blocks advance until commit (I03-R1-C), matching W05A.
+  EXPECT_EQ(runtime.advanceCheckpoint(1), WorldRegionCheckpointAdvanceResult::WaitingOnOwners);
+  EXPECT_EQ(runtime.fakeJournal().commit(), WorldRegionFakeJournalCommitResult::Committed);
   EXPECT_EQ(runtime.advanceCheckpoint(1), WorldRegionCheckpointAdvanceResult::Advanced);
   EXPECT_EQ(1u, runtime.committedCheckpoint());
 

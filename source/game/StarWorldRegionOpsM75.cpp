@@ -258,6 +258,11 @@ bool WorldRegionOpsM75::confirmAndAdvance(uint64_t logicalStep, List<Vec2U> cons
     if (m_runtime.confirmAuthoritativeCheckpoint(region, logicalStep) != WorldRegionCheckpointNoteResult::Noted)
       return false;
   }
+  // I03-R1-C: pending fake journal must commit before the shared barrier advances.
+  if (m_runtime.fakeJournal().pendingCount() != 0) {
+    if (m_runtime.fakeJournal().commit() != WorldRegionFakeJournalCommitResult::Committed)
+      return false;
+  }
   auto advance = m_runtime.advanceCheckpoint(logicalStep);
   if (advance == WorldRegionCheckpointAdvanceResult::Advanced)
     return true;
@@ -441,8 +446,11 @@ size_t WorldRegionOpsM75::rejectOpsForDrainedRegion(Vec2U const& region) {
 
 size_t WorldRegionOpsM75::startScaleHarness(size_t regionCount) {
   size_t started = 0;
+  // Lay out regions in a 2D sector grid so compact WorldGeometry fixtures
+  // (e.g. 256×128 → 4×2 regions) can still host eight local-shadow owners.
+  unsigned width = 4;
   for (size_t i = 0; i < regionCount; ++i) {
-    Vec2U sector{(unsigned)(i * 2), 0};
+    Vec2U sector{(unsigned)((i % width) * 2), (unsigned)((i / width) * 2)};
     if (m_runtime.noteInterest(sector, WorldRegionMemberLevel::Entities) != WorldRegionRuntimeInterestResult::Noted)
       continue;
     auto region = m_runtime.owners().partition().regionForSector(sector);

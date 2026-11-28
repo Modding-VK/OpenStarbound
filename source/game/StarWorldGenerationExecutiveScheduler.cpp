@@ -15,6 +15,10 @@ bool WorldGenerationExecutiveScheduler::affinityMatches(WorldGenerationExecutive
   auto record = shadow.record(node);
   if (!record)
     return false;
+  // Unstamped nodes (rev 0) stay eligible; affinity filters only when revisions
+  // are known on the shadow record.
+  if (!record->templateRevision && !record->contentRevision)
+    return true;
   // templateKey matches content or template revision when set on the node.
   return record->templateRevision == affinity.templateKey
       || record->contentRevision == affinity.templateKey;

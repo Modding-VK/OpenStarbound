@@ -13,7 +13,8 @@ uint64_t WorldGenerationLivePublishBridge::nextToken(
   mix(path.worldEpoch);
   mix((uint64_t)(uint32_t)path.sector[0]);
   mix((uint64_t)(uint32_t)path.sector[1]);
-  mix(path.productId);
+  // Content-addressed: omit store productId so discard+reapply of the same
+  // step delta keeps a stable publishToken (W04-C).
   mix((uint64_t)path.kind);
   mix(payload.contentToken);
   mix(payload.payloadBytes);

@@ -59,7 +59,8 @@ TEST(WorldGenerationH2M75Test, R02_InvalidationMatrixPreservesPinsAndOtherKinds)
   ASSERT_TRUE(cache.insertPayload(pinned, ByteArray(8, 'p')));
   ASSERT_TRUE(cache.acquireConsumer(pinned));
 
-  EXPECT_EQ(1u, cache.invalidate(WorldGenerationProductCacheInvalidation::TemplateRevision, 9));
+  // Live templateRevision=9 drops both unpinned stale entries (tiles+field).
+  EXPECT_EQ(2u, cache.invalidate(WorldGenerationProductCacheInvalidation::TemplateRevision, 9));
   EXPECT_FALSE(cache.contains(tiles));
   EXPECT_FALSE(cache.contains(field));
   EXPECT_TRUE(cache.contains(pinned));
@@ -71,7 +72,8 @@ TEST(WorldGenerationH2M75Test, R02_InvalidationMatrixPreservesPinsAndOtherKinds)
   EXPECT_TRUE(cache.contains(tiles));
   EXPECT_TRUE(cache.contains(pinned));
 
-  EXPECT_EQ(0u, cache.invalidate(WorldGenerationProductCacheInvalidation::All, 0));
+  // All drops unpinned tiles while the consumer pin keeps CandidatePlan.
+  EXPECT_EQ(1u, cache.invalidate(WorldGenerationProductCacheInvalidation::All, 0));
   EXPECT_TRUE(cache.contains(pinned));
   ASSERT_TRUE(cache.releaseConsumer(pinned));
   EXPECT_EQ(1u, cache.invalidate(WorldGenerationProductCacheInvalidation::All, 0));
@@ -79,9 +81,10 @@ TEST(WorldGenerationH2M75Test, R02_InvalidationMatrixPreservesPinsAndOtherKinds)
 
 TEST(WorldGenerationH2M75Test, R02_PreparedSectorPayloadTokenAndNotAuthorized) {
   WorldGenerationPreparedSectorStore store;
-  auto identity = makeIdentity({3, 1}, 2, 5, 7);
+  auto identity = makeIdentity({0, 0}, 2, 5, 7);
+  // sector {0,0} → region {0,0}; tileRegion must cover [0,32)×[0,32) in a 64×64 world.
   WorldGenerationBaseTilesIdentity ticket{
-      {7, 1, {3, 1}, {0, 0}, WorldGenerationTaskStage::BaseTiles},
+      {7, 1, {0, 0}, {0, 0}, WorldGenerationTaskStage::BaseTiles},
       2,
       5,
       {64, 64},

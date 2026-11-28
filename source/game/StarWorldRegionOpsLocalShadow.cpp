@@ -36,6 +36,14 @@ bool WorldRegionOpsLocalShadow::confirmAndAdvance(uint64_t logicalStep, List<Vec
       return false;
   }
 
+  // I03-R1-C: pending fake journal must commit before the shared barrier advances.
+  if (m_runtime.fakeJournal().pendingCount() != 0) {
+    if (m_runtime.fakeJournal().commit() != WorldRegionFakeJournalCommitResult::Committed) {
+      refreshCostCounters();
+      return false;
+    }
+  }
+
   auto advance = m_runtime.advanceCheckpoint(logicalStep);
   if (advance == WorldRegionCheckpointAdvanceResult::Advanced) {
     refreshCostCounters();

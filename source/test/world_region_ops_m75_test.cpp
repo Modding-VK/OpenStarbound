@@ -267,23 +267,32 @@ TEST(WorldRegionOpsM75Test, R05G_ScaleHarnessNoDeadlock) {
   EXPECT_EQ(8u, runtime.runningLocalShadowCount());
   EXPECT_EQ(8u, ops.cost().scaleRegions);
 
+  auto regionAt = [](size_t i) -> Vec2U {
+    return {(unsigned)(i % 4), (unsigned)(i / 4)};
+  };
+  auto sectorAt = [](size_t i) -> Vec2U {
+    return {(unsigned)((i % 4) * 2), (unsigned)((i / 4) * 2)};
+  };
+
   // Pairwise cross-ops on adjacent region pairs under step 1.
   size_t committed = 0;
   for (size_t i = 0; i + 1 < 8; i += 2) {
-    Vec2U sourceRegion{(unsigned)i, 0};
-    Vec2U targetRegion{(unsigned)(i + 1), 0};
-    List<Vec2U> foot = {{(unsigned)(i * 2 + 1), 0}, {(unsigned)((i + 1) * 2), 0}};
+    Vec2U sourceRegion = regionAt(i);
+    Vec2U targetRegion = regionAt(i + 1);
+    Vec2U sourceSector = sectorAt(i);
+    Vec2U targetSector = sectorAt(i + 1);
+    List<Vec2U> foot = {{sourceSector[0] + 1, sourceSector[1]}, targetSector};
     Maybe<WorldRegionCrossIntentId> id;
     auto result = ops.runMailboxCrossOp(1, sourceRegion, {targetRegion}, foot, WorldRegionCrossIntentKind::Generic, {},
         id);
     // With all 8 active, barrier needs every owner — expect lag unless all confirm.
-    // Confirm remaining owners then retry advance via a full-path on first pair only once.
     if (result == WorldRegionOpsM75Result::Ok)
       ++committed;
   }
-  // Confirm all owners for step 1 then one mailbox op should commit.
+  // Confirm all owners for step 1, commit journal, then advance.
   for (size_t i = 0; i < 8; ++i)
-    EXPECT_EQ(runtime.confirmAuthoritativeCheckpoint({(unsigned)i, 0}, 1), WorldRegionCheckpointNoteResult::Noted);
+    EXPECT_EQ(runtime.confirmAuthoritativeCheckpoint(regionAt(i), 1), WorldRegionCheckpointNoteResult::Noted);
+  EXPECT_EQ(runtime.fakeJournal().commit(), WorldRegionFakeJournalCommitResult::Committed);
   EXPECT_EQ(runtime.advanceCheckpoint(1), WorldRegionCheckpointAdvanceResult::Advanced);
   EXPECT_GE(ops.cost().reservedPeak + ops.cost().base.openIntents, 0u);
 }
