@@ -2,11 +2,11 @@
 
 Atualizado em **28/11/2026**. Branch de integração:
 `cursor/integration-sector-runtime-7342` (H0+H1+H2+H3+H4+H5+R1+R2; não `main`).
-Tip INT: merge H1 PreparedSector stage/LivePublishBridge `84814e39`
-após H0 `622438d2`/`e2c6c189`. Dual_context/multi-driver PASS; live-install gated; wall-clock;
+Tip INT: merge H4 m75 cloud checklist `c471bac5` (G01–G04 gtest; sem claim 75%)
+após H1 `84814e39`/`d525223d`. Dual_context/multi-driver PASS; live-install gated; wall-clock;
 setores/s; ServerTile private; SHARE_WITH + shared-sibling; independent-review gates;
 activation opt-in default OFF; marco H4 **50% claimed**.
-Última H4: SelectionQuery for GPU-05 (`2c7cbea8`); H4 **50%** (sem claim extra).
+Última H4: m75 cloud checklist G01–G04 (`c471bac5`); H4 **50%** (seventy_five_pct_claim=false).
 Última H5: WorldThreadScale wiring (`1fc652c5`); H5 25%.
 Última H3: TMX cache/reload + flora/replaceBiome + decode/codec (`3bdf1927`); H3 25%.
 Última R2: AuthoritativeOps + REG-03/04/05 sombra (`f86b4d17`).
@@ -34,6 +34,7 @@ activation opt-in default OFF; marco H4 **50% claimed**.
 · [Claim H4 50%](../sector-runtime-h4-gpu-m50-fifty-pct-claim-2026-11-28.md)
 · [SelectionQuery H4→H5](../sector-runtime-h4-gpu-m50-selection-query-for-gpu05-2026-11-28.md)
 · [m75 criteria proposal H4](../sector-runtime-h4-gpu-m75-criteria-proposal-2026-11-28.md)
+· [m75 cloud checklist G01–G04](../sector-runtime-h4-gpu-m75-cloud-checklist-g01-g04-2026-11-28.md)
 · [Relatório H4](../sector-runtime-h4-gpu-m50-renderer-share-activation-opt-in-2026-11-28.md)
 · [Independent-review H4](../sector-runtime-h4-gpu-m50-renderer-share-independent-review-2026-11-28.md)
 · [Shared-sibling compute H4](../sector-runtime-h4-gpu-m50-gl-share-shared-sibling-compute-2026-11-28.md)
@@ -800,6 +801,8 @@ painel junto com roadmap, relatório e checklist. A regra também consta no
 | 28/11/2026 | Integração H0 622438d2 | Merge cloud-safe; tip-final acumula; H5 claim HOLD | 32,1% |
 | 28/11/2026 | H1 PreparedSector stage + LivePublishBridge | DAG-02/CPU-02 25→50%; H1 27,5→32,5%; writesWorldStorage=false | 33,2% |
 | 28/11/2026 | Integração H1 84814e39 | Merge cloud-safe; tip-final único no HEAD após fila; H5 claim HOLD | 33,2% |
+| 28/11/2026 | H4 m75 bar ACEITA + cloud G01–G04 | Project accepted §5; M75CloudChecklist gtest; sem claim 75%; Desktop pending | 33,2% |
+| 28/11/2026 | Integração H4 m75 cloud c471bac5 | Merge gtest G01–G04; seventy_five_pct_claim=false; tip-final acumula; H5 HOLD | 33,2% |
 
 Compatibilidade com mods/saves/multiplayer e fallback CPU são gates essenciais.
 Externalização de NPCs permanece suspensa; Linux Clang continua adiado.
