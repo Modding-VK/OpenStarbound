@@ -9288,10 +9288,11 @@ TEST(WorldGenerationComputeTest, RendererShareAdmissionGatedNeverActivates) {
   EXPECT_NE(nullptr, strstr(blocks, "application_donor_hook_implemented"));
   EXPECT_NE(nullptr, strstr(blocks, "share_with_sibling_path_wired"));
   EXPECT_NE(nullptr, strstr(blocks, "worldthread_claim_path_implemented"));
+  EXPECT_NE(nullptr, strstr(blocks, "headless_share_handoff_probe_implemented"));
+  EXPECT_NE(nullptr, strstr(blocks, "gui_mouse_automation_forbidden"));
   EXPECT_NE(nullptr, strstr(blocks, "not_cloud_safe"));
   EXPECT_NE(nullptr, strstr(blocks, "high_impact_rendering_needs_independent_review"));
-  EXPECT_NE(nullptr,
-      strstr(blocks, "next=desktop_validate_wired_claimed_then_review_activation"));
+  EXPECT_NE(nullptr, strstr(blocks, "next=desktop_headless_wired_claimed_probe"));
   EXPECT_NE(nullptr, strstr(admission, "donor_sync_design=audited"));
   EXPECT_NE(nullptr, strstr(admission, "application_donor_hook=implemented"));
   EXPECT_NE(nullptr, strstr(admission, "share_sync=path_wired"));
@@ -9361,7 +9362,7 @@ TEST(WorldGenerationComputeTest, RendererShareAdmissionGatedNeverActivates) {
   EXPECT_EQ(WorldGenerationComputeRendererShareVerdict::RefusedActivationBlocked,
       stillBlocked.verdict);
   EXPECT_STREQ(
-      "activation_blocked_pending_desktop_wired_claimed_validation", stillBlocked.reason);
+      "activation_blocked_pending_desktop_headless_wired_claimed", stillBlocked.reason);
   offer.requestActivation = false;
   offer.donorSyncDesign = nullptr;
 

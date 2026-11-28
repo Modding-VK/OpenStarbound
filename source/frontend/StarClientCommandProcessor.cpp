@@ -14,6 +14,9 @@
 #include "StarInput.hpp"
 #include "StarWorldPerformance.hpp"
 #include "StarWorkerPool.hpp"
+#include "StarGlShareDonor.hpp"
+#include "StarWorldGenerationComputeGl.hpp"
+#include "StarWorldGenerationComputeRuntime.hpp"
 
 namespace Star {
 
@@ -57,7 +60,8 @@ ClientCommandProcessor::ClientCommandProcessor(UniverseClientPtr universeClient,
     {"upgradeship", bind(&ClientCommandProcessor::upgradeShip, this, _1)},
     {"swap", bind(&ClientCommandProcessor::swap, this, _1)},
     {"respawnInWorld", bind(&ClientCommandProcessor::respawnInWorld, this, _1)},
-    {"render", bind(&ClientCommandProcessor::render, this, _1)}
+    {"render", bind(&ClientCommandProcessor::render, this, _1)},
+    {"worldgenShareSync", bind(&ClientCommandProcessor::worldgenShareSync, this)}
   };
 }
 
@@ -673,5 +677,16 @@ String ClientCommandProcessor::render(String const& path) {
   return strf("Saved '{}.png' ({}x{}) and copied to clipboard", outputName, image->width(), image->height());
 }
 
+String ClientCommandProcessor::worldgenShareSync() {
+  // Observation only — never activates rendererShareSupported / product share.
+  return strf(
+      "worldgenShareSync: share_sync={}; rendererShareSupported={}; "
+      "admission='{}'; donor='{}'; dual='{}'",
+      GlShareDonorRegistry::shareSyncClaimState(),
+      WorldGenerationComputeGlDevice::rendererShareSupported() ? 1 : 0,
+      WorldGenerationComputeRuntime::rendererShareAdmissionStatus(),
+      GlShareDonorRegistry::status(),
+      WorldGenerationComputeGlDevice::dualContextPrepStatus());
+}
 
 }

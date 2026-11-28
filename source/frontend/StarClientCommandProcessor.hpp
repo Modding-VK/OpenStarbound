@@ -67,6 +67,8 @@ private:
   String swap(String const& argumentsString);
   String respawnInWorld(String const& argumentsString);
   String render(String const& imagePath);
+  // Read-only GL share handoff status (no activation; agent/log inject without mouse).
+  String worldgenShareSync();
 
   UniverseClientPtr m_universeClient;
   CinematicPtr m_cinematicOverlay;

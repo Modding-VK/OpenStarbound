@@ -16,7 +16,7 @@ Multi-driver PASS does **not** authorize 50%. Live install is **gated PASS**
 | Criterion | Status | Notes |
 | --- | --- | --- |
 | Live BaseTiles / WorldStorage **install** | PARTIAL — **gated Desktop PASS** | tip `69b7fc8a`; store Desktop gated PASS |
-| Renderer↔compute **share activation** | **BLOCKED** — claim path in; Desktop `wired_claimed` OPEN | [claim](sector-runtime-h4-gpu-m50-gl-share-worldthread-claim-2026-11-28.md); next=Desktop wired_claimed then review |
+| Renderer↔compute **share activation** | **BLOCKED** — headless handoff tip; Desktop probe OPEN | [headless](sector-runtime-h4-gpu-m50-gl-share-headless-handoff-2026-11-28.md); no mouse; next=Desktop headless wired_claimed |
 | Full ServerTile materialize | PARTIAL — **private safe** | [private](sector-runtime-h4-gpu-m50-servertile-materialize-private-2026-11-28.md); merge-from-base; semanticComplete=false |
 | Measured GPU-05 transport / Desktop wall-clock | PARTIAL — Desktop PASS | tip `200a6b66` |
 | Production-shaped **setores/s** | PARTIAL — Desktop PASS | tip `01b32e10`; ~13k gpu setores/s; store Desktop measure |

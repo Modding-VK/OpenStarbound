@@ -2,12 +2,17 @@
 #include "StarWorldGenerationComputeGl.hpp"
 #include "StarWorldGenerationComputeRendererShare.hpp"
 #include "StarWorldGenerationComputeRuntime.hpp"
+#include "StarGlShareDonor.hpp"
 #include "StarFormat.hpp"
 
+#include <SDL3/SDL.h>
+
+#include <atomic>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <thread>
 
 using namespace Star;
 
@@ -343,8 +348,9 @@ int runRendererShareAdmission() {
   if (!blocks || !std::strstr(blocks, "application_donor_hook_implemented")
       || !std::strstr(blocks, "share_with_sibling_path_wired")
       || !std::strstr(blocks, "worldthread_claim_path_implemented")
-      || !std::strstr(blocks,
-             "next=desktop_validate_wired_claimed_then_review_activation"))
+      || !std::strstr(blocks, "headless_share_handoff_probe_implemented")
+      || !std::strstr(blocks, "gui_mouse_automation_forbidden")
+      || !std::strstr(blocks, "next=desktop_headless_wired_claimed_probe"))
     return 9;
 
   WorldGenerationComputeRendererShareOffer offer;
@@ -380,6 +386,151 @@ int runRendererShareAdmission() {
   if (rc == 0)
     std::printf(
         "renderer_share_admission: GatesNamedShareInactive OK; activation blocked (expected)\n");
+  return rc;
+}
+
+// Headless SHARE_WITH → WorldThread claim (no client GUI / no mouse).
+// Mimics Application donor publish + sibling create, then Runtime claim on a
+// dedicated thread. Logs wired_unclaimed → wired_claimed; never activates share.
+int runShareWithWorldThreadClaimHandoff() {
+  std::printf("--- m50 share_with WorldThread claim (headless) ---\n");
+  GlShareDonorRegistry::revokeAll();
+  WorldGenerationComputeGlDevice::clearOwnerThread();
+  WorldGenerationComputeGlDevice::shutdown();
+
+  if (!SDL_Init(SDL_INIT_VIDEO)) {
+    std::printf("share_handoff: SDL_Init(VIDEO) failed: %s\n", SDL_GetError());
+    return 9;
+  }
+
+  SDL_Window* donorWindow = SDL_CreateWindow("worldgen-gl-share-donor", 64, 64,
+      SDL_WINDOW_OPENGL | SDL_WINDOW_HIDDEN);
+  if (!donorWindow) {
+    std::printf("share_handoff: donor window failed: %s\n", SDL_GetError());
+    return 9;
+  }
+
+  SDL_GLContext donorContext = nullptr;
+  static const std::pair<int, int> versions[] = {{4, 6}, {4, 5}, {4, 4}, {4, 3}};
+  for (auto const& ver : versions) {
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_FLAGS, SDL_GL_CONTEXT_FORWARD_COMPATIBLE_FLAG);
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE);
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, ver.first);
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, ver.second);
+    SDL_GL_SetAttribute(SDL_GL_SHARE_WITH_CURRENT_CONTEXT, 0);
+    donorContext = SDL_GL_CreateContext(donorWindow);
+    if (donorContext)
+      break;
+  }
+  if (!donorContext) {
+    std::printf("share_handoff: donor context failed: %s\n", SDL_GetError());
+    SDL_DestroyWindow(donorWindow);
+    return 9;
+  }
+  if (!SDL_GL_MakeCurrent(donorWindow, donorContext)) {
+    std::printf("share_handoff: donor MakeCurrent failed: %s\n", SDL_GetError());
+    SDL_GL_DestroyContext(donorContext);
+    SDL_DestroyWindow(donorWindow);
+    return 9;
+  }
+
+  auto token = GlShareDonorRegistry::publish(
+      (void*)donorContext, (void*)donorWindow, GlShareDonorRegistry::BackendSdl3);
+  if (!token) {
+    std::printf("share_handoff: publish failed\n");
+    SDL_GL_DestroyContext(donorContext);
+    SDL_DestroyWindow(donorWindow);
+    return 9;
+  }
+  std::printf("share_handoff: donor published; status='%s'\n", GlShareDonorRegistry::status());
+
+  SDL_Window* sharedWindow = SDL_CreateWindow("worldgen-gl-share-sibling", 64, 64,
+      SDL_WINDOW_OPENGL | SDL_WINDOW_HIDDEN);
+  if (!sharedWindow) {
+    std::printf("share_handoff: sibling window failed: %s\n", SDL_GetError());
+    GlShareDonorRegistry::revoke(*token);
+    SDL_GL_DestroyContext(donorContext);
+    SDL_DestroyWindow(donorWindow);
+    return 9;
+  }
+
+  SDL_GLContext sharedContext = nullptr;
+  for (auto const& ver : versions) {
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_FLAGS, SDL_GL_CONTEXT_FORWARD_COMPATIBLE_FLAG);
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE);
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, ver.first);
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, ver.second);
+    SDL_GL_SetAttribute(SDL_GL_SHARE_WITH_CURRENT_CONTEXT, 1);
+    sharedContext = SDL_GL_CreateContext(sharedWindow);
+    SDL_GL_SetAttribute(SDL_GL_SHARE_WITH_CURRENT_CONTEXT, 0);
+    if (sharedContext)
+      break;
+  }
+  if (!SDL_GL_MakeCurrent(donorWindow, donorContext)) {
+    std::printf("share_handoff: restore donor MakeCurrent failed: %s\n", SDL_GetError());
+  }
+  if (!sharedContext) {
+    std::printf("share_handoff: SHARE_WITH CreateContext failed: %s\n", SDL_GetError());
+    SDL_DestroyWindow(sharedWindow);
+    GlShareDonorRegistry::revoke(*token);
+    SDL_GL_DestroyContext(donorContext);
+    SDL_DestroyWindow(donorWindow);
+    return 9;
+  }
+  if (!GlShareDonorRegistry::attachSharedSibling(*token, (void*)sharedContext, (void*)sharedWindow)) {
+    std::printf("share_handoff: attachSharedSibling failed\n");
+    SDL_GL_DestroyContext(sharedContext);
+    SDL_DestroyWindow(sharedWindow);
+    GlShareDonorRegistry::revoke(*token);
+    SDL_GL_DestroyContext(donorContext);
+    SDL_DestroyWindow(donorWindow);
+    return 9;
+  }
+
+  char const* unclaimed = GlShareDonorRegistry::shareSyncClaimState();
+  std::printf("share_handoff: after_attach state=%s status='%s'\n",
+      unclaimed ? unclaimed : "", GlShareDonorRegistry::status());
+  int rc = 0;
+  if (!unclaimed || std::strcmp(unclaimed, "wired_unclaimed") != 0)
+    rc = 9;
+
+  std::atomic<int> claimRc{9};
+  std::thread worldThread([&] {
+    WorldGenerationComputeRuntime runtime;
+    bool ok = runtime.claimShareSiblingOnWorldThread();
+    char const* state = GlShareDonorRegistry::shareSyncClaimState();
+    int share = WorldGenerationComputeRuntime::rendererShareSupported() ? 1 : 0;
+    char const* dual = WorldGenerationComputeGlDevice::dualContextPrepStatus();
+    std::printf(
+        "share_handoff: after_claim ok=%d state=%s renderer_share=%d dual='%s' status='%s'\n",
+        ok ? 1 : 0, state ? state : "", share, dual ? dual : "",
+        GlShareDonorRegistry::status());
+    if (!ok || !state || std::strcmp(state, "wired_claimed") != 0 || share != 0)
+      claimRc = 9;
+    else
+      claimRc = 0;
+    runtime.stopOnWorldThread();
+  });
+  worldThread.join();
+  if (claimRc.load() != 0)
+    rc = 9;
+
+  if (auto leftover = GlShareDonorRegistry::takeUnclaimedSharedSiblingForDestroy(*token)) {
+    SDL_GL_DestroyContext((SDL_GLContext)leftover->context);
+    SDL_DestroyWindow((SDL_Window*)leftover->window);
+    std::printf("share_handoff: destroyed leftover unclaimed sibling\n");
+  }
+  GlShareDonorRegistry::revoke(*token);
+  SDL_GL_DestroyContext(donorContext);
+  SDL_DestroyWindow(donorWindow);
+  WorldGenerationComputeGlDevice::shutdown();
+
+  char const* finalState = GlShareDonorRegistry::shareSyncClaimState();
+  std::printf("share_handoff: final state=%s status='%s'\n",
+      finalState ? finalState : "", GlShareDonorRegistry::status());
+  if (rc == 0)
+    std::printf(
+        "share_handoff: wired_claimed OK; renderer_share unsupported; no mouse/GUI client\n");
   return rc;
 }
 
@@ -1355,12 +1506,14 @@ int main() {
   WorldGenerationComputeGlDevice::shutdown();
   rc |= runDualContextWorldThread();
   rc |= runRendererShareAdmission();
+  rc |= runShareWithWorldThreadClaimHandoff();
 
   WorldGenerationComputeGlDevice::shutdown();
   if (rc == 0)
     std::printf(
         "PASS: probe + DenseUint32* + TerrainField/Biome CPU↔GPU shadow + deferred pump + "
-        "driver_evidence + gain_pipeline + dual_context + renderer_share_admission\n");
+        "driver_evidence + gain_pipeline + dual_context + renderer_share_admission + "
+        "share_with_claim_handoff\n");
   else
     std::printf("FAIL: rc=%d\n", rc);
   return rc == 0 ? 0 : 1;

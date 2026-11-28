@@ -61,8 +61,9 @@ revoke. Claim was not seen because WorldThread had not started (early quit /
 
 ## Next unlock
 
-`next=desktop_validate_wired_claimed_then_review_activation`
-(independent review before any product activation).
+Superseded for Desktop validation by headless probe (no mouse):  
+[headless handoff](sector-runtime-h4-gpu-m50-gl-share-headless-handoff-2026-11-28.md).  
+GUI enter-world claim deferred; computer-use/mouse forbidden.
 
 ## Non-claims
 
