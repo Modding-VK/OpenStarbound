@@ -1,0 +1,259 @@
+#include "StarWorldGenerationStreamingScenario.hpp"
+
+#include <algorithm>
+
+namespace Star {
+
+namespace {
+WorldGenerationStreamingWaypoint const* findWaypoint(
+    WorldGenerationStreamingScenario const& scenario, unsigned sectorKey) {
+  for (auto const& waypoint : scenario.route) {
+    if (waypoint.sectorKey == sectorKey)
+      return &waypoint;
+  }
+  return nullptr;
+}
+
+uint64_t mix(uint64_t hash, uint64_t value) {
+  hash ^= value + 0x9e3779b97f4a7c15ULL + (hash << 6) + (hash >> 2);
+  return hash;
+}
+
+void tally(WorldGenerationStreamingTranscript& transcript, WorldGenerationStreamingSectorOrigin origin) {
+  switch (origin) {
+    case WorldGenerationStreamingSectorOrigin::StartupWarmup:
+      ++transcript.startupWarmups;
+      break;
+    case WorldGenerationStreamingSectorOrigin::NewTerrain:
+      ++transcript.newTerrain;
+      break;
+    case WorldGenerationStreamingSectorOrigin::SavedCompletion:
+      ++transcript.savedCompletions;
+      break;
+    case WorldGenerationStreamingSectorOrigin::HotRevisit:
+      ++transcript.hotRevisits;
+      break;
+  }
+}
+}
+
+bool WorldGenerationStreamingScenario::valid() const {
+  if (route.empty())
+    return false;
+  for (size_t i = 0; i < route.size(); ++i) {
+    auto const& waypoint = route[i];
+    if (waypoint.initialLevel > 4)
+      return false;
+    if (i > 0 && waypoint.arriveTickMs < route[i - 1].arriveTickMs)
+      return false;
+  }
+  return true;
+}
+
+uint64_t worldGenerationStreamingScenarioFingerprint(WorldGenerationStreamingScenario const& scenario) {
+  uint64_t hash = mix(0, WorldGenerationStreamingScenario::ModelVersion);
+  hash = mix(hash, scenario.seed);
+  hash = mix(hash, scenario.configFingerprint);
+  hash = mix(hash, scenario.modsFingerprint);
+  hash = mix(hash, scenario.saveFingerprint);
+  hash = mix(hash, scenario.route.size());
+  for (auto const& waypoint : scenario.route) {
+    hash = mix(hash, waypoint.sectorKey);
+    hash = mix(hash, waypoint.arriveTickMs);
+    hash = mix(hash, waypoint.initialLevel);
+    hash = mix(hash, waypoint.presentInSave ? 1u : 0u);
+  }
+  return hash;
+}
+
+char const* worldGenerationStreamingSectorOriginName(WorldGenerationStreamingSectorOrigin origin) {
+  switch (origin) {
+    case WorldGenerationStreamingSectorOrigin::StartupWarmup:
+      return "StartupWarmup";
+    case WorldGenerationStreamingSectorOrigin::NewTerrain:
+      return "NewTerrain";
+    case WorldGenerationStreamingSectorOrigin::SavedCompletion:
+      return "SavedCompletion";
+    case WorldGenerationStreamingSectorOrigin::HotRevisit:
+      return "HotRevisit";
+  }
+  return "Unknown";
+}
+
+WorldGenerationStreamingSectorOrigin worldGenerationStreamingClassify(
+    WorldGenerationStreamingScenario const& scenario, unsigned sectorKey, bool previouslyCompletedInRun) {
+  if (previouslyCompletedInRun)
+    return WorldGenerationStreamingSectorOrigin::HotRevisit;
+  if (auto waypoint = findWaypoint(scenario, sectorKey)) {
+    if (waypoint->presentInSave)
+      return WorldGenerationStreamingSectorOrigin::SavedCompletion;
+    if (waypoint->initialLevel > 0)
+      return WorldGenerationStreamingSectorOrigin::StartupWarmup;
+  }
+  return WorldGenerationStreamingSectorOrigin::NewTerrain;
+}
+
+WorldGenerationStreamingTranscript worldGenerationStreamingPlanTranscript(
+    WorldGenerationStreamingScenario const& scenario) {
+  WorldGenerationStreamingTranscript transcript;
+  transcript.scenarioFingerprint = worldGenerationStreamingScenarioFingerprint(scenario);
+  if (!scenario.valid())
+    return transcript;
+
+  std::vector<unsigned> completed;
+  completed.reserve(scenario.route.size());
+  for (auto const& waypoint : scenario.route) {
+    bool previous = std::find(completed.begin(), completed.end(), waypoint.sectorKey) != completed.end();
+    auto origin = worldGenerationStreamingClassify(scenario, waypoint.sectorKey, previous);
+    transcript.events.push_back({waypoint.sectorKey, waypoint.arriveTickMs, origin});
+    tally(transcript, origin);
+    if (!previous)
+      completed.push_back(waypoint.sectorKey);
+  }
+  return transcript;
+}
+
+bool worldGenerationStreamingTranscriptsEqual(
+    WorldGenerationStreamingTranscript const& a, WorldGenerationStreamingTranscript const& b) {
+  if (a.scenarioFingerprint != b.scenarioFingerprint || a.events.size() != b.events.size()
+      || a.newTerrain != b.newTerrain || a.savedCompletions != b.savedCompletions
+      || a.hotRevisits != b.hotRevisits || a.startupWarmups != b.startupWarmups)
+    return false;
+  for (size_t i = 0; i < a.events.size(); ++i) {
+    if (a.events[i].sectorKey != b.events[i].sectorKey || a.events[i].tickMs != b.events[i].tickMs
+        || a.events[i].origin != b.events[i].origin)
+      return false;
+  }
+  return true;
+}
+
+WorldGenerationRouteShadowPlan worldGenerationRouteShadowPlan(
+    WorldGenerationStreamingScenario const& scenario, size_t maxConcurrentShadows) {
+  WorldGenerationRouteShadowPlan plan;
+  plan.scenarioFingerprint = worldGenerationStreamingScenarioFingerprint(scenario);
+  plan.maxConcurrentShadows = maxConcurrentShadows;
+  if (!scenario.valid() || maxConcurrentShadows == 0)
+    return plan;
+
+  std::vector<unsigned> active;
+  std::vector<unsigned> completed;
+  active.reserve(scenario.route.size());
+  completed.reserve(scenario.route.size());
+
+  for (auto const& waypoint : scenario.route) {
+    WorldGenerationRouteShadowAdmission admission;
+    admission.sectorKey = waypoint.sectorKey;
+    bool previous = std::find(completed.begin(), completed.end(), waypoint.sectorKey) != completed.end();
+    auto origin = worldGenerationStreamingClassify(scenario, waypoint.sectorKey, previous);
+
+    if (origin == WorldGenerationStreamingSectorOrigin::HotRevisit) {
+      admission.reusedHot = std::find(active.begin(), active.end(), waypoint.sectorKey) != active.end();
+      if (admission.reusedHot)
+        ++plan.reusedHotCount;
+      else {
+        admission.refused = true;
+        ++plan.refusedCount;
+      }
+    } else if (origin == WorldGenerationStreamingSectorOrigin::SavedCompletion) {
+      admission.admitted = false;
+    } else {
+      if (active.size() >= maxConcurrentShadows)
+        active.erase(active.begin());
+      if (active.size() < maxConcurrentShadows) {
+        active.push_back(waypoint.sectorKey);
+        admission.admitted = true;
+        ++plan.admittedCount;
+      } else {
+        admission.refused = true;
+        ++plan.refusedCount;
+      }
+    }
+
+    plan.admissions.push_back(admission);
+    if (!previous)
+      completed.push_back(waypoint.sectorKey);
+  }
+  return plan;
+}
+
+WorldGenerationRouteShadowIdentity worldGenerationStreamingSectorIdentity(
+    unsigned sectorKey, uint64_t templateRevision) {
+  WorldGenerationRouteShadowIdentity identity;
+  identity.sectorKey = sectorKey;
+  identity.templateRevision = templateRevision;
+  return identity;
+}
+
+WorldGenerationRouteShadowPlan WorldGenerationRouteShadowLedger::execute(
+    WorldGenerationRouteShadowPlan const& plan, uint64_t templateRevision) {
+  WorldGenerationRouteShadowPlan observed;
+  observed.scenarioFingerprint = plan.scenarioFingerprint;
+  observed.maxConcurrentShadows = plan.maxConcurrentShadows;
+  if (!m_ledger || plan.maxConcurrentShadows == 0)
+    return observed;
+
+  for (auto const& expected : plan.admissions) {
+    WorldGenerationRouteShadowAdmission admission;
+    admission.sectorKey = expected.sectorKey;
+    auto identity = worldGenerationStreamingSectorIdentity(expected.sectorKey, templateRevision);
+
+    if (expected.reusedHot) {
+      admission.reusedHot = matches(expected.sectorKey, identity);
+      if (admission.reusedHot)
+        ++observed.reusedHotCount;
+      else {
+        admission.refused = true;
+        ++observed.refusedCount;
+      }
+    } else if (expected.admitted) {
+      while (m_active.size() >= plan.maxConcurrentShadows && !m_order.empty()) {
+        unsigned oldest = m_order.front();
+        m_order.erase(m_order.begin());
+        m_active.erase(oldest);
+      }
+      if (!identity.valid()) {
+        admission.refused = true;
+        ++observed.refusedCount;
+      } else {
+        auto reservation = makeWorldGenerationTrackedResource<uint8_t>(
+            *m_ledger, WorldGenerationMemoryClass::BaseTilesArray, WorldGenerationRouteShadowIdentity::RetainedBytes);
+        if (reservation) {
+          Slot slot;
+          slot.identity = identity;
+          slot.reservation = std::move(reservation);
+          m_active.emplace(expected.sectorKey, std::move(slot));
+          m_order.push_back(expected.sectorKey);
+          admission.admitted = true;
+          ++observed.admittedCount;
+        } else {
+          admission.refused = true;
+          ++observed.refusedCount;
+        }
+      }
+    } else if (expected.refused) {
+      admission.refused = true;
+      ++observed.refusedCount;
+    }
+
+    observed.admissions.push_back(admission);
+  }
+  return observed;
+}
+
+bool WorldGenerationRouteShadowLedger::matches(
+    unsigned sectorKey, WorldGenerationRouteShadowIdentity const& expectation) const {
+  auto it = m_active.find(sectorKey);
+  return it != m_active.end() && it->second.identity.matches(expectation);
+}
+
+void WorldGenerationRouteShadowLedger::discard(unsigned sectorKey) {
+  m_active.erase(sectorKey);
+  m_order.erase(std::remove(m_order.begin(), m_order.end(), sectorKey), m_order.end());
+}
+
+void WorldGenerationRouteShadowLedger::discardAll() {
+  m_active.clear();
+  m_order.clear();
+}
+
+}

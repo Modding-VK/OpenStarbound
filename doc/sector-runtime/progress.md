@@ -2,8 +2,8 @@
 
 Atualizado em **28/11/2026**. Branch de integração:
 `cursor/integration-sector-runtime-7342` (H0+H1+H2+H3+H4+H5+R1+R2; não `main`).
-Tip INT: merge H2 prefetch/cache 50% `e5e8dcf1` (RAM-02..05/WT-03/IO-01)
-após R1 `32205fb9`/`e363af16`. Dual_context/multi-driver PASS; live-install gated; wall-clock;
+Tip INT: merge H0 VAL-01 route/save `622438d2` (sem claim 50%)
+após H2 `e5e8dcf1`/`dc8a74a5`. Dual_context/multi-driver PASS; live-install gated; wall-clock;
 setores/s; ServerTile private; SHARE_WITH + shared-sibling; independent-review gates;
 activation opt-in default OFF; marco H4 **50% claimed**.
 Última H4: SelectionQuery for GPU-05 (`2c7cbea8`); H4 **50%** (sem claim extra).
@@ -11,12 +11,13 @@ activation opt-in default OFF; marco H4 **50% claimed**.
 Última H3: TMX cache/reload + flora/replaceBiome + decode/codec (`3bdf1927`); H3 25%.
 Última R2: AuthoritativeOps + REG-03/04/05 sombra (`f86b4d17`).
 Última R1: local-shadow owner mailbox (`32205fb9`); R1 **50%**.
-Última H0: MOD-01 EffectBoundary profundo; VAL-02 BiomeItem completo (25%).
+Última H0: VAL-01 route/save + route-shadow (`622438d2`); H0 25% sem claim 50%.
 Última H1: PreparedSector payload/WorldStorage path (`4d014af2`); DAG-03 50%.
 Última H2: prefetch/product cache 50% sombra (`e5e8dcf1`); H2 **50%**.
 
 [Programa principal](README.md) · [Roadmap e dependências](roadmap.md)
 · [Relatório H0](../sector-runtime-h0-effect-boundary-deep-2026-11-27.md)
+· [H0 VAL-01 route/save](../sector-runtime-h0-val01-route-save-2026-11-28.md)
 · [Relatório H1](../sector-runtime-h1-prepared-sector-2026-11-27.md)
 · [Relatório H2](../sector-runtime-h2-prepared-sector-consume-2026-11-27.md)
 · [H2 prefetch/cache 50%](../sector-runtime-h2-prefetch-cache-50-2026-11-28.md)
@@ -216,7 +217,7 @@ auditoria de todas as implementações antigas para conceder crédito retroativo
 | 3 | H0 | [RAM-01](memory-and-prefetch.md) | Reserva e contabilização de bytes | 25% | Json retido medido/deduplicado no contexto estático; polígonos/wrappers e admissão/contexto/consumidor globais pendentes |
 | 4 | H0 | [VAL-02](validation-and-telemetry.md) | Comparador de outputs e produtores controlados | 25% | BaseTiles + sombra 2×2 + candidatos BiomeItem (incl. TileDamage); falta planeta/mods e streaming |
 | 5 | H0 | [MOD-01](compatibility.md) | Classificar operações por efeito | 25% | Catálogo+enforcement+reconstruct POD; falta call sites produção e Json/custom-terrain |
-| 6 | H0 | [VAL-01](validation-and-telemetry.md) | Benchmark de streaming | 25% | Rota/save/config fixos, streaming real e A/B equivalente |
+| 6 | H0 | [VAL-01](validation-and-telemetry.md) | Benchmark de streaming | 25% | Rota/save/config + route-shadow; falta streaming real/A-B |
 | 7 | H1 | [DAG-02](dependency-scheduler.md) | Grafo persistente e demanda compartilhada | 25% | Interesse/unload/antecipação sombra ok; interesse vivo/WorldStorage pendente |
 | 8 | H1 | [DAG-03](dependency-scheduler.md) | Prioridade, justiça e distância correta | 50% | TTL/load/eta/unlock/trace sombra ok; 75% exige integração viva |
 | 9 | H1 | [DAG-05](dependency-scheduler.md) | Cancelamento, falha e invalidação | 25% | Retry/drain sombra; retenção até término físico no executor vivo pendente |
@@ -270,7 +271,7 @@ auditoria de todas as implementações antigas para conceder crédito retroativo
 | RAM-01 | Recortes `5c3c4c8f` a `e076d96a`, [inventário](memory-and-prefetch.md), [envelope](../sector-runtime-memory-envelope.md) e [último relatório](../sector-runtime-h0-real-sector-sampling-2026-11-10.md) | Json v2 acompanha capturas rastreadas; polígonos/wrappers/layout, admissão completa, consumidor/demanda/provider/fairness e pressão externa pendentes |
 | VAL-02 | [Harness inicial](../sector-runtime-h0-streaming-pass-2026-11-09.md), [comparador de tiles](../sector-runtime-h0-base-tiles-identity-2026-11-09.md), [kernel blockInfo](../sector-runtime-h0-block-info-kernel-2026-11-10.md) e [amostragem/BaseTiles reais](../sector-runtime-h0-real-sector-sampling-2026-11-10.md) | Noise/caches mutáveis, builder de planeta/assets/mods completos/streaming pendentes; controles de hash continuam gates |
 | MOD-01 | Bundles/planning/lookup + [EffectBoundary](../sector-runtime-h0-effect-boundary-2026-11-27.md) + [profundo](../sector-runtime-h0-effect-boundary-deep-2026-11-27.md) | Catálogo+enforcement+reconstruct POD; defaults não normalizados; call sites/Json e integração abertas |
-| VAL-01 | [Harness de passagens](../sector-runtime-h0-streaming-pass-2026-11-09.md), `2131ead3` | Primeiro instrumento auxiliar, não benchmark de streaming real/A-B |
+| VAL-01 | [Harness](../sector-runtime-h0-streaming-pass-2026-11-09.md) + [rota/save + route-shadow](../sector-runtime-h0-val01-route-save-2026-11-28.md) | Cenário fixo + sombras; sem assets/Steam nem A/B setores/s |
 | CPU-01 | `bfbbf403` … [seletores](../sector-runtime-h0-selector-context-2026-11-26.md) e [composto](../sector-runtime-h0-composite-context-2026-11-26.md) | Falta gates H0 restantes antes de H1 |
 | RAM-02 | [Product revision cache](../sector-runtime-h2-product-revision-cache-2026-11-27.md) | Sem payloads BaseTiles/candidatos reais |
 | RAM-03 | [Retenção/prefetch/batch/IO](../sector-runtime-h2-resident-prefetch-batch-io-2026-11-27.md) | Sem justiça multi-mundo nem pressão RSS externa |
@@ -793,6 +794,8 @@ painel junto com roadmap, relatório e checklist. A regra também consta no
 | 28/11/2026 | Integração R1 local-shadow 32205fb9 | Merge cloud-safe; tip-final hold/acumula; H5 claim HOLD | 29,1% |
 | 28/11/2026 | H2 prefetch/cache 50% | RAM-02..05/WT-03/IO-01 25→50% sombra; H2 25→50%; PreparedSector INT canônico | 32,1% |
 | 28/11/2026 | Integração H2 e5e8dcf1 | Merge cloud-safe; tip-final acumula; H5 claim HOLD | 32,1% |
+| 28/11/2026 | H0 VAL-01 route/save | StreamingScenario rota/save/config + route-shadow; sem claim 50%; H0 permanece 25% | 32,1% |
+| 28/11/2026 | Integração H0 622438d2 | Merge cloud-safe; tip-final acumula; H5 claim HOLD | 32,1% |
 
 Compatibilidade com mods/saves/multiplayer e fallback CPU são gates essenciais.
 Externalização de NPCs permanece suspensa; Linux Clang continua adiado.

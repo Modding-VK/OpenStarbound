@@ -9,7 +9,7 @@ using namespace Star;
 
 TEST(WorldGenerationEffectBoundaryTest, CatalogSatisfiesH0Invariants) {
   EXPECT_TRUE(worldGenerationEffectBoundaryCatalogValid());
-  EXPECT_GE(worldGenerationEffectBoundaryCount(), 76u);
+  EXPECT_GE(worldGenerationEffectBoundaryCount(), 78u);
 }
 
 TEST(WorldGenerationEffectBoundaryTest, IdsAreUniqueAndFindable) {
@@ -124,6 +124,15 @@ TEST(WorldGenerationEffectBoundaryTest, StreamingPassIsNotRealBenchmark) {
   ASSERT_TRUE(pass);
   EXPECT_EQ(pass->kind, WorldGenerationEffectKind::PreparedDependency);
   EXPECT_FALSE(pass->mutatesLiveWorld);
+  auto routeSave = worldGenerationEffectBoundaryFind("streaming-scenario-route-save");
+  ASSERT_TRUE(routeSave);
+  EXPECT_EQ(routeSave->kind, WorldGenerationEffectKind::PreparedDependency);
+  EXPECT_FALSE(routeSave->mutatesLiveWorld);
+  auto routeShadow = worldGenerationEffectBoundaryFind("route-shadow-ledger");
+  ASSERT_TRUE(routeShadow);
+  EXPECT_TRUE(routeShadow->requiresOwnerThread);
+  EXPECT_FALSE(routeShadow->mutatesLiveWorld);
+  EXPECT_GE(worldGenerationEffectBoundaryCountForSurface("VAL-01"), 2u);
   auto apply = worldGenerationEffectBoundaryFind("microdungeon-plan-apply");
   ASSERT_TRUE(apply);
   EXPECT_EQ(apply->kind, WorldGenerationEffectKind::AuthoritativeCallback);
