@@ -2,11 +2,11 @@
 
 Atualizado em **28/11/2026**. Branch de integração:
 `cursor/integration-sector-runtime-7342` (H0+H1+H2+H3+H4+H5+R1+R2; não `main`).
-Tip INT: merge H2 m75 shadow `192fdac4` (claim75=false)
-após H4 m75 cloud `c471bac5`/`5158d60d`. Dual_context/multi-driver PASS; live-install gated; wall-clock;
+Tip INT: merge H4 m75 Desktop §6 runbook `d01b12d0` (docs-only)
+após H2 m75 `192fdac4`/`23f6071f`. Dual_context/multi-driver PASS; live-install gated; wall-clock;
 setores/s; ServerTile private; SHARE_WITH + shared-sibling; independent-review gates;
 activation opt-in default OFF; marco H4 **50% claimed**.
-Última H4: m75 cloud checklist G01–G04 (`c471bac5`); H4 **50%** (seventy_five_pct_claim=false).
+Última H4: m75 Desktop §6 runbook (`d01b12d0`); H4 **50%** (claim75=false).
 Última H5: WorldThreadScale wiring (`1fc652c5`); H5 25%.
 Última H3: TMX cache/reload + flora/replaceBiome + decode/codec (`3bdf1927`); H3 25%.
 Última R2: AuthoritativeOps + REG-03/04/05 sombra (`f86b4d17`).
@@ -36,6 +36,7 @@ activation opt-in default OFF; marco H4 **50% claimed**.
 · [SelectionQuery H4→H5](../sector-runtime-h4-gpu-m50-selection-query-for-gpu05-2026-11-28.md)
 · [m75 criteria proposal H4](../sector-runtime-h4-gpu-m75-criteria-proposal-2026-11-28.md)
 · [m75 cloud checklist G01–G04](../sector-runtime-h4-gpu-m75-cloud-checklist-g01-g04-2026-11-28.md)
+· [m75 Desktop §6 runbook](../sector-runtime-h4-gpu-m75-desktop-headless-section6-manifest-2026-11-28.md)
 · [Relatório H4](../sector-runtime-h4-gpu-m50-renderer-share-activation-opt-in-2026-11-28.md)
 · [Independent-review H4](../sector-runtime-h4-gpu-m50-renderer-share-independent-review-2026-11-28.md)
 · [Shared-sibling compute H4](../sector-runtime-h4-gpu-m50-gl-share-shared-sibling-compute-2026-11-28.md)
@@ -806,6 +807,8 @@ painel junto com roadmap, relatório e checklist. A regra também consta no
 | 28/11/2026 | Integração H4 m75 cloud c471bac5 | Merge gtest G01–G04; seventy_five_pct_claim=false; tip-final acumula; H5 HOLD | 33,2% |
 | 28/11/2026 | H2 m75 sombra tip | FakeStorage/deps/lifecycle + WorldGenerationH2M75Test; barra ACEITA; **sem claim 75%** | 33,2% |
 | 28/11/2026 | Integração H2 m75 192fdac4 | Merge cloud-safe; tip-final HOLD 461813; H5 HOLD | 33,2% |
+| 28/11/2026 | H4 m75 Desktop §6 runbook | Docs-only headless manifest; sem claim 75%; tip-final n/a docs | 33,2% |
+| 28/11/2026 | Integração H4 docs d01b12d0 | Batch pós-H2 192fdac4; H5 HOLD; tip-final HOLD 461813 | 33,2% |
 
 Compatibilidade com mods/saves/multiplayer e fallback CPU são gates essenciais.
 Externalização de NPCs permanece suspensa; Linux Clang continua adiado.
