@@ -6,7 +6,7 @@ Base inspecionada: `5e2e2297`;
 admitidos a partir do composto (ver relatório de sombra).
 
 [Programa principal](README.md) · [Roadmap e dependências](roadmap.md)
-· [Último relatório técnico](../sector-runtime-r2-authoritative-ops-2026-11-27.md)
+· [Último relatório técnico R2](../sector-runtime-r2-ops-local-shadow-2026-11-28.md)
 · [Backlog geral](../performance-backlog.md)
 
 Este é o **painel canônico de progressão** do novo programa de geração/runtime
@@ -20,10 +20,10 @@ ordem de trabalho. Não é uma estimativa da conclusão de todo o OpenStarbound.
 | --- | --- |
 | Frente ativa | H0 — fundações, invariantes e validação acelerada |
 | Progresso de maturidade de H0 | **25,0%** — 6 marcos verificados de 24 |
-| Progresso de maturidade do programa | **5,1%** — 10 marcos verificados de 196 |
+| Progresso de maturidade do programa | **6,6%** — 13 marcos verificados de 196 (painel desta branch; INT pode estar à frente) |
 | Contratos com avanço registrado | **10 de 49**; todos ainda parciais |
 | Contratos integralmente aceitos | **0 de 49 (0%)** no novo programa |
-| Última evidência de testes | +4 AuthoritativeOps (gate R1) +12 regressão REG-03/04/05; ASan/UBSan; R2 |
+| Última evidência de testes | +6 OpsLocalShadow (R2 50%) +4 AuthoritativeOps +12 regressão REG-03/04/05; syntax-check cloud |
 | Ganho de setores/s da nova arquitetura | Ainda não demonstrado por benchmark integrado equivalente |
 
 **Os 3,6% não significam que o jogo esteja só 3,6% pronto.** O runtime anterior
@@ -55,8 +55,8 @@ Fórmulas:
 - **Contrato:** número de marcos consecutivos verificados × 25%.
 - **Fase de entrada:** soma das notas dos contratos nela cadastrados ÷ número
   desses contratos.
-- **Programa:** soma das notas dos 49 contratos ÷ 49. Hoje: 250 ÷ 49 = 5,1%
-  arredondado; equivalentemente, 10 ÷ (49 × 4) × 100.
+- **Programa:** soma das notas dos 49 contratos ÷ 49. Nesta branch R2: 325 ÷ 49 ≈ 6,6%
+  arredondado; equivalentemente, 13 ÷ (49 × 4) × 100.
 - **Aceitação integral:** contratos em 100% ÷ 49. Hoje: 0%.
 
 São percentuais de **maturidade comprovada**, não de horas, esforço, linhas de
@@ -81,8 +81,8 @@ obriga concluir todo trabalho transversal para iniciar um protótipo em sombra.
 | 5 | H4 — backend GPU e comparação em sombra | 4 | 0 / 16 | 0% | Protótipo pode acompanhar H1/H2; publicação depende do kernel CPU equivalente |
 | 6 | H5 — seleção de hardware e escala | 7 | 0 / 28 | 0% | Produtos/backends validados e custo completo de entrega medido |
 | 7 | R1 — donos regionais e coordenadora | 3 | 0 / 12 | 0% | Auditoria de autoridade/efeitos e checkpoint; não basta aprovar GPU |
-| 8 | R2 — operações e transferências entre regiões | 3 | 3 / 12 | 25,0% | Gate autoritativo R1; rede/custo real e 50% ainda pendentes |
-| — | **Total** | **49** | **10 / 196** | **5,1%** | Não equivale a ganho de desempenho ou autorização de release |
+| 8 | R2 — operações e transferências entre regiões | 3 | 6 / 12 | 50,0% | Ops local-shadow sob barreira R1; rede/MP vivo = 75% |
+| — | **Total** | **49** | **13 / 196** | **6,6%** | Não equivale a ganho de desempenho ou autorização de release |
 
 Essa é uma ordem de prioridade/dependência, não uma proibição de frentes
 paralelas autorizadas pelo roadmap. Setores comuns permanecem prioritários.
@@ -192,9 +192,9 @@ de todas as implementações antigas para conceder crédito retroativo.
 | 44 | R1 | [REG-01](regional-threads.md) | Lifecycle e identidade da dona | 0% | Donos regionais autoritativos, não apenas preview observacional |
 | 45 | R1 | [REG-02](regional-threads.md) | Estado local e visões de borda | 0% | Ownership local, snapshots de borda e passo comum |
 | 46 | R1 | [WT-05](worldthread.md) | Coordenadora do runtime regional | 0% | WorldThread coordenando donos, não publicando tudo centralmente |
-| 47 | R2 | [REG-03](regional-threads.md) | Tempo e operações entre regiões | 25% | Sombra + gate `Authoritative`; rede/passo vivo pendentes |
-| 48 | R2 | [REG-04](regional-threads.md) | Transferência de entidades | 25% | Handoff + gate `Authoritative`; índice/rede vivos pendentes |
-| 49 | R2 | [REG-05](regional-threads.md) | Falha, checkpoint e custo de escala | 25% | Recovery + gate `Authoritative`; custo medido pendente |
+| 47 | R2 | [REG-03](regional-threads.md) | Tempo e operações entre regiões | 50% | Ops local-shadow + barreira; rede/MP vivo = 75% |
+| 48 | R2 | [REG-04](regional-threads.md) | Transferência de entidades | 50% | Handoff local-shadow + índice sombra; rede viva = 75% |
+| 49 | R2 | [REG-05](regional-threads.md) | Falha, checkpoint e custo de escala | 50% | Recovery + custo local; save real = 75% |
 
 ## Evidências das notas atuais
 
@@ -207,9 +207,9 @@ de todas as implementações antigas para conceder crédito retroativo.
 | MOD-01 | [Leitores imutáveis](../sector-runtime-h0-distribution-bundles-2026-11-09.md), [proteção da seleção](../sector-runtime-h0-planning-storage-2026-11-09.md) e [lifecycle/scope 2](../sector-runtime-h0-lookup-source-generations-2026-11-09.md) | Metadata não é sincronização/commit nem auditoria de toda mutação; fronteira biomeTransition e integração abertas |
 | VAL-01 | [Harness de passagens](../sector-runtime-h0-streaming-pass-2026-11-09.md), `2131ead3` | Primeiro instrumento auxiliar, não benchmark de streaming real/A-B |
 | CPU-01 | `bfbbf403` … [seletores](../sector-runtime-h0-selector-context-2026-11-26.md) e [composto](../sector-runtime-h0-composite-context-2026-11-26.md) | Falta gates H0 restantes antes de H1 |
-| REG-03 | [cross-op sombra](../sector-runtime-r2-cross-op-shadow-2026-11-27.md) + [ops autoritativas](../sector-runtime-r2-authoritative-ops-2026-11-27.md) | Rede, mailbox viva e passos independentes |
-| REG-04 | [entity handoff sombra](../sector-runtime-r2-entity-handoff-shadow-2026-11-27.md) + [ops autoritativas](../sector-runtime-r2-authoritative-ops-2026-11-27.md) | Índice/rede vivos, tipos por entidade, NPC externo |
-| REG-05 | [recovery sombra](../sector-runtime-r2-recovery-shadow-2026-11-27.md) + [ops autoritativas](../sector-runtime-r2-authoritative-ops-2026-11-27.md) | Custo de threads medido, save real |
+| REG-03 | [ops local-shadow](../sector-runtime-r2-ops-local-shadow-2026-11-28.md) (além de CrossOp+AuthoritativeOps) | 50% sombra local; 75% exige rede/mailbox viva/passos independentes |
+| REG-04 | [ops local-shadow](../sector-runtime-r2-ops-local-shadow-2026-11-28.md) handoff entre donas LocalShadow | 50% sombra; 75% exige índice/rede vivos e tipos por entidade |
+| REG-05 | [ops local-shadow](../sector-runtime-r2-ops-local-shadow-2026-11-28.md) recovery + cost snapshot | 50% sombra; 75% exige save real e custo sob carga MP |
 
 CPU-01 recebe o primeiro marco porque agora existe cálculo com dados próprios
 que independe da origem/Root após captura, não só callbacks/catálogos ou contagem
@@ -310,6 +310,7 @@ painel junto com roadmap, relatório e checklist. A regra também consta no
 | 27/11/2026 | REG-04 sombra | Handoff prepare/commit/stale/idempotência; 4 Handoff. REG-04 0→25% | 4,6% |
 | 27/11/2026 | REG-05 sombra | Falha/checkpoint/legado; 3 Recovery. REG-05 0→25%; R2 entrada 25% | 5,1% |
 | 27/11/2026 | Gate AuthoritativeOps | Consome `WorldRegionAuthoritativeOwner` @ 00285fe7; 4 testes. Notas REG-* mantidas 25% | 5,1% |
+| 28/11/2026 | R2 ops local-shadow | CrossOp/handoff/recovery sob LocalShadow+barreira; 6 testes. REG-03/04/05 25→50%; R2 25→50% | 6,6% |
 
 Compatibilidade com mods/saves/multiplayer e fallback CPU são gates essenciais.
 Externalização de NPCs permanece suspensa; Linux Clang continua adiado.

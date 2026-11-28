@@ -208,6 +208,13 @@ SET (star_game_HEADERS
     StarWorldRegionOwner.hpp
     StarWorldRegionAuthority.hpp
     StarWorldRegionAuthoritativeOps.hpp
+    StarWorldRegionBorder.hpp
+    StarWorldRegionLocalState.hpp
+    StarWorldRegionCheckpoint.hpp
+    StarWorldRegionThreadStub.hpp
+    StarWorldRegionLocalShadow.hpp
+    StarWorldRegionRuntime.hpp
+    StarWorldRegionOpsLocalShadow.hpp
     StarWorldImpl.hpp
     StarWorldLayout.hpp
     StarWorldParameters.hpp
@@ -507,6 +514,13 @@ SET (star_game_SOURCES
     StarWorldRegionOwner.cpp
     StarWorldRegionAuthority.cpp
     StarWorldRegionAuthoritativeOps.cpp
+    StarWorldRegionBorder.cpp
+    StarWorldRegionLocalState.cpp
+    StarWorldRegionCheckpoint.cpp
+    StarWorldRegionThreadStub.cpp
+    StarWorldRegionLocalShadow.cpp
+    StarWorldRegionRuntime.cpp
+    StarWorldRegionOpsLocalShadow.cpp
     StarWorldLayout.cpp
     StarWorldParameters.cpp
     StarWorldPerformance.cpp
