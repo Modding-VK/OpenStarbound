@@ -2,10 +2,11 @@
 
 Atualizado em **28/11/2026**. Branch de implementação H3:
 `cursor/h3-kernels-publication-9f77`.
-Último recorte H3: m75 gtest + fix W04C/IOE Windows (**claim75=false** até CI PASS; auto-claim).
+Último recorte H3: **CLAIM 75%** m75 cloud-safe (filtro PASS @ INT `e191d7e4`; auto).
 
 [Programa principal](README.md) · [Roadmap e dependências](roadmap.md)
 · [Último relatório técnico H3](../sector-runtime-h3-m75-gtest-2026-11-28.md)
+· [CLAIM 75% H3](../sector-runtime-h3-m75-claim-2026-11-28.md)
 · [Backlog geral](../performance-backlog.md)
 
 Este é o **painel canônico de progressão** do novo programa de geração/runtime
@@ -19,11 +20,11 @@ ordem de trabalho. Não é uma estimativa da conclusão de todo o OpenStarbound.
 | --- | --- |
 | Frente ativa | H3 — kernels/publicação (branch `cursor/h3-kernels-publication-9f77`); H0 permanece em Experimental |
 | Progresso de maturidade de H0 | **25,0%** — 6 marcos verificados de 24 |
-| Progresso de maturidade de H3 | **50,0%** — 20 marcos verificados de 40 |
-| Progresso de maturidade do programa | **13,8%** — 27 marcos verificados de 196 |
+| Progresso de maturidade de H3 | **75,0%** — 30 marcos verificados de 40 |
+| Progresso de maturidade do programa | **18,9%** — 37 marcos verificados de 196 |
 | Contratos com avanço registrado | **17 de 49**; todos ainda parciais |
 | Contratos integralmente aceitos | **0 de 49 (0%)** no novo programa |
-| Última evidência de testes | H3 PublicationLiveShadow + LivePublishBridge (writesWorldStorage=false); sem claim 75% |
+| Última evidência de testes | H3M75Test PASS Sector Runtime `46187494992` @ `e191d7e4`; claim 75% cloud-safe |
 | Ganho de setores/s da nova arquitetura | Ainda não demonstrado por benchmark integrado equivalente |
 
 **Os 8,7% não significam que o jogo esteja só 8,7% pronto.** O runtime anterior
@@ -56,7 +57,7 @@ Fórmulas:
 - **Fase de entrada:** soma das notas dos contratos nela cadastrados ÷ número
   desses contratos.
 - **Programa:** soma das notas dos 49 contratos ÷ 49. Nesta branch H3:
-  675 ÷ 49 ≈ 13,8% (27 ÷ 196 × 100); outras frentes atualizam o painel INT.
+  925 ÷ 49 ≈ 18,9% (37 ÷ 196 × 100); outras frentes atualizam o painel INT.
 - **Aceitação integral:** contratos em 100% ÷ 49. Hoje: 0%.
 
 São percentuais de **maturidade comprovada**, não de horas, esforço, linhas de
@@ -77,12 +78,12 @@ obriga concluir todo trabalho transversal para iniciar um protótipo em sombra.
 | 1 | H0 — fundações e validação | 6 | 6 / 24 | 25,0% | Invariantes, limites explicitados, comparador e baseline reproduzível para o escopo que será ampliado |
 | 2 | H1 — grafo executivo, CPU e entrega | 10 | 1 / 40 | 2,5% | Primeiro recorte proprietário de CPU-01 em apoio a H0; grafo/executor ainda pendentes |
 | 3 | H2 — produtos residentes e prefetch | 6 | 0 / 24 | 0% | Identidade/versionamento de H1 e orçamento de RAM |
-| 4 | H3 — kernels adicionais, estruturas e publicação | 10 | 20 / 40 | 50,0% | 10 contratos em 50% sombra via live-publish-shadow; 75% exige vivo |
+| 4 | H3 — kernels adicionais, estruturas e publicação | 10 | 30 / 40 | 75,0% | 10 contratos em 75% cloud-safe (barra ACEITA); 100% = vivo |
 | 5 | H4 — backend GPU e comparação em sombra | 4 | 0 / 16 | 0% | Protótipo pode acompanhar H1/H2; publicação depende do kernel CPU equivalente |
 | 6 | H5 — seleção de hardware e escala | 7 | 0 / 28 | 0% | Produtos/backends validados e custo completo de entrega medido |
 | 7 | R1 — donos regionais e coordenadora | 3 | 0 / 12 | 0% | Auditoria de autoridade/efeitos e checkpoint; não basta aprovar GPU |
 | 8 | R2 — operações e transferências entre regiões | 3 | 0 / 12 | 0% | Lifecycle/estado de R1, recovery e matriz de multiplayer |
-| — | **Total** | **49** | **27 / 196** | **13,8%** | Painel desta branch H3; INT agrega demais frentes |
+| — | **Total** | **49** | **37 / 196** | **18,9%** | Painel desta branch H3; INT agrega demais frentes |
 
 Essa é uma ordem de prioridade/dependência, não uma proibição de frentes
 paralelas autorizadas pelo roadmap. Setores comuns permanecem prioritários.
@@ -168,16 +169,16 @@ de todas as implementações antigas para conceder crédito retroativo.
 | 20 | H2 | [RAM-05](memory-and-prefetch.md) | Cancelamento e reaproveitamento | 0% | Preservar produtos úteis a outros consumidores |
 | 21 | H2 | [WT-03](worldthread.md) | Entrada síncrona em lote | 0% | Admissão consistente da região inteira |
 | 22 | H2 | [IO-01](io-persistence-network.md) | Pipeline único de leitura e promoção | 0% | Promover tiles decodificados sem refazer leitura/decode |
-| 23 | H3 | [CPU-04](cpu-and-stages.md) | Extração por etapa | 50% | StepDelta→live-publish-shadow ok; equivalência viva/collision = 75% |
-| 24 | H3 | [MD-02](microdungeons-and-tmx.md) | Formato intermediário estático TMX | 50% | produto/decode/cache + publish-shadow; TMXMap vivo = 75% |
-| 25 | H3 | [MD-03](microdungeons-and-tmx.md) | Ligação e RNG autoritativos | 50% | binding plan + publish-shadow; RNG/facade vivos = 75% |
-| 26 | H3 | [MD-04](microdungeons-and-tmx.md) | Comandos, footprint e reserva | 50% | command plan + publish-shadow; writer vivo = 75% |
-| 27 | H3 | [MD-05](microdungeons-and-tmx.md) | Aplicação mais barata e retomada | 50% | batch staging + publish-shadow; install vivo = 75% |
-| 28 | H3 | [WT-04](worldthread.md) | Publicação mais barata | 50% | PublicationPass→LivePublishBridge; WorldThread vivo = 75% |
-| 29 | H3 | [IO-02](io-persistence-network.md) | Serviço de banco e transações | 50% | shadow DB + deliverIoAfterShadow; SQLite vivo = 75% |
-| 30 | H3 | [IO-03](io-persistence-network.md) | Checkpoint e recuperação | 50% | checkpoint unit pós-applyShadow; disco/R1 = 75% |
-| 31 | H3 | [IO-04](io-persistence-network.md) | Unload, drain e retorno ao legado | 50% | unload harness + publish-shadow; GPU/donas = 75% |
-| 32 | H3 | [IO-05](io-persistence-network.md) | Pacotes e aplicação no cliente | 50% | packet apply pós-shadow; rede/cliente = 75% |
+| 23 | H3 | [CPU-04](cpu-and-stages.md) | Extração por etapa | 75% | m75 cloud PASS; collision/equivalência viva = 100% |
+| 24 | H3 | [MD-02](microdungeons-and-tmx.md) | Formato intermediário estático TMX | 75% | m75 cloud PASS; TMXMap vivo = 100% |
+| 25 | H3 | [MD-03](microdungeons-and-tmx.md) | Ligação e RNG autoritativos | 75% | m75 cloud PASS; RNG/facade vivos = 100% |
+| 26 | H3 | [MD-04](microdungeons-and-tmx.md) | Comandos, footprint e reserva | 75% | m75 cloud PASS; writer vivo = 100% |
+| 27 | H3 | [MD-05](microdungeons-and-tmx.md) | Aplicação mais barata e retomada | 75% | m75 cloud PASS; install vivo = 100% |
+| 28 | H3 | [WT-04](worldthread.md) | Publicação mais barata | 75% | m75 cloud PASS; WorldThread vivo = 100% |
+| 29 | H3 | [IO-02](io-persistence-network.md) | Serviço de banco e transações | 75% | m75 cloud PASS; SQLite vivo = 100% |
+| 30 | H3 | [IO-03](io-persistence-network.md) | Checkpoint e recuperação | 75% | m75 cloud PASS; disco/R1 = 100% |
+| 31 | H3 | [IO-04](io-persistence-network.md) | Unload, drain e retorno ao legado | 75% | m75 cloud PASS; GPU/donas = 100% |
+| 32 | H3 | [IO-05](io-persistence-network.md) | Pacotes e aplicação no cliente | 75% | m75 cloud PASS; rede/cliente = 100% |
 | 33 | H4 | [GPU-01](gpu-compute.md) | Interface e capacidades CPU/GPU | 0% | Backend opcional com build CPU independente |
 | 34 | H4 | [GPU-02](gpu-compute.md) | Contexto e buffers em voo | 0% | Thread de contexto, fences, lifetime e recuperação |
 | 35 | H4 | [GPU-03](gpu-compute.md) | Kernels e equivalência | 0% | Primeiro kernel exato e lotes com ganho de custo completo |
@@ -207,22 +208,22 @@ de todas as implementações antigas para conceder crédito retroativo.
 | MOD-01 | [Leitores imutáveis](../sector-runtime-h0-distribution-bundles-2026-11-09.md), [proteção da seleção](../sector-runtime-h0-planning-storage-2026-11-09.md) e [lifecycle/scope 2](../sector-runtime-h0-lookup-source-generations-2026-11-09.md) | Metadata não é sincronização/commit nem auditoria de toda mutação; fronteira biomeTransition e integração abertas |
 | VAL-01 | [Harness de passagens](../sector-runtime-h0-streaming-pass-2026-11-09.md), `2131ead3` | Primeiro instrumento auxiliar, não benchmark de streaming real/A-B |
 | CPU-01 | `bfbbf403` … [seletores](../sector-runtime-h0-selector-context-2026-11-26.md) e [composto](../sector-runtime-h0-composite-context-2026-11-26.md) | Falta gates H0 restantes antes de H1 |
-| CPU-04 | [CaveLiquid…](../sector-runtime-h3-cave-liquid-plan-2026-11-27.md) + [live-shadow](../sector-runtime-h3-publication-live-shadow-2026-11-28.md) | 50% local; collision/equivalência viva = 75% |
-| MD-02 | [TMX…](../sector-runtime-h3-tmx-static-product-2026-11-27.md) + [live-shadow](../sector-runtime-h3-publication-live-shadow-2026-11-28.md) | 50% local; TMXMap/tilesetDatabase vivos = 75% |
-| MD-03 | [binding](../sector-runtime-h3-tmx-binding-plan-2026-11-27.md) + [live-shadow](../sector-runtime-h3-publication-live-shadow-2026-11-28.md) | 50% local; RNG/facade vivos = 75% |
-| MD-04 | [commands](../sector-runtime-h3-structure-command-plan-2026-11-27.md) + [live-shadow](../sector-runtime-h3-publication-live-shadow-2026-11-28.md) | 50% local; writer vivo = 75% |
-| MD-05 | [staging](../sector-runtime-h3-structure-batch-staging-2026-11-27.md) + [live-shadow](../sector-runtime-h3-publication-live-shadow-2026-11-28.md) | 50% local; install/notificações vivas = 75% |
-| WT-04 | [pass](../sector-runtime-h3-publication-pass-2026-11-27.md) + [live-shadow](../sector-runtime-h3-publication-live-shadow-2026-11-28.md) | 50% local; WorldThread vivo = 75% |
-| IO-02 | [DB](../sector-runtime-h3-shadow-db-2026-11-27.md) + [live-shadow](../sector-runtime-h3-publication-live-shadow-2026-11-28.md) | 50% local; SQLite vivo = 75% |
-| IO-03 | [checkpoint](../sector-runtime-h3-shadow-checkpoint-2026-11-27.md) + [live-shadow](../sector-runtime-h3-publication-live-shadow-2026-11-28.md) | 50% local; disco/R1 = 75% |
-| IO-04 | [unload](../sector-runtime-h3-shadow-unload-2026-11-27.md) + [live-shadow](../sector-runtime-h3-publication-live-shadow-2026-11-28.md) | 50% local; GPU/donas = 75% |
-| IO-05 | [packet](../sector-runtime-h3-shadow-packet-2026-11-27.md) + [live-shadow](../sector-runtime-h3-publication-live-shadow-2026-11-28.md) | 50% local; rede/cliente = 75% |
+| CPU-04 | [CaveLiquid…](../sector-runtime-h3-cave-liquid-plan-2026-11-27.md) + [m75](../sector-runtime-h3-m75-gtest-2026-11-28.md) + [claim](../sector-runtime-h3-m75-claim-2026-11-28.md) | 75% cloud; collision/equivalência viva = 100% |
+| MD-02 | [TMX…](../sector-runtime-h3-tmx-static-product-2026-11-27.md) + [m75](../sector-runtime-h3-m75-gtest-2026-11-28.md) + [claim](../sector-runtime-h3-m75-claim-2026-11-28.md) | 75% cloud; TMXMap vivos = 100% |
+| MD-03 | [binding](../sector-runtime-h3-tmx-binding-plan-2026-11-27.md) + [m75](../sector-runtime-h3-m75-gtest-2026-11-28.md) + [claim](../sector-runtime-h3-m75-claim-2026-11-28.md) | 75% cloud; RNG/facade vivos = 100% |
+| MD-04 | [commands](../sector-runtime-h3-structure-command-plan-2026-11-27.md) + [m75](../sector-runtime-h3-m75-gtest-2026-11-28.md) + [claim](../sector-runtime-h3-m75-claim-2026-11-28.md) | 75% cloud; writer vivo = 100% |
+| MD-05 | [staging](../sector-runtime-h3-structure-batch-staging-2026-11-27.md) + [m75](../sector-runtime-h3-m75-gtest-2026-11-28.md) + [claim](../sector-runtime-h3-m75-claim-2026-11-28.md) | 75% cloud; install vivo = 100% |
+| WT-04 | [pass](../sector-runtime-h3-publication-pass-2026-11-27.md) + [m75](../sector-runtime-h3-m75-gtest-2026-11-28.md) + [claim](../sector-runtime-h3-m75-claim-2026-11-28.md) | 75% cloud; WorldThread vivo = 100% |
+| IO-02 | [DB](../sector-runtime-h3-shadow-db-2026-11-27.md) + [m75](../sector-runtime-h3-m75-gtest-2026-11-28.md) + [claim](../sector-runtime-h3-m75-claim-2026-11-28.md) | 75% cloud; SQLite vivo = 100% |
+| IO-03 | [checkpoint](../sector-runtime-h3-shadow-checkpoint-2026-11-27.md) + [m75](../sector-runtime-h3-m75-gtest-2026-11-28.md) + [claim](../sector-runtime-h3-m75-claim-2026-11-28.md) | 75% cloud; disco/R1 = 100% |
+| IO-04 | [unload](../sector-runtime-h3-shadow-unload-2026-11-27.md) + [m75](../sector-runtime-h3-m75-gtest-2026-11-28.md) + [claim](../sector-runtime-h3-m75-claim-2026-11-28.md) | 75% cloud; GPU/donas = 100% |
+| IO-05 | [packet](../sector-runtime-h3-shadow-packet-2026-11-27.md) + [m75](../sector-runtime-h3-m75-gtest-2026-11-28.md) + [claim](../sector-runtime-h3-m75-claim-2026-11-28.md) | 75% cloud; rede/cliente = 100% |
 
 CPU-01 recebe o primeiro marco porque agora existe cálculo com dados próprios
 que independe da origem/Root após captura, não só callbacks/catálogos ou contagem
 de testes. Não recebe 50%; não ativa jobs, orçamento ou nova fase de executor.
-CPU-04…IO-05 estão em **50% sombra local** via PublicationLiveShadow /
-live-publish-shadow (`writesWorldStorage=false`). 75% exige caminho vivo.
+CPU-04…IO-05 estão em **75% cloud-safe** (barra ACEITA + H3M75Test PASS;
+`writesWorldStorage=false`). 100% exige caminho vivo.
 
 Os números de testes e seus limites provêm dos relatórios das respectivas etapas,
 no cenário NoAssets, não de streaming integrado. A criação original do painel
@@ -337,6 +338,7 @@ painel junto com roadmap, relatório e checklist. A regra também consta no
 | 28/11/2026 | H3 PublicationLiveShadow | Consome live-publish-shadow (H1/INT); StepDelta+PublicationPass→applyShadow; LiveDeferred recusado; IO unit pós-shadow. CPU-04…IO-05 25→50%; H3 **50%**; writesWorldStorage=false; sem claim 75% | 13,8% |
 | 28/11/2026 | H3 m75 gtest gaps | `WorldGenerationH3M75Test` (T1/T3/T4/C04/W04/MD-B/IO-A..C); proposta store; **claim75=false**; frente permanece 50% | 13,8% |
 | 28/11/2026 | H3 m75 MD-D/IO-D/E | Stale pass + partial checkpoint reject + unload keepAlive/handoff no filtro m75; barra ACEITA; **claim75=false**; frente 50% | 13,8% |
+| 28/11/2026 | H3 CLAIM 75% m75 | Filtro `WorldGenerationH3M75Test.*` PASS Sector Runtime `46187494992` @ `e191d7e4`; auto-claim cloud-safe; CPU-04…IO-05 50→75%; H3 75% | 18,9% |
 
 Compatibilidade com mods/saves/multiplayer e fallback CPU são gates essenciais.
 Externalização de NPCs permanece suspensa; Linux Clang continua adiado.

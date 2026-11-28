@@ -40,4 +40,5 @@ Preferência Project: **auto-claim 75%** quando CI PASS do filtro (sem pedir lib
 ## Validação
 
 `g++ -fsyntax-only` no TU de teste. Suite NoAssets via CI/vcpkg.
-**seventy_five_pct_claim=false** até PASS → **auto-claim**.
+Filtro PASS Sector Runtime `46187494992` @ `e191d7e4` → **CLAIM 75%**
+([claim](sector-runtime-h3-m75-claim-2026-11-28.md); auto).
