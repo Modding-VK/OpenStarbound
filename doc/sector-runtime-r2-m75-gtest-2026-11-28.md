@@ -5,10 +5,11 @@ Data: 28/11/2026 UTC. Branch `cursor/r2-regional-ops-9f77`.
 [Ops local-shadow 50%](sector-runtime-r2-ops-local-shadow-2026-11-28.md)
 · [Progressão](sector-runtime/progress.md)
 
-## Estado: implementação sob barra ACEITA — **sem claim 75%**
+## Estado: implementação sob barra ACEITA — claim em
+[m75 claim](sector-runtime-r2-m75-claim-2026-11-28.md)
 
 Barra Project: proposta m75 R2 ACEITA (sombra local cloud-safe, sem live network).
-Claim 75% **proibido** até checklist §7 verde + liberação Project.
+Checklist §7 verde → claim 75% auto (preferência Project).
 
 ## Entrega deste tip
 
