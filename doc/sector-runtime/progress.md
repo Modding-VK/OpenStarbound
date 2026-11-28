@@ -2,13 +2,13 @@
 
 Atualizado em **28/11/2026**. Branch de integração:
 `cursor/integration-sector-runtime-7342` (H0+H1+H2+H3+H4+H5+R1+R2; não `main`).
-Tip INT: merge H0 VAL-02 planeta NoAssets `182a1801` (25%; sem claim 50%)
-após H3 PublicationLiveShadow `fe6ac1e9`/`d3f1b7a1`. Dual_context/multi-driver PASS; live-install gated; wall-clock;
+Tip INT: merge H3 m75 gtest gaps `028d5d99` (barra m75 ACEITA Project; claim75=false)
+após VAL-02 `182a1801`/`47ad5f3e`. Dual_context/multi-driver PASS; live-install gated; wall-clock;
 setores/s; ServerTile private; SHARE_WITH + shared-sibling; independent-review gates;
 activation opt-in default OFF; marco H4 **50% claimed**.
 Última H4: m75 Desktop §6 runbook (`d01b12d0`); H4 **50%** (claim75=false).
 Última H5: WorldThreadScale wiring (`1fc652c5`); H5 25%.
-Última H3: PublicationLiveShadow 50% (`fe6ac1e9`); H3 **50%** (sem claim 75%).
+Última H3: m75 gtest gaps (`028d5d99`); H3 **50%** (barra m75 ACEITA; claim75=false).
 Última R2: m75 gtest OpsM75 (`b3c8c3eb`); R2 **50%** (claim75=false).
 Última R1: m75 gtest gaps (`411ec5be`); R1 **50%** (claim75=false).
 Última H0: VAL-02 planeta NoAssets (`182a1801`); H0 25% sem claim 50%.
@@ -30,6 +30,7 @@ activation opt-in default OFF; marco H4 **50% claimed**.
 · [H2 m75 shadow](../sector-runtime-h2-m75-shadow-2026-11-28.md)
 · [Relatório H3](../sector-runtime-h3-tmx-shadow-cache-2026-11-27.md)
 · [H3 PublicationLiveShadow](../sector-runtime-h3-publication-live-shadow-2026-11-28.md)
+· [H3 m75 gtest](../sector-runtime-h3-m75-gtest-2026-11-28.md)
 · [Path C claim observation H4](../sector-runtime-h4-gpu-m50-path-c-claim-observation-2026-11-28.md)
 · [Path C first-wired obs fix H4](../sector-runtime-h4-gpu-m50-path-c-first-wired-obs-fix-2026-11-28.md)
 · [ServerTile EnvironmentBiome H4](../sector-runtime-h4-gpu-m50-servertile-environment-biome-2026-11-28.md)
@@ -836,6 +837,8 @@ painel junto com roadmap, relatório e checklist. A regra também consta no
 | 28/11/2026 | Integração H3 fe6ac1e9 | Merge cloud-safe + governor CI fix; tip-final 461826 HOLD→Build no HEAD final; H5 HOLD | 43,4% |
 | 28/11/2026 | H0 VAL-02 planeta NoAssets | Comparador 4×4 NoAssets; VAL-02 permanece **25%**; **sem claim 50%** | 43,4% |
 | 28/11/2026 | Integração VAL-02 182a1801 | Merge cloud-safe após H3; tip-final 461826 HOLD→Build no HEAD final; H5 HOLD | 43,4% |
+| 28/11/2026 | H3 m75 gtest gaps | WorldGenerationH3M75Test T1/T3/T4/C04/W04/MD-B/IO-A..C; barra m75 ACEITA Project; **claim75=false**; H3 permanece 50% | 43,4% |
+| 28/11/2026 | Integração H3 m75 028d5d99 | Merge cloud-safe PR#16; tip-final 461826 FAILURE→fix+1 Build no HEAD; H5 HOLD | 43,4% |
 
 Compatibilidade com mods/saves/multiplayer e fallback CPU são gates essenciais.
 Externalização de NPCs permanece suspensa; Linux Clang continua adiado.
