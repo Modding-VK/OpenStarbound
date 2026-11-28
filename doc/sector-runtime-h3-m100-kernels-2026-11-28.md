@@ -1,4 +1,4 @@
-# H3 — m100 kernel gaps (cloud-safe, claim100=false)
+# H3 — m100 kernel gaps (cloud-safe; CLAIM 100% auto)
 
 Data: 28/11/2026 UTC. Branch `cursor/h3-m100-kernels-cb55` (base INT).
 
