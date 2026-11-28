@@ -493,10 +493,13 @@ Propósito: reduzir trabalho serial após o desbloqueio do pipeline.
   sem rede/`.world`.
 - [x] Integração cruzada sombra (pós-25%): WT-04 frontier → IO-03 unit →
   IO-05 packet
-  ([relatório](../sector-runtime-h3-shadow-integration-2026-11-27.md));
-  sem publish vivo; não eleva contratos a 50%.
-- [ ] Além do primeiro recorte: decode TMX via Assets; equivalência viva /
-  publish autoritativo só com `apis_ready` live-publish.
+  ([relatório](../sector-runtime-h3-shadow-integration-2026-11-27.md)).
+- [x] PublicationLiveShadow 50% local: consome `live-publish-shadow` (H1)
+  com `writesWorldStorage=false`
+  ([relatório](../sector-runtime-h3-publication-live-shadow-2026-11-28.md));
+  CPU-04…IO-05 em 50% sombra; 75% exige vivo.
+- [ ] 75%/vivo: equivalência viva / publish autoritativo com
+  `apis_ready` live-publish (Desktop/install).
 
 Saída: custo serial menor por setor/estrutura, com save, scripts e rede
 equivalentes. Cada kernel pode avançar separadamente; uma dungeon composta

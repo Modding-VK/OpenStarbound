@@ -1,0 +1,148 @@
+#include "StarWorldGenerationPublicationLiveShadow.hpp"
+
+#include <cstring>
+
+#include "gtest/gtest.h"
+
+using namespace Star;
+
+namespace {
+ByteArray bytes(char const* text) {
+  return ByteArray(text, strlen(text));
+}
+
+WorldRegionPartition partition() {
+  return WorldRegionPartition(WorldGeometry(Vec2U{128, 128}));
+}
+
+struct PlanBundle {
+  WorldGenerationStructureCommandPlan plan;
+  HashMap<Vec2U, uint64_t> revisions;
+};
+
+PlanBundle makePlan(List<WorldGenerationStructureCommandDraft> drafts) {
+  WorldGenerationTmxStaticBlueprint blueprint;
+  blueprint.identity.assetKey = "dungeons/h3-live-shadow/map.json";
+  blueprint.identity.assetGeneration = 1;
+  WorldGenerationTmxStaticLayer layer;
+  layer.name = "front";
+  layer.width = 1;
+  layer.height = 1;
+  layer.gids = {1u};
+  blueprint.layers = {layer};
+  auto staticProduct = WorldGenerationTmxStaticProduct::tryBuild(std::move(blueprint));
+  EXPECT_TRUE(staticProduct.has_value());
+
+  WorldGenerationTmxBindingPlanIdentity bindingId;
+  bindingId.staticIdentity = staticProduct->identity();
+  bindingId.bindingSeed = 99;
+  auto binding = WorldGenerationTmxBindingPlan::tryPlan(bindingId, *staticProduct, {});
+  EXPECT_TRUE(binding.has_value());
+
+  WorldGenerationStructureCommandPlanIdentity identity;
+  identity.bindingIdentity = binding->identity();
+  identity.structureEpoch = 11;
+
+  HashMap<Vec2U, uint64_t> revisions;
+  for (auto const& draft : drafts) {
+    if (auto region = partition().regionForPosition(draft.position))
+      revisions[*region] = 1;
+  }
+  auto plan = WorldGenerationStructureCommandPlan::tryPlan(
+      identity, *binding, drafts, {128, 128}, partition(), revisions);
+  EXPECT_TRUE(plan.has_value());
+  return {std::move(*plan), std::move(revisions)};
+}
+
+WorldGenerationPreparedProductIdentity sampleIdentity(Vec2I sector = {0, 0}) {
+  return WorldGenerationPreparedProductIdentity{sector, 3, 4, 5};
+}
+}
+
+TEST(WorldGenerationPublicationLiveShadowTest, KernelStepDeltasApplyWithoutWorldStorage) {
+  WorldGenerationPublicationLiveShadowHarness harness("h3-kernels");
+  auto identity = sampleIdentity({2, 3});
+
+  WorldGenerationPublicationLiveShadowStage stages[] = {
+      WorldGenerationPublicationLiveShadowStage::CaveLiquidPlan,
+      WorldGenerationPublicationLiveShadowStage::FinalizePlan,
+      WorldGenerationPublicationLiveShadowStage::FloraSpawnPlan,
+      WorldGenerationPublicationLiveShadowStage::ReplaceBiomePlan,
+      WorldGenerationPublicationLiveShadowStage::TmxStaticProduct,
+      WorldGenerationPublicationLiveShadowStage::TmxBindingPlan,
+      WorldGenerationPublicationLiveShadowStage::StructureCommandPlan,
+      WorldGenerationPublicationLiveShadowStage::StructureBatchStaging,
+      WorldGenerationPublicationLiveShadowStage::ShadowIoUnit};
+
+  for (size_t i = 0; i < sizeof(stages) / sizeof(stages[0]); ++i) {
+    auto result = harness.publishStepDelta(
+        7, identity, stages[i], 10 + i, 20 + i, 30 + i, 64 + i);
+    EXPECT_EQ(WorldGenerationPublicationLiveShadowStatus::Ok, result.status);
+    EXPECT_FALSE(result.writesWorldStorage);
+    EXPECT_FALSE(result.intent.writesWorldStorage);
+    EXPECT_EQ(WorldGenerationLivePublishMode::Shadow, result.intent.mode);
+    EXPECT_EQ(WorldGenerationLivePublishOutcome::AppliedShadow, result.intent.outcome);
+  }
+  EXPECT_EQ(sizeof(stages) / sizeof(stages[0]), harness.appliedCount());
+}
+
+TEST(WorldGenerationPublicationLiveShadowTest, ConfirmedPassThenIoShadowUnit) {
+  List<WorldGenerationStructureCommandDraft> drafts = {
+      {WorldGenerationStructureCommandKind::SetForegroundMaterial, {1, 1}, {}, {}, {}, 3, 0, "a"},
+      {WorldGenerationStructureCommandKind::PlaceObject, {2, 1}, {}, {}, {{2, 1}}, 1, 0, "obj"}};
+  auto bundle = makePlan(drafts);
+  auto staging = WorldGenerationStructureBatchStaging::tryOpen(bundle.plan, 2);
+  ASSERT_TRUE(staging.has_value());
+  auto pass = WorldGenerationPublicationPass::tryOpen(std::move(*staging), {4, 64});
+  ASSERT_TRUE(pass.has_value());
+  ASSERT_EQ(WorldGenerationPublicationPassExit::Complete,
+      pass->run(bundle.plan.identity(), bundle.revisions, bundle.plan));
+  ASSERT_TRUE(pass->frontierConfirmed());
+
+  WorldGenerationPublicationLiveShadowHarness harness("h3-pass-io");
+  auto identity = sampleIdentity({0, 0});
+  auto published = harness.publishConfirmedPass(
+      *pass, 5, identity, bundle.plan.identity().structureEpoch,
+      bundle.plan.identity().bindingIdentity.bindingSeed);
+  EXPECT_EQ(WorldGenerationPublicationLiveShadowStatus::Ok, published.status);
+  EXPECT_FALSE(published.writesWorldStorage);
+  EXPECT_EQ(1u, harness.appliedCount());
+
+  EXPECT_EQ(WorldGenerationPublicationLiveShadowStatus::Ok,
+      harness.deliverIoAfterShadow(*pass, {0, 0}, 1, bytes("tiles-live-shadow")));
+  EXPECT_TRUE(harness.integration().unitCommitted());
+  EXPECT_NE(0u, harness.integration().lastInitialPacketId());
+  EXPECT_TRUE(harness.integration().packets().sectorActive({0, 0}));
+}
+
+TEST(WorldGenerationPublicationLiveShadowTest, UnconfirmedPassRejected) {
+  List<WorldGenerationStructureCommandDraft> drafts = {
+      {WorldGenerationStructureCommandKind::SetForegroundMaterial, {1, 1}, {}, {}, {}, 1, 0, "a"},
+      {WorldGenerationStructureCommandKind::SetForegroundMaterial, {2, 1}, {}, {}, {}, 2, 0, "b"}};
+  auto bundle = makePlan(drafts);
+  auto staging = WorldGenerationStructureBatchStaging::tryOpen(bundle.plan, 1);
+  ASSERT_TRUE(staging.has_value());
+  auto pass = WorldGenerationPublicationPass::tryOpen(std::move(*staging), {1, 8});
+  ASSERT_TRUE(pass.has_value());
+  EXPECT_EQ(WorldGenerationPublicationPassExit::BudgetExhausted,
+      pass->run(bundle.plan.identity(), bundle.revisions, bundle.plan));
+  EXPECT_FALSE(pass->frontierConfirmed());
+
+  WorldGenerationPublicationLiveShadowHarness harness("h3-unconfirmed");
+  auto result = harness.publishConfirmedPass(*pass, 1, sampleIdentity(), 1, 1);
+  EXPECT_EQ(WorldGenerationPublicationLiveShadowStatus::FrontierNotConfirmed, result.status);
+  EXPECT_FALSE(result.writesWorldStorage);
+  EXPECT_EQ(0u, harness.appliedCount());
+  EXPECT_EQ(WorldGenerationPublicationLiveShadowStatus::FrontierNotConfirmed,
+      harness.deliverIoAfterShadow(*pass, {0, 0}, 1, bytes("x")));
+}
+
+TEST(WorldGenerationPublicationLiveShadowTest, LiveDeferredRefusedWithoutWrite) {
+  WorldGenerationPublicationLiveShadowHarness harness("h3-live-refused");
+  auto result = harness.refuseLiveDeferred(3, sampleIdentity({4, 5}), 0xabc, 128);
+  EXPECT_EQ(WorldGenerationPublicationLiveShadowStatus::LiveRefused, result.status);
+  EXPECT_EQ(WorldGenerationLivePublishOutcome::LiveRefused, result.intent.outcome);
+  EXPECT_FALSE(result.writesWorldStorage);
+  EXPECT_FALSE(result.intent.writesWorldStorage);
+  EXPECT_EQ(0u, harness.appliedCount());
+}

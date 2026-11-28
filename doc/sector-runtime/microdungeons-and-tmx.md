@@ -27,17 +27,20 @@ Ordenação e sementes usam o contrato existente de coordenadas canônicas.
 
 ## MD-02 — Formato intermediário estático de TMX
 
-Recortes em `cursor/h3-kernels-publication-9f77`:
+Recortes em `cursor/h3-kernels-publication-9f77` (**50% sombra local** via
+PublicationLiveShadow / `live-publish-shadow`):
 `WorldGenerationTmxStaticProduct` retém camadas GID/objetos/conectores, e
 `tryDecodeWorldGenerationTmxStaticProduct` decodifica Json TMX controlado
 (array ou base64 gzip/zlib/zstd). `tryDecode…WithAssets` resolve tilesets
 via fixture in-memory sem Root. `WorldGenerationTmxShadowCache` reusa
-produtos por geração com orçamento e `reload()` explícito. Ver
+produtos por geração com orçamento e `reload()` explícito. 75% exige
+TMXMap/tilesetDatabase vivos. Ver
 [produto](../sector-runtime-h3-tmx-static-product-2026-11-27.md),
 [decode](../sector-runtime-h3-tmx-static-decode-2026-11-27.md),
 [codec](../sector-runtime-h3-tmx-static-codec-2026-11-27.md),
-[Assets-fixture](../sector-runtime-h3-tmx-shadow-assets-2026-11-27.md) e
-[cache](../sector-runtime-h3-tmx-shadow-cache-2026-11-27.md).
+[Assets-fixture](../sector-runtime-h3-tmx-shadow-assets-2026-11-27.md),
+[cache](../sector-runtime-h3-tmx-shadow-cache-2026-11-27.md) e
+[live-shadow](../sector-runtime-h3-publication-live-shadow-2026-11-28.md).
 
 Separar leitura dos dados e decodificação estática de instanciação de brushes.
 O produto intermediário pode conter camadas decodificadas, geometria,
@@ -52,10 +55,12 @@ indiscriminada de todo o conteúdo instalado.
 
 ## MD-03 — Ligação e RNG autoritativos
 
-Primeiro recorte em `cursor/h3-kernels-publication-9f77`:
+Recorte sombra + publish-shadow (**50% local**) em
+`cursor/h3-kernels-publication-9f77`:
 `WorldGenerationTmxBindingPlan` registra escolhas ordenadas sobre o produto
-estático sem facade. Ver
-[relatório](../sector-runtime-h3-tmx-binding-plan-2026-11-27.md).
+estático sem facade; StepDelta via PublicationLiveShadow. RNG/facade vivos =
+75%. Ver [binding](../sector-runtime-h3-tmx-binding-plan-2026-11-27.md) e
+[live-shadow](../sector-runtime-h3-publication-live-shadow-2026-11-28.md).
 
 `RandomBrush` e `NpcBrush` podem consumir RNG compartilhado durante a
 materialização. Preserve uma fase de ligação com escolhas/identidades
@@ -72,10 +77,13 @@ entidades nem conteúdo de estrutura. Retries não repetem escolhas ou efeitos.
 
 ## MD-04 — Comandos, footprint e reserva
 
-Primeiro recorte em `cursor/h3-kernels-publication-9f77`:
+Recorte sombra + publish-shadow (**50% local**) em
+`cursor/h3-kernels-publication-9f77`:
 `WorldGenerationStructureCommandPlan` descreve comandos, footprint
 read/write/entityReach e reservas regionais ordenadas sem install.
-Ver [relatório](../sector-runtime-h3-structure-command-plan-2026-11-27.md).
+Writer vivo = 75%. Ver
+[commands](../sector-runtime-h3-structure-command-plan-2026-11-27.md) e
+[live-shadow](../sector-runtime-h3-publication-live-shadow-2026-11-28.md).
 
 Converter a facade/writer em descrição completa de leituras e efeitos:
 materiais, mods, líquidos, IDs, proteção, player start, limpeza de entidades,
@@ -94,10 +102,13 @@ compatível. Ativar publicação por regiões exige o contrato de
 
 ## MD-05 — Reduzir aplicação e permitir retomada
 
-Primeiro recorte em `cursor/h3-kernels-publication-9f77`:
+Recorte sombra + publish-shadow (**50% local**) em
+`cursor/h3-kernels-publication-9f77`:
 `WorldGenerationStructureBatchStaging` fatia comandos, aplica em staging
 privado, retoma via token e só completa a unidade lógica sem publish vivo.
-Ver [relatório](../sector-runtime-h3-structure-batch-staging-2026-11-27.md).
+Install/notificações vivas = 75%. Ver
+[staging](../sector-runtime-h3-structure-batch-staging-2026-11-27.md) e
+[live-shadow](../sector-runtime-h3-publication-live-shadow-2026-11-28.md).
 
 Avaliar representação compacta de tiles relevantes, operações por fase e
 índices de conectores, preservando ordem de opções e RNG. Agrupar escritas e

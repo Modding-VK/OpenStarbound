@@ -73,11 +73,14 @@ de startup fica separado do streaming contínuo.
 
 ## WT-04 — Publicação mais barata
 
-Primeiro recorte em `cursor/h3-kernels-publication-9f77`:
+Recortes em `cursor/h3-kernels-publication-9f77`:
 `WorldGenerationPublicationPass` avança staging invisível sob orçamento de
 passagem, confirma dirty diferido só na fronteira lógica e descarta stale
-sem publish vivo. Ver
-[relatório](../sector-runtime-h3-publication-pass-2026-11-27.md).
+sem publish vivo. `WorldGenerationPublicationLiveShadowHarness` consome a
+fronteira confirmada via H1 `live-publish-shadow` (`writesWorldStorage=false`)
+— **50% local**; WorldThread vivo = 75%. Ver
+[pass](../sector-runtime-h3-publication-pass-2026-11-27.md) e
+[live-shadow](../sector-runtime-h3-publication-live-shadow-2026-11-28.md).
 
 Receber deltas tipados e operações preparadas. Agrupar invalidação de colisão,
 marcações dirty e notificações somente quando a equivalência observável for
