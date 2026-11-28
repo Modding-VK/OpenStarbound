@@ -1,6 +1,7 @@
 #include "StarWorldGenerationCompute.hpp"
 #include "StarWorldGenerationComputeAdmission.hpp"
 #include "StarWorldGenerationComputeBaseTilesMapping.hpp"
+#include "StarWorldGenerationComputeBaseTilesMaterialize.hpp"
 #include "StarWorldGenerationComputeGl.hpp"
 #include "StarWorldGenerationComputePublish.hpp"
 #include "StarWorldGenerationComputeRendererShare.hpp"
@@ -9366,6 +9367,85 @@ TEST(WorldGenerationComputeTest, BaseTilesMappingOverlayPlanNeverInstalls) {
       WorldGenerationComputeBaseTilesMappingVerdict::OverlayPlanNamed, viaRuntime.verdict);
   EXPECT_FALSE(viaRuntime.tilesMapped);
   EXPECT_FALSE(viaRuntime.installedToLive);
+  runtime.stopOnWorldThread();
+}
+
+TEST(WorldGenerationComputeTest, BaseTilesMaterializeBlockBiomePrivateNeverInstalls) {
+  size_t const n = WorldGenerationComputeBaseTilesMaterialize::sectorTileWordCount();
+  EXPECT_EQ(1024u, n);
+
+  WorldGenerationComputeLivePublication biome;
+  biome.identity = makeIdentity(3800, WorldGenerationComputeKernel::BiomeIdBucket);
+  biome.values = List<uint32_t>();
+  biome.values.reserve(n);
+  for (size_t i = 0; i < n; ++i)
+    biome.values.append((uint32_t)(i % 200u));
+  biome.outputFingerprint = WorldGenerationComputeService::fingerprintInput(biome.values);
+
+  WorldGenerationComputeBaseTilesMaterialize mat;
+  WorldGenerationComputeBaseTilesMaterializeOffer offer;
+  offer.publication = &biome;
+
+  auto disabled = mat.materialize(offer);
+  EXPECT_EQ(
+      WorldGenerationComputeBaseTilesMaterializeVerdict::RefusedDisabled, disabled.verdict);
+
+  mat.setEnabled(true);
+  offer.requestInstallToLive = true;
+  EXPECT_EQ(WorldGenerationComputeBaseTilesMaterializeVerdict::RefusedInstallToLive,
+      mat.materialize(offer).verdict);
+  offer.requestInstallToLive = false;
+  offer.requestFullServerTileArray = true;
+  EXPECT_EQ(WorldGenerationComputeBaseTilesMaterializeVerdict::RefusedFullServerTiles,
+      mat.materialize(offer).verdict);
+  offer.requestFullServerTileArray = false;
+
+  WorldGenerationComputeLivePublication dense = biome;
+  dense.identity.kernel = WorldGenerationComputeKernel::DenseUint32Xor;
+  offer.publication = &dense;
+  EXPECT_EQ(WorldGenerationComputeBaseTilesMaterializeVerdict::RefusedKernel,
+      mat.materialize(offer).verdict);
+
+  WorldGenerationComputeLivePublication terrain = biome;
+  terrain.identity.kernel = WorldGenerationComputeKernel::TerrainFieldClampU16;
+  offer.publication = &terrain;
+  EXPECT_EQ(WorldGenerationComputeBaseTilesMaterializeVerdict::RefusedKernel,
+      mat.materialize(offer).verdict);
+
+  offer.publication = &biome;
+  WorldGenerationComputeLivePublication shortPub = biome;
+  shortPub.values = List<uint32_t>{1u, 2u};
+  offer.publication = &shortPub;
+  EXPECT_EQ(WorldGenerationComputeBaseTilesMaterializeVerdict::RefusedShapeMismatch,
+      mat.materialize(offer).verdict);
+
+  offer.publication = &biome;
+  auto ok = mat.materialize(offer);
+  EXPECT_EQ(WorldGenerationComputeBaseTilesMaterializeVerdict::MaterializedBlockBiomePrivate,
+      ok.verdict);
+  EXPECT_EQ(n, ok.tilesMaterialized);
+  EXPECT_EQ(n, ok.blockBiomeChannel.size());
+  EXPECT_FALSE(ok.installedToLive);
+  EXPECT_FALSE(ok.fullServerTiles);
+  EXPECT_EQ((BiomeIndex)0, ok.blockBiomeChannel[0]);
+  EXPECT_EQ((BiomeIndex)199, ok.blockBiomeChannel[199]);
+  EXPECT_STREQ("MaterializedBlockBiomePrivate",
+      WorldGenerationComputeBaseTilesMaterialize::materializeVerdictName(ok.verdict));
+  EXPECT_EQ(n, mat.privateBlockBiomeChannel().size());
+
+  WorldGenerationComputeRuntime runtime;
+  WorldGenerationComputeRuntime::Options options;
+  options.enabled = true;
+  options.gpuFenceRehearsal = true;
+  options.deferredCompletion = true;
+  options.baseTilesMaterializeLimited = true;
+  runtime.startOnWorldThread(options);
+  ASSERT_TRUE(runtime.active());
+  ASSERT_NE(nullptr, runtime.baseTilesMaterialize());
+  auto via = runtime.materializeBaseTilesBlockBiome(offer);
+  EXPECT_EQ(WorldGenerationComputeBaseTilesMaterializeVerdict::MaterializedBlockBiomePrivate,
+      via.verdict);
+  EXPECT_FALSE(via.installedToLive);
   runtime.stopOnWorldThread();
 }
 

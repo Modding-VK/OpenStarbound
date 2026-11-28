@@ -39,12 +39,12 @@ histórico, sem outra fila de prioridades. O
 marcos e ordem das 49 tarefas; atualizar junto com roadmap/relatório a cada
 entrega material, mesmo quando o percentual continuar igual.
 Branch de integração: `cursor/integration-sector-runtime-7342` (H0+H1+H2+H3+H4+H5+R1+R2).
-Tip INT: H4 material `fd8fe4fd` (BaseTiles mapping limited).
-H4 m50: dual_context PASS; multi-driver PASS; sector-adopt + share admission BLOCKED;
-BaseTiles overlay naming only (no install); **sem claim 50%**.
+Tip INT: H4 material `7db250dc` (BaseTiles materialize limited).
+H4 m50: dual_context PASS; multi-driver PASS; share admission BLOCKED; BaseTiles
+mapping + private BlockBiome materialize (sem live install); **sem claim 50%**.
+[BaseTiles materialize](sector-runtime-h4-gpu-m50-basetiles-materialize-limited-2026-11-28.md) ·
 [BaseTiles mapping](sector-runtime-h4-gpu-m50-basetiles-mapping-limited-2026-11-28.md) ·
 [activation blocked](sector-runtime-h4-gpu-m50-renderer-share-activation-blocked-2026-11-28.md) ·
-[share admission](sector-runtime-h4-gpu-m50-renderer-share-admission-2026-11-28.md) ·
 [sector-adopt](sector-runtime-h4-gpu-m50-worldstorage-sector-adopt-2026-11-28.md) ·
 [NVIDIA ledger](sector-runtime-h4-gpu-m50-criteria-ledger-nvidia-2026-11-28.md).
 Painel: [progress.md](sector-runtime/progress.md).

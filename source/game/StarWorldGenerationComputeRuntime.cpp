@@ -23,6 +23,7 @@ WorldGenerationComputeRuntime::Options WorldGenerationComputeRuntime::optionsFro
     options.livePublishLimited = block.getBool("livePublishLimited", false);
     options.sectorAdoptLimited = block.getBool("sectorAdoptLimited", false);
     options.baseTilesMappingLimited = block.getBool("baseTilesMappingLimited", false);
+    options.baseTilesMaterializeLimited = block.getBool("baseTilesMaterializeLimited", false);
   } catch (...) {
     // Config parse failures leave the runtime inactive (safe default).
     options = {};
@@ -47,6 +48,7 @@ void WorldGenerationComputeRuntime::startOnWorldThread(Options options) {
   m_publishGate.setLivePublishLimited(options.livePublishLimited);
   m_sectorAdopt.setEnabled(options.sectorAdoptLimited);
   m_baseTilesMapping.setEnabled(options.baseTilesMappingLimited);
+  m_baseTilesMaterialize.setEnabled(options.baseTilesMaterializeLimited);
   m_lastPumpCompletions = 0;
   m_lastAutoStaged = 0;
   m_active = true;
@@ -80,6 +82,8 @@ void WorldGenerationComputeRuntime::stopOnWorldThread() {
   m_rendererShare.clear();
   m_baseTilesMapping.clear();
   m_baseTilesMapping.setEnabled(false);
+  m_baseTilesMaterialize.clear();
+  m_baseTilesMaterialize.setEnabled(false);
   m_admission.clearPending();
   m_active = false;
   m_rehearsal = false;
@@ -136,6 +140,18 @@ WorldGenerationComputeBaseTilesMappingRecord WorldGenerationComputeRuntime::mapB
   if (!m_active)
     return refused;
   return m_baseTilesMapping.map(offer);
+}
+
+WorldGenerationComputeBaseTilesMaterializeRecord
+WorldGenerationComputeRuntime::materializeBaseTilesBlockBiome(
+    WorldGenerationComputeBaseTilesMaterializeOffer const& offer) {
+  WorldGenerationComputeBaseTilesMaterializeRecord refused;
+  refused.verdict = WorldGenerationComputeBaseTilesMaterializeVerdict::RefusedDisabled;
+  refused.installedToLive = false;
+  refused.fullServerTiles = false;
+  if (!m_active)
+    return refused;
+  return m_baseTilesMaterialize.materialize(offer);
 }
 
 }

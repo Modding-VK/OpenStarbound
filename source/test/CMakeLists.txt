@@ -126,6 +126,7 @@ ADD_EXECUTABLE(world_generation_contract_tests
   ../game/StarWorldGenerationComputeSectorAdopt.cpp
   ../game/StarWorldGenerationComputeRendererShare.cpp
   ../game/StarWorldGenerationComputeBaseTilesMapping.cpp
+  ../game/StarWorldGenerationComputeBaseTilesMaterialize.cpp
   ../game/StarWorldGenerationComputeRuntime.cpp
   ../game/StarWorldGenerationMemory.cpp
   ../game/StarLiquidTypes.cpp
