@@ -55,7 +55,9 @@ inside `WorldServerThread` after human confirmation.
 
 ## Next unlock
 
-`next=desktop_headless_wired_claimed_probe` then independent review before activation.
+Desktop **PASS** `1bc1fba7`. Next engineering:
+[shared-sibling compute+fence](sector-runtime-h4-gpu-m50-gl-share-shared-sibling-compute-2026-11-28.md)
+then **independent review** before any product activation.
 
 ## Non-claims
 

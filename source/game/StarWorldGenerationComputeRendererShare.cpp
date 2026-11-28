@@ -48,7 +48,7 @@ WorldGenerationComputeRendererShareRecord WorldGenerationComputeRendererShareGat
         || !activationUnblockedByDesign(*offer.donorSyncDesign))
       record.reason = "activation_blocked_see_activationBlockReasons";
     else
-      record.reason = "activation_blocked_pending_desktop_headless_wired_claimed";
+      record.reason = "activation_blocked_pending_independent_review";
     m_last = record;
     return record;
   }
@@ -130,16 +130,17 @@ char const* WorldGenerationComputeRendererShareGate::admissionStatus() noexcept 
 }
 
 char const* WorldGenerationComputeRendererShareGate::activationBlockReasons() noexcept {
-  // Sibling create + WorldThread claim + headless probe exist; product activation gated.
+  // Handoff + shared-sibling compute proven headless; product activation needs review.
   return "application_donor_hook_implemented;"
          "share_with_sibling_path_wired;"
          "worldthread_claim_path_implemented;"
          "headless_share_handoff_probe_implemented;"
+         "headless_shared_sibling_compute_fence_path;"
          "renderer_share_activation_still_gated;"
          "high_impact_rendering_needs_independent_review;"
          "not_cloud_safe;"
          "gui_mouse_automation_forbidden;"
-         "next=desktop_headless_wired_claimed_probe";
+         "next=desktop_headless_shared_sibling_compute_then_independent_review";
 }
 
 }

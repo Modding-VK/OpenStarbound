@@ -349,8 +349,10 @@ int runRendererShareAdmission() {
       || !std::strstr(blocks, "share_with_sibling_path_wired")
       || !std::strstr(blocks, "worldthread_claim_path_implemented")
       || !std::strstr(blocks, "headless_share_handoff_probe_implemented")
+      || !std::strstr(blocks, "headless_shared_sibling_compute_fence_path")
       || !std::strstr(blocks, "gui_mouse_automation_forbidden")
-      || !std::strstr(blocks, "next=desktop_headless_wired_claimed_probe"))
+      || !std::strstr(blocks,
+             "next=desktop_headless_shared_sibling_compute_then_independent_review"))
     return 9;
 
   WorldGenerationComputeRendererShareOffer offer;
@@ -494,25 +496,83 @@ int runShareWithWorldThreadClaimHandoff() {
   if (!unclaimed || std::strcmp(unclaimed, "wired_unclaimed") != 0)
     rc = 9;
 
+  // Concurrent stress: WorldThread claims + compute+fence on sibling while
+  // "Application" thread keeps MakeCurrent(donor). Still no product activation.
   std::atomic<int> claimRc{9};
+  std::atomic<bool> worldDone{false};
   std::thread worldThread([&] {
     WorldGenerationComputeRuntime runtime;
-    bool ok = runtime.claimShareSiblingOnWorldThread();
+    WorldGenerationComputeRuntime::Options options;
+    options.enabled = true;
+    options.gpuFenceRehearsal = false;
+    options.deferredCompletion = true;
+    runtime.startOnWorldThread(options);
+    runtime.claimShareSiblingOnWorldThread();
+
     char const* state = GlShareDonorRegistry::shareSyncClaimState();
     int share = WorldGenerationComputeRuntime::rendererShareSupported() ? 1 : 0;
+    bool wired = WorldGenerationComputeGlDevice::shareSyncWired();
     char const* dual = WorldGenerationComputeGlDevice::dualContextPrepStatus();
     std::printf(
-        "share_handoff: after_claim ok=%d state=%s renderer_share=%d dual='%s' status='%s'\n",
-        ok ? 1 : 0, state ? state : "", share, dual ? dual : "",
+        "share_handoff: after_claim ok=%d state=%s wired=%d renderer_share=%d dual='%s' "
+        "status='%s'\n",
+        (state && std::strcmp(state, "wired_claimed") == 0 && wired) ? 1 : 0,
+        state ? state : "", wired ? 1 : 0, share, dual ? dual : "",
         GlShareDonorRegistry::status());
-    if (!ok || !state || std::strcmp(state, "wired_claimed") != 0 || share != 0)
-      claimRc = 9;
-    else
-      claimRc = 0;
+
+    int local = 0;
+    if (!state || std::strcmp(state, "wired_claimed") != 0 || !wired || share != 0
+        || !runtime.active() || !runtime.service())
+      local = 9;
+
+    if (local == 0) {
+      auto ticket = runtime.service()->submit(
+          makeIdentity(9301, WorldGenerationComputeKernel::TerrainFieldMax2),
+          List<uint32_t>{0x00200010u, 0x00010002u}, 0u,
+          WorldGenerationComputeBackend::GpuOpenGlCompute);
+      if (!ticket) {
+        std::printf("share_handoff: GpuOpenGlCompute submit refused on shared sibling\n");
+        local = 9;
+      } else {
+        WorldGenerationComputeResult result;
+        auto pollStatus = WorldGenerationComputePollStatus::Pending;
+        size_t pumped = 0;
+        for (int i = 0; i < 64 && pollStatus == WorldGenerationComputePollStatus::Pending; ++i) {
+          pumped += runtime.pumpUpdate();
+          pollStatus = runtime.service()->poll(*ticket, &result);
+        }
+        std::printf(
+            "share_handoff: shared_sibling_compute pumped=%zu status=%u backend=%u values=%zu\n",
+            pumped, (unsigned)pollStatus, (unsigned)result.backend, result.values.size());
+        if (pollStatus != WorldGenerationComputePollStatus::Ready || result.values.size() != 2
+            || result.values[0] != 0x0020u || result.values[1] != 0x0002u
+            || result.backend != WorldGenerationComputeBackend::GpuOpenGlCompute)
+          local = 9;
+        else
+          std::printf(
+              "share_handoff: shared_sibling_compute+fence OK; donor thread kept MakeCurrent; "
+              "rendererShareSupported=0\n");
+      }
+    }
+
+    claimRc = local;
     runtime.stopOnWorldThread();
+    worldDone = true;
   });
+
+  // Application-role thread: hold donor current while WorldThread uses sibling.
+  size_t donorMakeCurrentOk = 0;
+  while (!worldDone.load()) {
+    if (SDL_GL_MakeCurrent(donorWindow, donorContext))
+      ++donorMakeCurrentOk;
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+  }
   worldThread.join();
+  std::printf("share_handoff: donor_makecurrent_ok=%zu during_claim_compute\n",
+      donorMakeCurrentOk);
   if (claimRc.load() != 0)
+    rc = 9;
+  if (donorMakeCurrentOk == 0)
     rc = 9;
 
   if (auto leftover = GlShareDonorRegistry::takeUnclaimedSharedSiblingForDestroy(*token)) {
@@ -530,7 +590,8 @@ int runShareWithWorldThreadClaimHandoff() {
       finalState ? finalState : "", GlShareDonorRegistry::status());
   if (rc == 0)
     std::printf(
-        "share_handoff: wired_claimed OK; renderer_share unsupported; no mouse/GUI client\n");
+        "share_handoff: wired_claimed + shared_sibling_compute OK; "
+        "renderer_share unsupported; no mouse/GUI client\n");
   return rc;
 }
 

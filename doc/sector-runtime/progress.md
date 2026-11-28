@@ -2,11 +2,11 @@
 
 Atualizado em **28/11/2026**. Branch de integração:
 `cursor/integration-sector-runtime-7342` (H0+H1+H2+H3+H4+H5+R1+R2; não `main`).
-Tip INT: merge H4 material `1bc1fba7` (headless wired_claimed Desktop PASS; inclui `8554d1bc`)
-após `b59eda42`/`8d119de8`. Dual_context/multi-driver PASS; live-install gated; wall-clock;
-setores/s; ServerTile private; SHARE_WITH path + WorldThread claim headless (activation still OFF);
-marco 50% **sem claim**.
-Última H4: headless SHARE_WITH claim (`1bc1fba7`); H4 25%→50% em progresso.
+Tip INT: merge H4 material `4ef6ba4c` (shared-sibling compute+fence Desktop PASS)
+após `1bc1fba7`/`2c3c252a`. Dual_context/multi-driver PASS; live-install gated; wall-clock;
+setores/s; ServerTile private; SHARE_WITH claim + shared-sibling compute (activation still OFF;
+renderer_share=0); marco 50% **sem claim**.
+Última H4: shared-sibling compute+fence (`4ef6ba4c`); H4 25%→50% em progresso.
 Última H5: WorldThreadScale wiring (`1fc652c5`); H5 25%.
 Última H3: TMX cache/reload + flora/replaceBiome + decode/codec (`3bdf1927`); H3 25%.
 Última R2: AuthoritativeOps + REG-03/04/05 sombra (`f86b4d17`).
@@ -20,7 +20,8 @@ marco 50% **sem claim**.
 · [Relatório H1](../sector-runtime-h1-prepared-sector-2026-11-27.md)
 · [Relatório H2](../sector-runtime-h2-prepared-sector-consume-2026-11-27.md)
 · [Relatório H3](../sector-runtime-h3-tmx-shadow-cache-2026-11-27.md)
-· [Relatório H4](../sector-runtime-h4-gpu-m50-gl-share-headless-handoff-2026-11-28.md)
+· [Relatório H4](../sector-runtime-h4-gpu-m50-gl-share-shared-sibling-compute-2026-11-28.md)
+· [Headless handoff H4](../sector-runtime-h4-gpu-m50-gl-share-headless-handoff-2026-11-28.md)
 · [WorldThread claim H4](../sector-runtime-h4-gpu-m50-gl-share-worldthread-claim-2026-11-28.md)
 · [SHARE_WITH MakeCurrent H4](../sector-runtime-h4-gpu-m50-gl-share-with-makecurrent-sync-2026-11-28.md)
 · [GL share donor hook H4](../sector-runtime-h4-gpu-m50-gl-share-donor-hook-2026-11-28.md)
@@ -42,6 +43,7 @@ marco 50% **sem claim**.
 · [Relatório R1](../sector-runtime-r1-thread-stub-cpu-2026-11-27.md)
 · [Relatório R2](../sector-runtime-r2-authoritative-ops-2026-11-27.md)
 · [Backlog geral](../performance-backlog.md)
+
 
 
 
@@ -741,6 +743,9 @@ painel junto com roadmap, relatório e checklist. A regra também consta no
 | 28/11/2026 | WorldThread SHARE_WITH claim (activation OFF) | Claim sibling path; Desktop STOP mouse; H4 permanece 25%; sem claim | 25,5% |
 | 28/11/2026 | Headless SHARE_WITH wired_claimed probe | Probe-only; no GUI; Desktop PASS; H4 permanece 25%; sem claim | 25,5% |
 | 28/11/2026 | Integração H4 material 1bc1fba7 | Merge idle após Desktop PASS headless (inclui 8554d1bc); tip-final Build no HEAD; programa 25,5% | 25,5% |
+
+| 28/11/2026 | Shared-sibling compute+fence under donor MakeCurrent | headless probe; renderer_share=0; Desktop PASS; H4 permanece 25%; sem claim | 25,5% |
+| 28/11/2026 | Integração H4 material 4ef6ba4c | Merge idle após Desktop PASS; tip-final hold se em voo → Build no novo HEAD; programa 25,5% | 25,5% |
 
 
 Compatibilidade com mods/saves/multiplayer e fallback CPU são gates essenciais.
