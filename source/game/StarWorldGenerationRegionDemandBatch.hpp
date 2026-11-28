@@ -1,6 +1,7 @@
 #pragma once
 
 #include "StarHash.hpp"
+#include "StarList.hpp"
 #include "StarMap.hpp"
 #include "StarVector.hpp"
 
@@ -161,6 +162,16 @@ public:
         ++n;
     }
     return n;
+  }
+
+  // WT-03 m100: sectors already admitted, for producers-before-wait.
+  List<Vec2U> admittedSectors() const {
+    List<Vec2U> out;
+    for (auto const& pair : m_entries) {
+      if (pair.second == WorldGenerationRegionDemandState::Admitted)
+        out.append(pair.first.sector);
+    }
+    return out;
   }
 
 private:

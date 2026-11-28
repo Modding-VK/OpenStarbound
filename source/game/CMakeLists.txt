@@ -181,6 +181,7 @@ SET (star_game_HEADERS
     StarWorldGenerationPreparedSector.hpp
     StarWorldGenerationLivePublishBridge.hpp
     StarWorldGenerationPrivateComputeContext.hpp
+    StarWorldGenerationH1ShadowAdoption.hpp
     StarWorldGenerationResourceGovernor.hpp
     StarWorldGenerationMemory.hpp
     StarWorldGenerationMemoryEnvelope.hpp
@@ -279,6 +280,8 @@ SET (star_game_HEADERS
     StarWorldRegionAuthoritativeOps.hpp
     StarWorldRegionLocalShadow.hpp
     StarWorldRegionFakeJournal.hpp
+    StarWorldRegionFakeStorage.hpp
+    StarWorldRegionAdoption.hpp
     StarWorldRegionBorder.hpp
     StarWorldRegionLocalState.hpp
     StarWorldRegionCheckpoint.hpp
@@ -287,6 +290,7 @@ SET (star_game_HEADERS
     StarWorldRegionOpsLocalShadow.hpp
     StarWorldRegionFakeJournal.hpp
     StarWorldRegionOpsM75.hpp
+    StarWorldRegionOpsM100.hpp
     StarWorldImpl.hpp
     StarWorldLayout.hpp
     StarWorldParameters.hpp
@@ -577,6 +581,7 @@ SET (star_game_SOURCES
     StarWorldGenerationPreparedSector.cpp
     StarWorldGenerationLivePublishBridge.cpp
     StarWorldGenerationPrivateComputeContext.cpp
+    StarWorldGenerationH1ShadowAdoption.cpp
     StarWorldGenerationResourceGovernor.cpp
     StarWorldGenerationMemory.cpp
     StarWorldGenerationPreparedSector.cpp
@@ -621,6 +626,7 @@ SET (star_game_SOURCES
     StarWorldRegionAuthoritativeOps.cpp
     StarWorldRegionLocalShadow.cpp
     StarWorldRegionFakeJournal.cpp
+    StarWorldRegionFakeStorage.cpp
     StarWorldRegionBorder.cpp
     StarWorldRegionLocalState.cpp
     StarWorldRegionCheckpoint.cpp
@@ -629,6 +635,7 @@ SET (star_game_SOURCES
     StarWorldRegionOpsLocalShadow.cpp
     StarWorldRegionFakeJournal.cpp
     StarWorldRegionOpsM75.cpp
+    StarWorldRegionOpsM100.cpp
     StarWorldLayout.cpp
     StarWorldParameters.cpp
     StarWorldPerformance.cpp

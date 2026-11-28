@@ -76,6 +76,9 @@ struct WorldGenerationScaleEvidenceBundle {
   uint32_t calibratedGainTipPrefix = 0;
   bool desktopAttested = false;
   bool readyForIntegratorReview = false;
+  // m100: VAL-05 selection adoption recorded (gatesAdopt) while live GPU publish
+  // remains blocked (gatesAuthoritativeGpuBlocked). Distinct from pre-adopt review.
+  bool readyForAdoptionClaim = false;
 };
 
 inline WorldGenerationEquivalenceVersion worldGenerationScaleEvidenceEquivalence(
@@ -131,6 +134,14 @@ inline WorldGenerationScaleEvidenceBundle buildWorldGenerationScaleEvidence(
       && bundle.gatesAuthoritativeGpuBlocked
       && !bundle.gatesAdopt
       && equivalence.generationEpoch != 0;
+  bundle.readyForAdoptionClaim = platformOk
+      && computeOptionalOk
+      && !bundle.campaignHasFailures
+      && (bundle.campaignCpuOnlyCovered || bundle.shadowOutputComparison
+          || bundle.worldThreadCalibratedGain)
+      && bundle.gatesAuthoritativeGpuBlocked
+      && bundle.gatesAdopt
+      && equivalence.generationEpoch != 0;
   return bundle;
 }
 
@@ -163,6 +174,14 @@ inline bool applyWorldGenerationWorldThreadScaleEvidence(
       && bundle.gatesAuthoritativeGpuBlocked
       && !bundle.gatesAdopt
       && bundle.equivalence.generationEpoch != 0;
+  bundle.readyForAdoptionClaim = platformOk
+      && computeOptionalOk
+      && !bundle.campaignHasFailures
+      && (bundle.campaignCpuOnlyCovered || bundle.shadowOutputComparison
+          || bundle.worldThreadCalibratedGain)
+      && bundle.gatesAuthoritativeGpuBlocked
+      && bundle.gatesAdopt
+      && bundle.equivalence.generationEpoch != 0;
   return gain;
 }
 
@@ -189,6 +208,47 @@ inline WorldGenerationScaleEvidenceBundle buildWorldGenerationScaleEvidenceFromW
   bundle.readyForIntegratorReview = bundle.readyForIntegratorReview
       && bundle.gatesAuthoritativeGpuBlocked
       && !bundle.gatesAdopt;
+  bundle.readyForAdoptionClaim = bundle.gatesAuthoritativeGpuBlocked
+      && bundle.gatesAdopt
+      && !bundle.campaignHasFailures
+      && (bundle.campaignCpuOnlyCovered || bundle.shadowOutputComparison
+          || bundle.worldThreadCalibratedGain)
+      && worldGenerationPlatformInScope(probePlatform)
+      && equivalence.generationEpoch != 0;
+  return bundle;
+}
+
+// GPU-05 m100 pack: VAL-05 selection adoption may set gatesAdopt while live
+// WorldStorage GPU publish stays blocked. DenseUint32 not used.
+inline WorldGenerationScaleEvidenceBundle buildWorldGenerationScaleEvidenceFromGpu05M100(
+    WorldGenerationWorldThreadScaleRecorder const& worldThreadRecorder,
+    WorldGenerationCalibratedGainSample const& sample,
+    WorldGenerationScenarioCampaignRecorder const& campaignRecorder,
+    WorldGenerationDeliveryMetricsSnapshot const& delivery,
+    bool reportDocumented,
+    WorldGenerationGpu05M100AdoptionInputs const& m100,
+    WorldGenerationEquivalenceVersion const& equivalence,
+    WorldGenerationPlatform probePlatform = WorldGenerationPlatform::Windows) noexcept {
+  auto adoption = worldGenerationAdoptionFromGpu05SelectionM100(
+      worldThreadRecorder.snapshot(), sample, delivery, reportDocumented, m100);
+  WorldGenerationScaleMetricsSnapshot emptyScale;
+  auto bundle = buildWorldGenerationScaleEvidence(
+      emptyScale, campaignRecorder.snapshot(), adoption, equivalence, probePlatform);
+  applyWorldGenerationWorldThreadScaleEvidence(bundle, worldThreadRecorder.snapshot(), sample);
+  auto gates = summarizeWorldGenerationScaleGates(adoption);
+  bundle.gatesAdopt = gates.adopt;
+  bundle.gatesAuthoritativeGpuBlocked = gates.authoritativeGpuBlocked;
+  bundle.shadowOutputComparison = gates.shadowOutputComparison || bundle.shadowOutputComparison;
+  bundle.scaleMeasuredGain = gates.measuredDeliveryGain || bundle.scaleMeasuredGain;
+  // Pre-adopt review pack is closed once adoption flips; claim uses readyForAdoptionClaim.
+  bundle.readyForIntegratorReview = false;
+  bundle.readyForAdoptionClaim = bundle.gatesAuthoritativeGpuBlocked
+      && bundle.gatesAdopt
+      && !bundle.campaignHasFailures
+      && (bundle.campaignCpuOnlyCovered || bundle.shadowOutputComparison
+          || bundle.worldThreadCalibratedGain)
+      && worldGenerationPlatformInScope(probePlatform)
+      && equivalence.generationEpoch != 0;
   return bundle;
 }
 
@@ -263,7 +323,10 @@ inline WorldGenerationScaleProfileRecommendation recommendWorldGenerationProfile
     return rec;
   }
 
-  if (bundle.campaignHasFailures || !bundle.gatesAuthoritativeGpuBlocked || bundle.gatesAdopt) {
+  // Live GPU publish still blocked → ForceCpu only on failures or when
+  // authoritative GPU is *not* blocked. Selection adopt (gatesAdopt) alone
+  // must not force CPU-complete (m100 VAL-05).
+  if (bundle.campaignHasFailures || !bundle.gatesAuthoritativeGpuBlocked) {
     rec.advice = WorldGenerationScaleProfileAdvice::ForceCpuCompleteFallback;
     rec.suggested = WorldGenerationExecutionProfile::Balanced;
     rec.fallback = WorldGenerationFallbackKind::CpuComplete;
@@ -271,7 +334,8 @@ inline WorldGenerationScaleProfileRecommendation recommendWorldGenerationProfile
     return rec;
   }
 
-  if (bundle.readyForIntegratorReview && bundle.scaleMeasuredGain
+  if ((bundle.readyForIntegratorReview || bundle.readyForAdoptionClaim)
+      && bundle.scaleMeasuredGain
       && (bundle.shadowOutputComparison || bundle.worldThreadCalibratedGain)) {
     rec.advice = WorldGenerationScaleProfileAdvice::PreferDynamicBias;
     rec.suggested = WorldGenerationExecutionProfile::DynamicBias;
@@ -323,6 +387,7 @@ inline uint64_t fingerprintWorldGenerationScaleEvidence(
   h = mix(h, bundle.calibratedGainTipPrefix);
   h = mix(h, bundle.desktopAttested ? 1u : 0u);
   h = mix(h, bundle.readyForIntegratorReview ? 1u : 0u);
+  h = mix(h, bundle.readyForAdoptionClaim ? 1u : 0u);
   return h;
 }
 

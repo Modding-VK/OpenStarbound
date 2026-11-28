@@ -147,6 +147,35 @@ inline WorldGenerationAdoptionEvidence worldGenerationAdoptionFromWorldThreadSca
   return evidence;
 }
 
+// GPU-05 m100 / VAL-05: complete the remaining gates for a documented *selection*
+// adoption decision. Still never sets gpuBackendAuthoritative (no live WorldStorage
+// GPU publish). DenseUint32 shadow batches are not required or accepted here.
+struct WorldGenerationGpu05M100AdoptionInputs {
+  bool selectionInvariantsCovered = false;
+  bool equivalentBenchmarkDocumented = false;
+  bool failureRecoveryCovered = false;
+  bool independentReviewRecorded = false;
+};
+
+inline WorldGenerationAdoptionEvidence worldGenerationAdoptionFromGpu05SelectionM100(
+    WorldGenerationWorldThreadScaleSnapshot const& worldThread,
+    WorldGenerationCalibratedGainSample const& sample,
+    WorldGenerationDeliveryMetricsSnapshot const& metrics,
+    bool reportDocumented,
+    WorldGenerationGpu05M100AdoptionInputs const& m100) noexcept {
+  auto evidence = worldGenerationAdoptionFromWorldThreadScale(
+      worldThread, sample, metrics, reportDocumented);
+  // Remaining VAL-05 gates for selection maturity (not DenseUint32, not share-on).
+  evidence.invariantsPassed = m100.selectionInvariantsCovered
+      && evidence.outputComparisonPassed;
+  evidence.equivalentBenchmarkPassed = m100.equivalentBenchmarkDocumented
+      && sample.measuredGain() && sample.equalShadow && sample.sourceTipPrefix != 0;
+  evidence.failureRecoveryCovered = m100.failureRecoveryCovered;
+  evidence.knownLimitsDocumented = reportDocumented && m100.independentReviewRecorded;
+  evidence.gpuBackendAuthoritative = false;
+  return evidence;
+}
+
 struct WorldGenerationScaleGateSummary {
   static constexpr unsigned ModelVersion = 1;
   uint32_t requiredMask = 0;

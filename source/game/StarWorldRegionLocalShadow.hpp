@@ -114,6 +114,8 @@ public:
   Maybe<WorldRegionLocalShadowPayload> payload(Vec2U const& region, WorldRegionLocalKind kind) const;
   size_t runningCount() const;
   WorldRegionLocalShadowMetrics metrics() const;
+  // Sum of appliedCommands across currently held workers (cost ledger m100).
+  uint64_t liveAppliedCommands() const;
 
 private:
   enum class CommandKind : uint8_t {
@@ -156,9 +158,7 @@ private:
   WorldRegionAuthoritativeOwnerLedger const& m_authority;
   WorldRegionOwnerRegistry const& m_owners;
   bool m_creationAllowed;
-  // High counter space so opaque stub ids never collide with small
-  // regionGeneration / worldEpoch identity fields in T3 harnesses.
-  uint64_t m_nextStubThreadId = 0x52534c5300000000ull;
+  uint64_t m_nextStubThreadId = 0;
   HashMap<Vec2U, shared_ptr<Worker>> m_workers;
   WorldRegionLocalShadowMetrics m_metrics;
 };

@@ -321,5 +321,15 @@ inline char const* worldGenerationGpu05SharePolicyMarker() noexcept {
   return "gpu05_selection_never_activates_share";
 }
 
+inline char const* worldGenerationGpu05DenseUint32PolicyMarker() noexcept {
+  return "gpu05_selection_refuses_denseuint32_invent";
+}
+
+// m100: selection/hardware adoption decision may flip gatesAdopt when VAL-05
+// coverage is complete; live WorldStorage GPU publish remains blocked.
+inline char const* worldGenerationGpu05M100AdoptionPolicyMarker() noexcept {
+  return "gpu05_m100_selection_adopt_without_live_worldstorage_publish";
+}
+
 }
 

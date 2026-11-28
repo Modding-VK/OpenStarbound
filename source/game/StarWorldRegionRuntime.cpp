@@ -5,13 +5,18 @@
 namespace Star {
 
 WorldRegionRuntimeCoordinator::WorldRegionRuntimeCoordinator(uint64_t worldEpoch, WorldRegionPartition partition,
-    bool creationAllowed)
+    bool creationAllowed, bool regionalMode, bool requireInstalledSectors)
   : m_owners(worldEpoch, std::move(partition), creationAllowed), m_borders(m_owners), m_localState(m_owners),
     m_checkpoints(m_owners), m_authority(m_owners), m_threadStubs(m_authority, creationAllowed),
-    m_localShadows(m_authority, m_owners, creationAllowed), m_worldEpoch(worldEpoch) {}
+    m_localShadows(m_authority, m_owners, creationAllowed), m_worldEpoch(worldEpoch), m_regionalMode(regionalMode),
+    m_requireInstalledSectors(requireInstalledSectors) {
+  m_adoption.regionalEnabled = regionalMode;
+}
 
 WorldRegionRuntimeInterestResult WorldRegionRuntimeCoordinator::noteInterest(Vec2U const& sector,
     WorldRegionMemberLevel level) {
+  if (m_requireInstalledSectors && level != WorldRegionMemberLevel::Queued && !m_fakeStorage.isInstalled(sector))
+    return WorldRegionRuntimeInterestResult::SectorNotInstalled;
   switch (m_owners.admit(sector, level)) {
     case WorldRegionOwnerAdmitResult::Created:
     case WorldRegionOwnerAdmitResult::MemberAdded:
@@ -72,8 +77,67 @@ WorldRegionModeSwitchResult WorldRegionRuntimeCoordinator::setRegionalMode(bool 
   if (m_authority.authoritativeCount() != 0)
     return WorldRegionModeSwitchResult::RejectedMidCommand;
   m_regionalMode = enabled;
+  m_adoption.regionalEnabled = enabled;
   ++m_modeSwitches;
   return WorldRegionModeSwitchResult::Switched;
+}
+
+WorldRegionAdoptionResult WorldRegionRuntimeCoordinator::adoptRegional(bool enabled) {
+  auto switched = setRegionalMode(enabled);
+  switch (switched) {
+    case WorldRegionModeSwitchResult::Unchanged:
+      if (!m_adoption.decided) {
+        m_adoption.decided = true;
+        m_adoption.regionalEnabled = enabled;
+        m_adoption.lastDecisionClock = m_clock;
+        ++m_adoption.decisionCount;
+        return WorldRegionAdoptionResult::Adopted;
+      }
+      return WorldRegionAdoptionResult::Unchanged;
+    case WorldRegionModeSwitchResult::Switched:
+      m_adoption.decided = true;
+      m_adoption.regionalEnabled = enabled;
+      m_adoption.lastDecisionClock = m_clock;
+      ++m_adoption.decisionCount;
+      return WorldRegionAdoptionResult::Adopted;
+    case WorldRegionModeSwitchResult::RejectedUnstableFrontier:
+      return WorldRegionAdoptionResult::RejectedUnstableFrontier;
+    case WorldRegionModeSwitchResult::RejectedMidCommand:
+      return WorldRegionAdoptionResult::RejectedMidCommand;
+  }
+  return WorldRegionAdoptionResult::RejectedMidCommand;
+}
+
+WorldRegionAdoptionRecord WorldRegionRuntimeCoordinator::adoptionRecord() const {
+  return m_adoption;
+}
+
+bool WorldRegionRuntimeCoordinator::requireInstalledSectors() const {
+  return m_requireInstalledSectors;
+}
+
+void WorldRegionRuntimeCoordinator::setRequireInstalledSectors(bool required) {
+  m_requireInstalledSectors = required;
+}
+
+WorldRegionFakeStorage& WorldRegionRuntimeCoordinator::fakeStorage() {
+  return m_fakeStorage;
+}
+
+WorldRegionFakeStorage const& WorldRegionRuntimeCoordinator::fakeStorage() const {
+  return m_fakeStorage;
+}
+
+bool WorldRegionRuntimeCoordinator::effectAllowed(char const* effectName) const {
+  return regionalEffectAllowed(classifyRegionalEffect(effectName), m_regionalMode);
+}
+
+void WorldRegionRuntimeCoordinator::recordSerialBaselineCost(uint64_t units) {
+  m_serialBaselineCost = units;
+}
+
+void WorldRegionRuntimeCoordinator::refreshRegionalAppliedCost() {
+  m_regionalAppliedCost = m_localShadows.liveAppliedCommands();
 }
 
 WorldRegionOwnerReleaseResult WorldRegionRuntimeCoordinator::releaseInterest(Vec2U const& sector) {
@@ -383,6 +447,10 @@ bool WorldRegionRuntimeCoordinator::stepInterrupted() const {
   return m_stepInterrupted;
 }
 
+void WorldRegionRuntimeCoordinator::clearStepInterrupted() {
+  m_stepInterrupted = false;
+}
+
 WorldRegionFakeJournal& WorldRegionRuntimeCoordinator::fakeJournal() {
   return m_fakeJournal;
 }
@@ -424,12 +492,16 @@ size_t WorldRegionRuntimeCoordinator::runningLocalShadowCount() const {
 WorldRegionRuntimeMetrics WorldRegionRuntimeCoordinator::metrics() const {
   WorldRegionRuntimeMetrics out;
   out.localShadow = m_localShadows.metrics();
+  out.fakeStorage = m_fakeStorage.metrics();
+  out.adoption = m_adoption;
   out.readyToConfirm = m_readyToConfirm;
   out.barrierWaits = m_barrierWaits;
   out.barrierAdvances = m_barrierAdvances;
   out.modeSwitches = m_modeSwitches;
   out.auxiliaryRejects = m_auxiliaryRejects;
   out.stepInterruptions = m_stepInterruptions;
+  out.regionalAppliedCost = m_regionalAppliedCost;
+  out.serialBaselineCost = m_serialBaselineCost;
   return out;
 }
 

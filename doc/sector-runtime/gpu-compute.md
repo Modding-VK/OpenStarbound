@@ -16,9 +16,9 @@ stage; **admission** Terrain/Biome → staged; sector-adopt; BaseTiles
 materialize/mapping limited). `applyToLiveWorld` gated.
 Dual-context: WorldThreadHidden; share activation **opt-in default-off**.
 H4→H5: `SelectionQuery` + Runtime `queryBackendSelection` consumidos;
-GPU-05 **75% claimed** (m75 cloud+Desktop @ tip-final `09dbcfe3`; claim
-auto-liberado por checklist). Multi-driver **PASS**; H4 **75% claimed**
-([claim 75%](../sector-runtime-h5-gpu05-seventy-five-pct-claim-2026-11-28.md),
+GPU-05 **100% claimed** (m100 VAL-05 selection adopt; live WorldStorage GPU publish blocked)
+auto-liberado por checklist). Multi-driver **PASS**; H4 **100% claimed** ([claim 100%](../sector-runtime-h4-gpu-m100-claim-2026-11-28.md))
+([claim 100%](../sector-runtime-h5-gpu05-one-hundred-pct-claim-2026-11-28.md), [claim 75%](../sector-runtime-h5-gpu05-seventy-five-pct-claim-2026-11-28.md),
 [H5 SelectionQuery consume](../sector-runtime-h5-gpu05-selection-query-consume-2026-11-28.md),
 [m75 cloud gaps](../sector-runtime-h5-gpu05-m75-cloud-gaps-2026-11-28.md),
 [GPU-05 transport](../sector-runtime-h4-gpu-m50-gpu05-transport-cost-2026-11-28.md),
@@ -93,7 +93,7 @@ do commit; equivalência de kernel não substitui validade do ticket.
 
 ## GPU-05 — Seleção heterogênea e render
 
-**Estado: 75% claimed** (28/11/2026, branch `cursor/h5-hardware-scale-9f77`,
+**Estado: 100% claimed** (28/11/2026). Claim auto-liberado m100 VAL-05 selection adopt; live WorldStorage GPU publish blocked.
 evidence tip-final `09dbcfe3`). Claim auto-liberado por checklist m75.
 [`WorldGenerationHardwareSelector`](../source/game/StarWorldGenerationHardwareSelection.hpp)
 + [`WorldGenerationWorldThreadScale`](../source/game/StarWorldGenerationWorldThreadScale.hpp)
