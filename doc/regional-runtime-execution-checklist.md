@@ -39,7 +39,7 @@ histórico, sem outra fila de prioridades. O
 marcos e ordem das 49 tarefas; atualizar junto com roadmap/relatório a cada
 entrega material, mesmo quando o percentual continuar igual.
 Branch de integração: `cursor/integration-sector-runtime-7342` (H0+H1+H2+H3+H4+H5+R1+R2).
-Tip INT: H1 residual 47,5% sombra (`292cd91c`); sem claim 50% global; H5 HOLD; tip-final HOLD 461813.
+Tip INT: H1 CPU-01 50% (`65149238`); H1 50% rubrica **sem claim adoção**; H5 HOLD; tip-final 461826 + acumula.
 H4 m50: dual_context/multi-driver PASS; live-install gated; wall-clock; setores/s;
 ServerTile private; SHARE_WITH + shared-sibling; independent-review; activation opt-in default OFF
 (WorldThreadHidden; DenseUint32 refused); **sem claim 50%**.
@@ -67,6 +67,7 @@ H5 Desktop probe: `da430a98` 46/46 + `ffce0834` 48/48 — [attestation](sector-r
 H5 tip `f1bddd2b` (Desktop 49/49 fingerprint) absorvido; H5 standby. [fingerprint](sector-runtime-h5-scale-evidence-fingerprint-2026-11-27.md).
 H1: [LivePublishBridge](sector-runtime-h1-live-publish-bridge-2026-11-28.md) · [stage/path](sector-runtime-h1-prepared-stage-path-2026-11-28.md).
 H1 residual: [47,5%](sector-runtime-h1-residual-47-2026-11-28.md).
+H1 CPU-01: [private context](sector-runtime-h1-cpu01-private-context-2026-11-28.md).
 O primeiro recorte de DAG-01 está implementado/testado sem assets; a aceitação
 integrada permanece pendente. DAG-04 tem o recorte de continuação/avanço
 corrigido opt-in e VAL-01/02 têm harness sintético inicial, com 26 testes H0

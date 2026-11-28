@@ -115,7 +115,12 @@ revalidação/descarte, handoff e fronteiras hotReload/loadMods (família de som
 H0), com auditoria de defaults. Próximo: gates H0 restantes antes de H1. Não
 criar outro accessor isolado como substituto. Não otimizar consultas isoladas
 como fim em si mesmo.
-CPU-01 completo, contexto profundo e ganho de WorldTemplate seguem pendentes.
+
+Recorte H1 28/11/2026: `WorldGenerationPrivateComputeContext` aplica gates H0
+(identidade, revisão viva, assetGeneration) + sombra privada + handoff
+PreparedSector sem install. CPU-01 em **50%** local; 75% exige caminho vivo /
+WorldTemplate profundo. Ver
+[private context](../sector-runtime-h1-cpu01-private-context-2026-11-28.md).
 
 Aceitação: execução concorrente não alcança template vivo, callbacks ou RNG
 global; comparador de outputs cobre a mudança de contexto e de worker.
