@@ -4,17 +4,20 @@ Data: 28/11/2026 UTC. Branch `cursor/h5-hardware-scale-9f77`.
 
 ## Decisão Project
 
-Proposta m75 **ACEITA** como barra pós-50%. Ordem:
+Proposta m75 **ACEITA** como barra pós-50%. Preferência posterior: claim
+**auto-liberado** quando checklist/metas do marco estiverem cumpridas (sem
+pedir “liberado” ao user) — vale 50% e próximos.
 
-1. **HOLD** tip material `7f58f2c6` até liberação claim **50%** (sem merge INT).
-2. Fechar gaps m75 **cloud-first** na branch **sem** claim **75%**.
+1. Claim **GPU-05 50%** auto-liberado (checklist 50% cumprida).
+2. Gaps m75 cloud-first neste tip **sem** claim **75%**.
+3. Merge INT tip stack até `3dd58619` via Integrador; **sem spam Builds**;
+   tip-final só após ciclo material.
 
 Store: `internal/h5-m75-criteria-proposal-2026-11-28.md` (status ACEITA).
 
 ## Tip desta entrega
 
-Sucessor docs+gtest sobre HOLD (ver `git log -1`). Código fecha gaps cloud;
-**não** altera `%` do painel; GPU-05 permanece **25%** até claim 50% liberado.
+`3dd58619` — gaps cloud + (com tip claim) stack ready para Integrador.
 
 ## Gaps cloud fechados neste tip
 
@@ -33,14 +36,14 @@ Já cobertos antes (tip `7f58f2c6`): G05-A/B/G/J parciais + SelectionQuery consu
 
 ## Ainda abertos para claim 75% (não neste tip)
 
-- Pré-condição: liberação claim **50%** + merge INT
+- Pré-condição: merge INT do tip `3dd58619` (50% já claimed)
 - G05-F Desktop revalidação `gpu_faster=1`/`equal=1` (headless, sem mouse)
 - G05-G attestation tipPrefix Desktop no tip sob review
 - T5 manifesto Desktop hashes no relatório m75 de claim
-- Checklist §5 completa + liberação Project claim 75%
+- Checklist §5 completa → claim 75% **auto-liberado** (sem pedir user)
 
 ## Validação
 
 Filtro `WorldGenerationWorldThreadScaleTest.*`: **12/12 PASS**.  
-Filtro H5+SelectionQuery: ver tip (esperado ≥68).  
-Sem Actions. Sem DenseUint32. Share default-off. Sem claim 50%/75%.
+Filtro H5+SelectionQuery: **68/68 PASS**.  
+Sem DenseUint32. Share default-off. Sem claim 75%.

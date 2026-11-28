@@ -15,12 +15,12 @@ WorldThread: `WorldGenerationComputeRuntime` opt-in (pump; rehearsal; publish
 stage; **admission** Terrain/Biome → staged; sector-adopt; BaseTiles
 materialize/mapping limited). `applyToLiveWorld` gated.
 Dual-context: WorldThreadHidden; share activation **opt-in default-off**.
-H4→H5: `SelectionQuery` + Runtime `queryBackendSelection` (transport timing →
-sample → chooseBackend) tip H5 `7f58f2c6` pronto — **HOLD claim GPU-05 50%**
-até liberação Project/user (sem merge INT até lá).
-Multi-driver **PASS**; H4 **50% claimed** (sem claim extra)
+H4→H5: `SelectionQuery` + Runtime `queryBackendSelection` consumidos;
+GPU-05 **50% claimed** (tips `7f58f2c6`..`3dd58619`; claim auto-liberado por
+checklist). Multi-driver **PASS**; H4 **50% claimed**
 ([selection query](../sector-runtime-h4-gpu-m50-selection-query-for-gpu05-2026-11-28.md),
 [H5 SelectionQuery consume](../sector-runtime-h5-gpu05-selection-query-consume-2026-11-28.md),
+[m75 cloud gaps](../sector-runtime-h5-gpu05-m75-cloud-gaps-2026-11-28.md),
 [GPU-05 transport](../sector-runtime-h4-gpu-m50-gpu05-transport-cost-2026-11-28.md),
 [live-install blocked](../sector-runtime-h4-gpu-m50-live-install-blocked-2026-11-28.md),
 [ledger](../sector-runtime-h4-gpu-m50-criteria-ledger-nvidia-2026-11-28.md)).
@@ -93,16 +93,15 @@ do commit; equivalência de kernel não substitui validade do ticket.
 
 ## GPU-05 — Seleção heterogênea e render
 
-**Estado: 25%** (tip material `7f58f2c6` pronto; **HOLD claim 50%** até
-Project/user). Branch `cursor/h5-hardware-scale-9f77`.
+**Estado: 50% claimed** (28/11/2026, branch `cursor/h5-hardware-scale-9f77`,
+tips `7f58f2c6`..`3dd58619`). Claim auto-liberado por checklist.
 [`WorldGenerationHardwareSelector`](../source/game/StarWorldGenerationHardwareSelection.hpp)
 + [`WorldGenerationWorldThreadScale`](../source/game/StarWorldGenerationWorldThreadScale.hpp)
-consomem H4 `SelectionQuery` / `queryBackendSelection` (INT `1ecb6c6b`) com
-amostra Desktop `gain_pipeline` tip `509aaed0` proveniada. Evidence bundle
-inclui `worldThreadCalibratedGain`. Relatório:
-[SelectionQuery consume](../sector-runtime-h5-gpu05-selection-query-consume-2026-11-28.md).
-Sem DenseUint32 inventado neste caminho. Sem merge INT / self-claim até
-liberação.
+consomem H4 `SelectionQuery` / `queryBackendSelection` com amostra Desktop
+`gain_pipeline` tip `509aaed0`. Evidence bundle inclui `worldThreadCalibratedGain`.
+Relatórios: [SelectionQuery consume](../sector-runtime-h5-gpu05-selection-query-consume-2026-11-28.md),
+[m75 cloud gaps](../sector-runtime-h5-gpu05-m75-cloud-gaps-2026-11-28.md).
+Sem DenseUint32. Adopt / 75% = barra m75 (sem claim 75% neste tip).
 
 Comparar custo CPU com espera GPU + upload + dispatch + fence + readback +
 materialização. Escolher backend por classe/tamanho e prazo, com histerese.
