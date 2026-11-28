@@ -420,6 +420,10 @@ TEST(WorldRegionOpsM75Test, R05A_B_C_D_F_RecoveryAndCost) {
   ASSERT_EQ(ops2.runMailboxCrossOp(1, {0, 0}, {{1, 0}}, borderFootprint(), WorldRegionCrossIntentKind::BorderPublish,
                 token("cost"), id),
       WorldRegionOpsM75Result::Ok);
+  ASSERT_TRUE(id);
+  auto intent = ops2.localOps().ops().crossOps().intent(*id);
+  ASSERT_TRUE(intent);
+  EXPECT_EQ(WorldRegionCrossIntentState::Committed, intent->state);
   auto cost = ops2.cost();
   EXPECT_GE(cost.mailboxEnqueues, 1u);
   EXPECT_GE(cost.orderedReserves, 1u);

@@ -269,11 +269,22 @@ bool WorldRegionOpsM75::confirmAndAdvance(uint64_t logicalStep, List<Vec2U> cons
 }
 
 void WorldRegionOpsM75::refreshCost() {
-  m_cost.base = m_localOps.cost();
+  // Preserve M75-owned counters (mailbox/typed paths). Assigning m_localOps.cost()
+  // wholesale would clobber committedCrossOps after runMailboxCrossOp.
+  auto committedCrossOps = m_cost.base.committedCrossOps;
+  auto committedHandoffs = m_cost.base.committedHandoffs;
+  auto barrierWaits = m_cost.base.barrierWaits;
+  auto recoveryFailures = m_cost.base.recoveryFailures;
+
   m_cost.base.runningLocalShadows = m_runtime.runningLocalShadowCount();
   m_cost.base.reservedSectors = m_localOps.ops().crossOps().reservedSectorCount();
   m_cost.base.openIntents = m_localOps.ops().crossOps().size();
   m_cost.base.committedCheckpoint = m_runtime.committedCheckpoint();
+  m_cost.base.committedCrossOps = committedCrossOps;
+  m_cost.base.committedHandoffs = committedHandoffs;
+  m_cost.base.barrierWaits = barrierWaits;
+  m_cost.base.recoveryFailures = recoveryFailures;
+
   if (m_cost.base.reservedSectors > m_cost.reservedPeak)
     m_cost.reservedPeak = m_cost.base.reservedSectors;
   m_cost.mailboxEnqueues = m_mailbox.enqueueCount();
