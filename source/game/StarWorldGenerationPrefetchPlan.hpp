@@ -152,4 +152,90 @@ inline size_t seedPrefetchPayloads(WorldGenerationPrefetchPlan const& plan,
   return inserted;
 }
 
+// RAM-04 m75: observable prefetch consumption vs stale drops (no WorldStorage).
+struct WorldGenerationPrefetchMetrics {
+  uint64_t seeded = 0;
+  uint64_t depsSeeded = 0;
+  uint64_t droppedStale = 0;
+  uint64_t consumedHits = 0;
+  uint64_t refusedSeeds = 0;
+};
+
+// For each planned sector, admit PureField (or CandidatePlan) dependency before
+// PrivateBaseTiles speculative payload.
+inline WorldGenerationPrefetchMetrics seedPrefetchWithDeps(WorldGenerationPrefetchPlan const& plan,
+    WorldGenerationProductRevisionCache& cache, uint64_t templateRevision, uint64_t tileRevision,
+    uint64_t worldId = 0, uint64_t assetGeneration = 1,
+    WorldGenerationResidentProductKind depKind = WorldGenerationResidentProductKind::PureField) {
+  WorldGenerationPrefetchMetrics metrics;
+  size_t bytes = plan.estimatedBytesPerSector ? plan.estimatedBytesPerSector : 1;
+  for (auto const& sector : plan.sectors) {
+    ByteArray depPayload((size_t)bytes, (char)(0x40 + (sector[0] & 0x1fu)));
+    WorldGenerationProductRevisionKey depKey{depKind, sector, templateRevision, tileRevision,
+        assetGeneration, worldId};
+    if (cache.insertPayload(depKey, std::move(depPayload), WorldGenerationMemoryDemand::Dependency, 2))
+      ++metrics.depsSeeded;
+    else
+      ++metrics.refusedSeeds;
+
+    ByteArray basePayload((size_t)bytes, (char)((sector[0] * 31u) ^ (sector[1] * 17u)));
+    WorldGenerationProductRevisionKey baseKey{WorldGenerationResidentProductKind::PrivateBaseTiles,
+        sector, templateRevision, tileRevision, assetGeneration, worldId};
+    if (cache.insertPayload(baseKey, std::move(basePayload), WorldGenerationMemoryDemand::Speculative, 0))
+      ++metrics.seeded;
+    else
+      ++metrics.refusedSeeds;
+  }
+  return metrics;
+}
+
+inline WorldGenerationPrefetchMetrics revisePrefetchRoute(WorldGenerationPrefetchPlan const& previous,
+    WorldGenerationPrefetchPlan const& next, WorldGenerationProductRevisionCache& cache,
+    uint64_t templateRevision, uint64_t tileRevision, uint64_t worldId = 0,
+    uint64_t assetGeneration = 1) {
+  WorldGenerationPrefetchMetrics metrics;
+  auto stale = staleWorldGenerationPrefetchSectors(previous, next);
+  metrics.droppedStale = dropStalePrefetchFromCache(cache, stale, templateRevision, tileRevision,
+      assetGeneration, worldId);
+  // Also drop dependency layers for stale sectors.
+  for (auto const& sector : stale) {
+    WorldGenerationProductRevisionKey dep{WorldGenerationResidentProductKind::PureField, sector,
+        templateRevision, tileRevision, assetGeneration, worldId};
+    if (cache.erase(dep))
+      ++metrics.droppedStale;
+  }
+  auto seeded = seedPrefetchWithDeps(next, cache, templateRevision, tileRevision, worldId,
+      assetGeneration);
+  metrics.seeded = seeded.seeded;
+  metrics.depsSeeded = seeded.depsSeeded;
+  metrics.refusedSeeds = seeded.refusedSeeds;
+  return metrics;
+}
+
+// Mark a speculative BaseTiles resident as consumed (Visible hit) without install.
+inline bool consumePrefetchHit(WorldGenerationProductRevisionCache& cache, Vec2U sector,
+    uint64_t templateRevision, uint64_t tileRevision, uint64_t worldId,
+    WorldGenerationPrefetchMetrics& metrics, uint64_t assetGeneration = 1) {
+  WorldGenerationProductRevisionKey key{WorldGenerationResidentProductKind::PrivateBaseTiles, sector,
+      templateRevision, tileRevision, assetGeneration, worldId};
+  auto hit = cache.find(key);
+  if (!hit.has_value())
+    return false;
+  // Promote demand to Visible for retention; never writes WorldStorage.
+  // Re-insertPayload preserves opaque bytes (size-only insert would wipe them).
+  if (hit->hasPayload) {
+    auto payload = cache.payload(key);
+    if (!payload.has_value())
+      return false;
+    if (!cache.insertPayload(key, ByteArray(*payload), WorldGenerationMemoryDemand::Visible,
+            hit->benefit + 1))
+      return false;
+  } else if (!cache.insert(key, hit->retainedBytes, WorldGenerationMemoryDemand::Visible,
+                   hit->benefit + 1)) {
+    return false;
+  }
+  ++metrics.consumedHits;
+  return true;
+}
+
 }

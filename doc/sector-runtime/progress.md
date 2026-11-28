@@ -2,8 +2,9 @@
 
 Atualizado em **28/11/2026**. Branch: `cursor/h2-products-prefetch-9f77`
 (H0 permanece em `Experimental`).
-Última implementação de runtime nesta frente: prefetch/product cache além da
-primeira sombra (H2 contratos em 50%).
+Última implementação de runtime nesta frente: tip material m75 sombra
+(FakeStorage/deps/lifecycle; **sem claim 75%** — checklist §6 pendente).
+Contratos H2 permanecem em **50%** no painel até claim autorizado.
 
 [Programa principal](README.md) · [Roadmap e dependências](roadmap.md)
 · [Último relatório técnico](../sector-runtime-h2-prefetch-cache-50-2026-11-28.md)
@@ -322,6 +323,7 @@ painel junto com roadmap, relatório e checklist. A regra também consta no
 | 27/11/2026 | H2/CPU-02 PreparedSector | Identidade/handle residente sem publicação; 27 testes NoAssets (4 novos). CPU-02 0→25%; H1 5,0%; programa 7,1%. H2 independente esgotado | 7,1% |
 | 27/11/2026 | H2/CPU-02 consume | payloadView/worldStoragePath/probeHandoff no handle (H1 @4d014af2); 30 testes; sem install. Sem novo marco completo | 7,1% |
 | 28/11/2026 | H2 prefetch/cache 50% | Payloads opacos, fairness multi-mundo, pressão externa, shrink de rota, closeWorld/flushProcess, sync drain, completion ledger, tryPreparePayload/tryShare. RAM-02…IO-01 25→50%; H2 25%→50%; programa 7,1%→10,2% | 10,2% |
+| 28/11/2026 | H2 m75 sombra tip | FakeStorage, seedPrefetchWithDeps, ShadowLifecycle/pressure, suite `WorldGenerationH2M75Test`. Barra ACEITA; **sem claim 75%** até §6 | 10,2% |
 
 Compatibilidade com mods/saves/multiplayer e fallback CPU são gates essenciais.
 Externalização de NPCs permanece suspensa; Linux Clang continua adiado.
