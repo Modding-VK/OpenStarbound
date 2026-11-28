@@ -1213,3 +1213,12 @@ integração: **nenhum**.
 - Gates: tip-final `46183824393` **in_progress** @`59c0e90a` (H3 m75); HEAD avançou → sem 2º Build até terminal → 1 Build @HEAD final. `461826` failure (governor braces) corrigido em `154d7192`.
 - H5: **HOLD** (claim/liberation pending). Sem Actions disparadas nesta revisão. Sem spam tips-docs.
 
+## Revisão 2026-11-28T21:33Z — front-review (claims m75 absorvidos; idle material)
+
+- INT tip `5b638106` — programa **62,8%** (123/196). Tip-final Build `46188551978` SUCCESS @`09dbcfe3`.
+- Claims docs-only absorvidos (sem Build): H4 `e6a5992b`, H2 `2eaf6047`, H1 `e34469be`, R1 `4a61dce7`, H5 `a63726f1` (+ lote H3 `528785b6` / R2 `72fdbbab` anteriores).
+- Ahead vs INT (SHAs tip; conteúdo claim já in INT): H0=1 tree-vazio; H1/H2/H5/R1=1 docs; H4=2 docs; H3=3 (claim+micro expects); R2=1 tip **stale** `d11acd42` (não merge — INT `09dbcfe3` superior).
+- Material seguro pendente: **0**. Conflitos worktree: **0**. PRs base INT abertos: **nenhum**.
+- H3: `cursor/h3-kernels-publication-9f77` @ `528785b6` — claim75 absorvido; source bridge/unload idêntico; residual test expect não urgente.
+- H4/H5: m75 Desktop §6 / gaps PASS @`09dbcfe3`; GPU-01…05 **75%**. HOLD off. Sem Actions nesta revisão.
+
