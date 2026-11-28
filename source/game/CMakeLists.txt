@@ -180,6 +180,7 @@ SET (star_game_HEADERS
     StarWorldGenerationExecutiveScheduler.hpp
     StarWorldGenerationPreparedSector.hpp
     StarWorldGenerationLivePublishBridge.hpp
+    StarWorldGenerationPrivateComputeContext.hpp
     StarWorldGenerationResourceGovernor.hpp
     StarWorldGenerationMemory.hpp
     StarWorldGenerationMemoryEnvelope.hpp
@@ -498,6 +499,7 @@ SET (star_game_SOURCES
     StarWorldGenerationExecutiveScheduler.cpp
     StarWorldGenerationPreparedSector.cpp
     StarWorldGenerationLivePublishBridge.cpp
+    StarWorldGenerationPrivateComputeContext.cpp
     StarWorldGenerationResourceGovernor.cpp
     StarWorldGenerationMemory.cpp
     StarWorldGenerationBaseTiles.cpp

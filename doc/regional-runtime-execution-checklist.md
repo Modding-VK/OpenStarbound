@@ -39,10 +39,9 @@ histórico, sem outra fila de prioridades. O
 marcos e ordem das 49 tarefas; atualizar junto com roadmap/relatório a cada
 entrega material, mesmo quando o percentual continuar igual.
 Frente ativa nesta branch H1: o relatório atual é
-[residual 47,5%](sector-runtime-h1-residual-47-2026-11-28.md)
-(+ [LivePublishBridge](sector-runtime-h1-live-publish-bridge-2026-11-28.md)):
-9 contratos H1 em 50% sombra (só CPU-01 em 25%); frente **47,5%**;
-**sem claim 50%**; `live-publish-shadow` ok; sem `live-publish` vivo.
+[CPU-01 private context](sector-runtime-h1-cpu01-private-context-2026-11-28.md):
+10 contratos H1 em 50% sombra; frente **50%** rubrica; **sem claim**;
+`live-publish-shadow` ok; sem `live-publish` vivo.
 H0 em `Experimental` permanece com
 [Concurrent ocean](sector-runtime-h0-sector-shadow-concurrent-ocean-2026-11-26.md)
 e o [contrato de cobertura/exclusões](sector-runtime-memory-envelope.md).

@@ -2,10 +2,11 @@
 
 Atualizado em **28/11/2026**. Branch H1: `cursor/h1-graph-cpu-9f77`
 (H0 continua em `Experimental`).
-Última implementação H1: residual DAG-05/CPU-03/WT/CPU-05/MD-01 sombra (47,5%).
+Última implementação H1: CPU-01 private context + gates H0 (frente 50% rubrica,
+sem claim).
 
 [Programa principal](README.md) · [Roadmap e dependências](roadmap.md)
-· [Último relatório técnico](../sector-runtime-h1-residual-47-2026-11-28.md)
+· [Último relatório técnico](../sector-runtime-h1-cpu01-private-context-2026-11-28.md)
 · [Backlog geral](../performance-backlog.md)
 
 Este é o **painel canônico de progressão** do novo programa de geração/runtime
@@ -19,11 +20,11 @@ ordem de trabalho. Não é uma estimativa da conclusão de todo o OpenStarbound.
 | --- | --- |
 | Frente ativa | H1 — grafo executivo (esta branch); H0 permanece em `Experimental` |
 | Progresso de maturidade de H0 | **25,0%** — 6 marcos verificados de 24 |
-| Progresso de maturidade de H1 | **47,5%** — 19 marcos verificados de 40 |
-| Progresso de maturidade do programa | **12,8%** — 25 marcos verificados de 196 |
+| Progresso de maturidade de H1 | **50%** — 20 marcos verificados de 40 (**sem claim**) |
+| Progresso de maturidade do programa | **13,3%** — 26 marcos verificados de 196 |
 | Contratos com avanço registrado | **16 de 49**; todos ainda parciais |
 | Contratos integralmente aceitos | **0 de 49 (0%)** no novo programa |
-| Última evidência de testes | residual 47,5% sombra (DAG-05…MD-01); syntax-check; sem Actions; **sem claim 50%** |
+| Última evidência de testes | CPU-01 private context; syntax-check; sem Actions; **sem claim 50%** |
 | Ganho de setores/s da nova arquitetura | Ainda não demonstrado por benchmark integrado equivalente |
 
 **Os 8,7% não significam que o jogo esteja só 8,7% pronto.** O runtime anterior
@@ -75,7 +76,7 @@ obriga concluir todo trabalho transversal para iniciar um protótipo em sombra.
 | Ordem | Fase de entrada | Contratos | Marcos verificados / total | Progresso | Condição de avanço |
 | ---: | --- | ---: | ---: | ---: | --- |
 | 1 | H0 — fundações e validação | 6 | 6 / 24 | 25,0% | Invariantes, limites explicitados, comparador e baseline reproduzível para o escopo que será ampliado |
-| 2 | H1 — grafo executivo, CPU e entrega | 10 | 19 / 40 | 47,5% | 9 contratos H1 em 50% sombra; só CPU-01 em 25%; sem claim 50% global; 75% exige vivo |
+| 2 | H1 — grafo executivo, CPU e entrega | 10 | 20 / 40 | 50% | 10 contratos H1 em 50% sombra; **sem claim**; 75% exige vivo |
 | 3 | H2 — produtos residentes e prefetch | 6 | 0 / 24 | 0% | Identidade/versionamento de H1 e orçamento de RAM |
 | 4 | H3 — kernels adicionais, estruturas e publicação | 10 | 0 / 40 | 0% | Contrato por kernel e publicação validável; TMX não bloqueia setor comum |
 | 5 | H4 — backend GPU e comparação em sombra | 4 | 0 / 16 | 0% | Protótipo pode acompanhar H1/H2; publicação depende do kernel CPU equivalente |
@@ -128,9 +129,9 @@ autoritativa. GPU é opcional, com fallback CPU completo.
    config, assets/mods e estado inicial fixos; medir setores inéditos entregues/s,
    interesse→entrega e resposta do update/frame. Não pedir apenas outra run
    sem definir hipótese e comparador.
-5. **H1 nesta branch:** 47,5% (19/40) sombra — 9 contratos em 50%, CPU-01 em
-   25%. Sem claim 50% global. 75%/install vivo só via Desktop/integração.
-   Não publicar no mundo vivo.
+5. **H1 nesta branch:** 50% (20/40) por rubrica sombra — **sem claim de
+   adoção**. 75%/install vivo só via Desktop/integração. Não publicar no mundo
+   vivo.
 
 RAM-01 não exige contabilizar cada heap do motor antes de qualquer protótipo
 H1; exige identificar o escopo coberto, as exclusões e os limites antes da
@@ -139,9 +140,9 @@ concorrente.
 
 ## Catálogo ordenado das 49 tarefas
 
-Sete notas de 25% (H0+CPU-01) e nove de 50% (H1 exceto CPU-01) usam as
-evidências após o catálogo nesta branch. Demais 0% = sem marco novo
-reconhecido nesta leitura. Sem claim 50% global da frente H1 (47,5%).
+Seis notas de 25% (H0) e dez de 50% (todos os contratos H1) usam as evidências
+após o catálogo nesta branch. Demais 0% = sem marco novo reconhecido.
+Frente H1 em **50% rubrica, sem claim de adoção**.
 
 | Ordem | Entrada | ID / contrato | Tarefa | Progresso | Próxima entrega ou lacuna principal |
 | ---: | --- | --- | --- | ---: | --- |
@@ -154,7 +155,7 @@ reconhecido nesta leitura. Sem claim 50% global da frente H1 (47,5%).
 | 7 | H1 | [DAG-02](dependency-scheduler.md) | Grafo persistente e demanda compartilhada | 50% | Path interest + prepared attach sombra ok; interesse vivo/WS real = 75% |
 | 8 | H1 | [DAG-03](dependency-scheduler.md) | Prioridade, justiça e distância correta | 50% | TTL/load/eta/unlock/trace sombra ok; 75% exige integração viva |
 | 9 | H1 | [DAG-05](dependency-scheduler.md) | Cancelamento, falha e invalidação | 50% | task-key retain + confirmProducerStopped; executor vivo = 75% |
-| 10 | H1 | [CPU-01](cpu-and-stages.md) | Contexto privado de cálculo | 25% | Composto+sombra+handoff+hotReload/loadMods; falta gates H0 antes de H1 |
+| 10 | H1 | [CPU-01](cpu-and-stages.md) | Contexto privado de cálculo | 50% | PrivateComputeContext+gates H0; WorldTemplate vivo = 75% |
 | 11 | H1 | [CPU-02](cpu-and-stages.md) | Produto PreparedSector | 50% | tipagem+stage além de probe ok; install vivo = 75% |
 | 12 | H1 | [MD-01](microdungeons-and-tmx.md) | Seleção leve e identidade | 50% | selectOrderedCandidates + epoch stale; path MD vivo = 75% |
 | 13 | H1 | [CPU-03](cpu-and-stages.md) | Executor processual e granularidade | 50% | affinity/workClass/startBatch sombra; pool física = 75% |
@@ -205,7 +206,7 @@ reconhecido nesta leitura. Sem claim 50% global da frente H1 (47,5%).
 | VAL-02 | [Harness inicial](../sector-runtime-h0-streaming-pass-2026-11-09.md), [comparador de tiles](../sector-runtime-h0-base-tiles-identity-2026-11-09.md), [kernel blockInfo](../sector-runtime-h0-block-info-kernel-2026-11-10.md) e [amostragem/BaseTiles reais](../sector-runtime-h0-real-sector-sampling-2026-11-10.md) | Noise/caches mutáveis, builder de planeta/assets/mods completos/streaming pendentes; controles de hash continuam gates |
 | MOD-01 | [Leitores imutáveis](../sector-runtime-h0-distribution-bundles-2026-11-09.md), [proteção da seleção](../sector-runtime-h0-planning-storage-2026-11-09.md) e [lifecycle/scope 2](../sector-runtime-h0-lookup-source-generations-2026-11-09.md) | Metadata não é sincronização/commit nem auditoria de toda mutação; fronteira biomeTransition e integração abertas |
 | VAL-01 | [Harness de passagens](../sector-runtime-h0-streaming-pass-2026-11-09.md), `2131ead3` | Primeiro instrumento auxiliar, não benchmark de streaming real/A-B |
-| CPU-01 | `bfbbf403` … [seletores](../sector-runtime-h0-selector-context-2026-11-26.md) e [composto](../sector-runtime-h0-composite-context-2026-11-26.md) | Falta gates H0 restantes antes de H1 |
+| CPU-01 | [private context](../sector-runtime-h1-cpu01-private-context-2026-11-28.md) | 50% local; jobs/WorldTemplate vivo = 75% |
 | DAG-02 | [grafo](../sector-runtime-h1-executive-shadow-2026-11-27.md) + [path interest](../sector-runtime-h1-prepared-stage-path-2026-11-28.md) | 50% local; interesse/WorldStorage vivos = 75% |
 | DAG-03 | [priority](../sector-runtime-h1-executive-interest-priority-2026-11-27.md) | 50% local; sem integração viva / mods / saves (75%) |
 | DAG-05 | [residual](../sector-runtime-h1-residual-47-2026-11-28.md) | 50% local; parada/retenção no executor vivo = 75% |
@@ -216,7 +217,7 @@ reconhecido nesta leitura. Sem claim 50% global da frente H1 (47,5%).
 | MD-01 | [residual](../sector-runtime-h1-residual-47-2026-11-28.md) | 50% local; path MicroDungeons vivo = 75% |
 | CPU-05 | [residual](../sector-runtime-h1-residual-47-2026-11-28.md) | 50% local; pools físicas = 75% |
 
-H1 em **47,5%** (9×50% + CPU-01 25%). **Sem claim 50%.** 75% bloqueado sem vivo.
+H1 em **50%** rubrica (10×50%). **Sem claim de adoção.** 75% bloqueado sem vivo.
 
 Os números de testes e seus limites provêm dos relatórios das respectivas etapas,
 no cenário NoAssets, não de streaming integrado. A criação original do painel
@@ -319,6 +320,7 @@ painel junto com roadmap, relatório e checklist. A regra também consta no
 | 27/11/2026 | PreparedSector payload/path | payloadView/worldStoragePath/probeHandoff + TerrainFields/StepDelta opacos; 7 Prepared* testes. CPU-02 permanece 25% (sem install vivo) | 8,7% |
 | 28/11/2026 | PreparedSector stage + DAG-02 path + live-publish-shadow | tipagem Terrain/Delta, stage/revalidate/authorize; path interest + attachPrepared; LivePublishBridge commit-prep Shadow (LiveDeferred recusado). CPU-02 e DAG-02 25→50%; H1 27,5%→32,5%; programa 8,7%→9,7%. Sem claim live-publish vivo | 9,7% |
 | 28/11/2026 | H1 residual rumo 50% | DAG-05/CPU-03/WT-01/WT-02/CPU-05/MD-01 25→50% sombra. H1 32,5%→**47,5%**; programa 9,7%→12,8%. **Sem claim 50%** | 12,8% |
+| 28/11/2026 | H1 CPU-01 gates H0 | PrivateComputeContext + handoff PreparedSector. CPU-01 25→50%; H1 47,5%→**50%** rubrica; programa 12,8%→13,3%. **Sem claim** | 13,3% |
 
 Compatibilidade com mods/saves/multiplayer e fallback CPU são gates essenciais.
 Externalização de NPCs permanece suspensa; Linux Clang continua adiado.
