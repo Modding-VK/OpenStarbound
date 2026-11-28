@@ -36,7 +36,11 @@ bool WorldGenerationExecutiveMailbox::applyToShadow(WorldGenerationExecutiveShad
     WorldGenerationExecutiveMailboxMessage const& message) {
   if (!shadow.contains(message.node))
     return false;
+  auto before = shadow.record(message.node);
+  uint64_t incarnation = before ? before->taskIncarnation : 0;
   shadow.markExecuting(message.node, false);
+  // Completing via mailbox confirms the producer stopped for this incarnation.
+  shadow.confirmProducerStopped(message.node, incarnation);
   if (!message.success)
     return shadow.invalidate(message.node);
   if (!shadow.markPrepared(message.node))

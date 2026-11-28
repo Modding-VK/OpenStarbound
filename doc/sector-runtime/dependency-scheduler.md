@@ -167,6 +167,11 @@ Primeiro recorte H1 sombra (27/11/2026): invalidate/cancel/executing/drain/retry
 em `WorldGenerationExecutiveShadowGraph`. Ver
 [cancel/mailbox](../sector-runtime-h1-executive-cancel-mailbox-2026-11-27.md).
 
+Recorte 28/11/2026: retenção de chave de tarefa (`taskKeyRetained`) até
+`confirmProducerStopped`; drain bloqueado enquanto retida. DAG-05 em **50%**
+local; 75% exige executor vivo. Ver
+[residual](../sector-runtime-h1-residual-47-2026-11-28.md).
+
 ## Interfaces e aceitação
 
 Inputs: eventos de interesse e níveis atuais. Outputs: jobs elegíveis para

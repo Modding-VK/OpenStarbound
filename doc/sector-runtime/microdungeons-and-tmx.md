@@ -30,6 +30,11 @@ vazio em `WorldGenerationPreparedSectorProduct` só com IDs/nome/seed/posição;
 sem halo. Ver
 [prepared sector](../sector-runtime-h1-prepared-sector-2026-11-27.md).
 
+Recorte 28/11/2026: `selectOrderedCandidates` a partir de fingerprint de
+template privado + catálogo; `placementEpochStale`. MD-01 **50%** local;
+path MicroDungeons vivo = 75%. Ver
+[residual](../sector-runtime-h1-residual-47-2026-11-28.md).
+
 ## MD-02 — Formato intermediário estático de TMX
 
 Recortes em `cursor/h3-kernels-publication-9f77`:

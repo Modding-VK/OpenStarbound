@@ -144,3 +144,70 @@ TEST(WorldGenerationExecutiveSchedulerTest, RunPassRespectsDrainBudgetBeforeStar
   EXPECT_EQ(0u, pass.starts);
   EXPECT_EQ(1u, mailbox.size());
 }
+
+TEST(WorldGenerationExecutiveSchedulerTest, StartBatchPrefersDistinctSectors) {
+  auto left = WorldGenerationDependencyGraph::build({4, 7}, 1, crossNeighbors);
+  auto right = WorldGenerationDependencyGraph::build({6, 7}, 1, crossNeighbors);
+  WorldGenerationExecutiveShadowGraph shadow;
+  shadow.applyInterest({1, 1}, left);
+  shadow.applyInterest({1, 2}, right);
+  WorldGenerationExecutiveMailbox mailbox;
+  WorldGenerationExecutiveScheduler scheduler(shadow, mailbox);
+  List<WorldGenerationExecutiveDemand> demands{
+      {{1, 1}, WorldGenerationInterestClass::Nearby, {4, 7}, 10, 64},
+      {{1, 2}, WorldGenerationInterestClass::Nearby, {6, 7}, 11, 64}};
+  auto batch = scheduler.startBatch([](Vec2U const&) { return uint8_t(0); }, demands, 1, 2);
+  EXPECT_EQ(2u, batch.size());
+  EXPECT_NE(batch[0].node.sector, batch[1].node.sector);
+}
+
+TEST(WorldGenerationExecutiveSchedulerTest, DrainMailboxOrdersOutOfOrderTokens) {
+  auto plan = WorldGenerationDependencyGraph::build({4, 7}, 2, crossNeighbors);
+  WorldGenerationExecutiveShadowGraph shadow;
+  shadow.applyInterest({1, 5}, plan);
+  WorldGenerationExecutiveMailbox mailbox(8);
+  WorldGenerationExecutiveScheduler scheduler(shadow, mailbox);
+  auto frontier = shadow.preparationFrontier([](Vec2U const&) { return uint8_t(0); });
+  ASSERT_GE(frontier.size(), 2u);
+  ASSERT_TRUE(shadow.markExecuting(frontier[0], true));
+  ASSERT_TRUE(shadow.markExecuting(frontier[1], true));
+
+  WorldGenerationExecutiveMailboxMessage late;
+  late.node = frontier[1];
+  late.consumer = {1, 5};
+  late.resultToken = 20;
+  late.workerFinishedTick = 2;
+  late.success = true;
+  WorldGenerationExecutiveMailboxMessage early = late;
+  early.node = frontier[0];
+  early.resultToken = 10;
+  early.workerFinishedTick = 1;
+  ASSERT_TRUE(mailbox.post(std::move(late)));
+  ASSERT_TRUE(mailbox.post(std::move(early)));
+
+  EXPECT_EQ(2u, scheduler.drainMailboxAt(WorldGenerationExecutiveDrainPoint::AfterCommit));
+  auto first = shadow.record(frontier[0]);
+  auto second = shadow.record(frontier[1]);
+  ASSERT_TRUE(first);
+  ASSERT_TRUE(second);
+  EXPECT_EQ(WorldGenerationExecutiveNodePhase::Published, first->publicationPhase);
+  EXPECT_EQ(WorldGenerationExecutiveNodePhase::Published, second->publicationPhase);
+}
+
+TEST(WorldGenerationExecutiveSchedulerTest, RunPassRecordsIndivisibleOverrun) {
+  auto plan = WorldGenerationDependencyGraph::build({4, 7}, 1, crossNeighbors);
+  WorldGenerationExecutiveShadowGraph shadow;
+  shadow.applyInterest({4, 1}, plan, 5);
+  WorldGenerationExecutiveMailbox mailbox;
+  WorldGenerationExecutiveScheduler scheduler(shadow, mailbox);
+  List<WorldGenerationExecutiveDemand> demands{
+      {{4, 1}, WorldGenerationInterestClass::Visible, {4, 7}, 1, 64}};
+  WorldGenerationExecutivePassBudget budget;
+  budget.maxStarts = 1;
+  budget.phases.prepTicks = 2;
+  auto pass = scheduler.runPass([](Vec2U const&) { return uint8_t(0); }, demands, budget, 1, 1);
+  EXPECT_EQ(WorldGenerationExecutivePassExitReason::IndivisibleOverrun, pass.reason);
+  ASSERT_TRUE(pass.overrunTicks);
+  EXPECT_GT(*pass.overrunTicks, 0u);
+  EXPECT_EQ(1u, pass.starts);
+}

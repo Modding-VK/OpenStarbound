@@ -185,9 +185,12 @@ latência; uma janela excessiva pode apenas produzir resultados stale.
 
 Primeiro recorte H1 sombra (27/11/2026):
 `WorldGenerationExecutiveScheduler` escolhe um nó da frontier via
-`selectFair`, marca executing e completa via mailbox. Sem pool física,
-afinidade ou lote multi-setor. Ver
+`selectFair`, marca executing e completa via mailbox. Ver
 [cancel/mailbox/scheduler](../sector-runtime-h1-executive-cancel-mailbox-2026-11-27.md).
+
+Recorte 28/11/2026: `WorkClass`/affinity, `startBatch` multi-setor. CPU-03
+**50%** local; pool física = 75%. Ver
+[residual](../sector-runtime-h1-residual-47-2026-11-28.md).
 
 ## CPU-04 — Extração por etapa
 
@@ -249,6 +252,10 @@ combinada é parte do controle.
 Primeiro recorte H1 sombra (27/11/2026): `WorldGenerationResourceGovernor`
 mapeia observação → orçamento de passagem. Ver
 [resource governor](../sector-runtime-h1-resource-governor-2026-11-27.md).
+
+Recorte 28/11/2026: perfis Dynamic/Manual, contention render/GPU,
+`parkWorkers` em `suggestDetailed`. CPU-05 **50%** local; pools físicas = 75%.
+Ver [residual](../sector-runtime-h1-residual-47-2026-11-28.md).
 
 ## Melhorias esperadas e aceitação
 

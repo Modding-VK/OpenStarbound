@@ -65,6 +65,10 @@ struct WorldGenerationExecutiveNodeRecord {
   bool executing = false;
   bool publishAuthorized = true;
   size_t retryCount = 0;
+  // DAG-05: physical task-key retention until producer stop is confirmed.
+  // Incarnation bumps on each start; drain cannot erase while retained.
+  uint64_t taskIncarnation = 0;
+  bool taskKeyRetained = false;
   Set<WorldGenerationExecutiveConsumerId> consumers;
   Maybe<WorldGenerationExecutivePreparedAttachment> prepared;
 };
@@ -111,9 +115,15 @@ public:
   bool markPublished(WorldGenerationDependencyNode const& node);
   // DAG-05 shadow: invalidate revokes publish rights without proving the
   // producer stopped. Nodes with executing=true stay reserved until drain.
+  // Task keys remain retained until confirmProducerStopped.
   bool markExecuting(WorldGenerationDependencyNode const& node, bool executing);
   bool invalidate(WorldGenerationDependencyNode const& node);
   bool cancel(WorldGenerationDependencyNode const& node);
+  // Confirms the producer stopped for the current incarnation. Clears
+  // taskKeyRetained so discarded nodes may drain. Does not write WorldStorage.
+  bool confirmProducerStopped(WorldGenerationDependencyNode const& node,
+      uint64_t expectedIncarnation = 0);
+  bool taskKeyRetained(WorldGenerationDependencyNode const& node) const;
   size_t drainDiscarded();
   bool noteRetry(WorldGenerationDependencyNode const& node, size_t retryLimit);
   // Sector unload in shadow: discard preparation for that sector when no
