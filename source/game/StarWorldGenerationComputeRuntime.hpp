@@ -7,6 +7,7 @@
 #include "StarWorldGenerationComputePublish.hpp"
 #include "StarWorldGenerationComputeRendererShare.hpp"
 #include "StarWorldGenerationComputeSectorAdopt.hpp"
+#include "StarWorldGenerationComputeServerTileMaterialize.hpp"
 #include "StarJson.hpp"
 
 #include <cstdint>
@@ -43,6 +44,8 @@ public:
     bool baseTilesMappingLimited = false;
     // When true, allow private BlockBiome channel materialize (never WorldStorage).
     bool baseTilesMaterializeLimited = false;
+    // When true, allow private ServerTile Block+Env materialize (never live install).
+    bool serverTileMaterializeLimited = false;
   };
 
   WorldGenerationComputeRuntime() = default;
@@ -135,6 +138,12 @@ public:
   WorldGenerationComputeBaseTilesMaterialize const* baseTilesMaterialize() const noexcept {
     return m_active ? &m_baseTilesMaterialize : nullptr;
   }
+  WorldGenerationComputeServerTileMaterialize* serverTileMaterialize() noexcept {
+    return m_active ? &m_serverTileMaterialize : nullptr;
+  }
+  WorldGenerationComputeServerTileMaterialize const* serverTileMaterialize() const noexcept {
+    return m_active ? &m_serverTileMaterialize : nullptr;
+  }
 
   // Admit Terrain/Biome preparation work (DenseUint32 refused). Empty when inactive.
   WorldGenerationComputeAdmissionRecord admitPreparation(
@@ -159,6 +168,11 @@ public:
   WorldGenerationComputeBaseTilesMaterializeRecord materializeBaseTilesBlockBiome(
       WorldGenerationComputeBaseTilesMaterializeOffer const& offer);
 
+  // Private ServerTile Block+Env materialize while active. Never live install;
+  // semanticComplete stays false.
+  WorldGenerationComputeServerTileMaterializeRecord materializeServerTilePrivate(
+      WorldGenerationComputeServerTileMaterializeOffer const& offer);
+
 private:
   bool m_active = false;
   bool m_shareHandoffOnly = false;
@@ -173,6 +187,7 @@ private:
   WorldGenerationComputeRendererShareGate m_rendererShare;
   WorldGenerationComputeBaseTilesMapping m_baseTilesMapping;
   WorldGenerationComputeBaseTilesMaterialize m_baseTilesMaterialize;
+  WorldGenerationComputeServerTileMaterialize m_serverTileMaterialize;
 };
 
 }

@@ -174,6 +174,7 @@ char const* WorldGenerationComputeRendererShareGate::activationBlockReasons() no
          "gui_mouse_automation_forbidden;"
          "servertile_env_biome_private_shipped;"
          "basetiles_env_biome_channel_private;"
+         "runtime_servertile_materialize_wired;"
          "next=awaiting_project_review_for_m50";
 }
 

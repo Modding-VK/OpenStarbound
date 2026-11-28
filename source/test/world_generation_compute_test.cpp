@@ -9395,6 +9395,7 @@ TEST(WorldGenerationComputeTest, RendererShareAdmissionGatedNeverActivates) {
   EXPECT_NE(nullptr, strstr(blocks, "gui_mouse_automation_forbidden"));
   EXPECT_NE(nullptr, strstr(blocks, "servertile_env_biome_private_shipped"));
   EXPECT_NE(nullptr, strstr(blocks, "basetiles_env_biome_channel_private"));
+  EXPECT_NE(nullptr, strstr(blocks, "runtime_servertile_materialize_wired"));
   EXPECT_NE(nullptr, strstr(blocks, "next=awaiting_project_review_for_m50"));
   EXPECT_TRUE(GlShareDonorRegistry::hookImplemented());
   EXPECT_FALSE(WorldGenerationComputeGlDevice::rendererShareSupported());
@@ -9831,6 +9832,46 @@ TEST(WorldGenerationComputeTest, ServerTileMaterializeDefaultPrivateSector) {
   EXPECT_FALSE(rec.semanticComplete);
 }
 
+TEST(WorldGenerationComputeTest, RuntimeServerTileMaterializePrivateWiring) {
+  // WorldThread Runtime must own ServerTile materialize (opt-in); inactive → refuse.
+  size_t const n = WorldGenerationComputeServerTileMaterialize::sectorTileCount();
+  List<uint32_t> words;
+  for (size_t i = 0; i < n; ++i)
+    words.append(5u);
+  WorldGenerationComputeLivePublication pub;
+  pub.identity = makeIdentity(5002, WorldGenerationComputeKernel::BiomeIdBucket);
+  pub.values = words;
+  WorldGenerationComputeServerTileMaterializeOffer offer;
+  offer.publication = &pub;
+  offer.baseMode = WorldGenerationComputeServerTileBaseMode::DefaultConstruct;
+
+  WorldGenerationComputeRuntime inactive;
+  EXPECT_EQ(WorldGenerationComputeServerTileMaterializeVerdict::RefusedDisabled,
+      inactive.materializeServerTilePrivate(offer).verdict);
+  EXPECT_EQ(nullptr, inactive.serverTileMaterialize());
+
+  WorldGenerationComputeRuntime runtime;
+  WorldGenerationComputeRuntime::Options options;
+  options.enabled = true;
+  options.gpuFenceRehearsal = true;
+  options.deferredCompletion = true;
+  options.serverTileMaterializeLimited = true;
+  runtime.startOnWorldThread(options);
+  ASSERT_TRUE(runtime.active());
+  ASSERT_NE(nullptr, runtime.serverTileMaterialize());
+  auto via = runtime.materializeServerTilePrivate(offer);
+  EXPECT_EQ(WorldGenerationComputeServerTileMaterializeVerdict::MaterializedPrivateServerTileSector,
+      via.verdict);
+  EXPECT_TRUE(via.privateServerTileArray);
+  EXPECT_FALSE(via.installedToLive);
+  EXPECT_FALSE(via.semanticComplete);
+  EXPECT_EQ((BiomeIndex)5, (*runtime.serverTileMaterialize()->privateSector())(0, 0).blockBiomeIndex);
+  EXPECT_EQ((BiomeIndex)5,
+      (*runtime.serverTileMaterialize()->privateSector())(0, 0).environmentBiomeIndex);
+  runtime.stopOnWorldThread();
+  EXPECT_EQ(nullptr, runtime.serverTileMaterialize());
+}
+
 TEST(WorldGenerationComputeTest, SectorThroughputProductionShapedMeasuresSetoresPerS) {
   WorldGenerationComputeSectorThroughput meter;
   WorldGenerationComputeSectorThroughputOffer offer;
@@ -10121,9 +10162,13 @@ TEST(WorldGenerationComputeTest, WorldThreadRuntimePumpRehearsalCloudSafe) {
   EXPECT_FALSE(disabled.enabled);
   EXPECT_TRUE(disabled.gpuFenceRehearsal);
   auto enabled = WorldGenerationComputeRuntime::optionsFromConfig(JsonObject{
-      {"worldGenerationCompute", JsonObject{{"worldThreadPump", true}, {"gpuFenceRehearsal", false}}}});
+      {"worldGenerationCompute",
+          JsonObject{{"worldThreadPump", true}, {"gpuFenceRehearsal", false},
+              {"serverTileMaterializeLimited", true}}}});
   EXPECT_TRUE(enabled.enabled);
   EXPECT_FALSE(enabled.gpuFenceRehearsal);
+  EXPECT_TRUE(enabled.serverTileMaterializeLimited);
+  EXPECT_FALSE(disabled.serverTileMaterializeLimited);
 
   runtime.stopOnWorldThread();
   EXPECT_FALSE(runtime.active());

@@ -52,6 +52,7 @@ WorldGenerationComputeRuntime::Options WorldGenerationComputeRuntime::optionsFro
     options.sectorAdoptLimited = block.getBool("sectorAdoptLimited", false);
     options.baseTilesMappingLimited = block.getBool("baseTilesMappingLimited", false);
     options.baseTilesMaterializeLimited = block.getBool("baseTilesMaterializeLimited", false);
+    options.serverTileMaterializeLimited = block.getBool("serverTileMaterializeLimited", false);
   } catch (...) {
     // Config parse failures leave the runtime inactive (safe default).
     options = {};
@@ -77,6 +78,7 @@ void WorldGenerationComputeRuntime::startOnWorldThread(Options options) {
   m_sectorAdopt.setEnabled(options.sectorAdoptLimited);
   m_baseTilesMapping.setEnabled(options.baseTilesMappingLimited);
   m_baseTilesMaterialize.setEnabled(options.baseTilesMaterializeLimited);
+  m_serverTileMaterialize.setEnabled(options.serverTileMaterializeLimited);
   m_lastPumpCompletions = 0;
   m_lastAutoStaged = 0;
   m_active = true;
@@ -200,6 +202,8 @@ void WorldGenerationComputeRuntime::stopOnWorldThread() {
   m_baseTilesMapping.setEnabled(false);
   m_baseTilesMaterialize.clear();
   m_baseTilesMaterialize.setEnabled(false);
+  m_serverTileMaterialize.clear();
+  m_serverTileMaterialize.setEnabled(false);
   m_admission.clearPending();
   m_active = false;
   m_shareHandoffOnly = false;
@@ -269,6 +273,19 @@ WorldGenerationComputeRuntime::materializeBaseTilesBlockBiome(
   if (!m_active)
     return refused;
   return m_baseTilesMaterialize.materialize(offer);
+}
+
+WorldGenerationComputeServerTileMaterializeRecord
+WorldGenerationComputeRuntime::materializeServerTilePrivate(
+    WorldGenerationComputeServerTileMaterializeOffer const& offer) {
+  WorldGenerationComputeServerTileMaterializeRecord refused;
+  refused.verdict = WorldGenerationComputeServerTileMaterializeVerdict::RefusedDisabled;
+  refused.installedToLive = false;
+  refused.semanticComplete = false;
+  refused.privateServerTileArray = false;
+  if (!m_active)
+    return refused;
+  return m_serverTileMaterialize.materialize(offer);
 }
 
 }
