@@ -274,7 +274,17 @@ bool WorldRegionOpsM75::confirmAndAdvance(uint64_t logicalStep, List<Vec2U> cons
 }
 
 void WorldRegionOpsM75::refreshCost() {
+  // Mailbox/typed paths accumulate these on m_cost.base; do not let the
+  // localOps snapshot wipe them (R05-F cost sample).
+  auto committedCrossOps = m_cost.base.committedCrossOps;
+  auto committedHandoffs = m_cost.base.committedHandoffs;
+  auto barrierWaits = m_cost.base.barrierWaits;
+  auto recoveryFailures = m_cost.base.recoveryFailures;
   m_cost.base = m_localOps.cost();
+  m_cost.base.committedCrossOps = committedCrossOps + m_localOps.cost().committedCrossOps;
+  m_cost.base.committedHandoffs = committedHandoffs + m_localOps.cost().committedHandoffs;
+  m_cost.base.barrierWaits = barrierWaits + m_localOps.cost().barrierWaits;
+  m_cost.base.recoveryFailures = recoveryFailures + m_localOps.cost().recoveryFailures;
   m_cost.base.runningLocalShadows = m_runtime.runningLocalShadowCount();
   m_cost.base.reservedSectors = m_localOps.ops().crossOps().reservedSectorCount();
   m_cost.base.openIntents = m_localOps.ops().crossOps().size();
