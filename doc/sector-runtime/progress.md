@@ -2,8 +2,7 @@
 
 Atualizado em **28/11/2026**. Branch de integração:
 `cursor/integration-sector-runtime-7342` (H0+H1+H2+H3+H4+H5+R1+R2; não `main`).
-Tip INT: merge H4 SelectionQuery `2c7cbea8` (H5 GPU-05 surface; cloud-safe)
-após claim `cd0818b9`/`22cb35be`. Dual_context/multi-driver PASS; live-install gated; wall-clock;
+Tip INT: merge H4 m75 proposal `e1af9149` (docs-only) após SelectionQuery `2c7cbea8`/`1ecb6c6b`. Dual_context/multi-driver PASS; live-install gated; wall-clock;
 setores/s; ServerTile private; SHARE_WITH + shared-sibling; independent-review gates;
 activation opt-in default OFF; marco H4 **50% claimed**.
 Última H4: SelectionQuery for GPU-05 (`2c7cbea8`); H4 **50%** (sem claim extra).
@@ -29,6 +28,7 @@ activation opt-in default OFF; marco H4 **50% claimed**.
 · [ServerTile Block+Env semanticComplete H4](../sector-runtime-h4-gpu-m50-servertile-block-env-semantic-complete-2026-11-28.md)
 · [Claim H4 50%](../sector-runtime-h4-gpu-m50-fifty-pct-claim-2026-11-28.md)
 · [SelectionQuery H4→H5](../sector-runtime-h4-gpu-m50-selection-query-for-gpu05-2026-11-28.md)
+· [m75 criteria proposal H4](../sector-runtime-h4-gpu-m75-criteria-proposal-2026-11-28.md)
 · [Relatório H4](../sector-runtime-h4-gpu-m50-renderer-share-activation-opt-in-2026-11-28.md)
 · [Independent-review H4](../sector-runtime-h4-gpu-m50-renderer-share-independent-review-2026-11-28.md)
 · [Shared-sibling compute H4](../sector-runtime-h4-gpu-m50-gl-share-shared-sibling-compute-2026-11-28.md)
@@ -784,6 +784,8 @@ painel junto com roadmap, relatório e checklist. A regra também consta no
 | 28/11/2026 | Integração H4 claim cd0818b9 | Merge idle claim docs+gate; tip-final hold→Build no HEAD; H4 **50% claimed** | 27,6% |
 | 28/11/2026 | H4 SelectionQuery for GPU-05 | GlTiming→sample + Runtime query; cross-phase; sem claim extra; DenseUint32 refused | 27,6% |
 | 28/11/2026 | Integração H4 SelectionQuery 2c7cbea8 | Merge idle cloud-safe; tip-final hold→Build no HEAD; sem claim extra | 27,6% |
+| 28/11/2026 | H4 m75 criteria proposal | GPU-01…04→75% checklist cloud+Desktop headless; PROPOSTA; sem self-claim | 27,6% |
+| 28/11/2026 | Integração H4 m75 proposal e1af9149 | Docs-only; sem tip-final; H4 permanece 50% | 27,6% |
 
 Compatibilidade com mods/saves/multiplayer e fallback CPU são gates essenciais.
 Externalização de NPCs permanece suspensa; Linux Clang continua adiado.
