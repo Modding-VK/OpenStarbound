@@ -9371,7 +9371,7 @@ TEST(WorldGenerationComputeTest, RendererShareAdmissionGatedNeverActivates) {
   EXPECT_NE(nullptr, strstr(blocks, "product_opt_in_default_off"));
   EXPECT_NE(nullptr, strstr(blocks, "context_role_stays_worldthread_hidden"));
   EXPECT_NE(nullptr, strstr(blocks, "gui_mouse_automation_forbidden"));
-  EXPECT_NE(nullptr, strstr(blocks, "next=desktop_live_install_no_mouse_evidence"));
+  EXPECT_NE(nullptr, strstr(blocks, "next=desktop_headless_path_c_smoke_post_install"));
   EXPECT_TRUE(GlShareDonorRegistry::hookImplemented());
   EXPECT_FALSE(WorldGenerationComputeGlDevice::rendererShareSupported());
   EXPECT_FALSE(WorldGenerationComputeGlDevice::claimPendingShareSibling());

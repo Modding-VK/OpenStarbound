@@ -503,6 +503,7 @@ painel junto com roadmap, relatório e checklist. A regra também consta no
 | 28/11/2026 | Independent-review packet for share activation | Gates doc; rendererShareSupported still OFF; H4 25% | 5,6% |
 | 28/11/2026 | Opt-in rendererShareSupported + republish harden | OT-25 CONDITIONAL; default-off; no RendererShared; H4 25% | 5,6% |
 | 28/11/2026 | Path C WorldServerThread claim observability | ShareClaimSource + lastShareClaimObservation; 339/339; H4 25% | 5,6% |
+| 28/11/2026 | Desktop LIVE INSTALL tip-final de0dcc41 PASS | Installer→Instalaveis; next=headless Path C smoke; H4 25% | 5,6% |
 
 Compatibilidade com mods/saves/multiplayer e fallback CPU são gates essenciais.
 Externalização de NPCs permanece suspensa; Linux Clang continua adiado.
