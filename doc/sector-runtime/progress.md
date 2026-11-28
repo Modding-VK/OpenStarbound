@@ -2,13 +2,13 @@
 
 Atualizado em **28/11/2026**. Branch de integração:
 `cursor/integration-sector-runtime-7342` (H0+H1+H2+H3+H4+H5+R1+R2; não `main`).
-Tip INT: H0 CLAIM100 docs `3fd1d064`; tip-final Build `46197314205` @`b02c191a` intacto.
-programa **89,3%** (175/196). H0 claim100=true; R1 claim100=false até CI.
+Tip INT: tip-final `46197314205` SUCCESS + R1 CLAIM100 docs.
+programa **90,8%** (178/196). H0/R1 claim100=true.
 Última H4: CLAIM 100% + CI-fix M75CloudChecklist `b5714cc3`.
 Última H5: GPU-05 **100% claimed** (`46db51bb`); H5 **35,7%**.
 Última H3: CLAIM 100% CPU-04…IO-05; H3 **100%**.
 Última R2: CLAIM 100% REG-03/04/05; R2 **100%**.
-Última R1: R01B fix `b6b9cdca` (Stopped pós-OwnerRetired); R1 **75%**; claim100=false.
+Última R1: CLAIM 100% tip-final `46197314205` WorldRegionM100 PASS (R01B); claim100=true.
 Última H0: CLAIM 100% m100 adoção fundações (`3fd1d064`); H0 **100%**; claim100=true.
 Última H1: CLAIM 100% (`ed85473b`); H1 **100%**.
 Última H2: CLAIM 100% (`50fd2de8`); H2 **100%**.
@@ -23,6 +23,7 @@ programa **89,3%** (175/196). H0 claim100=true; R1 claim100=false até CI.
 · [H0 CLAIM 75%](../sector-runtime-h0-m75-claim-2026-11-28.md)
 · [H0 CLAIM 100%](../sector-runtime-h0-one-hundred-pct-claim-2026-11-28.md)
 · [H0 m100 adoção](../sector-runtime-h0-m100-foundations-adoption-2026-11-28.md)
+· [R1 CLAIM 100%](../sector-runtime-r1-one-hundred-pct-claim-2026-11-28.md)
 · [H0 m75 DAG/RAM/MOD 50%](../sector-runtime-h0-m75-dag-ram-mod-50-2026-11-28.md)
 · [H0 m75 wall-clock harness](../sector-runtime-h0-m75-wallclock-harness-2026-11-28.md)
 · [H0 MOD-01 call sites](../sector-runtime-h0-mod01-call-sites-2026-11-28.md)
@@ -116,9 +117,9 @@ ordem de trabalho. Não é uma estimativa da conclusão de todo o OpenStarbound.
 | Progresso de maturidade de H3 | **100%** — 40 marcos verificados de 40 |
 | Progresso de maturidade de H4 | **100%** — 16 marcos verificados de 16 |
 | Progresso de maturidade de H5 | **35,7%** — 10 marcos verificados de 28 |
-| Progresso de maturidade de R1 | **75,0%** — 9 marcos verificados de 12 |
+| Progresso de maturidade de R1 | **100%** — 12 marcos verificados de 12 |
 | Progresso de maturidade de R2 | **100%** — 12 marcos verificados de 12 |
-| Progresso de maturidade do programa | **89,3%** — 175 marcos verificados de 196 |
+| Progresso de maturidade do programa | **90,8%** — 178 marcos verificados de 196 |
 | Contratos com avanço registrado | **49 de 49**; 34 em 100% (H1×10 + H2×6 + H3×10 + H4×4 + GPU-05 + R2×3) |
 | Contratos integralmente aceitos | **34 de 49 (69,4%)** no novo programa |
 | Última evidência de testes | tip-final `46196273661` FAIL R01B; lote R01B+H0 no HEAD;
@@ -126,7 +127,7 @@ ordem de trabalho. Não é uma estimativa da conclusão de todo o OpenStarbound.
 | Ganho de setores/s da nova arquitetura | Ainda não demonstrado por benchmark integrado equivalente |
 | Smoke / instalador local | Pendente base local do usuário; sem smoke até lá |
 
-**Os 89,3% não significam que o jogo esteja só 89,3% pronto.** O runtime anterior
+**Os 90,8% não significam que o jogo esteja só 90,8% pronto.** O runtime anterior
 já possui workers, schedulers, IO/decode e previews. O denominador aqui são os
 49 contratos completos do rework, incluindo GPU e simulação regional futura.
 
@@ -152,8 +153,8 @@ Fórmulas:
 - **Contrato:** número de marcos consecutivos verificados × 25%.
 - **Fase de entrada:** soma das notas dos contratos nela cadastrados ÷ número
   desses contratos.
-- **Programa:** soma das notas dos 49 contratos ÷ 49. Hoje: 4375 ÷ 49 = 89,3%
-  arredondado; equivalentemente, 175 ÷ (49 × 4) × 100.
+- **Programa:** soma das notas dos 49 contratos ÷ 49. Hoje: 4450 ÷ 49 = 90,8%
+  arredondado; equivalentemente, 178 ÷ (49 × 4) × 100.
 
 - **Aceitação integral:** contratos em 100% ÷ 49. Hoje: 34/49 ≈ 69,4%.
 
@@ -178,9 +179,9 @@ obriga concluir todo trabalho transversal para iniciar um protótipo em sombra.
 | 4 | H3 — kernels adicionais, estruturas e publicação | 10 | 40 / 40 | 100% | 10 contratos em 100% cloud-safe (m100 kernels); vivo residual fora |
 | 5 | H4 — backend GPU e comparação em sombra | 4 | 16 / 16 | 100% | GPU-01…04 a 100% (m100 cloud auto-claim); share default-off |
 | 6 | H5 — seleção de hardware e escala | 7 | 10 / 28 | 35,7% | GPU-05 100% claimed (m100 VAL-05); demais H5 25% |
-| 7 | R1 — donos regionais e coordenadora | 3 | 9 / 12 | 75,0% | REG-01/02/WT-05 m75 claim 75%; WorldServer/WorldStorage = 100% |
+| 7 | R1 — donos regionais e coordenadora | 3 | 12 / 12 | 100% | REG-01/02/WT-05 m100 claim100; vivo residual fora |
 | 8 | R2 — operações entre regiões | 3 | 12 / 12 | 100% | REG-03/04/05 FakePeer m100 claim 100%; sockets OS fora |
-| — | **Total** | **49** | **175 / 196** | **89,3%** | Não equivale a ganho de desempenho ou autorização de release |
+| — | **Total** | **49** | **178 / 196** | **90,8%** | Não equivale a ganho de desempenho ou autorização de release |
 
 Essa é uma ordem de prioridade/dependência, não uma proibição de frentes
 paralelas autorizadas pelo roadmap. Setores comuns permanecem prioritários.
@@ -297,9 +298,9 @@ auditoria de todas as implementações antigas para conceder crédito retroativo
 | 41 | H5 | [MOD-02](compatibility.md) | Equivalência e versionamento | 25% | Épocas no evidence bundle; sem comparador de mundo completo |
 | 42 | H5 | [MOD-03](compatibility.md) | Perfis de execução e fallback | 25% | Advice a partir do evidence pack; sem rename silencioso; regional checkpoint |
 | 43 | H5 | [MOD-04](compatibility.md) | Subsistemas e plataformas | 25% | Windows+GPU optional no evidence pack; Clang adiado |
-| 44 | R1 | [REG-01](regional-threads.md) | Lifecycle e identidade da dona | 75% | m75 local-shadow PASS; WorldServer/WorldStorage = 100% |
-| 45 | R1 | [REG-02](regional-threads.md) | Estado local e visões de borda | 75% | m75 local-shadow PASS; tiles vivos = 100% |
-| 46 | R1 | [WT-05](worldthread.md) | Coordenadora do runtime regional | 75% | m75 dual-mode + FakeJournal PASS; WorldServerThread = 100% |
+| 44 | R1 | [REG-01](regional-threads.md) | Lifecycle e identidade da dona | 100% | **100% claimed** tip-final M100; WorldServer vivo §2 fora |
+| 45 | R1 | [REG-02](regional-threads.md) | Estado local e visões de borda | 100% | **100% claimed**; tiles vivos §2 fora |
+| 46 | R1 | [WT-05](worldthread.md) | Coordenadora do runtime regional | 100% | **100% claimed**; WorldServerThread vivo §2 fora |
 | 47 | R2 | [REG-03](regional-threads.md) | Tempo e operações entre regiões | 100% | FakePeer duplex + barrier; sockets OS fora |
 | 48 | R2 | [REG-04](regional-threads.md) | Transferência de entidades | 100% | FakePeer handoff; sockets OS fora |
 | 49 | R2 | [REG-05](regional-threads.md) | Falha, checkpoint e custo de escala | 100% | FakePeer partition/heal + Adopt/Refuse ceiling |
@@ -362,8 +363,8 @@ auditoria de todas as implementações antigas para conceder crédito retroativo
 R1 REG-01/02/WT-05 em 25% harness/owner/stub sombra; donas autoritativas OS reais pendentes.
 PreparedSector na integração segue a API H1.
 
-H0 **100%** (claim100 m100 adoção); H1/H2/H3 **100%**; H4/R2/GPU-05 **100%**;
-R1 **75%** (R01B `b6b9cdca`, claim100=false). PreparedSector API H1.
+H0 **100%**; H1/H2/H3 **100%**; H4/R2/GPU-05 **100%**;
+R1 **100%** (claim100 tip-final `46197314205` M100/R01B). PreparedSector API H1.
 
 Os números de testes e seus limites provêm dos relatórios das respectivas etapas,
 no cenário NoAssets, não de streaming integrado. A criação original do painel
@@ -920,6 +921,7 @@ painel junto com roadmap, relatório e checklist. A regra também consta no
 | 28/11/2026 | Integração R01B+H0 lote | `b6b9cdca`+`cce30472`+`3176edd4`; tip-final 1× | 83,2% |
 | 28/11/2026 | H0 CLAIM 75% | Desktop T1–T3 PASS; 6 contratos 50→75%; docs-only; tip-final intacto | 86,2% |
 | 28/11/2026 | H0 CLAIM 100% | tip `3fd1d064` adoção m100; 6 contratos 75→100%; docs-only; tip-final intacto | 89,3% |
+| 28/11/2026 | tip-final SUCCESS + R1 CLAIM100 | `46197314205` @`b02c191a`; WorldRegionM100 Passed; REG/WT 75→100%; docs-only | 90,8% |
 
 Compatibilidade com mods/saves/multiplayer e fallback CPU são gates essenciais.
 Externalização de NPCs permanece suspensa; Linux Clang continua adiado.
