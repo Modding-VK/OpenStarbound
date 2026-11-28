@@ -37,6 +37,7 @@ SET (star_core_HEADERS
     StarFont.hpp
     StarFormat.hpp
     StarGenerationVersion.hpp
+    StarGlShareDonor.hpp
     StarHash.hpp
     StarHostAddress.hpp
     StarHttpClient.hpp
@@ -154,6 +155,7 @@ SET (star_core_SOURCES
     StarDirectives.cpp
     StarEncode.cpp
     StarFile.cpp
+    StarGlShareDonor.cpp
     StarFont.cpp
     StarHostAddress.cpp
     StarHttpClient.cpp

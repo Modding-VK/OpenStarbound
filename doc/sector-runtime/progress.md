@@ -493,6 +493,7 @@ painel junto com roadmap, relatório e checklist. A regra também consta no
 | 28/11/2026 | Desktop PASS setores/s produção | tip 01b32e10 ~13k gpu setores/s; CPU>>GPU transfer; H4 25% | 5,6% |
 | 28/11/2026 | Full ServerTile private materialize | MergeFromBase + BlockBiome only; no live overwrite; H4 25% | 5,6% |
 | 28/11/2026 | Gap 3 share design audited; activation BLOCKED | DonorSyncDesign + next=Application donor hook; H4 25% | 5,6% |
+| 28/11/2026 | Application opt-in GL share donor hook | GlShareDonorRegistry + SdlPlatform; activation still BLOCKED sync; H4 25% | 5,6% |
 
 Compatibilidade com mods/saves/multiplayer e fallback CPU são gates essenciais.
 Externalização de NPCs permanece suspensa; Linux Clang continua adiado.

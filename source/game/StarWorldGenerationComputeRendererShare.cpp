@@ -1,4 +1,5 @@
 #include "StarWorldGenerationComputeRendererShare.hpp"
+#include "StarGlShareDonor.hpp"
 
 namespace Star {
 
@@ -24,7 +25,8 @@ WorldGenerationComputeRendererShareGate::auditedDesignTemplate() noexcept {
   d.fenceOwnershipDocumented = true;
   d.shutdownOrderDocumented = true;
   d.sdlShareWithPathDocumented = true;
-  d.applicationDonorHookImplemented = false; // unlock step
+  // Application opt-in donor registry is now in-tree (GlShareDonorRegistry).
+  d.applicationDonorHookImplemented = GlShareDonorRegistry::hookImplemented();
   return d;
 }
 
@@ -40,17 +42,13 @@ WorldGenerationComputeRendererShareRecord WorldGenerationComputeRendererShareGat
     return record;
   }
   if (offer.requestActivation) {
-    // Even with a complete paper design, refuse until Application donor hook exists.
-    if (!offer.donorSyncDesign
-        || !activationUnblockedByDesign(*offer.donorSyncDesign)) {
-      record.verdict = WorldGenerationComputeRendererShareVerdict::RefusedActivationBlocked;
-      record.reason = "activation_blocked_see_activationBlockReasons";
-      m_last = record;
-      return record;
-    }
-    // Future: hook live + design complete could proceed — still not implemented.
+    // Donor hook may exist; SHARE_WITH / MakeCurrent sync is still not wired.
     record.verdict = WorldGenerationComputeRendererShareVerdict::RefusedActivationBlocked;
-    record.reason = "activation_path_not_wired";
+    if (!offer.donorSyncDesign
+        || !activationUnblockedByDesign(*offer.donorSyncDesign))
+      record.reason = "activation_blocked_see_activationBlockReasons";
+    else
+      record.reason = "activation_blocked_share_sync_not_wired";
     m_last = record;
     return record;
   }
@@ -126,18 +124,18 @@ char const* WorldGenerationComputeRendererShareGate::shareVerdictName(
 char const* WorldGenerationComputeRendererShareGate::admissionStatus() noexcept {
   return "renderer_share=unsupported; admission=gated; activation=off; "
          "activation_blocked=1; donor_sync_design=audited; "
-         "application_donor_hook=missing; dense_uint32=refused; "
-         "desktop_client_share=blocked";
+         "application_donor_hook=implemented; share_sync=not_wired; "
+         "dense_uint32=refused; desktop_client_share=blocked";
 }
 
 char const* WorldGenerationComputeRendererShareGate::activationBlockReasons() noexcept {
-  // Stable machine-readable tags. Final tag is the concrete unlock step.
-  return "no_public_client_gl_donor_api;"
+  // Donor hook exists; remaining blockers are sync wiring + review.
+  return "application_donor_hook_implemented;"
          "worldthread_vs_application_thread_unsynchronized;"
          "hidden_sdl_context_no_share_with_current;"
          "high_impact_rendering_needs_independent_review;"
          "not_cloud_safe;"
-         "next=application_opt_in_gl_share_donor_hook";
+         "next=wire_sdl_gl_share_with_and_worldthread_makecurrent_sync";
 }
 
 }
