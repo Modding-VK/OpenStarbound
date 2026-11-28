@@ -1,8 +1,10 @@
 #pragma once
 
 #include "StarWorldGenerationDeliveryMetrics.hpp"
+#include "StarWorldGenerationEquivalenceVersion.hpp"
 #include "StarWorldGenerationHardwareSelection.hpp"
 #include "StarWorldGenerationScaleMetrics.hpp"
+#include "StarWorldGenerationScenarioCampaign.hpp"
 #include "StarWorldGenerationScenarioMatrix.hpp"
 #include "StarWorldGenerationWorldThreadScale.hpp"
 
@@ -174,6 +176,58 @@ inline WorldGenerationAdoptionEvidence worldGenerationAdoptionFromGpu05Selection
   evidence.knownLimitsDocumented = reportDocumented && m100.independentReviewRecorded;
   evidence.gpuBackendAuthoritative = false;
   return evidence;
+}
+
+// H5 / VAL-05 m50: NoAssets delivery+campaign+equivalence suite. Never sets
+// gpuBackendAuthoritative (live GPU publish stays blocked).
+inline WorldGenerationAdoptionEvidence worldGenerationAdoptionFromNoAssetsH5M50(
+    WorldGenerationDeliveryCoverageReport const& delivery,
+    WorldGenerationScenarioCampaignSnapshot const& campaign,
+    WorldGenerationEquivalenceDecision const& equivalence,
+    bool reportDocumented) noexcept {
+  WorldGenerationAdoptionEvidence evidence;
+  bool const deliveryOk = delivery.windowComplete && delivery.observedCostReady;
+  bool const campaignOk = noAssetsFixtureMatrixCovered(campaign) && campaign.failedCount() == 0;
+  bool const equivOk = equivalence.equivalent && equivalence.versionCompatible;
+  evidence.invariantsPassed = deliveryOk && campaignOk;
+  evidence.outputComparisonPassed = equivOk;
+  evidence.equivalentBenchmarkPassed = deliveryOk && delivery.inclusivePreparationMs > 0;
+  evidence.memoryBounded = deliveryOk;
+  evidence.failureRecoveryCovered = campaignOk;
+  evidence.knownLimitsDocumented = reportDocumented;
+  evidence.cpuFallbackComplete = deliveryOk;
+  evidence.gpuBackendAuthoritative = false;
+  evidence.measuredDeliveryGain = delivery.observedCostReady;
+  return evidence;
+}
+
+struct WorldGenerationAdoptionReport {
+  static constexpr unsigned ModelVersion = 1;
+  uint32_t tipPrefix = 0;
+  bool configRecorded = false;
+  uint64_t evidenceFingerprint = 0;
+  uint32_t scenariosPassed = 0;
+  uint32_t scenariosFailed = 0;
+  WorldGenerationAdoptionDecision decision;
+  bool authoritativeGpuBlocked = true;
+};
+
+inline WorldGenerationAdoptionReport buildWorldGenerationAdoptionReport(
+    WorldGenerationAdoptionEvidence const& evidence,
+    uint32_t scenariosPassed,
+    uint32_t scenariosFailed,
+    uint64_t evidenceFingerprint,
+    uint32_t tipPrefix,
+    bool configRecorded) noexcept {
+  WorldGenerationAdoptionReport report;
+  report.tipPrefix = tipPrefix;
+  report.configRecorded = configRecorded;
+  report.evidenceFingerprint = evidenceFingerprint;
+  report.scenariosPassed = scenariosPassed;
+  report.scenariosFailed = scenariosFailed;
+  report.decision = evaluateWorldGenerationAdoption(evidence);
+  report.authoritativeGpuBlocked = !evidence.gpuBackendAuthoritative;
+  return report;
 }
 
 struct WorldGenerationScaleGateSummary {

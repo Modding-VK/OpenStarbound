@@ -94,4 +94,71 @@ inline uint32_t worldGenerationSupportedPlatformCount() noexcept {
   return count;
 }
 
+// H5 / MOD-04 m50: distinguish Normal vs Diagnostic builds (Tracy only on
+// Diagnostic). Linux Clang remains Deferred — not enabled here.
+enum class WorldGenerationBuildVariant : uint8_t {
+  Normal = 0,
+  Diagnostic,
+  Count
+};
+
+struct WorldGenerationBuildVariantSupport {
+  WorldGenerationBuildVariant variant = WorldGenerationBuildVariant::Normal;
+  bool tracyAllowed = false;
+  bool distinguishableFromOther = true;
+};
+
+struct WorldGenerationPlatformMatrixCoverage {
+  static constexpr unsigned ModelVersion = 1;
+  uint32_t supportedPlatformMask = 0;
+  bool linuxClangDeferred = false;
+  bool hardwareComputeOptionalWithCpuFallback = false;
+  bool normalBuildDistinctFromDiagnostic = false;
+  bool cloudSafeComplete = false;
+};
+
+inline WorldGenerationBuildVariantSupport worldGenerationBuildVariantSupport(
+    WorldGenerationBuildVariant variant) noexcept {
+  WorldGenerationBuildVariantSupport support;
+  support.variant = variant;
+  support.distinguishableFromOther = true;
+  switch (variant) {
+    case WorldGenerationBuildVariant::Normal:
+      support.tracyAllowed = false;
+      break;
+    case WorldGenerationBuildVariant::Diagnostic:
+      support.tracyAllowed = true;
+      break;
+    case WorldGenerationBuildVariant::Count:
+      support.distinguishableFromOther = false;
+      break;
+  }
+  return support;
+}
+
+inline WorldGenerationPlatformMatrixCoverage summarizeWorldGenerationPlatformMatrixCoverage() noexcept {
+  WorldGenerationPlatformMatrixCoverage coverage;
+  for (uint32_t i = 0; i < static_cast<uint32_t>(WorldGenerationPlatform::Count); ++i) {
+    auto platform = static_cast<WorldGenerationPlatform>(i);
+    if (worldGenerationPlatformInScope(platform))
+      coverage.supportedPlatformMask |= (1u << i);
+  }
+  coverage.linuxClangDeferred =
+      worldGenerationPlatformSupport(WorldGenerationPlatform::LinuxClangDeferred).status
+      == WorldGenerationCompatStatus::Deferred;
+  auto compute = worldGenerationSubsystemSupport(WorldGenerationSubsystem::HardwareCompute);
+  coverage.hardwareComputeOptionalWithCpuFallback =
+      compute.status == WorldGenerationCompatStatus::Optional && compute.cpuFallbackRequired;
+  auto normal = worldGenerationBuildVariantSupport(WorldGenerationBuildVariant::Normal);
+  auto diagnostic = worldGenerationBuildVariantSupport(WorldGenerationBuildVariant::Diagnostic);
+  coverage.normalBuildDistinctFromDiagnostic =
+      normal.distinguishableFromOther && diagnostic.distinguishableFromOther
+      && normal.tracyAllowed != diagnostic.tracyAllowed && !normal.tracyAllowed;
+  coverage.cloudSafeComplete = worldGenerationSupportedPlatformCount() == 4u
+      && coverage.linuxClangDeferred
+      && coverage.hardwareComputeOptionalWithCpuFallback
+      && coverage.normalBuildDistinctFromDiagnostic;
+  return coverage;
+}
+
 }
