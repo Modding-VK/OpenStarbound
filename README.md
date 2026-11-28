@@ -37,7 +37,7 @@ For the current state and the next work, start here:
 - [Progress, evidence and next steps](doc/sector-runtime/progress.md)
 - [Operational checklist and current report](doc/regional-runtime-execution-checklist.md)
 - [Latest H0 report: concurrent ocean sector shadows](doc/sector-runtime-h0-sector-shadow-concurrent-ocean-2026-11-26.md)
-- [Latest R1 report: owner local-shadow OS thread](doc/sector-runtime-r1-local-shadow-owner-2026-11-28.md)
+- [Latest R1 report: m75 gtest gaps (no claim)](doc/sector-runtime-r1-m75-gtest-2026-11-28.md)
 - [Performance backlog](doc/performance-backlog.md)
 
 <details>

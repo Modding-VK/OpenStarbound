@@ -139,6 +139,7 @@ ADD_EXECUTABLE(world_generation_contract_tests
   world_region_authority_test.cpp
   world_region_thread_stub_test.cpp
   world_region_local_shadow_test.cpp
+  world_region_m75_test.cpp
   world_generation_dependency_test.cpp
   world_generation_pass_test.cpp
   StarWorldGenerationPassHarness.hpp
@@ -193,6 +194,7 @@ FOREACH(world_region_test_suite
     WorldRegionAuthorityTest
     WorldRegionThreadStubTest
     WorldRegionLocalShadowTest
+    WorldRegionM75Test
     WorldGenerationDependencyTest
     WorldGenerationPassTest
     WorldGenerationPlacementQueueTest

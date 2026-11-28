@@ -5,7 +5,7 @@ Base inspecionada: tip local-shadow owner; H0 permanece no último relatório
 de sombra por setor.
 
 [Programa principal](README.md) · [Roadmap e dependências](roadmap.md)
-· [Último relatório técnico R1](../sector-runtime-r1-local-shadow-owner-2026-11-28.md)
+· [Último relatório técnico R1](../sector-runtime-r1-m75-gtest-2026-11-28.md)
 · [Último relatório H0](../sector-runtime-h0-sector-shadow-concurrent-ocean-2026-11-26.md)
 · [Backlog geral](../performance-backlog.md)
 
@@ -316,6 +316,7 @@ painel junto com roadmap, relatório e checklist. A regra também consta no
 | 27/11/2026 | R1 thread stub | Stub sombra Running/Join; 34 testes. % R1 permanece 25% | 5,6% |
 | 27/11/2026 | R1 thread CPU | OS thread CPU via Thread::invoke; 35 testes. % R1 permanece 25% | 5,6% |
 | 28/11/2026 | R1 local-shadow owner | Mailbox kinds/borda/checkpoint na OS thread dona; 40 testes. REG-01/02/WT-05 25→50%; R1 25→50%; programa 5,6%→7,1% | 7,1% |
+| 28/11/2026 | R1 m75 gtest gaps | FakeInterest/payload/dual-mode/FakeJournal + `WorldRegionM75Test`; barra ACEITA; **% R1 permanece 50% (sem claim)** | 7,1% |
 
 Compatibilidade com mods/saves/multiplayer e fallback CPU são gates essenciais.
 Externalização de NPCs permanece suspensa; Linux Clang continua adiado.
