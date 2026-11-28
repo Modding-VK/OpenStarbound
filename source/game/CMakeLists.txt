@@ -209,6 +209,7 @@ SET (star_game_HEADERS
     StarWorldRegionCheckpoint.hpp
     StarWorldRegionAuthority.hpp
     StarWorldRegionThreadStub.hpp
+    StarWorldRegionLocalShadow.hpp
     StarWorldImpl.hpp
     StarWorldLayout.hpp
     StarWorldParameters.hpp
@@ -509,6 +510,7 @@ SET (star_game_SOURCES
     StarWorldRegionCheckpoint.cpp
     StarWorldRegionAuthority.cpp
     StarWorldRegionThreadStub.cpp
+    StarWorldRegionLocalShadow.cpp
     StarWorldLayout.cpp
     StarWorldParameters.cpp
     StarWorldPerformance.cpp

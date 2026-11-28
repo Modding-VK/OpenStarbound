@@ -21,7 +21,8 @@ enum class WorldRegionCheckpointNoteResult {
   RegionDraining,
   OwnerMismatch,
   StepRegression,
-  NotAuthoritative
+  NotAuthoritative,
+  OwnerThreadAbsent
 };
 
 enum class WorldRegionCheckpointAdvanceResult {

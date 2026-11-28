@@ -3,6 +3,7 @@
 #include "StarWorldRegionAuthority.hpp"
 #include "StarWorldRegionBorder.hpp"
 #include "StarWorldRegionCheckpoint.hpp"
+#include "StarWorldRegionLocalShadow.hpp"
 #include "StarWorldRegionLocalState.hpp"
 #include "StarWorldRegionOwner.hpp"
 #include "StarWorldRegionThreadStub.hpp"
@@ -17,9 +18,10 @@ enum class WorldRegionRuntimeInterestResult {
   UnknownRegion
 };
 
-// WT-05 coordinator: routes interest to region owners, can promote exclusive
-// authoritative write ownership (value identity only), and exposes confirmed
-// borders/checkpoints. Does not start OS threads or publish live simulation.
+// WT-05 coordinator: routes interest to region owners, promotes exclusive
+// authoritative write ownership, starts owner local-shadow OS threads, and
+// exposes confirmed borders/checkpoints. Does not publish live WorldServer
+// simulation or touch WorldStorage.
 class WorldRegionRuntimeCoordinator {
 public:
   WorldRegionRuntimeCoordinator(uint64_t worldEpoch, WorldRegionPartition partition, bool creationAllowed = true);
@@ -46,6 +48,13 @@ public:
   uint64_t threadStubCpuTicks(Vec2U const& region) const;
   void setThreadStubCreationAllowed(bool allowed);
 
+  WorldRegionLocalShadowStartResult startAuthoritativeLocalShadow(Vec2U const& region);
+  WorldRegionLocalShadowStopResult beginAuthoritativeLocalShadowJoin(Vec2U const& region);
+  WorldRegionLocalShadowStopResult completeAuthoritativeLocalShadowJoin(Vec2U const& region);
+  WorldRegionLocalShadowPhase localShadowPhase(Vec2U const& region) const;
+  Maybe<WorldRegionLocalShadowSnapshot> localShadow(Vec2U const& region) const;
+  void setLocalShadowCreationAllowed(bool allowed);
+
   WorldRegionBorderCaptureResult publishBorder(Vec2U const& region, List<WorldRegionBorderCell> cells);
   WorldRegionBorderCaptureResult publishAuthoritativeBorder(Vec2U const& region, List<WorldRegionBorderCell> cells);
   WorldRegionBorderCaptureResult publishPerimeterSkeleton(Vec2U const& region);
@@ -66,16 +75,21 @@ public:
   size_t ownerCount() const;
   size_t authoritativeOwnerCount() const;
   size_t runningThreadStubCount() const;
+  size_t runningLocalShadowCount() const;
   WorldRegionOwnerRegistry const& owners() const;
   WorldRegionAuthoritativeOwnerLedger const& authority() const;
 
 private:
+  WorldRegionLocalShadowStartResult ensureLocalShadow(Vec2U const& region);
+  void joinLocalShadow(Vec2U const& region);
+
   WorldRegionOwnerRegistry m_owners;
   WorldRegionBorderLedger m_borders;
   WorldRegionLocalStateLedger m_localState;
   WorldRegionCheckpointBarrier m_checkpoints;
   WorldRegionAuthoritativeOwnerLedger m_authority;
   WorldRegionOwnerThreadStubLedger m_threadStubs;
+  WorldRegionOwnerLocalShadowLedger m_localShadows;
   uint64_t m_clock = 0;
 };
 

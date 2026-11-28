@@ -29,7 +29,8 @@ enum class WorldRegionBorderCaptureResult {
   EmptyCells,
   OwnerMismatch,
   ForeignCell,
-  NotAuthoritative
+  NotAuthoritative,
+  OwnerThreadAbsent
 };
 
 // REG-02 residual harness: perimeter tile positions from WorldGeometry bounds,
