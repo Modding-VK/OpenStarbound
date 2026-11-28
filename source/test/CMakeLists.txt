@@ -197,6 +197,7 @@ ADD_EXECUTABLE(world_generation_contract_tests
   world_generation_prepared_sector_test.cpp
   world_generation_live_publish_bridge_test.cpp
   world_generation_private_compute_context_test.cpp
+  world_generation_h1_m75_shadow_test.cpp
   world_generation_resource_governor_test.cpp
   world_generation_pass_test.cpp
   StarWorldGenerationPassHarness.hpp
@@ -304,6 +305,7 @@ FOREACH(world_region_test_suite
     WorldGenerationPreparedSectorTest
     WorldGenerationLivePublishBridgeTest
     WorldGenerationPrivateComputeContextTest
+    WorldGenerationH1M75ShadowTest
     WorldGenerationResourceGovernorTest
     WorldGenerationPassTest
     WorldGenerationPreparedSectorTest
