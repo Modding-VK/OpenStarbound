@@ -269,6 +269,7 @@ SET (star_game_HEADERS
     StarWorldRegionEntityHandoff.hpp
     StarWorldRegionRecovery.hpp
     StarWorldRegionAuthoritativeOps.hpp
+    StarWorldRegionLocalShadow.hpp
     StarWorldImpl.hpp
     StarWorldLayout.hpp
     StarWorldParameters.hpp
@@ -595,6 +596,7 @@ SET (star_game_SOURCES
     StarWorldRegionEntityHandoff.cpp
     StarWorldRegionRecovery.cpp
     StarWorldRegionAuthoritativeOps.cpp
+    StarWorldRegionLocalShadow.cpp
     StarWorldLayout.cpp
     StarWorldParameters.cpp
     StarWorldPerformance.cpp

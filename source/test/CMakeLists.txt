@@ -170,6 +170,7 @@ ADD_EXECUTABLE(world_generation_contract_tests
   world_region_entity_handoff_test.cpp
   world_region_recovery_test.cpp
   world_region_authoritative_ops_test.cpp
+  world_region_local_shadow_test.cpp
   world_generation_dependency_test.cpp
   world_generation_executive_shadow_test.cpp
   world_generation_executive_priority_test.cpp
@@ -265,6 +266,7 @@ FOREACH(world_region_test_suite
     WorldRegionCheckpointTest
     WorldRegionAuthorityTest
     WorldRegionThreadStubTest
+    WorldRegionLocalShadowTest
     WorldGenerationDependencyTest
     WorldGenerationExecutiveShadowTest
     WorldGenerationExecutivePriorityTest

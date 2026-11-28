@@ -36,7 +36,8 @@ enum class WorldRegionLocalDeclareResult {
   RegionDraining,
   OwnerMismatch,
   EmptyKinds,
-  NotAuthoritative
+  NotAuthoritative,
+  OwnerThreadAbsent
 };
 
 // First REG-02 local-state harness: exclusive kind inventory per active owner.

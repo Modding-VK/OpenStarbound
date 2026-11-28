@@ -37,9 +37,12 @@ epoch, ainda sem thread OS.
 [`WorldRegionAuthoritativeOwnerLedger`](../sector-runtime-r1-authoritative-owner-2026-11-27.md)
 promove donas Active a autoridade exclusiva de escrita por identidade-valor.
 [`WorldRegionOwnerThreadStubLedger`](../sector-runtime-r1-thread-stub-cpu-2026-11-27.md)
-sobe um OS thread real de CPU (sem WorldServer/Lua). Os previews de
-lifecycle/mailbox não executam simulação ou instalação no WorldServer vivo.
-A WorldThread central ainda é a dona do mundo no runtime atual.
+sobe um OS thread real de CPU (sem WorldServer/Lua).
+[`WorldRegionOwnerLocalShadowLedger`](../sector-runtime-r1-local-shadow-owner-2026-11-28.md)
+avança além do stub: a thread dona aplica mailbox exclusiva de kinds/borda/
+checkpoint em sombra local. Os previews de lifecycle/mailbox não executam
+simulação ou instalação no WorldServer vivo. A WorldThread central ainda é a
+dona do mundo no runtime atual.
 
 ## REG-01 — Lifecycle e identidade da dona
 
