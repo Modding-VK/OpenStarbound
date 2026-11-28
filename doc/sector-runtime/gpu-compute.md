@@ -8,18 +8,17 @@ Usar GPU disponível para reduzir o tempo de kernels regulares em lotes e
 liberar CPU para outros produtores. O renderer atual negocia contexto OpenGL
 moderno quando disponível, mas não fornece uma API de compute de worldgen.
 
-**Estado (28/11/2026, `cursor/h4-gpu-shadow-9f77`):** GPU-01/02/03/04 no
-primeiro marco (25%). **STOP** DenseUint32 horizontal. Desktop: `gain_pipeline`
-`gpu_faster=1` (NVIDIA). WorldThread: `WorldGenerationComputeRuntime` opt-in
-(pump; rehearsal; publish stage; **admission** Terrain/Biome → staged).
+**Estado (28/11/2026, INT `cursor/integration-sector-runtime-7342`):**
+GPU-01/02/03/04 no primeiro marco (25%). **STOP** DenseUint32 horizontal.
+Desktop: `gain_pipeline` `gpu_faster=1` (NVIDIA + **AMD iGPU 2º vendor PASS**
+`e1938529`). WorldThread: `WorldGenerationComputeRuntime` opt-in (pump;
+rehearsal; publish stage; **admission** Terrain/Biome → staged).
 `applyToLiveWorld` sempre recusa. Dual-context: stubs
-(`renderer_share=unsupported`). GPU-05 permanece 0% (seletor heurístico só).
-Desktop dual_context **PASS** INT `462e2cbc`. Live publish limitado = sink
-in-memory. WorldStorage sector adopt **não é cloud-safe** → H4 em
-**standby 2º vendor**
-([standby](../sector-runtime-h4-gpu-m50-worldstorage-adopt-standby-2026-11-28.md)).
-**NVIDIA-only não autoriza 50%**
-([ledger](../sector-runtime-h4-gpu-m50-criteria-ledger-nvidia-2026-11-28.md)).
+(`renderer_share=unsupported`). GPU-05 permanece 25% (WorldThreadScale wiring).
+Multi-driver **PASS**; **sem claim 50%** — falta review Project + WorldStorage
+adopt / renderer share
+([multidriver](../sector-runtime-h4-gpu-m50-multidriver-path-2026-11-28.md),
+[ledger](../sector-runtime-h4-gpu-m50-criteria-ledger-nvidia-2026-11-28.md)).
 
 ## GPU-01 — Interface e capacidades
 

@@ -30,18 +30,12 @@ Evaluated **WorldStorage sector adopt** after limited live publish sink.
 - Limited live publish **sink** (opt-in, in-memory, default off) tip `7a4d7140`
 - NVIDIA gain_pipeline / driver_evidence — **not** 50% alone ([ledger](sector-runtime-h4-gpu-m50-criteria-ledger-nvidia-2026-11-28.md))
 
-## Standby: 2º vendor
+## Standby update (2º vendor delivered)
 
-H4 does **not** idle on inventing stubs. Standby means:
-
-1. No further DenseUint32 / micro-prep on this front until Project assigns a
-   second GPU host **or** authorizes a Desktop WorldStorage adopt spike with
-   assets + review.
-2. When a 2º vendor host appears: follow
-   [multidriver path](sector-runtime-h4-gpu-m50-multidriver-path-2026-11-28.md)
-   on tip ≥ `8a38889f` / H4 tip of this standby.
-3. WorldStorage adopt stays **OPEN** on the criteria ledger until an audited
-   tip with real storage host exists.
+AMD iGPU PASS on INT `e1938529` — see
+[multidriver path](sector-runtime-h4-gpu-m50-multidriver-path-2026-11-28.md).
+Multi-driver standby **cleared**. WorldStorage adopt remains **OPEN** /
+not cloud-safe; next gates are Project review + optional Desktop+assets adopt.
 
 ## Explicit non-claims
 
