@@ -487,6 +487,7 @@ painel junto com roadmap, relatório e checklist. A regra também consta no
 | 28/11/2026 | GPU-02 m50 BaseTiles materialize limited | Private BlockBiome 32²; sem WorldStorage; full ServerTile blocked; H4 25% | 5,6% |
 | 28/11/2026 | GPU-05 m50 transport cost + live install BLOCKED | Model+measured sample routing; live install não seguro; H4 25% | 5,6% |
 | 28/11/2026 | GPU-02 m50 live install gated (Owner+backup) | BlockBiome live+rollback; backup verified; 331/331; Desktop probe; H4 25% | 5,6% |
+| 28/11/2026 | Desktop PASS live-install gated | tip 69b7fc8a sandbox; live untouched; H4 idle (review/share/setores OPEN) | 5,6% |
 
 Compatibilidade com mods/saves/multiplayer e fallback CPU são gates essenciais.
 Externalização de NPCs permanece suspensa; Linux Clang continua adiado.
