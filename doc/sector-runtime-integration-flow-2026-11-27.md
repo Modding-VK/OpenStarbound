@@ -1204,3 +1204,12 @@ integração: **nenhum**.
 - Sync / Front-review com ahead h*/r*=0 e tip-final Build SUCCESS: **não** push tip só-docs.
 - Atualizar só `store/integration.md` local nesses ticks.
 - Push docs no INT somente se houver mudança material de política ou merge de código.
+
+## Revisão 2026-11-28T20:02Z — front-review (material absorvido; tip-final HOLD)
+- INT tip `fe593d31` (H3 m75 #16/`028d5d99` + #17/`b38eae7f`; H1 m75 `50b281eb`; H0 VAL-02 #18/`19549be3`; governor fix `154d7192`).
+- Ahead vs INT: h1/h2/h3/h4/r1/r2=0; h0=1 (só merge GH `c6f10101` de #18 — conteúdo `19549be3` já in); **h5=3 HOLD**.
+- H3: `cursor/h3-kernels-publication-9f77` @ `b38eae7f` (m75 + MD-D/IO-D/E; claim75=false) — absorvido.
+- PRs abertos com base na INT: nenhum. (PR #8 H1 e #6 H2 baseiam `main`, tips já in INT.)
+- Gates: tip-final `46183824393` **in_progress** @`59c0e90a` (H3 m75); HEAD avançou → sem 2º Build até terminal → 1 Build @HEAD final. `461826` failure (governor braces) corrigido em `154d7192`.
+- H5: **HOLD** (claim/liberation pending). Sem Actions disparadas nesta revisão. Sem spam tips-docs.
+
