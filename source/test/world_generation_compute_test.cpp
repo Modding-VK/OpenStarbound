@@ -9213,8 +9213,15 @@ TEST(WorldGenerationComputeTest, RendererShareAdmissionGatedNeverActivates) {
   ASSERT_NE(nullptr, admission);
   EXPECT_NE(nullptr, strstr(admission, "renderer_share=unsupported"));
   EXPECT_NE(nullptr, strstr(admission, "activation=off"));
+  EXPECT_NE(nullptr, strstr(admission, "activation_blocked=1"));
   EXPECT_NE(nullptr, strstr(admission, "dense_uint32=refused"));
   EXPECT_STREQ(admission, WorldGenerationComputeRuntime::rendererShareAdmissionStatus());
+
+  char const* blocks = WorldGenerationComputeRendererShareGate::activationBlockReasons();
+  ASSERT_NE(nullptr, blocks);
+  EXPECT_NE(nullptr, strstr(blocks, "no_public_client_gl_donor_api"));
+  EXPECT_NE(nullptr, strstr(blocks, "not_cloud_safe"));
+  EXPECT_NE(nullptr, strstr(blocks, "high_impact_rendering_needs_independent_review"));
 
   WorldGenerationComputeRendererShareGate gate;
   WorldGenerationComputeRendererShareOffer offer;
@@ -9245,6 +9252,15 @@ TEST(WorldGenerationComputeTest, RendererShareAdmissionGatedNeverActivates) {
   EXPECT_FALSE(dense.shareActivated);
 
   offer.requestDenseUint32Share = false;
+  offer.requestActivation = true;
+  auto blocked = gate.evaluate(offer);
+  EXPECT_EQ(
+      WorldGenerationComputeRendererShareVerdict::RefusedActivationBlocked, blocked.verdict);
+  EXPECT_FALSE(blocked.shareActivated);
+  EXPECT_STREQ("RefusedActivationBlocked",
+      WorldGenerationComputeRendererShareGate::shareVerdictName(blocked.verdict));
+
+  offer.requestActivation = false;
   auto named = gate.evaluate(offer);
   EXPECT_EQ(
       WorldGenerationComputeRendererShareVerdict::GatesNamedShareInactive, named.verdict);

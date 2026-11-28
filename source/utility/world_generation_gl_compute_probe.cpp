@@ -323,6 +323,7 @@ int runRendererShareAdmission() {
   char const* status = WorldGenerationComputeRendererShareGate::admissionStatus();
   std::printf("renderer_share_admission: status='%s'\n", status ? status : "");
   if (!status || !std::strstr(status, "activation=off")
+      || !std::strstr(status, "activation_blocked=1")
       || !std::strstr(status, "renderer_share=unsupported"))
     return 9;
 
@@ -336,6 +337,11 @@ int runRendererShareAdmission() {
     std::printf("renderer_share_admission: runtime start failed\n");
     return 9;
   }
+
+  char const* blocks = WorldGenerationComputeRendererShareGate::activationBlockReasons();
+  std::printf("renderer_share_admission: blocks='%s'\n", blocks ? blocks : "");
+  if (!blocks || !std::strstr(blocks, "no_public_client_gl_donor_api"))
+    return 9;
 
   WorldGenerationComputeRendererShareOffer offer;
   offer.hasDonorContextToken = true;
@@ -353,6 +359,13 @@ int runRendererShareAdmission() {
       || WorldGenerationComputeRuntime::rendererShareSupported())
     rc = 9;
 
+  offer.requestActivation = true;
+  auto blocked = runtime.evaluateRendererShare(offer);
+  if (blocked.verdict != WorldGenerationComputeRendererShareVerdict::RefusedActivationBlocked
+      || blocked.shareActivated)
+    rc = 9;
+  offer.requestActivation = false;
+
   offer.requestDenseUint32Share = true;
   auto dense = runtime.evaluateRendererShare(offer);
   if (dense.verdict != WorldGenerationComputeRendererShareVerdict::RefusedDenseUint32Policy
@@ -361,7 +374,8 @@ int runRendererShareAdmission() {
 
   runtime.stopOnWorldThread();
   if (rc == 0)
-    std::printf("renderer_share_admission: GatesNamedShareInactive OK; activation off\n");
+    std::printf(
+        "renderer_share_admission: GatesNamedShareInactive OK; activation blocked (expected)\n");
   return rc;
 }
 

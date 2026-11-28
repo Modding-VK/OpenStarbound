@@ -13,11 +13,10 @@ primeiro marco (25%). **STOP** DenseUint32 horizontal. Desktop: `gain_pipeline`
 `gpu_faster=1` (NVIDIA). WorldThread: `WorldGenerationComputeRuntime` opt-in
 (pump; rehearsal; publish stage; **admission** Terrain/Biome → staged).
 `applyToLiveWorld` sempre recusa. Dual-context: WorldThreadHidden; share
-admission gated (`renderer_share=unsupported`, activation off). GPU-05 0%.
-Desktop: NVIDIA + **AMD iGPU 2º vendor PASS**; INT adopt `81809c0d`.
-Multi-driver **PASS**; **sem claim 50%** — review Project + tile mapping +
-share activation
-([share admission](../sector-runtime-h4-gpu-m50-renderer-share-admission-2026-11-28.md),
+admission gated; **activation BLOCKED** (sem donor GL público / sync).
+GPU-05 0%. Desktop adopt PASS; INT `79b6651e`. Multi-driver **PASS**;
+**sem claim 50%**
+([blocked](../sector-runtime-h4-gpu-m50-renderer-share-activation-blocked-2026-11-28.md),
 [ledger](../sector-runtime-h4-gpu-m50-criteria-ledger-nvidia-2026-11-28.md)).
 
 ## GPU-01 — Interface e capacidades
