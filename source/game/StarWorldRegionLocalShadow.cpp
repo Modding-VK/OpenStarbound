@@ -22,6 +22,10 @@ bool WorldRegionOwnerLocalShadowLedger::creationAllowed() const {
   return m_creationAllowed;
 }
 
+WorldRegionLocalShadowMetrics WorldRegionOwnerLocalShadowLedger::metrics() const {
+  return m_metrics;
+}
+
 size_t WorldRegionOwnerLocalShadowLedger::runningCount() const {
   size_t count = 0;
   for (auto const& key : m_workers.keys()) {
@@ -51,11 +55,22 @@ Maybe<WorldRegionLocalShadowSnapshot> WorldRegionOwnerLocalShadowLedger::snapsho
   return worker.record;
 }
 
+Maybe<WorldRegionLocalShadowPayload> WorldRegionOwnerLocalShadowLedger::payload(Vec2U const& region,
+    WorldRegionLocalKind kind) const {
+  auto snap = snapshot(region);
+  if (!snap)
+    return {};
+  if (auto entry = snap->payloads.ptr(worldRegionLocalKindMask(kind)))
+    return *entry;
+  return {};
+}
+
 void WorldRegionOwnerLocalShadowLedger::applyCommand(Worker& worker, Command& command) {
   if (worker.record.owner != command.owner) {
     command.declareResult = WorldRegionLocalDeclareResult::OwnerMismatch;
     command.borderResult = WorldRegionBorderCaptureResult::OwnerMismatch;
     command.checkpointResult = WorldRegionCheckpointNoteResult::OwnerMismatch;
+    command.payloadResult = WorldRegionLocalShadowPayloadResult::OwnerMismatch;
     return;
   }
 
@@ -73,8 +88,39 @@ void WorldRegionOwnerLocalShadowLedger::applyCommand(Worker& worker, Command& co
     worker.record.kinds = merged;
     ++worker.record.stateRevision;
     ++worker.record.appliedCommands;
+    ++worker.record.logicalAge;
     command.declareResult =
         first ? WorldRegionLocalDeclareResult::Declared : WorldRegionLocalDeclareResult::Raised;
+    return;
+  }
+
+  if (command.kind == CommandKind::PutPayload) {
+    auto mask = worldRegionLocalKindMask(command.payloadKind);
+    if ((worker.record.kinds & mask) == 0) {
+      command.payloadResult = WorldRegionLocalShadowPayloadResult::KindNotDeclared;
+      return;
+    }
+    if (command.contentToken.empty()) {
+      command.payloadResult = WorldRegionLocalShadowPayloadResult::EmptyToken;
+      return;
+    }
+    auto existing = worker.record.payloads.ptr(mask);
+    if (existing && existing->contentToken == command.contentToken && existing->ready) {
+      command.payloadResult = WorldRegionLocalShadowPayloadResult::Unchanged;
+      return;
+    }
+    bool first = !existing;
+    WorldRegionLocalShadowPayload payload;
+    payload.kind = command.payloadKind;
+    payload.contentToken = std::move(command.contentToken);
+    payload.payloadRevision = existing ? existing->payloadRevision + 1 : 1;
+    payload.ready = true;
+    worker.record.payloads[mask] = std::move(payload);
+    ++worker.record.stateRevision;
+    ++worker.record.appliedCommands;
+    ++worker.record.logicalAge;
+    command.payloadResult =
+        first ? WorldRegionLocalShadowPayloadResult::Ready : WorldRegionLocalShadowPayloadResult::Raised;
     return;
   }
 
@@ -91,6 +137,7 @@ void WorldRegionOwnerLocalShadowLedger::applyCommand(Worker& worker, Command& co
     worker.record.border = std::move(border);
     ++worker.record.stateRevision;
     ++worker.record.appliedCommands;
+    ++worker.record.logicalAge;
     command.borderResult = WorldRegionBorderCaptureResult::Captured;
     return;
   }
@@ -101,10 +148,11 @@ void WorldRegionOwnerLocalShadowLedger::applyCommand(Worker& worker, Command& co
   }
   worker.record.lastCheckpointStep = command.checkpointStep;
   ++worker.record.appliedCommands;
+  ++worker.record.logicalAge;
   command.checkpointResult = WorldRegionCheckpointNoteResult::Noted;
 }
 
-void WorldRegionOwnerLocalShadowLedger::joinWorker(Worker& worker) {
+void WorldRegionOwnerLocalShadowLedger::joinWorker(Worker& worker, WorldRegionLocalShadowPhase terminalPhase) {
   worker.stop->store(true);
   {
     MutexLocker lock(worker.mutex);
@@ -119,10 +167,13 @@ void WorldRegionOwnerLocalShadowLedger::joinWorker(Worker& worker) {
       command->declareResult = WorldRegionLocalDeclareResult::RegionDraining;
       command->borderResult = WorldRegionBorderCaptureResult::RegionDraining;
       command->checkpointResult = WorldRegionCheckpointNoteResult::RegionDraining;
+      command->payloadResult = WorldRegionLocalShadowPayloadResult::RegionDraining;
       command->done->store(true, std::memory_order_release);
     }
-    worker.record.phase = WorldRegionLocalShadowPhase::Stopped;
+    m_metrics.appliedCommands += worker.record.appliedCommands;
+    worker.record.phase = terminalPhase;
   }
+  ++m_metrics.joins;
 }
 
 bool WorldRegionOwnerLocalShadowLedger::enqueueAndWait(Worker& worker, shared_ptr<Command> command) {
@@ -132,6 +183,7 @@ bool WorldRegionOwnerLocalShadowLedger::enqueueAndWait(Worker& worker, shared_pt
       command->declareResult = WorldRegionLocalDeclareResult::RegionDraining;
       command->borderResult = WorldRegionBorderCaptureResult::RegionDraining;
       command->checkpointResult = WorldRegionCheckpointNoteResult::RegionDraining;
+      command->payloadResult = WorldRegionLocalShadowPayloadResult::RegionDraining;
       command->done->store(true, std::memory_order_release);
       return false;
     }
@@ -155,10 +207,14 @@ WorldRegionLocalShadowStartResult WorldRegionOwnerLocalShadowLedger::start(World
     return WorldRegionLocalShadowStartResult::NotAuthoritative;
   if (*authoritative != owner)
     return WorldRegionLocalShadowStartResult::OwnerMismatch;
-  if (!m_creationAllowed)
+  if (!m_creationAllowed) {
+    ++m_metrics.creationFailures;
     return WorldRegionLocalShadowStartResult::CreationFailed;
-  if (m_nextStubThreadId == std::numeric_limits<uint64_t>::max())
+  }
+  if (m_nextStubThreadId == std::numeric_limits<uint64_t>::max()) {
+    ++m_metrics.creationFailures;
     return WorldRegionLocalShadowStartResult::CreationFailed;
+  }
 
   if (auto existing = m_workers.ptr(owner.region)) {
     if (*existing
@@ -166,7 +222,7 @@ WorldRegionLocalShadowStartResult WorldRegionOwnerLocalShadowLedger::start(World
             || (*existing)->record.phase == WorldRegionLocalShadowPhase::Joining))
       return WorldRegionLocalShadowStartResult::AlreadyRunning;
     if (*existing)
-      joinWorker(**existing);
+      joinWorker(**existing, WorldRegionLocalShadowPhase::Stopped);
   }
 
   auto created = make_shared<Worker>();
@@ -198,10 +254,12 @@ WorldRegionLocalShadowStartResult WorldRegionOwnerLocalShadowLedger::start(World
           }
         });
   } catch (...) {
+    ++m_metrics.creationFailures;
     return WorldRegionLocalShadowStartResult::CreationFailed;
   }
 
   m_workers[owner.region] = created;
+  ++m_metrics.starts;
   return WorldRegionLocalShadowStartResult::Started;
 }
 
@@ -215,6 +273,8 @@ WorldRegionLocalShadowStopResult WorldRegionOwnerLocalShadowLedger::beginJoin(Ve
     return WorldRegionLocalShadowStopResult::Joining;
   if (worker.record.phase == WorldRegionLocalShadowPhase::Stopped)
     return WorldRegionLocalShadowStopResult::Stopped;
+  if (worker.record.phase == WorldRegionLocalShadowPhase::Failed)
+    return WorldRegionLocalShadowStopResult::Failed;
   if (worker.record.phase != WorldRegionLocalShadowPhase::Running)
     return WorldRegionLocalShadowStopResult::NotRunning;
   worker.stop->store(true);
@@ -230,18 +290,36 @@ WorldRegionLocalShadowStopResult WorldRegionOwnerLocalShadowLedger::completeJoin
   auto& worker = **workerPtr;
   if (worker.record.phase == WorldRegionLocalShadowPhase::Stopped)
     return WorldRegionLocalShadowStopResult::Stopped;
+  if (worker.record.phase == WorldRegionLocalShadowPhase::Failed)
+    return WorldRegionLocalShadowStopResult::Failed;
   if (worker.record.phase != WorldRegionLocalShadowPhase::Joining
       && worker.record.phase != WorldRegionLocalShadowPhase::Running)
     return WorldRegionLocalShadowStopResult::NotRunning;
-  joinWorker(worker);
+  joinWorker(worker, WorldRegionLocalShadowPhase::Stopped);
   return WorldRegionLocalShadowStopResult::Stopped;
+}
+
+WorldRegionLocalShadowStopResult WorldRegionOwnerLocalShadowLedger::forceStop(Vec2U const& region) {
+  auto workerPtr = m_workers.ptr(region);
+  if (!workerPtr || !*workerPtr)
+    return WorldRegionLocalShadowStopResult::RegionAbsent;
+  auto& worker = **workerPtr;
+  if (worker.record.phase == WorldRegionLocalShadowPhase::Failed)
+    return WorldRegionLocalShadowStopResult::Failed;
+  if (worker.record.phase == WorldRegionLocalShadowPhase::Stopped)
+    return WorldRegionLocalShadowStopResult::Stopped;
+  joinWorker(worker, WorldRegionLocalShadowPhase::Failed);
+  ++m_metrics.forceStops;
+  return WorldRegionLocalShadowStopResult::Failed;
 }
 
 void WorldRegionOwnerLocalShadowLedger::clear() {
   for (auto const& key : m_workers.keys()) {
     auto& worker = m_workers.get(key);
-    if (worker)
-      joinWorker(*worker);
+    if (worker
+        && (worker->record.phase == WorldRegionLocalShadowPhase::Running
+            || worker->record.phase == WorldRegionLocalShadowPhase::Joining))
+      joinWorker(*worker, WorldRegionLocalShadowPhase::Stopped);
   }
   m_workers.clear();
 }
@@ -263,6 +341,26 @@ WorldRegionLocalDeclareResult WorldRegionOwnerLocalShadowLedger::submitDeclareKi
   command->kinds = kinds;
   enqueueAndWait(worker, command);
   return command->declareResult;
+}
+
+WorldRegionLocalShadowPayloadResult WorldRegionOwnerLocalShadowLedger::submitPutPayload(
+    WorldRegionOwnerIdentity const& owner, WorldRegionLocalKind kind, ByteArray contentToken) {
+  auto workerPtr = m_workers.ptr(owner.region);
+  if (!workerPtr || !*workerPtr)
+    return WorldRegionLocalShadowPayloadResult::OwnerThreadAbsent;
+  auto& worker = **workerPtr;
+  if (worker.record.phase != WorldRegionLocalShadowPhase::Running)
+    return WorldRegionLocalShadowPayloadResult::OwnerThreadAbsent;
+  if (worker.record.owner != owner)
+    return WorldRegionLocalShadowPayloadResult::OwnerMismatch;
+
+  auto command = make_shared<Command>();
+  command->kind = CommandKind::PutPayload;
+  command->owner = owner;
+  command->payloadKind = kind;
+  command->contentToken = std::move(contentToken);
+  enqueueAndWait(worker, command);
+  return command->payloadResult;
 }
 
 WorldRegionBorderCaptureResult WorldRegionOwnerLocalShadowLedger::submitPublishBorder(

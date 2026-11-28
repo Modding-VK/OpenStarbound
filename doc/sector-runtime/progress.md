@@ -23,7 +23,7 @@ ordem de trabalho. Não é uma estimativa da conclusão de todo o OpenStarbound.
 | Progresso de maturidade do programa | **6,6%** — 13 marcos verificados de 196 (painel desta branch; INT pode estar à frente) |
 | Contratos com avanço registrado | **10 de 49**; todos ainda parciais |
 | Contratos integralmente aceitos | **0 de 49 (0%)** no novo programa |
-| Última evidência de testes | +6 OpsLocalShadow (R2 50%) +4 AuthoritativeOps +12 regressão REG-03/04/05; syntax-check cloud |
+| Última evidência de testes | R2 m75 gaps (`WorldRegionOpsM75Test`) sob barra ACEITA; **sem claim 75%**; 50% OpsLocalShadow permanece |
 | Ganho de setores/s da nova arquitetura | Ainda não demonstrado por benchmark integrado equivalente |
 
 **Os 3,6% não significam que o jogo esteja só 3,6% pronto.** O runtime anterior
@@ -311,6 +311,7 @@ painel junto com roadmap, relatório e checklist. A regra também consta no
 | 27/11/2026 | REG-05 sombra | Falha/checkpoint/legado; 3 Recovery. REG-05 0→25%; R2 entrada 25% | 5,1% |
 | 27/11/2026 | Gate AuthoritativeOps | Consome `WorldRegionAuthoritativeOwner` @ 00285fe7; 4 testes. Notas REG-* mantidas 25% | 5,1% |
 | 28/11/2026 | R2 ops local-shadow | CrossOp/handoff/recovery sob LocalShadow+barreira; 6 testes. REG-03/04/05 25→50%; R2 25→50% | 6,6% |
+| 28/11/2026 | R2 m75 gtest gaps | Mailbox/index/FakeJournal/scale/legacy; `WorldRegionOpsM75Test`. Notas REG-* **permanecem 50%** (sem claim) | 6,6% |
 
 Compatibilidade com mods/saves/multiplayer e fallback CPU são gates essenciais.
 Externalização de NPCs permanece suspensa; Linux Clang continua adiado.

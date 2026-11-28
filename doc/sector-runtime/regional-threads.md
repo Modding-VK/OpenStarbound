@@ -72,6 +72,10 @@ workers LocalShadow Running e barreira de passo compartilhada (IO-03) antes do
 commit. Sem rede/multiplayer vivo. Ver
 [ops local-shadow](../sector-runtime-r2-ops-local-shadow-2026-11-28.md).
 
+Tip m75 (barra ACEITA, **sem claim**): `WorldRegionOpsM75` /
+`WorldRegionShadowCrossMailbox` (enqueue/ACK/reserveOrdered/tokens). Ver
+[m75 gtest](../sector-runtime-r2-m75-gtest-2026-11-28.md).
+
 Operações multirregião reservam footprint completo numa ordem estável, sem
 Lua segurando locks de outros donos e sem espera circular entre threads.
 Definir commit/rejeição, timeout e recuperação. Fios, líquidos e roteadores
@@ -100,6 +104,8 @@ Marco 50% local: handoff prepare→commit entre duas donas LocalShadow com
 índice de dono sombra apenas (sem peers/sockets). Ver
 [ops local-shadow](../sector-runtime-r2-ops-local-shadow-2026-11-28.md).
 
+Tip m75 (sem claim): `WorldRegionShadowEntityIndex` (tipos + crossIntent gate).
+
 Manter a autoridade atual de jogadores, entidades master do cliente,
 monstros, veículos e stagehands conforme o tipo. Projeções de leitura não
 executam IA. Essa tarefa não retoma externalização de NPCs, que segue suspensa.
@@ -121,6 +127,8 @@ Marco 50% local: fail invalida unconfirmed; checkpoint consistente de peers;
 `WorldRegionOpsLocalCostSnapshot` cobre shadows/reservas/barrier waits sem
 save `.world` real. Ver
 [ops local-shadow](../sector-runtime-r2-ops-local-shadow-2026-11-28.md).
+
+Tip m75 (sem claim): recovery FakeJournal + scale harness + legacy opt-out.
 
 Medir pilhas, memória por thread, criação/join, latência de acordar, threads
 simultaneamente prontas, custo da barreira, mensagens e regiões lentas sob

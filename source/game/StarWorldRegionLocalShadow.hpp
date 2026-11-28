@@ -1,5 +1,6 @@
 #pragma once
 
+#include "StarByteArray.hpp"
 #include "StarList.hpp"
 #include "StarMap.hpp"
 #include "StarMaybe.hpp"
@@ -15,8 +16,9 @@
 namespace Star {
 
 // REG-01/02 owner OS thread beyond the CPU-burn stub: exclusive local-shadow
-// mailbox. Applies kind inventory, border snapshots and checkpoint notes on the
-// owner thread only. No WorldServerThread, WorldStorage, Lua, or live tiles.
+// mailbox. Applies kind inventory, opaque payloads, border snapshots and
+// checkpoint notes on the owner thread only. No WorldServerThread,
+// WorldStorage, Lua, or live tiles.
 enum class WorldRegionLocalShadowPhase : uint8_t {
   Absent = 0,
   Running = 1,
@@ -39,7 +41,26 @@ enum class WorldRegionLocalShadowStopResult {
   Stopped,
   Unchanged,
   RegionAbsent,
-  NotRunning
+  NotRunning,
+  Failed
+};
+
+enum class WorldRegionLocalShadowPayloadResult {
+  Ready,
+  Raised,
+  Unchanged,
+  KindNotDeclared,
+  EmptyToken,
+  OwnerMismatch,
+  OwnerThreadAbsent,
+  RegionDraining
+};
+
+struct WorldRegionLocalShadowPayload {
+  WorldRegionLocalKind kind = WorldRegionLocalKind::Tiles;
+  ByteArray contentToken;
+  uint64_t payloadRevision = 0;
+  bool ready = false;
 };
 
 struct WorldRegionLocalShadowSnapshot {
@@ -49,8 +70,18 @@ struct WorldRegionLocalShadowSnapshot {
   uint8_t kinds = 0;
   uint64_t stateRevision = 0;
   uint64_t appliedCommands = 0;
+  uint64_t logicalAge = 0;
   Maybe<WorldRegionBorderSnapshot> border;
   Maybe<uint64_t> lastCheckpointStep;
+  HashMap<uint8_t, WorldRegionLocalShadowPayload> payloads;
+};
+
+struct WorldRegionLocalShadowMetrics {
+  uint64_t starts = 0;
+  uint64_t joins = 0;
+  uint64_t creationFailures = 0;
+  uint64_t appliedCommands = 0;
+  uint64_t forceStops = 0;
 };
 
 class WorldRegionOwnerLocalShadowLedger {
@@ -65,30 +96,39 @@ public:
   WorldRegionLocalShadowStartResult start(WorldRegionOwnerIdentity const& owner);
   WorldRegionLocalShadowStopResult beginJoin(Vec2U const& region);
   WorldRegionLocalShadowStopResult completeJoin(Vec2U const& region);
+  // Fault inject: stop worker without requiring Joining prelude; phase → Failed.
+  WorldRegionLocalShadowStopResult forceStop(Vec2U const& region);
   void clear();
   void setCreationAllowed(bool allowed);
   bool creationAllowed() const;
 
   WorldRegionLocalDeclareResult submitDeclareKinds(WorldRegionOwnerIdentity const& owner, uint8_t kinds);
+  WorldRegionLocalShadowPayloadResult submitPutPayload(WorldRegionOwnerIdentity const& owner,
+      WorldRegionLocalKind kind, ByteArray contentToken);
   WorldRegionBorderCaptureResult submitPublishBorder(WorldRegionOwnerIdentity const& owner, uint64_t captureStep,
       uint64_t logicalAge, List<WorldRegionBorderCell> cells);
   WorldRegionCheckpointNoteResult submitConfirmCheckpoint(WorldRegionOwnerIdentity const& owner, uint64_t step);
 
   WorldRegionLocalShadowPhase phase(Vec2U const& region) const;
   Maybe<WorldRegionLocalShadowSnapshot> snapshot(Vec2U const& region) const;
+  Maybe<WorldRegionLocalShadowPayload> payload(Vec2U const& region, WorldRegionLocalKind kind) const;
   size_t runningCount() const;
+  WorldRegionLocalShadowMetrics metrics() const;
 
 private:
   enum class CommandKind : uint8_t {
     DeclareKinds = 1,
     PublishBorder = 2,
-    ConfirmCheckpoint = 3
+    ConfirmCheckpoint = 3,
+    PutPayload = 4
   };
 
   struct Command {
     CommandKind kind = CommandKind::DeclareKinds;
     WorldRegionOwnerIdentity owner;
     uint8_t kinds = 0;
+    WorldRegionLocalKind payloadKind = WorldRegionLocalKind::Tiles;
+    ByteArray contentToken;
     uint64_t captureStep = 0;
     uint64_t logicalAge = 0;
     List<WorldRegionBorderCell> cells;
@@ -96,6 +136,7 @@ private:
     WorldRegionLocalDeclareResult declareResult = WorldRegionLocalDeclareResult::RegionAbsent;
     WorldRegionBorderCaptureResult borderResult = WorldRegionBorderCaptureResult::RegionAbsent;
     WorldRegionCheckpointNoteResult checkpointResult = WorldRegionCheckpointNoteResult::RegionAbsent;
+    WorldRegionLocalShadowPayloadResult payloadResult = WorldRegionLocalShadowPayloadResult::OwnerThreadAbsent;
     std::shared_ptr<std::atomic<bool>> done = std::make_shared<std::atomic<bool>>(false);
   };
 
@@ -109,7 +150,7 @@ private:
   };
 
   static void applyCommand(Worker& worker, Command& command);
-  void joinWorker(Worker& worker);
+  void joinWorker(Worker& worker, WorldRegionLocalShadowPhase terminalPhase);
   bool enqueueAndWait(Worker& worker, shared_ptr<Command> command);
 
   WorldRegionAuthoritativeOwnerLedger const& m_authority;
@@ -117,6 +158,7 @@ private:
   bool m_creationAllowed;
   uint64_t m_nextStubThreadId = 0;
   HashMap<Vec2U, shared_ptr<Worker>> m_workers;
+  WorldRegionLocalShadowMetrics m_metrics;
 };
 
 }
