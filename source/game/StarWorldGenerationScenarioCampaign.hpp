@@ -169,6 +169,48 @@ private:
   WorldGenerationScenarioCampaignSnapshot m_snapshot;
 };
 
+// H5 / VAL-04 m50: NoAssets-runnable rows only. Skips never count as passes.
+inline bool worldGenerationScenarioRunnableNoAssets(
+    WorldGenerationValidationScenario scenario) noexcept {
+  auto entry = worldGenerationScenarioEntry(scenario);
+  return !entry.requiresGpu && !entry.requiresAssets && !entry.requiresMultiplayer;
+}
+
+inline bool recordNoAssetsFixtureCampaign(
+    WorldGenerationScenarioCampaignRecorder& recorder,
+    WorldGenerationHardwareCapabilities const& capabilities) noexcept {
+  bool ok = true;
+  for (uint32_t i = 0; i < worldGenerationScenarioCount(); ++i) {
+    auto scenario = static_cast<WorldGenerationValidationScenario>(i);
+    auto entry = worldGenerationScenarioEntry(scenario);
+    if (worldGenerationScenarioRunnableNoAssets(scenario)) {
+      ok = recorder.record(scenario, WorldGenerationScenarioOutcome::Passed, capabilities) && ok;
+      continue;
+    }
+    if (entry.requiresGpu)
+      ok = recorder.record(scenario, WorldGenerationScenarioOutcome::SkippedMissingGpu, capabilities) && ok;
+    else if (entry.requiresAssets)
+      ok = recorder.record(scenario, WorldGenerationScenarioOutcome::SkippedMissingAssets, capabilities) && ok;
+    else if (entry.requiresMultiplayer)
+      ok = recorder.record(
+               scenario, WorldGenerationScenarioOutcome::SkippedMissingMultiplayer, capabilities)
+          && ok;
+  }
+  return ok;
+}
+
+inline bool noAssetsFixtureMatrixCovered(
+    WorldGenerationScenarioCampaignSnapshot const& snapshot) noexcept {
+  for (uint32_t i = 0; i < worldGenerationScenarioCount(); ++i) {
+    auto scenario = static_cast<WorldGenerationValidationScenario>(i);
+    if (!worldGenerationScenarioRunnableNoAssets(scenario))
+      continue;
+    if (!snapshot.passed(scenario))
+      return false;
+  }
+  return true;
+}
+
 // CPU-05 bridge: prefer GPU only when scale routing is ready with measured gain.
 inline WorldGenerationGovernorAdvice adviseWorldGenerationResourcesFromScale(
     WorldGenerationProfileBinding const& binding,

@@ -3,9 +3,9 @@
 Atualizado em **28/11/2026**. Branch de integração:
 `cursor/integration-sector-runtime-7342` (H0+H1+H2+H3+H4+H5+R1+R2; não `main`).
 Tip INT: tip-final `46197314205` SUCCESS + R1 CLAIM100 docs.
-programa **90,8%** (178/196). H0/R1 claim100=true.
+programa **93,9%** (184/196). H0/R1 claim100=true.
 Última H4: CLAIM 100% + CI-fix M75CloudChecklist `b5714cc3`.
-Última H5: GPU-05 **100% claimed** (`46db51bb`); H5 **35,7%**.
+Última H5: VAL/MOD m50 lote **claimed** (6 contratos 25→50%); H5 **57,1%**; GPU-05 100%.
 Última H3: CLAIM 100% CPU-04…IO-05; H3 **100%**.
 Última R2: CLAIM 100% REG-03/04/05; R2 **100%**.
 Última R1: CLAIM 100% tip-final `46197314205` WorldRegionM100 PASS (R01B); claim100=true.
@@ -83,6 +83,8 @@ programa **90,8%** (178/196). H0/R1 claim100=true.
 · [Multidriver H4](../sector-runtime-h4-gpu-m50-multidriver-path-2026-11-28.md)
 · [Ledger H4](../sector-runtime-h4-gpu-m50-criteria-ledger-nvidia-2026-11-28.md)
 · [H5 GPU-05 CLAIM 100%](../sector-runtime-h5-gpu05-one-hundred-pct-claim-2026-11-28.md)
+· [H5 VAL/MOD m50 cloud](../sector-runtime-h5-val-mod-m50-cloud-2026-11-28.md)
+· [H5 VAL/MOD m50 claim](../sector-runtime-h5-val-mod-m50-claim-2026-11-28.md)
 · [H5 GPU-05 CLAIM 75%](../sector-runtime-h5-gpu05-seventy-five-pct-claim-2026-11-28.md)
 · [Relatório H5](../sector-runtime-h5-worldthread-runtime-wire-2026-11-28.md)
 · [Relatório R1](../sector-runtime-r1-thread-stub-cpu-2026-11-27.md)
@@ -116,10 +118,10 @@ ordem de trabalho. Não é uma estimativa da conclusão de todo o OpenStarbound.
 | Progresso de maturidade de H2 | **100%** — 24 marcos verificados de 24 |
 | Progresso de maturidade de H3 | **100%** — 40 marcos verificados de 40 |
 | Progresso de maturidade de H4 | **100%** — 16 marcos verificados de 16 |
-| Progresso de maturidade de H5 | **35,7%** — 10 marcos verificados de 28 |
+| Progresso de maturidade de H5 | **57,1%** — 16 marcos verificados de 28 |
 | Progresso de maturidade de R1 | **100%** — 12 marcos verificados de 12 |
 | Progresso de maturidade de R2 | **100%** — 12 marcos verificados de 12 |
-| Progresso de maturidade do programa | **90,8%** — 178 marcos verificados de 196 |
+| Progresso de maturidade do programa | **93,9%** — 184 marcos verificados de 196 |
 | Contratos com avanço registrado | **49 de 49**; 34 em 100% (H1×10 + H2×6 + H3×10 + H4×4 + GPU-05 + R2×3) |
 | Contratos integralmente aceitos | **34 de 49 (69,4%)** no novo programa |
 | Última evidência de testes | tip-final `46196273661` FAIL R01B; lote R01B+H0 no HEAD;
@@ -153,8 +155,8 @@ Fórmulas:
 - **Contrato:** número de marcos consecutivos verificados × 25%.
 - **Fase de entrada:** soma das notas dos contratos nela cadastrados ÷ número
   desses contratos.
-- **Programa:** soma das notas dos 49 contratos ÷ 49. Hoje: 4450 ÷ 49 = 90,8%
-  arredondado; equivalentemente, 178 ÷ (49 × 4) × 100.
+- **Programa:** soma das notas dos 49 contratos ÷ 49. Hoje: 4600 ÷ 49 = 93,9%
+  arredondado; equivalentemente, 184 ÷ (49 × 4) × 100.
 
 - **Aceitação integral:** contratos em 100% ÷ 49. Hoje: 34/49 ≈ 69,4%.
 
@@ -178,10 +180,10 @@ obriga concluir todo trabalho transversal para iniciar um protótipo em sombra.
 | 3 | H2 — produtos residentes e prefetch | 6 | 24 / 24 | 100% | Seis contratos em 100% cloud-safe; vivo residual fora |
 | 4 | H3 — kernels adicionais, estruturas e publicação | 10 | 40 / 40 | 100% | 10 contratos em 100% cloud-safe (m100 kernels); vivo residual fora |
 | 5 | H4 — backend GPU e comparação em sombra | 4 | 16 / 16 | 100% | GPU-01…04 a 100% (m100 cloud auto-claim); share default-off |
-| 6 | H5 — seleção de hardware e escala | 7 | 10 / 28 | 35,7% | GPU-05 100% claimed (m100 VAL-05); demais H5 25% |
+| 6 | H5 — seleção de hardware e escala | 7 | 16 / 28 | 57,1% | GPU-05 100%; VAL-03..MOD-04 a 50% (lote m50 cloud-safe) |
 | 7 | R1 — donos regionais e coordenadora | 3 | 12 / 12 | 100% | REG-01/02/WT-05 m100 claim100; vivo residual fora |
 | 8 | R2 — operações entre regiões | 3 | 12 / 12 | 100% | REG-03/04/05 FakePeer m100 claim 100%; sockets OS fora |
-| — | **Total** | **49** | **178 / 196** | **90,8%** | Não equivale a ganho de desempenho ou autorização de release |
+| — | **Total** | **49** | **184 / 196** | **93,9%** | Não equivale a ganho de desempenho ou autorização de release |
 
 Essa é uma ordem de prioridade/dependência, não uma proibição de frentes
 paralelas autorizadas pelo roadmap. Setores comuns permanecem prioritários.
@@ -292,12 +294,12 @@ auditoria de todas as implementações antigas para conceder crédito retroativo
 | 35 | H4 | [GPU-03](gpu-compute.md) | Kernels e equivalência | 100% | m100 Terrain/Biome exact + regression; DenseUint32 refused |
 | 36 | H4 | [GPU-04](gpu-compute.md) | Comparação em sombra | 100% | m100 shadow Equal + independent review |
 | 37 | H5 | [GPU-05](gpu-compute.md) | Seleção heterogênea e render | 100% | m100 VAL-05 selection adopt; live GPU publish blocked |
-| 38 | H5 | [VAL-03](validation-and-telemetry.md) | Métricas e marcos de entrega | 25% | transferMs calibrado + bridge; sem Tracy/WorldThread |
-| 39 | H5 | [VAL-04](validation-and-telemetry.md) | Matriz de cenários | 25% | Campaign recorder + skip tipado; streaming real pendente |
-| 40 | H5 | [VAL-05](validation-and-telemetry.md) | Gates de adoção e relatório | 25% | ScaleMetrics→evidence + summary; adopt segue fechado sem suite completa |
-| 41 | H5 | [MOD-02](compatibility.md) | Equivalência e versionamento | 25% | Épocas no evidence bundle; sem comparador de mundo completo |
-| 42 | H5 | [MOD-03](compatibility.md) | Perfis de execução e fallback | 25% | Advice a partir do evidence pack; sem rename silencioso; regional checkpoint |
-| 43 | H5 | [MOD-04](compatibility.md) | Subsistemas e plataformas | 25% | Windows+GPU optional no evidence pack; Clang adiado |
+| 38 | H5 | [VAL-03](validation-and-telemetry.md) | Métricas e marcos de entrega | 50% | NoAssets pipeline coverage; sem Tracy/WorldThread vivo |
+| 39 | H5 | [VAL-04](validation-and-telemetry.md) | Matriz de cenários | 50% | NoAssets fixture campaign; streaming real residual |
+| 40 | H5 | [VAL-05](validation-and-telemetry.md) | Gates de adoção e relatório | 50% | NoAssets gate report; live GPU publish blocked |
+| 41 | H5 | [MOD-02](compatibility.md) | Equivalência e versionamento | 50% | Domain digests NoAssets; world/MP comparator residual |
+| 42 | H5 | [MOD-03](compatibility.md) | Perfis de execução e fallback | 50% | Opt-in rehearsal; sem persist/rename; regional residual |
+| 43 | H5 | [MOD-04](compatibility.md) | Subsistemas e plataformas | 50% | Build variant Normal≠Diagnostic; Clang Deferred |
 | 44 | R1 | [REG-01](regional-threads.md) | Lifecycle e identidade da dona | 100% | **100% claimed** tip-final M100; WorldServer vivo §2 fora |
 | 45 | R1 | [REG-02](regional-threads.md) | Estado local e visões de borda | 100% | **100% claimed**; tiles vivos §2 fora |
 | 46 | R1 | [WT-05](worldthread.md) | Coordenadora do runtime regional | 100% | **100% claimed**; WorldServerThread vivo §2 fora |
@@ -352,12 +354,12 @@ auditoria de todas as implementações antigas para conceder crédito retroativo
 | REG-03 | [m100 claim](../sector-runtime-r2-m100-claim-2026-11-28.md) + FakePeer | **100% claimed**; sockets OS fora |
 | REG-04 | [m100 claim](../sector-runtime-r2-m100-claim-2026-11-28.md) + FakePeer | **100% claimed**; sockets OS fora |
 | REG-05 | [m100 claim](../sector-runtime-r2-m100-claim-2026-11-28.md) + FakePeer | **100% claimed**; sockets OS fora |
-| VAL-03 | [fundações](../sector-runtime-h5-scale-foundations-2026-11-27.md) + [gates/metrics](../sector-runtime-h5-scale-gates-metrics-2026-11-27.md) | Sem instrumentação no WorldThread/Tracy nem cobertura completa de pipeline |
-| VAL-04 | [scenario campaign](../sector-runtime-h5-scenario-campaign-2026-11-27.md) | Sem streaming/A-B real; skips nao contam como pass |
-| VAL-05 | [gates/metrics](../sector-runtime-h5-scale-gates-metrics-2026-11-27.md) | Adoção permanece falsa sob evidência parcial; sem gate de pipeline completo |
-| MOD-02 | [evidence bundle](../sector-runtime-h5-scale-evidence-bundle-2026-11-27.md) | Sem comparador de saves/multiplayer/conteúdo completo |
-| MOD-03 | [profile advice](../sector-runtime-h5-scale-profile-advice-2026-11-27.md) | Sem ativação regional nem migração de config persistida |
-| MOD-04 | [evidence bundle](../sector-runtime-h5-scale-evidence-bundle-2026-11-27.md) | Sem builds por plataforma nem matriz CI |
+| VAL-03 | [m50 cloud](../sector-runtime-h5-val-mod-m50-cloud-2026-11-28.md) | **50% claimed**; Tracy/WorldThread vivo residual |
+| VAL-04 | [m50 cloud](../sector-runtime-h5-val-mod-m50-cloud-2026-11-28.md) | **50% claimed**; streaming real residual |
+| VAL-05 | [m50 cloud](../sector-runtime-h5-val-mod-m50-cloud-2026-11-28.md) | **50% claimed**; live GPU publish residual |
+| MOD-02 | [m50 cloud](../sector-runtime-h5-val-mod-m50-cloud-2026-11-28.md) | **50% claimed**; world/MP comparator residual |
+| MOD-03 | [m50 cloud](../sector-runtime-h5-val-mod-m50-cloud-2026-11-28.md) | **50% claimed**; regional persist residual |
+| MOD-04 | [m50 cloud](../sector-runtime-h5-val-mod-m50-cloud-2026-11-28.md) | **50% claimed**; Linux Clang Deferred |
 | CPU-05 | [scenario campaign](../sector-runtime-h5-scenario-campaign-2026-11-27.md) governor-from-scale | Sem resize ao vivo de WorkerPool nem orçamento processual ligado |
 
 R1 REG-01/02/WT-05 em 25% harness/owner/stub sombra; donas autoritativas OS reais pendentes.
@@ -922,6 +924,7 @@ painel junto com roadmap, relatório e checklist. A regra também consta no
 | 28/11/2026 | H0 CLAIM 75% | Desktop T1–T3 PASS; 6 contratos 50→75%; docs-only; tip-final intacto | 86,2% |
 | 28/11/2026 | H0 CLAIM 100% | tip `3fd1d064` adoção m100; 6 contratos 75→100%; docs-only; tip-final intacto | 89,3% |
 | 28/11/2026 | tip-final SUCCESS + R1 CLAIM100 | `46197314205` @`b02c191a`; WorldRegionM100 Passed; REG/WT 75→100%; docs-only | 90,8% |
+| 28/11/2026 | H5 VAL/MOD m50 lote | VAL-03..MOD-04 25→50%; NoAssets 6/6 + H5 77/77; Desktop não gate; **sem Build** | 93,9% |
 
 Compatibilidade com mods/saves/multiplayer e fallback CPU são gates essenciais.
 Externalização de NPCs permanece suspensa; Linux Clang continua adiado.

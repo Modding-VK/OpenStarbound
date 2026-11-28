@@ -19,6 +19,7 @@ $filter = @(
   "WorldGenerationScaleEvidenceTest.*",
   "WorldGenerationWorldThreadScaleTest.*",
   "WorldGenerationAdoptionGatesTest.*",
+  "WorldGenerationH5M50ContractsTest.*",
   "WorldGenerationEquivalenceVersionTest.*",
   "WorldGenerationPlatformMatrixTest.*",
   "WorldGenerationResourceGovernorTest.*",

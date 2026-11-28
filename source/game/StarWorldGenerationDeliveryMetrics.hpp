@@ -210,4 +210,80 @@ private:
   WorldGenerationDeliveryMetricsSnapshot m_snapshot;
 };
 
+// H5 / VAL-03 m50: NoAssets fixture pipeline + coverage report. Never invents
+// stage timings from bytes and never requires Tracy or live WorldThread.
+struct WorldGenerationDeliveryPipelineFixture {
+  WorldGenerationInterestMetric interest;
+  WorldGenerationPreparationMetric preparation;
+  WorldGenerationEligibilityMetric eligibility;
+  WorldGenerationPublicationMetric publication;
+  WorldGenerationDeliveryMetric delivery;
+  WorldGenerationPassExitMetric passExit;
+  WorldGenerationResourceMetric resources;
+  bool truncatedOrLostEvents = false;
+};
+
+struct WorldGenerationDeliveryCoverageReport {
+  static constexpr unsigned ModelVersion = 1;
+  uint32_t recordedMask = 0;
+  bool allMilestonesRecorded = false;
+  bool windowComplete = false;
+  bool truncatedOrLostEvents = false;
+  double inclusivePreparationMs = 0;
+  double exclusivePublicationMs = 0;
+  bool observedCostReady = false;
+};
+
+inline bool recordNoAssetsDeliveryPipeline(
+    WorldGenerationDeliveryMetricsRecorder& recorder,
+    WorldGenerationDeliveryPipelineFixture const& fixture) noexcept {
+  if (fixture.truncatedOrLostEvents)
+    return false;
+  if (!(fixture.preparation.endMs >= fixture.preparation.startMs))
+    return false;
+  if (!fixture.resources.coverageComplete)
+    return false;
+  recorder.recordInterest(fixture.interest);
+  recorder.recordPreparation(fixture.preparation);
+  recorder.recordEligibility(fixture.eligibility);
+  recorder.recordPublication(fixture.publication);
+  recorder.recordDelivery(fixture.delivery);
+  recorder.recordPassExit(fixture.passExit);
+  recorder.recordResources(fixture.resources);
+  return recorder.snapshot().allMilestonesRecorded();
+}
+
+inline WorldGenerationDeliveryCoverageReport summarizeWorldGenerationDeliveryCoverage(
+    WorldGenerationDeliveryMetricsSnapshot const& snapshot,
+    bool truncatedOrLostEvents = false) noexcept {
+  WorldGenerationDeliveryCoverageReport report;
+  report.recordedMask = snapshot.recordedMask;
+  report.allMilestonesRecorded = snapshot.allMilestonesRecorded();
+  report.truncatedOrLostEvents = truncatedOrLostEvents;
+  report.windowComplete = report.allMilestonesRecorded && !truncatedOrLostEvents;
+  if (snapshot.has(WorldGenerationDeliveryMilestone::Preparation)
+      && snapshot.preparation.endMs >= snapshot.preparation.startMs)
+    report.inclusivePreparationMs = snapshot.preparation.endMs - snapshot.preparation.startMs;
+  if (snapshot.has(WorldGenerationDeliveryMilestone::Publication))
+    report.exclusivePublicationMs = snapshot.publication.exclusiveCostMs;
+  if (report.windowComplete && snapshot.has(WorldGenerationDeliveryMilestone::Resources)
+      && snapshot.resources.coverageComplete
+      && snapshot.resources.transferTimingCalibrated) {
+    WorldGenerationDeliveryCost cost;
+    WorldGenerationDeliveryMetricsRecorder tmp;
+    // Reconstruct observed-cost readiness without fabricating: require calibrated
+    // transfer and complete resources already present on the snapshot.
+    if (snapshot.preparation.endMs >= snapshot.preparation.startMs) {
+      cost.executionMs = snapshot.preparation.endMs - snapshot.preparation.startMs;
+      cost.fenceMs = snapshot.resources.gpuWaitMs;
+      cost.transferMs = snapshot.resources.transferMs;
+      cost.materializeMs = snapshot.resources.materializeTimingCalibrated
+          ? snapshot.resources.materializeMs
+          : 0;
+      report.observedCostReady = cost.valid();
+    }
+  }
+  return report;
+}
+
 }

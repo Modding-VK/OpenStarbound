@@ -86,4 +86,39 @@ inline bool worldGenerationRequiresGenerationEpochBump(
   return mathChanged || seedSemanticsChanged;
 }
 
+// H5 / MOD-02 m50: compare caller-supplied NoAssets domain digests. Does not
+// open saves/multiplayer/live content. Undeclared normalization never passes.
+struct WorldGenerationEquivalenceDomainDigest {
+  uint64_t digests[static_cast<uint32_t>(WorldGenerationEquivalenceDomain::Count)] = {};
+  WorldGenerationEquivalenceFieldMask present;
+};
+
+inline WorldGenerationEquivalenceDecision compareWorldGenerationEquivalenceDigests(
+    WorldGenerationEquivalenceVersion const& leftVer,
+    WorldGenerationEquivalenceVersion const& rightVer,
+    WorldGenerationEquivalenceDomainDigest const& left,
+    WorldGenerationEquivalenceDomainDigest const& right,
+    WorldGenerationEquivalenceFieldMask allowedNormalization) noexcept {
+  WorldGenerationEquivalenceFieldMask compared;
+  WorldGenerationEquivalenceFieldMask diverged;
+  bool normalizationUsed = false;
+  for (uint32_t i = 0; i < static_cast<uint32_t>(WorldGenerationEquivalenceDomain::Count); ++i) {
+    auto domain = static_cast<WorldGenerationEquivalenceDomain>(i);
+    bool leftHas = left.present.contains(domain);
+    bool rightHas = right.present.contains(domain);
+    if (!leftHas && !rightHas)
+      continue;
+    compared.include(domain);
+    if (!leftHas || !rightHas || left.digests[i] != right.digests[i]) {
+      if (allowedNormalization.contains(domain) && leftHas && rightHas) {
+        normalizationUsed = true;
+        continue;
+      }
+      diverged.include(domain);
+    }
+  }
+  return compareWorldGenerationEquivalence(
+      leftVer, rightVer, compared, diverged, normalizationUsed);
+}
+
 }

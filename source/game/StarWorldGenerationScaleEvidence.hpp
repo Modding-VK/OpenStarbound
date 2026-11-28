@@ -357,6 +357,46 @@ inline WorldGenerationScaleProfileRecommendation recommendWorldGenerationProfile
   return rec;
 }
 
+// H5 / MOD-03 m50: rehearse profile advice without persisting or renaming modes.
+struct WorldGenerationProfileRehearsalRequest {
+  bool explicitOptIn = false;
+  bool requestRegionalOwners = false;
+  bool checkpointBoundaryReady = false;
+};
+
+struct WorldGenerationProfileRehearsalResult {
+  bool applied = false;
+  bool renamedExistingMode = false;
+  bool persistedConfigMutated = false;
+  WorldGenerationScaleProfileRecommendation recommendation;
+  WorldGenerationFallbackKind fallback = WorldGenerationFallbackKind::CpuComplete;
+};
+
+inline WorldGenerationProfileRehearsalResult rehearseWorldGenerationProfileFromScaleEvidence(
+    WorldGenerationScaleEvidenceBundle const& bundle,
+    WorldGenerationPerformanceMode current,
+    WorldGenerationProfileRehearsalRequest const& request) noexcept {
+  WorldGenerationProfileRehearsalResult result;
+  result.renamedExistingMode = false;
+  result.persistedConfigMutated = false;
+  result.recommendation = recommendWorldGenerationProfileFromScaleEvidence(bundle, current);
+  result.fallback = result.recommendation.fallback;
+  if (!request.explicitOptIn) {
+    result.applied = false;
+    result.recommendation.advice = WorldGenerationScaleProfileAdvice::KeepExisting;
+    return result;
+  }
+  if (request.requestRegionalOwners && !request.checkpointBoundaryReady) {
+    result.applied = false;
+    result.fallback = WorldGenerationFallbackKind::CheckpointReloadRequired;
+    result.recommendation.fallback = WorldGenerationFallbackKind::CheckpointReloadRequired;
+    result.recommendation.allowsGpuSelection = false;
+    return result;
+  }
+  result.applied = result.recommendation.requiresExplicitUserOptIn;
+  return result;
+}
+
 // Deterministic integrity stamp for Integrator continuity. Not a cryptographic
 // hash and not a merge/publish authorization.
 inline uint64_t fingerprintWorldGenerationScaleEvidence(
