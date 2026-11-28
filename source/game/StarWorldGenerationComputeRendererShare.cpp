@@ -1,5 +1,6 @@
 #include "StarWorldGenerationComputeRendererShare.hpp"
 #include "StarGlShareDonor.hpp"
+#include "StarWorldGenerationComputeGl.hpp"
 
 namespace Star {
 
@@ -42,13 +43,26 @@ WorldGenerationComputeRendererShareRecord WorldGenerationComputeRendererShareGat
     return record;
   }
   if (offer.requestActivation) {
-    // Engineering handoff+compute Desktop PASS; product flag stays off until review.
-    record.verdict = WorldGenerationComputeRendererShareVerdict::RefusedActivationBlocked;
     if (!offer.donorSyncDesign
-        || !activationUnblockedByDesign(*offer.donorSyncDesign))
+        || !activationUnblockedByDesign(*offer.donorSyncDesign)) {
+      record.verdict = WorldGenerationComputeRendererShareVerdict::RefusedActivationBlocked;
       record.reason = "activation_blocked_see_activationBlockReasons";
+      m_last = record;
+      return record;
+    }
+    // OT-25 CONDITIONAL: respect product opt-in after review; never default-on.
+    if (WorldGenerationComputeGlDevice::rendererShareSupported()) {
+      record.verdict = WorldGenerationComputeRendererShareVerdict::GatesNamedShareInactive;
+      record.shareActivated = true;
+      record.reason = "opt_in_share_supported_worldthread_hidden";
+      m_last = record;
+      return record;
+    }
+    record.verdict = WorldGenerationComputeRendererShareVerdict::RefusedActivationBlocked;
+    if (!WorldGenerationComputeGlDevice::rendererShareProductOptIn())
+      record.reason = "activation_blocked_opt_in_required";
     else
-      record.reason = "activation_blocked_pending_independent_review";
+      record.reason = "activation_blocked_claim_required";
     m_last = record;
     return record;
   }
@@ -87,7 +101,6 @@ WorldGenerationComputeRendererShareRecord WorldGenerationComputeRendererShareGat
     return record;
   }
 
-  // Gates named for a future activation tip. Share remains inactive.
   record.verdict = WorldGenerationComputeRendererShareVerdict::GatesNamedShareInactive;
   record.reason = "gates_named_share_inactive";
   record.shareActivated = false;
@@ -122,27 +135,42 @@ char const* WorldGenerationComputeRendererShareGate::shareVerdictName(
 }
 
 char const* WorldGenerationComputeRendererShareGate::admissionStatus() noexcept {
-  // Engineering Desktop PASS recorded; product activation waits on independent review.
-  return "renderer_share=unsupported; admission=gated; activation=off; "
+  bool supported = WorldGenerationComputeGlDevice::rendererShareSupported();
+  bool optIn = WorldGenerationComputeGlDevice::rendererShareProductOptIn();
+  if (supported) {
+    return "renderer_share=opt_in_supported; admission=gated; activation=opt_in; "
+           "activation_blocked=0; donor_sync_design=audited; "
+           "application_donor_hook=implemented; share_sync=path_wired; "
+           "context_role=WorldThreadHidden; independent_review=conditional_pass; "
+           "dense_uint32=refused; gui_mouse_automation=forbidden; republish_harden=on";
+  }
+  if (optIn) {
+    return "renderer_share=opt_in_pending_claim; admission=gated; activation=off; "
+           "activation_blocked=1; donor_sync_design=audited; "
+           "application_donor_hook=implemented; share_sync=path_wired; "
+           "independent_review=conditional_pass; dense_uint32=refused; "
+           "gui_mouse_automation=forbidden; republish_harden=on";
+  }
+  return "renderer_share=opt_in_off; admission=gated; activation=off; "
          "activation_blocked=1; donor_sync_design=audited; "
          "application_donor_hook=implemented; share_sync=path_wired; "
-         "headless_handoff=desktop_pass; shared_sibling_compute=desktop_pass; "
-         "independent_review=pending; dense_uint32=refused; "
-         "gui_mouse_automation=forbidden";
+         "independent_review=conditional_pass; dense_uint32=refused; "
+         "gui_mouse_automation=forbidden; republish_harden=on";
 }
 
 char const* WorldGenerationComputeRendererShareGate::activationBlockReasons() noexcept {
-  // Desktop PASS tips 1bc1fba7 + 4ef6ba4c; still no product rendererShareSupported.
   return "application_donor_hook_implemented;"
          "share_with_sibling_path_wired;"
          "worldthread_claim_path_implemented;"
          "headless_share_handoff_desktop_pass;"
          "headless_shared_sibling_compute_desktop_pass;"
-         "renderer_share_activation_still_gated;"
-         "high_impact_rendering_needs_independent_review;"
-         "not_cloud_safe_as_product;"
+         "republish_while_claimed_hardened;"
+         "independent_review_conditional_pass;"
+         "product_opt_in_default_off;"
+         "context_role_stays_worldthread_hidden;"
+         "dense_uint32_share_refused;"
          "gui_mouse_automation_forbidden;"
-         "next=awaiting_independent_review_for_rendererShareSupported_tip";
+         "next=desktop_headless_opt_in_supported_after_claim";
 }
 
 }

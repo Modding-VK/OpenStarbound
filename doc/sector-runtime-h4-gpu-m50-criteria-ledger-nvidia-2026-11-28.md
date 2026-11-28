@@ -17,7 +17,7 @@ review. Project review remains required for 50%.
 | Criterion | Status | Notes |
 | --- | --- | --- |
 | Live BaseTiles / WorldStorage **install** | PARTIAL — gated Desktop PASS | tip `69b7fc8a` |
-| Renderer↔compute **share activation** | **BLOCKED** — awaiting **independent review** | Engineering PASS `1bc1fba7`+`4ef6ba4c`; [review packet](sector-runtime-h4-gpu-m50-renderer-share-independent-review-2026-11-28.md) |
+| Renderer↔compute **share activation** | PARTIAL — **opt-in** after OT-25 CONDITIONAL | [opt-in tip](sector-runtime-h4-gpu-m50-renderer-share-activation-opt-in-2026-11-28.md); default-off; no RendererShared; republish harden |
 | Full ServerTile materialize | PARTIAL — private safe | semanticComplete=false (parallel) |
 | Measured GPU-05 / setores/s | PARTIAL — Desktop PASS | tips `200a6b66` / `01b32e10` |
 | Project review | **OPEN** | blocks 50% claim |

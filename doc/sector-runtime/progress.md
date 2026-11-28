@@ -8,7 +8,7 @@ Base inspecionada: INT `f5c116fd`; GPU-05 transport model; live install
 tip-final hold `@81809c0d`. Multi-driver **PASS**; marco 50% **sem claim**.
 
 [Programa principal](README.md) · [Roadmap e dependências](roadmap.md)
-· [Último relatório técnico H4](../sector-runtime-h4-gpu-m50-renderer-share-independent-review-2026-11-28.md)
+· [Último relatório técnico H4](../sector-runtime-h4-gpu-m50-renderer-share-activation-opt-in-2026-11-28.md)
 · [Ledger critérios](../sector-runtime-h4-gpu-m50-criteria-ledger-nvidia-2026-11-28.md)
 · [Último relatório H0](../sector-runtime-h0-sector-shadow-concurrent-ocean-2026-11-26.md)
 · [Backlog geral](../performance-backlog.md)
@@ -502,6 +502,7 @@ painel junto com roadmap, relatório e checklist. A regra também consta no
 | 28/11/2026 | Shared-sibling compute+fence headless | Donor MakeCurrent + WT dispatch; review next; H4 25% | 5,6% |
 | 28/11/2026 | Desktop PASS shared-sibling compute | tip 4ef6ba4c donor_makecurrent_ok=32; activation OFF | 5,6% |
 | 28/11/2026 | Independent-review packet for share activation | Gates doc; rendererShareSupported still OFF; H4 25% | 5,6% |
+| 28/11/2026 | Opt-in rendererShareSupported + republish harden | OT-25 CONDITIONAL; default-off; no RendererShared; H4 25% | 5,6% |
 
 Compatibilidade com mods/saves/multiplayer e fallback CPU são gates essenciais.
 Externalização de NPCs permanece suspensa; Linux Clang continua adiado.

@@ -52,7 +52,16 @@ char const* WorldGenerationComputeGlDevice::contextRoleName(
 }
 
 bool WorldGenerationComputeGlDevice::rendererShareSupported() noexcept {
+  // Cloud/stub: never product-supported (no SHARE_WITH GlDevice path).
   return false;
+}
+
+void WorldGenerationComputeGlDevice::setRendererShareProductOptIn(bool enabled) noexcept {
+  GlShareDonorRegistry::setProductShareOptIn(enabled);
+}
+
+bool WorldGenerationComputeGlDevice::rendererShareProductOptIn() noexcept {
+  return GlShareDonorRegistry::productShareOptIn();
 }
 
 bool WorldGenerationComputeGlDevice::shareSyncWired() noexcept {
@@ -72,7 +81,7 @@ bool WorldGenerationComputeGlDevice::clearComputeCurrent() noexcept {
 }
 
 char const* WorldGenerationComputeGlDevice::dualContextPrepStatus() noexcept {
-  return "stub_build; role=Inactive; renderer_share=unsupported; share_sync=not_wired; "
+  return "stub_build; role=Inactive; renderer_share=opt_in_off; share_sync=not_wired; "
          "desktop_validation=n/a";
 }
 
@@ -218,6 +227,7 @@ void WorldGenerationComputeGlDevice::shutdown() noexcept {
 #include "GL/glew.h"
 #include <SDL3/SDL.h>
 
+#include <atomic>
 #include <chrono>
 #include <new>
 #include <thread>
@@ -12298,8 +12308,19 @@ char const* WorldGenerationComputeGlDevice::contextRoleName(
 }
 
 bool WorldGenerationComputeGlDevice::rendererShareSupported() noexcept {
-  // Sync may be wired; product activation of client-renderer share remains off.
-  return false;
+  // Opt-in product flag + claimed SHARE_WITH sibling. Never RendererShared role.
+  if (!GlShareDonorRegistry::productShareOptIn())
+    return false;
+  std::lock_guard<std::mutex> lock(g_glMutex);
+  return g_shareSyncWired && g_context && g_claimedSiblingToken.valid();
+}
+
+void WorldGenerationComputeGlDevice::setRendererShareProductOptIn(bool enabled) noexcept {
+  GlShareDonorRegistry::setProductShareOptIn(enabled);
+}
+
+bool WorldGenerationComputeGlDevice::rendererShareProductOptIn() noexcept {
+  return GlShareDonorRegistry::productShareOptIn();
 }
 
 bool WorldGenerationComputeGlDevice::shareSyncWired() noexcept {
@@ -12340,13 +12361,17 @@ bool WorldGenerationComputeGlDevice::clearComputeCurrent() noexcept {
 char const* WorldGenerationComputeGlDevice::dualContextPrepStatus() noexcept {
   auto role = contextRole();
   bool wired = shareSyncWired();
+  bool share = rendererShareSupported();
   if (role == WorldGenerationComputeGlContextRole::WorldThreadHidden && wired)
-    return "gl_build; role=WorldThreadHidden; share_sync=wired_claimed; "
-           "renderer_share=unsupported; desktop_validation=share_with_handoff_ok";
+    return share
+        ? "gl_build; role=WorldThreadHidden; share_sync=wired_claimed; "
+          "renderer_share=opt_in_supported; desktop_validation=share_with_handoff_ok"
+        : "gl_build; role=WorldThreadHidden; share_sync=wired_claimed; "
+          "renderer_share=opt_in_off; desktop_validation=share_with_handoff_ok";
   if (role == WorldGenerationComputeGlContextRole::WorldThreadHidden)
     return "gl_build; role=WorldThreadHidden; share_sync=not_wired; "
-           "renderer_share=unsupported; desktop_validation=worldthread_hidden_ok";
-  return "gl_build; role=Inactive; share_sync=not_wired; renderer_share=unsupported; "
+           "renderer_share=opt_in_off; desktop_validation=worldthread_hidden_ok";
+  return "gl_build; role=Inactive; share_sync=not_wired; renderer_share=opt_in_off; "
          "desktop_validation=pending";
 }
 

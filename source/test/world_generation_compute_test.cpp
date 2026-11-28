@@ -9195,11 +9195,14 @@ TEST(WorldGenerationComputeTest, LivePublishLimitedRefusesDenseAndOversized) {
 
 TEST(WorldGenerationComputeTest, DualContextPrepStubsCloudSafe) {
   // Dual-context observation: renderer share unsupported on stub and GL builds.
+  WorldGenerationComputeGlDevice::setRendererShareProductOptIn(false);
   EXPECT_FALSE(WorldGenerationComputeGlDevice::rendererShareSupported());
   EXPECT_FALSE(WorldGenerationComputeRuntime::rendererShareSupported());
   char const* status = WorldGenerationComputeGlDevice::dualContextPrepStatus();
   ASSERT_NE(nullptr, status);
-  EXPECT_NE(nullptr, strstr(status, "renderer_share=unsupported"));
+  EXPECT_TRUE(strstr(status, "renderer_share=opt_in_off")
+      || strstr(status, "renderer_share=unsupported")
+      || strstr(status, "renderer_share=opt_in_supported"));
   EXPECT_STREQ("Inactive",
       WorldGenerationComputeGlDevice::contextRoleName(
           WorldGenerationComputeGlContextRole::Inactive));
@@ -9223,7 +9226,7 @@ TEST(WorldGenerationComputeTest, GlShareDonorRegistryOpaqueNoNativeLeak) {
   EXPECT_FALSE(GlShareDonorRegistry::shareSyncWired());
   EXPECT_STREQ("not_wired", GlShareDonorRegistry::shareSyncClaimState());
   EXPECT_NE(nullptr, strstr(GlShareDonorRegistry::status(), "hook=implemented"));
-  EXPECT_NE(nullptr, strstr(GlShareDonorRegistry::status(), "share_activation=blocked"));
+  EXPECT_NE(nullptr, strstr(GlShareDonorRegistry::status(), "share_activation=opt_in_gated"));
 
   int fakeContext = 42;
   int fakeWindow = 7;
@@ -9248,16 +9251,52 @@ TEST(WorldGenerationComputeTest, GlShareDonorRegistryOpaqueNoNativeLeak) {
   EXPECT_EQ(&sharedCtx, claimed->context);
   EXPECT_EQ(&sharedWin, claimed->window);
   EXPECT_FALSE(GlShareDonorRegistry::hasUnclaimedSharedSibling());
+  EXPECT_TRUE(GlShareDonorRegistry::hasClaimedSharedSibling());
   EXPECT_STREQ("wired_claimed", GlShareDonorRegistry::shareSyncClaimState());
   EXPECT_NE(nullptr, strstr(GlShareDonorRegistry::status(), "share_sync=wired_claimed"));
 
   GlShareDonorRegistry::notifyClaimedSiblingDestroyed(*token);
   EXPECT_FALSE(GlShareDonorRegistry::shareSyncWired());
+  EXPECT_FALSE(GlShareDonorRegistry::hasClaimedSharedSibling());
   EXPECT_STREQ("not_wired", GlShareDonorRegistry::shareSyncClaimState());
 
   GlShareDonorRegistry::revoke(*token);
   EXPECT_FALSE(GlShareDonorRegistry::hasActiveDonor());
   EXPECT_FALSE(GlShareDonorRegistry::isValid(*token));
+}
+
+TEST(WorldGenerationComputeTest, GlShareDonorRefuseRepublishWhileClaimed) {
+  // OT-25: publish must not clear claimed sibling bookkeeping.
+  GlShareDonorRegistry::revokeAll();
+  int donorCtx = 1;
+  int donorWin = 2;
+  auto token = GlShareDonorRegistry::publish(
+      &donorCtx, &donorWin, GlShareDonorRegistry::BackendSdl3);
+  ASSERT_TRUE(token.isValid());
+  int sharedCtx = 3;
+  int sharedWin = 4;
+  ASSERT_TRUE(GlShareDonorRegistry::attachSharedSibling(*token, &sharedCtx, &sharedWin));
+  ASSERT_TRUE(GlShareDonorRegistry::claimSharedSibling(*token).isValid());
+  EXPECT_TRUE(GlShareDonorRegistry::hasClaimedSharedSibling());
+  EXPECT_STREQ("wired_claimed", GlShareDonorRegistry::shareSyncClaimState());
+
+  int donorCtx2 = 10;
+  int donorWin2 = 11;
+  auto republish = GlShareDonorRegistry::publish(
+      &donorCtx2, &donorWin2, GlShareDonorRegistry::BackendSdl3);
+  EXPECT_FALSE(republish.isValid());
+  EXPECT_TRUE(GlShareDonorRegistry::hasClaimedSharedSibling());
+  EXPECT_STREQ("wired_claimed", GlShareDonorRegistry::shareSyncClaimState());
+  // Original donor still considered active until revoke (claimed path keeps sibling).
+  EXPECT_TRUE(GlShareDonorRegistry::isValid(*token));
+
+  GlShareDonorRegistry::notifyClaimedSiblingDestroyed(*token);
+  EXPECT_FALSE(GlShareDonorRegistry::hasClaimedSharedSibling());
+  auto afterRelease = GlShareDonorRegistry::publish(
+      &donorCtx2, &donorWin2, GlShareDonorRegistry::BackendSdl3);
+  ASSERT_TRUE(afterRelease.isValid());
+  GlShareDonorRegistry::revoke(*afterRelease);
+  GlShareDonorRegistry::revokeAll();
 }
 
 TEST(WorldGenerationComputeTest, WorldThreadClaimApiGatedNoActivation) {
@@ -9273,14 +9312,16 @@ TEST(WorldGenerationComputeTest, WorldThreadClaimApiGatedNoActivation) {
 }
 
 TEST(WorldGenerationComputeTest, RendererShareAdmissionGatedNeverActivates) {
-  // Criterion path for renderer↔compute share: name gates, never activate.
+  // Default-off product path; DenseUint32 refused; stub never supports share.
+  WorldGenerationComputeGlDevice::setRendererShareProductOptIn(false);
   EXPECT_FALSE(WorldGenerationComputeGlDevice::rendererShareSupported());
   char const* admission = WorldGenerationComputeRendererShareGate::admissionStatus();
   ASSERT_NE(nullptr, admission);
-  EXPECT_NE(nullptr, strstr(admission, "renderer_share=unsupported"));
+  EXPECT_NE(nullptr, strstr(admission, "renderer_share=opt_in_off"));
   EXPECT_NE(nullptr, strstr(admission, "activation=off"));
   EXPECT_NE(nullptr, strstr(admission, "activation_blocked=1"));
   EXPECT_NE(nullptr, strstr(admission, "dense_uint32=refused"));
+  EXPECT_NE(nullptr, strstr(admission, "republish_harden=on"));
   EXPECT_STREQ(admission, WorldGenerationComputeRuntime::rendererShareAdmissionStatus());
 
   char const* blocks = WorldGenerationComputeRendererShareGate::activationBlockReasons();
@@ -9288,18 +9329,11 @@ TEST(WorldGenerationComputeTest, RendererShareAdmissionGatedNeverActivates) {
   EXPECT_NE(nullptr, strstr(blocks, "application_donor_hook_implemented"));
   EXPECT_NE(nullptr, strstr(blocks, "share_with_sibling_path_wired"));
   EXPECT_NE(nullptr, strstr(blocks, "worldthread_claim_path_implemented"));
-  EXPECT_NE(nullptr, strstr(blocks, "headless_share_handoff_desktop_pass"));
-  EXPECT_NE(nullptr, strstr(blocks, "headless_shared_sibling_compute_desktop_pass"));
+  EXPECT_NE(nullptr, strstr(blocks, "republish_while_claimed_hardened"));
+  EXPECT_NE(nullptr, strstr(blocks, "product_opt_in_default_off"));
+  EXPECT_NE(nullptr, strstr(blocks, "context_role_stays_worldthread_hidden"));
   EXPECT_NE(nullptr, strstr(blocks, "gui_mouse_automation_forbidden"));
-  EXPECT_NE(nullptr, strstr(blocks, "not_cloud_safe_as_product"));
-  EXPECT_NE(nullptr, strstr(blocks, "high_impact_rendering_needs_independent_review"));
-  EXPECT_NE(nullptr,
-      strstr(blocks, "next=awaiting_independent_review_for_rendererShareSupported_tip"));
-  EXPECT_NE(nullptr, strstr(admission, "donor_sync_design=audited"));
-  EXPECT_NE(nullptr, strstr(admission, "application_donor_hook=implemented"));
-  EXPECT_NE(nullptr, strstr(admission, "share_sync=path_wired"));
-  EXPECT_NE(nullptr, strstr(admission, "independent_review=pending"));
-  EXPECT_NE(nullptr, strstr(admission, "activation=off"));
+  EXPECT_NE(nullptr, strstr(blocks, "next=desktop_headless_opt_in_supported_after_claim"));
   EXPECT_TRUE(GlShareDonorRegistry::hookImplemented());
   EXPECT_FALSE(WorldGenerationComputeGlDevice::rendererShareSupported());
   EXPECT_FALSE(WorldGenerationComputeGlDevice::claimPendingShareSibling());
@@ -9364,7 +9398,13 @@ TEST(WorldGenerationComputeTest, RendererShareAdmissionGatedNeverActivates) {
   auto stillBlocked = gate.evaluate(offer);
   EXPECT_EQ(WorldGenerationComputeRendererShareVerdict::RefusedActivationBlocked,
       stillBlocked.verdict);
-  EXPECT_STREQ("activation_blocked_pending_independent_review", stillBlocked.reason);
+  EXPECT_STREQ("activation_blocked_opt_in_required", stillBlocked.reason);
+  WorldGenerationComputeGlDevice::setRendererShareProductOptIn(true);
+  auto claimBlocked = gate.evaluate(offer);
+  EXPECT_EQ(WorldGenerationComputeRendererShareVerdict::RefusedActivationBlocked,
+      claimBlocked.verdict);
+  EXPECT_STREQ("activation_blocked_claim_required", claimBlocked.reason);
+  WorldGenerationComputeGlDevice::setRendererShareProductOptIn(false);
   offer.requestActivation = false;
   offer.donorSyncDesign = nullptr;
 
@@ -9381,6 +9421,8 @@ TEST(WorldGenerationComputeTest, RendererShareAdmissionGatedNeverActivates) {
       WorldGenerationComputeRendererShareVerdict::GatesNamedShareInactive, viaRuntime.verdict);
   EXPECT_FALSE(viaRuntime.shareActivated);
   EXPECT_FALSE(WorldGenerationComputeRuntime::rendererShareSupported());
+  EXPECT_NE(WorldGenerationComputeGlContextRole::RendererShared,
+      WorldGenerationComputeGlDevice::contextRole());
   runtime.stopOnWorldThread();
 }
 

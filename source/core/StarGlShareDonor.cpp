@@ -17,6 +17,7 @@ void* g_donorWindow = nullptr;
 void* g_sharedContext = nullptr;
 void* g_sharedWindow = nullptr;
 bool g_sharedClaimed = false;
+bool g_productShareOptIn = false;
 char g_backend[32] = {};
 
 void clearSharedUnlocked() {
@@ -52,12 +53,34 @@ char const* GlShareDonorRegistry::shareSyncClaimState() noexcept {
   return g_sharedClaimed ? "wired_claimed" : "wired_unclaimed";
 }
 
+bool GlShareDonorRegistry::hasClaimedSharedSibling() noexcept {
+  std::lock_guard<std::mutex> lock(g_mutex);
+  return g_sharedClaimed && g_sharedContext != nullptr && g_sharedWindow != nullptr;
+}
+
+void GlShareDonorRegistry::setProductShareOptIn(bool enabled) noexcept {
+  std::lock_guard<std::mutex> lock(g_mutex);
+  g_productShareOptIn = enabled;
+}
+
+bool GlShareDonorRegistry::productShareOptIn() noexcept {
+  std::lock_guard<std::mutex> lock(g_mutex);
+  return g_productShareOptIn;
+}
+
 Maybe<GlShareDonorToken> GlShareDonorRegistry::publish(
     void* nativeContext, void* nativeWindow, char const* backend) noexcept {
   if (!nativeContext || !nativeWindow || !backend || backend[0] == '\0')
     return {};
 
   std::lock_guard<std::mutex> lock(g_mutex);
+  // OT-25 CONDITIONAL: never clear claimed sibling bookkeeping from republish.
+  if (g_sharedClaimed)
+    return {};
+  // Unclaimed sibling still registered — caller must takeUnclaimed…ForDestroy first.
+  if (g_sharedContext || g_sharedWindow)
+    return {};
+
   clearDonorUnlocked();
 
   GlShareDonorToken token;
@@ -207,12 +230,12 @@ char const* GlShareDonorRegistry::status() noexcept {
   if (g_active.valid() && g_donorContext) {
     std::snprintf(line, sizeof(line),
         "gl_share_donor=active; hook=implemented; backend=%s; token=%llu; "
-        "share_sync=%s; share_activation=blocked; dense_uint32=n/a",
+        "share_sync=%s; share_activation=opt_in_gated; dense_uint32=n/a",
         g_backend[0] ? g_backend : "?", (unsigned long long)g_active.id, sync);
   } else {
     std::snprintf(line, sizeof(line),
         "gl_share_donor=inactive; hook=implemented; backend=; token=0; "
-        "share_sync=%s; share_activation=blocked; dense_uint32=n/a",
+        "share_sync=%s; share_activation=opt_in_gated; dense_uint32=n/a",
         sync);
   }
   return line;

@@ -56,11 +56,15 @@ public:
   // RendererShared remains unsupported (share with client renderer not implemented).
   static WorldGenerationComputeGlContextRole contextRole() noexcept;
   static char const* contextRoleName(WorldGenerationComputeGlContextRole role) noexcept;
+  // Product flag: default off. True only when setRendererShareProductOptIn(true)
+  // and a SHARE_WITH sibling is claimed on this device (WorldThreadHidden).
+  // Stub/cloud builds always false. Never implies contextRole=RendererShared.
   static bool rendererShareSupported() noexcept;
+  static void setRendererShareProductOptIn(bool enabled) noexcept;
+  static bool rendererShareProductOptIn() noexcept;
   static char const* dualContextPrepStatus() noexcept;
 
-  // SHARE_WITH sibling claimed from Application donor (opt-in). Does NOT enable
-  // rendererShareSupported(); activation remains gated until sync is validated.
+  // SHARE_WITH sibling claimed from Application donor (opt-in).
   static bool shareSyncWired() noexcept;
   // WorldThread: claim pending SHARE_WITH sibling (MakeCurrent). No product activate.
   static bool claimPendingShareSibling() noexcept;

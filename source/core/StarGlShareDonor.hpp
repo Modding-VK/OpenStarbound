@@ -32,8 +32,18 @@ public:
   static bool shareSyncWired() noexcept; // sibling created (handoff may be pending/claimed)
   // "not_wired" | "wired_unclaimed" | "wired_claimed"
   static char const* shareSyncClaimState() noexcept;
+  // True while GlDevice owns a claimed sibling (OT-25 republish harden).
+  static bool hasClaimedSharedSibling() noexcept;
+
+  // Product opt-in latch (default off). Application sets on publish; clears on revoke.
+  // GlDevice::rendererShareSupported also requires a claimed sibling.
+  static void setProductShareOptIn(bool enabled) noexcept;
+  static bool productShareOptIn() noexcept;
 
   // Application: publish donor context + window (needed for MakeCurrent + SHARE_WITH).
+  // Refuses (returns {}) while a sibling is still registered (claimed or unclaimed):
+  // never clear claimed bookkeeping without GlDevice notifyClaimedSiblingDestroyed;
+  // unclaimed must be takeUnclaimedSharedSiblingForDestroy first.
   static Maybe<GlShareDonorToken> publish(
       void* nativeContext, void* nativeWindow, char const* backend) noexcept;
   static void revoke(GlShareDonorToken token) noexcept;
