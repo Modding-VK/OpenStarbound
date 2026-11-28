@@ -24,8 +24,12 @@ Fechar gaps gtest da proposta m75 H3 **sem claim 75%**: filtro
 | MD-B | `MDB_ConfirmedPassTokenStableAcrossHarnesses` |
 | IO-A/B | `IO_DeliverRequiresJournalThenSucceeds` |
 | T4 / IO-C | `T4_TwoWorldIdsIsolatedPackets` |
+| MD-D | `MDD_StalePassDiscardsBeforeJournal` |
+| IO-D | `IOD_PartialCheckpointRejectsPacket` |
+| IO-E | `IOE_UnloadKeepAliveAndPartialHandoffBlocked` |
 
-Pendentes (próximas tips): MD-D, IO-D/E, checklist §6 completo, aceite Project.
+Barra Project: **ACEITA**. Código checklist §6 cloud fechado nesta tip.
+Pendente: CI PASS `WorldGenerationH3M75Test.*` + liberação claim (sem self-claim).
 
 ## Validação
 

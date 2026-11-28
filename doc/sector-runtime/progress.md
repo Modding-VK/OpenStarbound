@@ -336,6 +336,7 @@ painel junto com roadmap, relatório e checklist. A regra também consta no
 | 27/11/2026 | H3 MD-02 TMX cache/reload | Budget LRU + invalidate/reload epoch; 8 NoAssets. Sem novo marco % (MD-02 25%) | 8,7% |
 | 28/11/2026 | H3 PublicationLiveShadow | Consome live-publish-shadow (H1/INT); StepDelta+PublicationPass→applyShadow; LiveDeferred recusado; IO unit pós-shadow. CPU-04…IO-05 25→50%; H3 **50%**; writesWorldStorage=false; sem claim 75% | 13,8% |
 | 28/11/2026 | H3 m75 gtest gaps | `WorldGenerationH3M75Test` (T1/T3/T4/C04/W04/MD-B/IO-A..C); proposta store; **claim75=false**; frente permanece 50% | 13,8% |
+| 28/11/2026 | H3 m75 MD-D/IO-D/E | Stale pass + partial checkpoint reject + unload keepAlive/handoff no filtro m75; barra ACEITA; **claim75=false**; frente 50% | 13,8% |
 
 Compatibilidade com mods/saves/multiplayer e fallback CPU são gates essenciais.
 Externalização de NPCs permanece suspensa; Linux Clang continua adiado.
