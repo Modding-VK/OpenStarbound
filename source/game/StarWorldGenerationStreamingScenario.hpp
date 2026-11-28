@@ -120,6 +120,51 @@ struct WorldGenerationRouteShadowPlan {
 WorldGenerationRouteShadowPlan worldGenerationRouteShadowPlan(
     WorldGenerationStreamingScenario const& scenario, size_t maxConcurrentShadows);
 
+bool worldGenerationRouteShadowPlansEqual(
+    WorldGenerationRouteShadowPlan const& a, WorldGenerationRouteShadowPlan const& b);
+
+// VAL-02 cloud-safe streaming A/B: compare fixed scenario/transcript/shadow
+// (and optional planet-overlay fingerprint) without Root, Steam assets,
+// terrestrial builder, live WorldStorage, or wall-clock setores/s.
+enum class WorldGenerationStreamingABField : uint32_t {
+  ScenarioFingerprint = 1u << 0,
+  Transcript = 1u << 1,
+  ShadowPlan = 1u << 2,
+  PlanetOverlay = 1u << 3,
+  MaxConcurrentShadows = 1u << 4
+};
+
+struct WorldGenerationStreamingABSide {
+  static constexpr unsigned ModelVersion = 1;
+  uint64_t scenarioFingerprint = 0;
+  WorldGenerationStreamingTranscript transcript{};
+  WorldGenerationRouteShadowPlan shadowPlan{};
+  // Optional planet-overlay digest from VAL-02 NoAssets matrix; ignored when false.
+  bool includePlanetOverlay = false;
+  uint64_t planetOverlayFingerprint = 0;
+};
+
+struct WorldGenerationStreamingABComparison {
+  static constexpr unsigned ModelVersion = 1;
+  bool valid = false;
+  uint32_t differentFields = 0;
+  size_t comparedAdmissions = 0;
+  size_t differentAdmissions = 0;
+  bool hasFirstAdmissionDifference = false;
+  size_t firstAdmissionDifference = 0;
+  bool equal() const {
+    return valid && differentFields == 0 && differentAdmissions == 0;
+  }
+};
+
+// Plan transcript + route-shadow plan for one fixed scenario. Planet overlay
+// left unset; callers may attach a NoAssets planet fingerprint separately.
+WorldGenerationStreamingABSide worldGenerationStreamingABSide(
+    WorldGenerationStreamingScenario const& scenario, size_t maxConcurrentShadows);
+
+WorldGenerationStreamingABComparison compareWorldGenerationStreamingAB(
+    WorldGenerationStreamingABSide const& a, WorldGenerationStreamingABSide const& b);
+
 // Diagnostic identity token for a route sector key. Not a live BaseTiles
 // product ticket — only enough to charge a private shadow reservation and
 // match hot revisits. Keys outside 0..63 are invalid.

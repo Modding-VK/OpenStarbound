@@ -226,6 +226,82 @@ WorldGenerationRouteShadowPlan worldGenerationRouteShadowPlan(
   return plan;
 }
 
+bool worldGenerationRouteShadowPlansEqual(
+    WorldGenerationRouteShadowPlan const& a, WorldGenerationRouteShadowPlan const& b) {
+  if (a.scenarioFingerprint != b.scenarioFingerprint || a.maxConcurrentShadows != b.maxConcurrentShadows
+      || a.admittedCount != b.admittedCount || a.reusedHotCount != b.reusedHotCount
+      || a.refusedCount != b.refusedCount || a.admissions.size() != b.admissions.size())
+    return false;
+  for (size_t i = 0; i < a.admissions.size(); ++i) {
+    if (a.admissions[i].sectorKey != b.admissions[i].sectorKey
+        || a.admissions[i].admitted != b.admissions[i].admitted
+        || a.admissions[i].reusedHot != b.admissions[i].reusedHot
+        || a.admissions[i].refused != b.admissions[i].refused)
+      return false;
+  }
+  return true;
+}
+
+WorldGenerationStreamingABSide worldGenerationStreamingABSide(
+    WorldGenerationStreamingScenario const& scenario, size_t maxConcurrentShadows) {
+  WorldGenerationStreamingABSide side;
+  side.scenarioFingerprint = worldGenerationStreamingScenarioFingerprint(scenario);
+  side.transcript = worldGenerationStreamingPlanTranscript(scenario);
+  side.shadowPlan = worldGenerationRouteShadowPlan(scenario, maxConcurrentShadows);
+  return side;
+}
+
+WorldGenerationStreamingABComparison compareWorldGenerationStreamingAB(
+    WorldGenerationStreamingABSide const& a, WorldGenerationStreamingABSide const& b) {
+  WorldGenerationStreamingABComparison result;
+  result.valid = true;
+  auto check = [&](WorldGenerationStreamingABField field, bool same) {
+    if (!same)
+      result.differentFields |= static_cast<uint32_t>(field);
+  };
+  check(WorldGenerationStreamingABField::ScenarioFingerprint,
+      a.scenarioFingerprint == b.scenarioFingerprint);
+  check(WorldGenerationStreamingABField::Transcript,
+      worldGenerationStreamingTranscriptsEqual(a.transcript, b.transcript));
+  check(WorldGenerationStreamingABField::MaxConcurrentShadows,
+      a.shadowPlan.maxConcurrentShadows == b.shadowPlan.maxConcurrentShadows);
+
+  size_t const shared = std::min(a.shadowPlan.admissions.size(), b.shadowPlan.admissions.size());
+  for (size_t i = 0; i != shared; ++i) {
+    ++result.comparedAdmissions;
+    auto const& left = a.shadowPlan.admissions[i];
+    auto const& right = b.shadowPlan.admissions[i];
+    if (left.sectorKey != right.sectorKey || left.admitted != right.admitted
+        || left.reusedHot != right.reusedHot || left.refused != right.refused) {
+      ++result.differentAdmissions;
+      if (!result.hasFirstAdmissionDifference) {
+        result.hasFirstAdmissionDifference = true;
+        result.firstAdmissionDifference = i;
+      }
+    }
+  }
+  if (a.shadowPlan.admissions.size() != b.shadowPlan.admissions.size()
+      || a.shadowPlan.admittedCount != b.shadowPlan.admittedCount
+      || a.shadowPlan.reusedHotCount != b.shadowPlan.reusedHotCount
+      || a.shadowPlan.refusedCount != b.shadowPlan.refusedCount
+      || a.shadowPlan.scenarioFingerprint != b.shadowPlan.scenarioFingerprint
+      || result.differentAdmissions != 0) {
+    result.differentFields |= static_cast<uint32_t>(WorldGenerationStreamingABField::ShadowPlan);
+    if (a.shadowPlan.admissions.size() != b.shadowPlan.admissions.size()
+        && !result.hasFirstAdmissionDifference) {
+      result.hasFirstAdmissionDifference = true;
+      result.firstAdmissionDifference = shared;
+    }
+  }
+
+  if (a.includePlanetOverlay || b.includePlanetOverlay) {
+    check(WorldGenerationStreamingABField::PlanetOverlay,
+        a.includePlanetOverlay == b.includePlanetOverlay
+            && a.planetOverlayFingerprint == b.planetOverlayFingerprint);
+  }
+  return result;
+}
+
 WorldGenerationRouteShadowIdentity worldGenerationStreamingSectorIdentity(
     unsigned sectorKey, uint64_t templateRevision) {
   WorldGenerationRouteShadowIdentity identity;
