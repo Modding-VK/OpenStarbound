@@ -18,7 +18,8 @@ Multi-driver PASS does **not** authorize 50%. Live install is **gated PASS**
 | Live BaseTiles / WorldStorage **install** | PARTIAL — **gated Desktop PASS** | tip `69b7fc8a`; store `h4-desktop-live-install-gated-2026-11-28.md` |
 | Renderer↔compute **share activation** | **BLOCKED** | [blocked](sector-runtime-h4-gpu-m50-renderer-share-activation-blocked-2026-11-28.md) |
 | Full ServerTile materialize | OPEN — **not advance** | private BlockBiome only |
-| Measured GPU-05 transport / Desktop wall-clock | PARTIAL — probe tip | [wallclock probe](sector-runtime-h4-gpu-m50-transport-wallclock-probe-2026-11-28.md); Desktop measuring |
+| Measured GPU-05 transport / Desktop wall-clock | PARTIAL — Desktop PASS | tip `200a6b66`; store Desktop wall-clock PASS |
+| Production-shaped **setores/s** | PARTIAL — harness tip | [throughput](sector-runtime-h4-gpu-m50-sector-throughput-2026-11-28.md); Desktop measure pending |
 | Project review (harness ≠ setores/s) | **OPEN** | SHA256s ready |
 
 ## Criteria matrix (summary)
