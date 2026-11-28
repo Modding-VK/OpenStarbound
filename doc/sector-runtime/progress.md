@@ -2,11 +2,12 @@
 
 Atualizado em **28/11/2026**. Branch de integração:
 `cursor/integration-sector-runtime-7342` (H0+H1+H2+H3+H4+H5+R1+R2; não `main`).
-Tip INT: merge H4 material `b7d0be6b` (ServerTile Block+Env semanticComplete=true)
-após `903f6444`/`897275f8`. Dual_context/multi-driver PASS; live-install gated; wall-clock;
+Tip INT: merge H4 claim `cd0818b9` (Project/user **CLAIM 50% LIBERADO**;
+GPU-01..04 → 50%; DenseUint32 refused)
+após `b7d0be6b`/`17ca3f25`. Dual_context/multi-driver PASS; live-install gated; wall-clock;
 setores/s; ServerTile private; SHARE_WITH + shared-sibling; independent-review gates;
-activation opt-in default OFF; marco 50% **sem claim**.
-Última H4: ServerTile Block+Env semanticComplete (`b7d0be6b`); H4 25%→50% em progresso.
+activation opt-in default OFF; marco H4 **50% claimed**.
+Última H4: milestone 50% claim (`cd0818b9`); H4 **50%**.
 Última H5: WorldThreadScale wiring (`1fc652c5`); H5 25%.
 Última H3: TMX cache/reload + flora/replaceBiome + decode/codec (`3bdf1927`); H3 25%.
 Última R2: AuthoritativeOps + REG-03/04/05 sombra (`f86b4d17`).
@@ -27,6 +28,7 @@ activation opt-in default OFF; marco 50% **sem claim**.
 · [Runtime ServerTile materialize H4](../sector-runtime-h4-gpu-m50-runtime-servertile-materialize-2026-11-28.md)
 · [LiveInstall EnvironmentBiome H4](../sector-runtime-h4-gpu-m50-live-install-environment-biome-2026-11-28.md)
 · [ServerTile Block+Env semanticComplete H4](../sector-runtime-h4-gpu-m50-servertile-block-env-semantic-complete-2026-11-28.md)
+· [Claim H4 50%](../sector-runtime-h4-gpu-m50-fifty-pct-claim-2026-11-28.md)
 · [Relatório H4](../sector-runtime-h4-gpu-m50-renderer-share-activation-opt-in-2026-11-28.md)
 · [Independent-review H4](../sector-runtime-h4-gpu-m50-renderer-share-independent-review-2026-11-28.md)
 · [Shared-sibling compute H4](../sector-runtime-h4-gpu-m50-gl-share-shared-sibling-compute-2026-11-28.md)
@@ -71,19 +73,19 @@ ordem de trabalho. Não é uma estimativa da conclusão de todo o OpenStarbound.
 | Progresso de maturidade de H1 | **27,5%** — 11 marcos verificados de 40 |
 | Progresso de maturidade de H2 | **25,0%** — 6 marcos verificados de 24 |
 | Progresso de maturidade de H3 | **25,0%** — 10 marcos verificados de 40 |
-| Progresso de maturidade de H4 | **25,0%** — 4 marcos verificados de 16 |
+| Progresso de maturidade de H4 | **50,0%** — 8 marcos verificados de 16 |
 | Progresso de maturidade de H5 | **25,0%** — 7 marcos verificados de 28 |
 | Progresso de maturidade de R1 | **25,0%** — 3 marcos verificados de 12 |
 | Progresso de maturidade de R2 | **25,0%** — 3 marcos verificados de 12 |
-| Progresso de maturidade do programa | **25,5%** — 50 marcos verificados de 196 |
+| Progresso de maturidade do programa | **27,6%** — 54 marcos verificados de 196 |
 | Contratos com avanço registrado | **49 de 49**; todos ainda parciais |
 | Contratos integralmente aceitos | **0 de 49 (0%)** no novo programa |
-| Última evidência de testes | GlShareDonorRegistry Desktop PASS (`aeec0a81`); share still OFF; Gaps 2–3;
-|                            | setores/s; AMD/NVIDIA; sem claim 50% |
+| Última evidência de testes | H4 m50 triad + Project/user CLAIM 50%; tip-final Build @`17ca3f25`;
+|                            | DenseUint32 refused; AMD/NVIDIA; H4 **50% claimed** |
 | Ganho de setores/s da nova arquitetura | Ainda não demonstrado por benchmark integrado equivalente |
 | Smoke / instalador local | Pendente base local do usuário; sem smoke até lá |
 
-**Os 25,5% não significam que o jogo esteja só 25,5% pronto.** O runtime anterior
+**Os 27,6% não significam que o jogo esteja só 27,6% pronto.** O runtime anterior
 já possui workers, schedulers, IO/decode e previews. O denominador aqui são os
 49 contratos completos do rework, incluindo GPU e simulação regional futura.
 
@@ -109,8 +111,8 @@ Fórmulas:
 - **Contrato:** número de marcos consecutivos verificados × 25%.
 - **Fase de entrada:** soma das notas dos contratos nela cadastrados ÷ número
   desses contratos.
-- **Programa:** soma das notas dos 49 contratos ÷ 49. Hoje: 1250 ÷ 49 = 25,5%
-  arredondado; equivalentemente, 50 ÷ (49 × 4) × 100.
+- **Programa:** soma das notas dos 49 contratos ÷ 49. Hoje: 1350 ÷ 49 = 27,6%
+  arredondado; equivalentemente, 54 ÷ (49 × 4) × 100.
 
 - **Aceitação integral:** contratos em 100% ÷ 49. Hoje: 0%.
 
@@ -133,11 +135,11 @@ obriga concluir todo trabalho transversal para iniciar um protótipo em sombra.
 | 2 | H1 — grafo executivo, CPU e entrega | 10 | 11 / 40 | 27,5% | DAG-03 em 50% sombra; demais 9 contratos H1 em 25%; 75% exige caminho vivo |
 | 3 | H2 — produtos residentes e prefetch | 6 | 6 / 24 | 25,0% | RAM-02..IO-01 em 25%; PreparedSector canônico = H1 |
 | 4 | H3 — kernels adicionais, estruturas e publicação | 10 | 10 / 40 | 25,0% | CPU-04..IO-05 sombra; equivalência viva/publish pendente |
-| 5 | H4 — backend GPU e comparação em sombra | 4 | 4 / 16 | 25,0% | GPU-01…04 a 25%; probe GL PASS RTX 3050; publicação/ganho pendentes |
+| 5 | H4 — backend GPU e comparação em sombra | 4 | 8 / 16 | 50,0% | GPU-01…04 a 50% (m50 triad Project-authorized); 75%+ pendente |
 | 6 | H5 — seleção de hardware e escala | 7 | 7 / 28 | 25,0% | Sete contratos em 25%; backends GPU, campanhas reais e adoção pendentes |
 | 7 | R1 — donos regionais e coordenadora | 3 | 3 / 12 | 25,0% | REG-01/02 + WT-05 harness/owner/stub sombra; donas OS reais pendentes |
 | 8 | R2 — operações e transferências entre regiões | 3 | 3 / 12 | 25,0% | REG-03/04/05 sombra + AuthoritativeOps; multiplayer vivo pendente |
-| — | **Total** | **49** | **50 / 196** | **25,5%** | Não equivale a ganho de desempenho ou autorização de release |
+| — | **Total** | **49** | **54 / 196** | **27,6%** | Não equivale a ganho de desempenho ou autorização de release |
 
 Essa é uma ordem de prioridade/dependência, não uma proibição de frentes
 paralelas autorizadas pelo roadmap. Setores comuns permanecem prioritários.
@@ -199,7 +201,7 @@ concorrente.
 
 ## Catálogo ordenado das 49 tarefas
 
-Quarenta e oito notas de 25% e uma de 50% (DAG-03) usam as evidências após o catálogo.
+Quarenta e quatro notas de 25%, quatro de 50% (GPU-01..04) e uma de 50% (DAG-03) usam as evidências após o catálogo.
 Demais 0% significam **sem marco do novo contrato reconhecido nesta leitura do
 roadmap**, não ausência de código relacionado no baseline. Não foi feita nova
 auditoria de todas as implementações antigas para conceder crédito retroativo.
@@ -238,10 +240,10 @@ auditoria de todas as implementações antigas para conceder crédito retroativo
 | 30 | H3 | [IO-03](io-persistence-network.md) | Checkpoint e recuperação | 25% | Unidade lógica + recovery sombra; disco/R1 pendentes |
 | 31 | H3 | [IO-04](io-persistence-network.md) | Unload, drain e retorno ao legado | 25% | Unload/drain sombra; GPU/donas reais pendentes |
 | 32 | H3 | [IO-05](io-persistence-network.md) | Pacotes e aplicação no cliente | 25% | Pacotes/marcos sombra; rede/cliente vivos pendentes |
-| 33 | H4 | [GPU-01](gpu-compute.md) | Interface e capacidades CPU/GPU | 25% | Serviço submit/poll/cancel + CPU reference; probe GL PASS |
-| 34 | H4 | [GPU-02](gpu-compute.md) | Contexto e buffers em voo | 25% | Live publish + dual_context + sector-adopt + live-install gated + share BLOCKED + BaseTiles; 50% bloqueado |
-| 35 | H4 | [GPU-03](gpu-compute.md) | Kernels e equivalência | 25% | DenseUint32 + Terrain/Biome GL + gain_pipeline `gpu_faster=1` (NVIDIA+AMD); 50% bloqueado por review |
-| 36 | H4 | [GPU-04](gpu-compute.md) | Comparação em sombra | 25% | compareShadow* + fingerprint* + catalog; Equal RTX; multi-driver PASS; 50% bloqueado por review |
+| 33 | H4 | [GPU-01](gpu-compute.md) | Interface e capacidades CPU/GPU | 50% | m50 triad + named/backend; DenseUint32 refused |
+| 34 | H4 | [GPU-02](gpu-compute.md) | Contexto e buffers em voo | 50% | dual_context + share ladder Path C; adopt live gated |
+| 35 | H4 | [GPU-03](gpu-compute.md) | Kernels e equivalência | 50% | NVIDIA+AMD `gpu_faster=1`; setores/s Desktop PASS; DenseUint32 refused as share path |
+| 36 | H4 | [GPU-04](gpu-compute.md) | Comparação em sombra | 50% | multi-driver + ServerTile Block+Env semanticComplete |
 | 37 | H5 | [GPU-05](gpu-compute.md) | Seleção heterogênea e render | 25% | WorldThreadScale wiring + transport cost model; ganho live/Desktop pendente |
 | 38 | H5 | [VAL-03](validation-and-telemetry.md) | Métricas e marcos de entrega | 25% | transferMs calibrado + bridge; sem Tracy/WorldThread |
 | 39 | H5 | [VAL-04](validation-and-telemetry.md) | Matriz de cenários | 25% | Campaign recorder + skip tipado; streaming real pendente |
@@ -286,10 +288,10 @@ auditoria de todas as implementações antigas para conceder crédito retroativo
 | REG-01 | [AuthoritativeOwner](../sector-runtime-r1-authoritative-owner-2026-11-27.md) + [ThreadStubCpu](../sector-runtime-r1-thread-stub-cpu-2026-11-27.md) | Sem WorldServer/WorldStorage vivo; próximo marco exige mundo vivo |
 | REG-02 | [Bordas/outline](../sector-runtime-r1-border-outline-epoch-2026-11-27.md) + inventário | Sem cópia de estado vivo do mundo nem equivalência integrada |
 | WT-05 | [RuntimeCoordinator](../sector-runtime-r1-border-runtime-2026-11-27.md) | Sem integração WorldServerThread nem thread dedicada por região |
-| GPU-01 | [interface+CPU reference](../sector-runtime-h4-gpu01-compute-interface-2026-11-27.md); probe PASS Desktop-Vinicius | Sem 50%: publicação versionada e caminho vivo pendentes |
-| GPU-02 | [live-install gated](../sector-runtime-h4-gpu-m50-live-install-gated-2026-11-28.md) + [WorldStorage standby](../sector-runtime-h4-gpu-m50-worldstorage-adopt-standby-2026-11-28.md) + [live publish limited](../sector-runtime-h4-gpu-m50-live-publish-limited-2026-11-28.md) + [NVIDIA ledger](../sector-runtime-h4-gpu-m50-criteria-ledger-nvidia-2026-11-28.md) + [BaseTiles materialize](../sector-runtime-h4-gpu-m50-basetiles-materialize-limited-2026-11-28.md) + [BaseTiles mapping](../sector-runtime-h4-gpu-m50-basetiles-mapping-limited-2026-11-28.md) + [activation blocked](../sector-runtime-h4-gpu-m50-renderer-share-activation-blocked-2026-11-28.md) + [share admission](../sector-runtime-h4-gpu-m50-renderer-share-admission-2026-11-28.md) + [sector-adopt](../sector-runtime-h4-gpu-m50-worldstorage-sector-adopt-2026-11-28.md) + [multidriver](../sector-runtime-h4-gpu-m50-multidriver-path-2026-11-28.md) | Live BlockBiome gated+rollback; share BLOCKED; sem claim 50% |
-| GPU-03 | [Xor/Add](../sector-runtime-h4-gpu02-03-04-2026-11-27.md) + [And/Or/Mul](../sector-runtime-h4-gpu03-dense-and-or-mul-2026-11-27.md) + [Min/Max/Sub](../sector-runtime-h4-gpu03-04-minmax-rng-commitbatch-2026-11-27.md) + [Shl/Shr](../sector-runtime-h4-gpu01-03-04-shl-catalog-shadowbatch-2026-11-27.md) + [Rotl/Rotr/Not](../sector-runtime-h4-gpu02-03-rotl-cancel-poll-batch-2026-11-27.md) + [Clz/Ctz/Popcount](../sector-runtime-h4-gpu01-02-03-clz-complete-kernelname-2026-11-27.md) + [Eq/Ne/BitReverse](../sector-runtime-h4-gpu02-03-04-eq-fingerprint-opentickets-2026-11-27.md) + [Lt/Leu/AbsDiff](../sector-runtime-h4-gpu01-03-04-lt-backend-summary-2026-11-27.md) + [Gt/Geu/Xnor](../sector-runtime-h4-gpu01-02-03-gt-cancelall-verdictnames-2026-11-27.md) + [Nand/Nor/MulHi](../sector-runtime-h4-gpu02-03-nand-ticket-reject-2026-11-27.md) + [AndNot/SatAdd/SatSub](../sector-runtime-h4-gpu01-03-sat-capfingerprint-2026-11-27.md) + [OrNot/Avg/IsPow2](../sector-runtime-h4-gpu02-03-ornot-drain-peak-2026-11-27.md) + [Bswap/Parity/BitTest](../sector-runtime-h4-gpu01-03-bswap-named-backend-2026-11-27.md) + [HasZeroByte/NextPow2/MaskLow](../sector-runtime-h4-gpu02-03-haszerobyte-bykernel-2026-11-27.md) + [Ilog2/BroadcastByte/ByteSum](../sector-runtime-h4-gpu02-03-ilog2-cancelbykernel-2026-11-27.md) + [Sext8/Sext16/ExtractByte](../sector-runtime-h4-gpu02-03-sext-drainbykernel-2026-11-27.md) + [BitSet/BitClear/BitToggle](../sector-runtime-h4-gpu01-03-bitset-submitnamed-2026-11-27.md) + [Neg/Abs/RolBytes](../sector-runtime-h4-gpu02-03-neg-stagingfp-2026-11-27.md) + [RorBytes/SignMask/IsZero](../sector-runtime-h4-gpu02-03-ror-completebykernel-2026-11-27.md) + [IsNonzero/MaskHigh/SatMul](../sector-runtime-h4-gpu03-04-nonzero-shadowfp-2026-11-27.md) + [SwapHalves/Clo/Cto](../sector-runtime-h4-gpu03-04-swaphalves-shadownamed-2026-11-27.md) + [ReverseNibbles/ByteMax/ByteMin](../sector-runtime-h4-gpu02-03-revnibbles-inflightbykernel-2026-11-27.md) + [DupLow16/DupHigh16/ReverseBitsInBytes](../sector-runtime-h4-gpu02-03-dup16-readybykernel-2026-11-27.md) + [IsolateLsb/IsolateMsb/LsbMask](../sector-runtime-h4-gpu02-03-isolate-cancelledbykernel-2026-11-27.md) + [ClearLsb/GrayEncode/GrayDecode](../sector-runtime-h4-gpu02-03-gray-anybykernel-2026-11-27.md) + [SmearLsb/ClearMsb/ByteXor](../sector-runtime-h4-gpu02-03-smear-failedbykernel-2026-11-27.md) + [SmearMsb/ByteOr/ByteAnd](../sector-runtime-h4-gpu02-03-smearmsb-listready-2026-11-27.md) + [KeepOddBits/KeepEvenBits/SwapAdjacentBits](../sector-runtime-h4-gpu02-03-keepbits-listfailed-2026-11-27.md) + [CompressOddBits/CompressEvenBits/ExpandLow16ToOdd](../sector-runtime-h4-gpu02-03-compress-listcancelled-2026-11-27.md) + [ExpandLow16ToEven/InterleaveHalves/DeinterleaveHalves](../sector-runtime-h4-gpu02-03-interleave-listinflight-2026-11-27.md) + [NibbleXor/NibbleOr/NibbleAnd](../sector-runtime-h4-gpu02-03-nibble-anyinflight-2026-11-27.md) + [NibbleSum/NibbleMax/NibbleMin](../sector-runtime-h4-gpu02-03-nibblestats-anyready-2026-11-27.md) + [ExtractNibble/InsertNibble/BroadcastNibble](../sector-runtime-h4-gpu02-03-nibbleops-anyfailed-2026-11-27.md) + [SwapAdjacentNibbles/RolNibbles/RorNibbles](../sector-runtime-h4-gpu02-03-nibblerot-anycancelled-2026-11-27.md) + [HasZeroNibble/SextNibble/CountZeroNibbles](../sector-runtime-h4-gpu02-03-nibblezero-discardready-2026-11-27.md) + [PackLowNibbles/PackHighNibbles/ExpandLowNibbles](../sector-runtime-h4-gpu02-03-nibblepack-discardfailed-2026-11-27.md) + [ExpandHighNibbles/ReplaceNibble/MaskNibbles](../sector-runtime-h4-gpu02-03-nibblemask-discardcancelled-2026-11-27.md) + [AllNibblesEqual/NibbleRange/BroadcastNibbleAt](../sector-runtime-h4-gpu02-03-nibblerange-discardterminal-2026-11-27.md) + [HalfSum/HalfMax/HalfMin](../sector-runtime-h4-gpu02-03-halfstats-listopenkernels-2026-11-27.md) + [HalfXor/HalfOr/HalfAnd](../sector-runtime-h4-gpu02-03-halfbitwise-countopenkernels-2026-11-27.md) + [BroadcastHalf/HalfEq/HalfRange](../sector-runtime-h4-gpu02-03-halfcmp-anyopenkernels-2026-11-27.md) + [HalfLt/HalfGt/HalfNe](../sector-runtime-h4-gpu02-03-halfcmp2-listreadyopenkernels-2026-11-27.md) + [HalfLeu/HalfGeu/HalfAvg](../sector-runtime-h4-gpu02-03-halfincl-countreadyopenkernels-2026-11-27.md) + [BroadcastHighHalf/HalfSub/HalfMul](../sector-runtime-h4-gpu02-03-halfarith-anyreadyopenkernels-2026-11-27.md) + [HalfSatAdd/HalfSatSub/HalfMulHi](../sector-runtime-h4-gpu02-03-halfsat-listfailedopenkernels-2026-11-27.md) + [HalfDiv/HalfMod/HalfCeilDiv](../sector-runtime-h4-gpu02-03-halfdiv-countfailedopenkernels-2026-11-27.md) + [HalfIsDivisible/HalfGcd/HalfSelect](../sector-runtime-h4-gpu02-03-halfutil-anyfailedopenkernels-2026-11-27.md) + [HalfLcm/HalfCoprime/HalfAlignUp](../sector-runtime-h4-gpu02-03-halflcm-listcancelledopenkernels-2026-11-27.md) + [HalfAlignDown/HalfRotl/HalfRotr](../sector-runtime-h4-gpu02-03-halfrot-countcancelledopenkernels-2026-11-27.md) + [HalfPopcount/HalfClz/HalfCtz](../sector-runtime-h4-gpu02-03-halfbit-anycancelledopenkernels-2026-11-27.md) + [HalfParity/HalfBitReverse/HalfBswap](../sector-runtime-h4-gpu02-03-halfparity-listpendingopenkernels-2026-11-27.md) + [HalfNot/HalfNeg/HalfAbs](../sector-runtime-h4-gpu02-03-halfunary-countpendingopenkernels-2026-11-27.md) + [HalfSignMask/HalfIsZero/HalfIsNonzero](../sector-runtime-h4-gpu02-03-halfpred-anypendingopenkernels-2026-11-27.md) + [HalfClo/HalfCto/HalfIsPow2](../sector-runtime-h4-gpu02-03-halfones-listpendingopenticketsbykernel-2026-11-27.md) + [HalfIlog2/HalfNextPow2/HalfMaskLow](../sector-runtime-h4-gpu02-03-halfpow-pendingopenticketsbykernel-2026-11-27.md) + [HalfMaskHigh/HalfBitTest/HalfIsolateLsb](../sector-runtime-h4-gpu02-03-halfmask-anypendingopenticketsbykernel-2026-11-27.md) + [HalfIsolateMsb/HalfClearLsb/HalfLsbMask](../sector-runtime-h4-gpu02-03-halflsb-discardpendingopenticketsbykernel-2026-11-27.md) + [HalfGrayEncode/HalfGrayDecode/HalfSmearLsb](../sector-runtime-h4-gpu02-03-halfgray-countpendingopentickets-2026-11-27.md) + [HalfClearMsb/HalfSmearMsb/HalfKeepOddBits](../sector-runtime-h4-gpu02-03-halfmsb-listpendingopentickets-2026-11-27.md) + [HalfKeepEvenBits/HalfSwapAdjacentBits/HalfCompressOddBits](../sector-runtime-h4-gpu02-03-halfeven-listreadyopentickets-2026-11-27.md) + [HalfCompressEvenBits/HalfExpandLow8ToOdd/Even](../sector-runtime-h4-gpu02-03-halfexpand-countreadyopentickets-2026-11-27.md) + [HalfInterleaveBytes/HalfDeinterleaveBytes/HalfSwapBytes](../sector-runtime-h4-gpu02-03-halfbytes-anyreadyopentickets-2026-11-27.md) + [HalfNibbleXor/Or/And](../sector-runtime-h4-gpu02-03-halfnibble-discardreadyopentickets-2026-11-27.md) + [HalfNibbleSum/Max/Min](../sector-runtime-h4-gpu02-03-halfnibblefold-discardfailedopentickets-2026-11-27.md) + [HalfSwapAdjacentNibbles/Rol/Ror](../sector-runtime-h4-gpu02-03-halfnibblerot-discardcancelledopentickets-2026-11-27.md) + [HalfHasZeroNibble/CountZero/Broadcast](../sector-runtime-h4-gpu02-03-halfnibblequery-discardterminalopentickets-2026-11-27.md) + [HalfSext/Extract/InsertNibble](../sector-runtime-h4-gpu02-03-halfnibbleaccess-discardpendingopentickets-2026-11-27.md) + [HalfAllNibblesEqual/Range/Mask](../sector-runtime-h4-gpu02-03-halfnibblepred-anypendingopentickets-2026-11-27.md) + [HalfBroadcast…HalfAnd/Or/XorNibble](../sector-runtime-h4-gpu02-03-halfnibblebit-listterminalopentickets-2026-11-27.md) + [HalfShl…SmearMsbNibble](../sector-runtime-h4-gpu02-03-halfnibblemsb-anyopentickets-2026-11-27.md) + [HalfLsbMask…Rotr1/Negate/IncWrap](../sector-runtime-h4-gpu02-03-halfnibblerotneg-fingerprintrejectedduplicates-2026-11-27.md) + [HalfDecWrap…GeFill/SatInc/SatDec](../sector-runtime-h4-gpu02-03-halfnibblegesat-rejectedduplicatesany-2026-11-27.md) + [HalfRotl2…SatWeighted/MaskSelect](../sector-runtime-h4-gpu02-03-halfnibblesatweighted-rejectedduplicatesmembers-2026-11-28.md) + [HalfIfNe…Mirror/XorShift](../sector-runtime-h4-gpu02-03-halfnibblemirror-rejectedduplicatessnapshot-2026-11-28.md) + [HalfSubBorrow…Square/RevBits](../sector-runtime-h4-gpu02-03-halfnibblesquare-rejectedduplicatespresent-2026-11-28.md) + [HalfDec…KeepHigh/ScatterLsb](../sector-runtime-h4-gpu02-03-halfnibblekeephigh-rejectedduplicatesdrain-2026-11-28.md) + [HalfAvgRound…SubSat/Next/Prev](../sector-runtime-h4-gpu02-03-halfnibblesubsat-rejectedduplicatesspan-2026-11-28.md) + [HalfMulSat…PassLe/StepGt](../sector-runtime-h4-gpu02-03-halfnibblepassle-rejectedduplicatesledger-2026-11-28.md) + [HalfPassEq…Scale15/SquareDiff](../sector-runtime-h4-gpu02-03-halfnibblescale15-rejectedduplicatescatalog-2026-11-28.md) + [HalfSameSign…Isqrt/Log2Floor](../sector-runtime-h4-gpu02-03-halfnibbleisqrt-rejectedduplicatessweep-2026-11-28.md) + [HalfCeilPow2…Gcd/Lcm](../sector-runtime-h4-gpu02-03-halfnibblegcd-rejectedduplicatesregister-2026-11-28.md) + [HalfIsDivisible…Hamming/UnionPop](../sector-runtime-h4-gpu02-03-halfnibblehamming-rejectedduplicateswipe-2026-11-28.md) + [HalfDisjoint…AvgBits/MaxMinPick](../sector-runtime-h4-gpu02-03-halfnibbleavgbits-rejectedduplicatestoken-2026-11-28.md) + [HalfPopDelta…NePop/PopMinMax](../sector-runtime-h4-gpu02-03-halfnibblenepop-rejectedduplicatescipher-2026-11-28.md) + TerrainField/Biome sketch + [m50 GL prep](../sector-runtime-h4-gpu-m50-terrain-biome-gl-prep-2026-11-28.md) + [GL-ON evidence](../sector-runtime-h4-gpu-m50-gl-on-tests-gain-multidriver-2026-11-28.md) | NVIDIA+AMD `gpu_faster=1`; [multidriver](../sector-runtime-h4-gpu-m50-multidriver-path-2026-11-28.md); review Project; sem claim 50% |
-| GPU-04 | [compareShadow](../sector-runtime-h4-gpu02-03-04-2026-11-27.md) + [reproducers](../sector-runtime-h4-gpu02-04-failcontext-reproducer-2026-11-27.md) + [commit](../sector-runtime-h4-gpu04-commit-revalidate-2026-11-27.md) + [RNG/commitBatch](../sector-runtime-h4-gpu03-04-minmax-rng-commitbatch-2026-11-27.md) + [catalog/shadowBatch](../sector-runtime-h4-gpu01-03-04-shl-catalog-shadowbatch-2026-11-27.md) + [fingerprintIdentity](../sector-runtime-h4-gpu02-03-04-eq-fingerprint-opentickets-2026-11-27.md) + [summarizeShadowReports](../sector-runtime-h4-gpu01-03-04-lt-backend-summary-2026-11-27.md) + [fingerprintShadowSummary](../sector-runtime-h4-gpu03-04-nonzero-shadowfp-2026-11-27.md) + [compareShadowNamed](../sector-runtime-h4-gpu03-04-swaphalves-shadownamed-2026-11-27.md); Equal RTX | Multi-driver PASS (AMD `e1938529`+NVIDIA); review Project; sem claim 50%; permanece 25% |
+| GPU-01 | [claim 50%](../sector-runtime-h4-gpu-m50-fifty-pct-claim-2026-11-28.md) + named/backend | Sem 75% (integração/produção/share default-on não exigidos no m50) |
+| GPU-02 | dual_context + [Path C smoke](../sector-runtime-h4-gpu-m50-path-c-claim-observation-2026-11-28.md) `fb4a06df` | Sem 75%; adopt live permanece gated; DenseUint32 refused |
+| GPU-03 | multidriver + setores/s Desktop PASS | Sem 75%; harness≠benchmark integrado de produção |
+| GPU-04 | multidriver + [ServerTile semanticComplete](../sector-runtime-h4-gpu-m50-servertile-block-env-semantic-complete-2026-11-28.md) `b7d0be6b` | Sem 75%; materials/liquid out of scope |
 | GPU-05 | [WorldThread wire](../sector-runtime-h5-worldthread-runtime-wire-2026-11-28.md) + [adapter](../sector-runtime-h5-worldthread-scale-adapter-2026-11-28.md) + [hardware selection](../sector-runtime-h5-hardware-selection-2026-11-27.md) | Sem publicação GPU; ganho live/Desktop pendente |
 | VAL-03 | [fundações](../sector-runtime-h5-scale-foundations-2026-11-27.md) + [gates/metrics](../sector-runtime-h5-scale-gates-metrics-2026-11-27.md) | Sem instrumentação no WorldThread/Tracy nem cobertura completa de pipeline |
 | VAL-04 | [scenario campaign](../sector-runtime-h5-scenario-campaign-2026-11-27.md) | Sem streaming/A-B real; skips nao contam como pass |
@@ -778,6 +780,8 @@ painel junto com roadmap, relatório e checklist. A regra também consta no
 | 28/11/2026 | Integração H4 material 903f6444 | Merge idle LiveInstall EnvBiome; tip-final hold→Build no HEAD; programa 25,5% | 25,5% |
 | 28/11/2026 | ServerTile Block+Env semanticComplete | private Block|Env marks semanticComplete=true; H4 permanece 25%; sem claim | 25,5% |
 | 28/11/2026 | Integração H4 material b7d0be6b | Merge idle semanticComplete; tip-final hold→Build no HEAD; programa 25,5% | 25,5% |
+| 28/11/2026 | H4 CLAIM 50% LIBERADO | Project/user; GPU-01..04 25→50%; H4 25→50%; programa 25,5→27,6%; DenseUint32 refused | 27,6% |
+| 28/11/2026 | Integração H4 claim cd0818b9 | Merge idle claim docs+gate; tip-final hold→Build no HEAD; H4 **50% claimed** | 27,6% |
 
 
 Compatibilidade com mods/saves/multiplayer e fallback CPU são gates essenciais.

@@ -9398,7 +9398,8 @@ TEST(WorldGenerationComputeTest, RendererShareAdmissionGatedNeverActivates) {
   EXPECT_NE(nullptr, strstr(blocks, "runtime_servertile_materialize_wired"));
   EXPECT_NE(nullptr, strstr(blocks, "live_install_optional_env_biome"));
   EXPECT_NE(nullptr, strstr(blocks, "servertile_block_env_semantic_complete"));
-  EXPECT_NE(nullptr, strstr(blocks, "next=awaiting_project_review_for_m50"));
+  EXPECT_NE(nullptr, strstr(blocks, "h4_m50_fifty_pct_claimed"));
+  EXPECT_NE(nullptr, strstr(blocks, "next=h4_m50_claimed_await_tip_final_ops"));
   EXPECT_TRUE(GlShareDonorRegistry::hookImplemented());
   EXPECT_FALSE(WorldGenerationComputeGlDevice::rendererShareSupported());
   EXPECT_FALSE(WorldGenerationComputeGlDevice::claimPendingShareSibling());

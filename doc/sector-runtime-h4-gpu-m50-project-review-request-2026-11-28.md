@@ -1,38 +1,32 @@
-# H4 GPU M50 — Project review request (no 50% claim)
+# H4 GPU M50 — Project review (50% CLAIMED)
 
 **Date:** 2026-11-28  
-**Branch tip (H4):** ServerTile Block+Env `semanticComplete` (independent of 50%)  
-**INT reference:** `897275f8` (merge `903f6444` LiveInstall Env) · prior `af1efad8` (`348d51be`)  
-**Tip-final:** HOLD until Build `46178157858` terminal → then 1 Build @ `897275f8`  
-**Requested action:** Project review of H4 milestone-50 readiness  
-**Claim 50% by authors:** **Forbidden** until Project explicitly authorizes  
+**Branch tip (H4):** claim docs after ServerTile Block+Env `semanticComplete`  
+**INT reference:** `17ca3f25` (merge `b7d0be6b`) · prior `897275f8` (`903f6444`)  
+**Tip-final:** HOLD until Build `46178157858` terminal → then 1 Build @ `17ca3f25`  
+**Claim 50%:** **AUTHORIZED / CLAIMED** (Project/user 2026-11-28)  
 **Store packet:** `internal/h4-project-review-request-m50-2026-11-28.md`  
 
-## Evidence summary (headless / no mouse)
+## Claim basis (triad)
 
 | Area | Status | Tip / evidence |
 | --- | --- | --- |
-| Multi-driver gain | PASS | NVIDIA + AMD |
-| Share engineering ladder | PASS | donor → SHARE_WITH → claim → sibling compute |
-| Opt-in `rendererShareSupported` | PASS default-off | `4c3eece9` |
-| Path C obs + first-wired fix | PASS | `cd95c4ac` / `c3888af3` |
-| Path C pós-install smoke | PASS | tip-final `fb4a06df` |
-| LiveInstall gated API | PARTIAL Desktop PASS + Env optional | `69b7fc8a` / `903f6444` |
-| ServerTile Block+Env private | **PASS** (scoped) | biome-index `semanticComplete=true`; not materials/liquid |
-| BaseTiles private biomes | PARTIAL | Block+Env lists (`5e3f20cd`) |
-| setores/s + transport | PARTIAL Desktop PASS | harnesses measured |
+| setores/s | PASS | `01b32e10` / Desktop measure |
+| Share Path C smoke | PASS | tip-final `fb4a06df` |
+| Full ServerTile Block+Env semanticComplete | PASS scoped | `b7d0be6b` → INT `17ca3f25` |
+| Multi-driver / share ladder / opt-in | PASS / default-off | supporting evidence |
 | DenseUint32 share | refused | permanent under current contract |
-| RendererShared role | not used | WorldThreadHidden |
 
-## Explicit non-claims
+## Explicit non-claims (still)
 
-- Not H4 **50%**.
-- Not full-tile product completeness beyond Block+Env biome indexes.
+- Not H4 **75%/100%**.
+- Not full-tile materials/collision/liquid product completeness.
 - Not product share default-on.
 - Not GUI enter-world validation.
+- Not DenseUint32 invent.
 
-## Ask to Project
+## Decision
 
-Review whether residual OPEN items (materials/liquid out of ServerTile scope,
-product share posture, any remaining install/smoke gates) still block the
-**50%** milestone, and state the exact remaining acceptance criteria if any.
+Project/user: **CLAIM 50% LIBERADO.** Authors record `fifty_pct_claim=true` and
+H4 maturity **50%** on the contract panel. Gate marker
+`h4_m50_fifty_pct_claimed`.
