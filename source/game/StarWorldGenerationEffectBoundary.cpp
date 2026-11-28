@@ -96,6 +96,8 @@ constexpr WorldGenerationEffectBoundary kCatalog[] = {
         "Multi-pass windows + observe transcript over PassHarness; not live A/B"},
     {"route-shadow-ledger", "SectorShadow", WorldGenerationEffectKind::PreparedDependency, false, false, true, false,
         "Private shadows along VAL-01 route beyond first four-sector matrix; no publish"},
+    {"route-shadow-multipass-apply", "SectorShadow", WorldGenerationEffectKind::PreparedDependency, false, false, true,
+        false, "applyOrigin during multipass driver; FIFO beyond four-sector; no publish"},
     {"terrestrial-builder-capture", "Terrestrial", WorldGenerationEffectKind::PreparedDependency, false, false, false,
         false, "Minimal-asset terrestrial layout vs pre-snapshot reference; Root opt-in"},
     {"terrestrial-builder-failure", "Terrestrial", WorldGenerationEffectKind::PreparedDependency, false, false, false,

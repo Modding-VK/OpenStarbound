@@ -152,6 +152,12 @@ public:
 
   WorldGenerationRouteShadowPlan execute(WorldGenerationRouteShadowPlan const& plan, uint64_t templateRevision = 1);
 
+  // Single-step admission for multipass drivers: apply one classified origin
+  // against the live FIFO set. Same rules as worldGenerationRouteShadowPlan.
+  WorldGenerationRouteShadowAdmission applyOrigin(unsigned sectorKey,
+      WorldGenerationStreamingSectorOrigin origin, size_t maxConcurrentShadows,
+      uint64_t templateRevision = 1);
+
   size_t activeCount() const { return m_active.size(); }
   bool has(unsigned sectorKey) const { return m_active.count(sectorKey) != 0; }
   bool matches(unsigned sectorKey, WorldGenerationRouteShadowIdentity const& expectation) const;
@@ -164,6 +170,8 @@ private:
     WorldGenerationRouteShadowIdentity identity;
     std::shared_ptr<WorldGenerationTrackedResource<uint8_t>> reservation;
   };
+
+  bool admitSector(unsigned sectorKey, uint64_t templateRevision, size_t maxConcurrentShadows);
 
   WorldGenerationMemoryLedger* m_ledger = nullptr;
   std::map<unsigned, Slot> m_active;

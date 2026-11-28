@@ -1,12 +1,12 @@
 # Progressão do projeto — percentuais e ordem das tarefas
 
 Atualizado em **28/11/2026**. Branch: `cursor/h0-foundations-9f77`.
-Base inspecionada: `622438d2`;
-última implementação H0: VAL-01 multi-pass (transcript ↔ PassHarness)
-(ver [relatório VAL-01 multipass](../sector-runtime-h0-val01-multipass-2026-11-28.md)).
+Base inspecionada: `5d81470c`;
+última implementação H0: multipass + route-shadow applyOrigin (OT-33)
+(ver [relatório](../sector-runtime-h0-val01-multipass-shadow-2026-11-28.md)).
 
 [Programa principal](README.md) · [Roadmap e dependências](roadmap.md)
-· [Último relatório técnico](../sector-runtime-h0-val01-multipass-2026-11-28.md)
+· [Último relatório técnico](../sector-runtime-h0-val01-multipass-shadow-2026-11-28.md)
 · [Backlog geral](../performance-backlog.md)
 
 Este é o **painel canônico de progressão** do novo programa de geração/runtime
@@ -23,7 +23,7 @@ ordem de trabalho. Não é uma estimativa da conclusão de todo o OpenStarbound.
 | Progresso de maturidade do programa | **3,6%** — 7 marcos verificados de 196 |
 | Contratos com avanço registrado | **7 de 49**; todos ainda parciais |
 | Contratos integralmente aceitos | **0 de 49 (0%)** no novo programa |
-| Última evidência de testes | StreamingScenario 11/11 (rota/save + multipass) ASan/UBSan; sem claim 50% |
+| Última evidência de testes | StreamingScenario 12/12 (multipass + route-shadow) ASan/UBSan; sem claim 50% |
 | Ganho de setores/s da nova arquitetura | Ainda não demonstrado por benchmark integrado equivalente |
 
 **Os 3,6% não significam que o jogo esteja só 3,6% pronto.** O runtime anterior
@@ -324,6 +324,7 @@ painel junto com roadmap, relatório e checklist. A regra também consta no
 | 27/11/2026 | MOD-01 EffectBoundary deep | Enforcement Owner/Worker + reconstructPureInputs; 14+6 testes; 76 entradas. Call sites/Json ainda abertos. Sem novo marco completo | 3,6% |
 | 28/11/2026 | VAL-01 route/save + route-shadow | Cenário fixo (seed/config/mods/save) + origens + ledger além da 1ª matriz 4 setores; 8 testes ASan/UBSan. Sem streaming real/A-B. Sem novo marco completo | 3,6% |
 | 28/11/2026 | VAL-01 multipass transcript | Pass windows + observe transcript + driver PassHarness; 11 testes ASan/UBSan. Sem streaming real/A-B. Sem novo marco completo | 3,6% |
+| 28/11/2026 | multipass + route-shadow apply | applyOrigin no driver; 12 testes ASan/UBSan. Sem publish/A-B. Sem novo marco completo | 3,6% |
 
 Compatibilidade com mods/saves/multiplayer e fallback CPU são gates essenciais.
 Externalização de NPCs permanece suspensa; Linux Clang continua adiado.

@@ -180,3 +180,23 @@ TEST(WorldGenerationStreamingScenarioTest, MultiPassDriverMatchesOriginTallies) 
       planned.newTerrain + planned.savedCompletions + planned.startupWarmups);
   EXPECT_EQ(driven.transcript.scenarioFingerprint, planned.scenarioFingerprint);
 }
+
+TEST(WorldGenerationStreamingScenarioTest, MultiPassDriverAdvancesRouteShadows) {
+  auto scenario = makeFixedScenario();
+  WorldGenerationMemoryLedger ledger;
+  auto driven = worldGenerationStreamingRunMultiPass(scenario, 12, {}, 4, &ledger);
+  EXPECT_GE(driven.passesRun, 2u);
+  EXPECT_EQ(driven.shadowObserved.maxConcurrentShadows, 4u);
+  EXPECT_EQ(driven.shadowObserved.admissions.size(),
+      driven.harnessCompletions + driven.hotRevisitsRecorded);
+  // Beyond first four-sector matrix: at least four private admissions along the route.
+  EXPECT_GE(driven.shadowObserved.admittedCount, 4u);
+  EXPECT_LE(ledger.snapshot().resources, 4u);
+  bool sawHot = false;
+  for (auto const& admission : driven.shadowObserved.admissions) {
+    if (admission.reusedHot || (admission.refused && admission.sectorKey == 1u))
+      sawHot = true;
+  }
+  EXPECT_TRUE(sawHot);
+  EXPECT_EQ(driven.hotRevisitsRecorded, 1u);
+}

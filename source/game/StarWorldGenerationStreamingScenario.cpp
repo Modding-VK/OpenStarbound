@@ -234,6 +234,48 @@ WorldGenerationRouteShadowIdentity worldGenerationStreamingSectorIdentity(
   return identity;
 }
 
+bool WorldGenerationRouteShadowLedger::admitSector(
+    unsigned sectorKey, uint64_t templateRevision, size_t maxConcurrentShadows) {
+  if (!m_ledger || maxConcurrentShadows == 0)
+    return false;
+  auto identity = worldGenerationStreamingSectorIdentity(sectorKey, templateRevision);
+  if (!identity.valid())
+    return false;
+  while (m_active.size() >= maxConcurrentShadows && !m_order.empty()) {
+    unsigned oldest = m_order.front();
+    m_order.erase(m_order.begin());
+    m_active.erase(oldest);
+  }
+  auto reservation = makeWorldGenerationTrackedResource<uint8_t>(
+      *m_ledger, WorldGenerationMemoryClass::BaseTilesArray, WorldGenerationRouteShadowIdentity::RetainedBytes);
+  if (!reservation)
+    return false;
+  Slot slot;
+  slot.identity = identity;
+  slot.reservation = std::move(reservation);
+  m_active.emplace(sectorKey, std::move(slot));
+  m_order.push_back(sectorKey);
+  return true;
+}
+
+WorldGenerationRouteShadowAdmission WorldGenerationRouteShadowLedger::applyOrigin(unsigned sectorKey,
+    WorldGenerationStreamingSectorOrigin origin, size_t maxConcurrentShadows, uint64_t templateRevision) {
+  WorldGenerationRouteShadowAdmission admission;
+  admission.sectorKey = sectorKey;
+  if (origin == WorldGenerationStreamingSectorOrigin::HotRevisit) {
+    admission.reusedHot = matches(sectorKey, worldGenerationStreamingSectorIdentity(sectorKey, templateRevision));
+    admission.refused = !admission.reusedHot;
+    return admission;
+  }
+  if (origin == WorldGenerationStreamingSectorOrigin::SavedCompletion)
+    return admission;
+  if (admitSector(sectorKey, templateRevision, maxConcurrentShadows))
+    admission.admitted = true;
+  else
+    admission.refused = true;
+  return admission;
+}
+
 WorldGenerationRouteShadowPlan WorldGenerationRouteShadowLedger::execute(
     WorldGenerationRouteShadowPlan const& plan, uint64_t templateRevision) {
   WorldGenerationRouteShadowPlan observed;
@@ -245,46 +287,26 @@ WorldGenerationRouteShadowPlan WorldGenerationRouteShadowLedger::execute(
   for (auto const& expected : plan.admissions) {
     WorldGenerationRouteShadowAdmission admission;
     admission.sectorKey = expected.sectorKey;
-    auto identity = worldGenerationStreamingSectorIdentity(expected.sectorKey, templateRevision);
 
     if (expected.reusedHot) {
-      admission.reusedHot = matches(expected.sectorKey, identity);
-      if (admission.reusedHot)
-        ++observed.reusedHotCount;
+      admission = applyOrigin(expected.sectorKey, WorldGenerationStreamingSectorOrigin::HotRevisit,
+          plan.maxConcurrentShadows, templateRevision);
+    } else if (expected.admitted) {
+      if (admitSector(expected.sectorKey, templateRevision, plan.maxConcurrentShadows))
+        admission.admitted = true;
       else {
         admission.refused = true;
-        ++observed.refusedCount;
-      }
-    } else if (expected.admitted) {
-      while (m_active.size() >= plan.maxConcurrentShadows && !m_order.empty()) {
-        unsigned oldest = m_order.front();
-        m_order.erase(m_order.begin());
-        m_active.erase(oldest);
-      }
-      if (!identity.valid()) {
-        admission.refused = true;
-        ++observed.refusedCount;
-      } else {
-        auto reservation = makeWorldGenerationTrackedResource<uint8_t>(
-            *m_ledger, WorldGenerationMemoryClass::BaseTilesArray, WorldGenerationRouteShadowIdentity::RetainedBytes);
-        if (reservation) {
-          Slot slot;
-          slot.identity = identity;
-          slot.reservation = std::move(reservation);
-          m_active.emplace(expected.sectorKey, std::move(slot));
-          m_order.push_back(expected.sectorKey);
-          admission.admitted = true;
-          ++observed.admittedCount;
-        } else {
-          admission.refused = true;
-          ++observed.refusedCount;
-        }
       }
     } else if (expected.refused) {
       admission.refused = true;
-      ++observed.refusedCount;
     }
 
+    if (admission.admitted)
+      ++observed.admittedCount;
+    if (admission.reusedHot)
+      ++observed.reusedHotCount;
+    if (admission.refused)
+      ++observed.refusedCount;
     observed.admissions.push_back(admission);
   }
   return observed;

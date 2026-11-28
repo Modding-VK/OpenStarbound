@@ -4,6 +4,7 @@
 #include "StarWorldGenerationStreamingScenario.hpp"
 
 #include <algorithm>
+#include <optional>
 #include <stdexcept>
 #include <vector>
 
@@ -14,6 +15,7 @@ namespace Star {
 // only — not WorldStorage streaming or wall-clock A/B.
 struct WorldGenerationStreamingPassDriverResult {
   WorldGenerationStreamingTranscript transcript;
+  WorldGenerationRouteShadowPlan shadowObserved;
   unsigned passesRun = 0;
   unsigned harnessCompletions = 0;
   unsigned hotRevisitsRecorded = 0;
@@ -21,7 +23,8 @@ struct WorldGenerationStreamingPassDriverResult {
 
 inline WorldGenerationStreamingPassDriverResult worldGenerationStreamingRunMultiPass(
     WorldGenerationStreamingScenario const& scenario, uint64_t budgetMilliseconds,
-    WorldGenerationPassHarness::Options options = {}) {
+    WorldGenerationPassHarness::Options options = {}, size_t maxConcurrentShadows = 0,
+    WorldGenerationMemoryLedger* shadowLedger = nullptr) {
   WorldGenerationStreamingPassDriverResult result;
   if (!scenario.valid() || budgetMilliseconds == 0)
     return result;
@@ -30,6 +33,25 @@ inline WorldGenerationStreamingPassDriverResult worldGenerationStreamingRunMulti
   WorldGenerationPassHarness harness;
   std::vector<WorldGenerationStreamingEvent> observed;
   std::vector<unsigned> completedOnce;
+  std::optional<WorldGenerationRouteShadowLedger> shadows;
+  if (shadowLedger && maxConcurrentShadows > 0) {
+    shadows.emplace(*shadowLedger);
+    result.shadowObserved.scenarioFingerprint = worldGenerationStreamingScenarioFingerprint(scenario);
+    result.shadowObserved.maxConcurrentShadows = maxConcurrentShadows;
+  }
+
+  auto recordShadow = [&](unsigned key, WorldGenerationStreamingSectorOrigin origin) {
+    if (!shadows)
+      return;
+    auto admission = shadows->applyOrigin(key, origin, maxConcurrentShadows);
+    if (admission.admitted)
+      ++result.shadowObserved.admittedCount;
+    if (admission.reusedHot)
+      ++result.shadowObserved.reusedHotCount;
+    if (admission.refused)
+      ++result.shadowObserved.refusedCount;
+    result.shadowObserved.admissions.push_back(admission);
+  };
 
   auto windows = worldGenerationStreamingPassWindows(scenario, budgetMilliseconds);
   for (auto const& window : windows) {
@@ -40,9 +62,10 @@ inline WorldGenerationStreamingPassDriverResult worldGenerationStreamingRunMulti
           != completedOnce.end();
       if (alreadyDone) {
         // HotRevisit: record without regenerating or re-completing in the harness.
-        observed.push_back({waypoint.sectorKey, waypoint.arriveTickMs,
-            WorldGenerationStreamingSectorOrigin::HotRevisit});
+        auto origin = WorldGenerationStreamingSectorOrigin::HotRevisit;
+        observed.push_back({waypoint.sectorKey, waypoint.arriveTickMs, origin});
         ++result.hotRevisitsRecorded;
+        recordShadow(waypoint.sectorKey, origin);
         continue;
       }
       if (!harness.hasRoot(waypoint.sectorKey))
@@ -55,9 +78,11 @@ inline WorldGenerationStreamingPassDriverResult worldGenerationStreamingRunMulti
       bool previous = std::find(completedOnce.begin(), completedOnce.end(), key) != completedOnce.end();
       if (previous)
         throw std::logic_error("Pass harness completed a sector twice");
-      observed.push_back({key, harness.now(), worldGenerationStreamingClassify(scenario, key, false)});
+      auto origin = worldGenerationStreamingClassify(scenario, key, false);
+      observed.push_back({key, harness.now(), origin});
       completedOnce.push_back(key);
       ++result.harnessCompletions;
+      recordShadow(key, origin);
     }
   }
 
@@ -71,9 +96,11 @@ inline WorldGenerationStreamingPassDriverResult worldGenerationStreamingRunMulti
       bool previous = std::find(completedOnce.begin(), completedOnce.end(), key) != completedOnce.end();
       if (previous)
         throw std::logic_error("Pass harness completed a sector twice");
-      observed.push_back({key, harness.now(), worldGenerationStreamingClassify(scenario, key, false)});
+      auto origin = worldGenerationStreamingClassify(scenario, key, false);
+      observed.push_back({key, harness.now(), origin});
       completedOnce.push_back(key);
       ++result.harnessCompletions;
+      recordShadow(key, origin);
     }
   }
 
