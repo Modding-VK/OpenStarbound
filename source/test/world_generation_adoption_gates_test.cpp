@@ -138,3 +138,45 @@ TEST(WorldGenerationAdoptionGatesTest, WorldThreadCalibratedGainWithoutDenseUint
   EXPECT_FALSE(evidence.gpuBackendAuthoritative);
   EXPECT_FALSE(evaluateWorldGenerationAdoption(evidence).adopt);
 }
+
+TEST(WorldGenerationAdoptionGatesTest, Gpu05M100SelectionAdoptWithoutLivePublish) {
+  // m100 VAL-05: complete gates for selection adopt; DenseUint32 not used;
+  // gpuBackendAuthoritative stays false (no live WorldStorage GPU publish).
+  WorldGenerationWorldThreadScaleRecorder worldThread;
+  WorldGenerationWorldThreadPumpObservation live;
+  live.runtimeActive = true;
+  live.rehearsal = false;
+  live.lastPumpCompletions = 1;
+  auto sample = worldGenerationDesktopGainPipelineSampleNvidia509aaed0();
+  ASSERT_TRUE(attachCalibratedGainSample(live, sample));
+  EXPECT_TRUE(worldThread.recordPump(live));
+
+  WorldGenerationDeliveryMetricsRecorder delivery;
+  WorldGenerationResourceMetric resources;
+  resources.usefulCpuMs = sample.cpuCost.executionMs;
+  resources.transferBytes = sample.inputElements * sizeof(uint32_t);
+  resources.transferTimingCalibrated = true;
+  resources.coverageComplete = true;
+  delivery.recordResources(resources);
+
+  WorldGenerationGpu05M100AdoptionInputs m100;
+  m100.selectionInvariantsCovered = true;
+  m100.equivalentBenchmarkDocumented = true;
+  m100.failureRecoveryCovered = true;
+  m100.independentReviewRecorded = true;
+
+  auto evidence = worldGenerationAdoptionFromGpu05SelectionM100(
+      worldThread.snapshot(), sample, delivery.snapshot(), true, m100);
+  EXPECT_TRUE(evidence.invariantsPassed);
+  EXPECT_TRUE(evidence.equivalentBenchmarkPassed);
+  EXPECT_TRUE(evidence.failureRecoveryCovered);
+  EXPECT_TRUE(evidence.knownLimitsDocumented);
+  EXPECT_FALSE(evidence.gpuBackendAuthoritative);
+  auto decision = evaluateWorldGenerationAdoption(evidence);
+  EXPECT_TRUE(decision.coverageComplete);
+  EXPECT_TRUE(decision.adopt);
+
+  auto summary = summarizeWorldGenerationScaleGates(evidence);
+  EXPECT_TRUE(summary.adopt);
+  EXPECT_TRUE(summary.authoritativeGpuBlocked);
+}

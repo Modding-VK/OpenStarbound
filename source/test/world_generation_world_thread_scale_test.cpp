@@ -351,3 +351,62 @@ TEST(WorldGenerationWorldThreadScaleTest, M75CloudShareDefaultOffAndNoAdopt) {
   EXPECT_FALSE(bundle.gatesAdopt);
   EXPECT_TRUE(bundle.gatesAuthoritativeGpuBlocked);
 }
+
+TEST(WorldGenerationWorldThreadScaleTest, M100SelectionAdoptionClaimWithoutDenseUint32) {
+  EXPECT_STREQ("gpu05_m100_selection_adopt_without_live_worldstorage_publish",
+      worldGenerationGpu05M100AdoptionPolicyMarker());
+  EXPECT_STREQ("gpu05_selection_refuses_denseuint32_invent",
+      worldGenerationGpu05DenseUint32PolicyMarker());
+
+  auto gain = worldGenerationDesktopGainPipelineSampleNvidia509aaed0();
+  WorldGenerationWorldThreadScaleRecorder worldThread;
+  WorldGenerationWorldThreadPumpObservation observation;
+  observation.runtimeActive = true;
+  observation.rehearsal = false;
+  observation.lastPumpCompletions = 1;
+  ASSERT_TRUE(attachCalibratedGainSample(observation, gain));
+  EXPECT_TRUE(worldThread.recordPump(observation));
+
+  WorldGenerationDeliveryMetricsRecorder delivery;
+  WorldGenerationResourceMetric resources;
+  resources.usefulCpuMs = gain.cpuCost.executionMs;
+  resources.transferTimingCalibrated = true;
+  resources.coverageComplete = true;
+  delivery.recordResources(resources);
+
+  WorldGenerationScenarioCampaignRecorder campaign;
+  for (uint32_t i = 0; i < worldGenerationScenarioCount(); ++i) {
+    auto scenario = static_cast<WorldGenerationValidationScenario>(i);
+    auto entry = worldGenerationScenarioEntry(scenario);
+    WorldGenerationHardwareCapabilities caps{false};
+    if (entry.requiresGpu)
+      campaign.record(scenario, WorldGenerationScenarioOutcome::SkippedMissingGpu, caps);
+    else if (entry.requiresAssets)
+      campaign.record(scenario, WorldGenerationScenarioOutcome::SkippedMissingAssets, caps);
+    else if (entry.requiresMultiplayer)
+      campaign.record(scenario, WorldGenerationScenarioOutcome::SkippedMissingMultiplayer, caps);
+    else
+      campaign.record(scenario, WorldGenerationScenarioOutcome::Passed, caps);
+  }
+
+  WorldGenerationGpu05M100AdoptionInputs m100;
+  m100.selectionInvariantsCovered = true;
+  m100.equivalentBenchmarkDocumented = true;
+  m100.failureRecoveryCovered = true;
+  m100.independentReviewRecorded = true;
+
+  auto equivalence = worldGenerationScaleEvidenceEquivalence(3, 1, 1);
+  auto bundle = buildWorldGenerationScaleEvidenceFromGpu05M100(
+      worldThread, gain, campaign, delivery.snapshot(), true, m100, equivalence);
+  EXPECT_TRUE(bundle.worldThreadCalibratedGain);
+  EXPECT_TRUE(bundle.gatesAdopt);
+  EXPECT_TRUE(bundle.gatesAuthoritativeGpuBlocked);
+  EXPECT_FALSE(bundle.readyForIntegratorReview);
+  EXPECT_TRUE(bundle.readyForAdoptionClaim);
+
+  auto rec = recommendWorldGenerationProfileFromScaleEvidence(
+      bundle, WorldGenerationPerformanceMode::Adaptive);
+  EXPECT_EQ(rec.advice, WorldGenerationScaleProfileAdvice::PreferDynamicBias);
+  EXPECT_TRUE(rec.allowsGpuSelection);
+  EXPECT_TRUE(rec.requiresExplicitUserOptIn);
+}
