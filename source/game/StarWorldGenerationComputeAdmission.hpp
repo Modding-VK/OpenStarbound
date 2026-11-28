@@ -2,16 +2,17 @@
 
 #include "StarWorldGenerationCompute.hpp"
 #include "StarWorldGenerationComputePublish.hpp"
+#include "StarWorldGenerationComputeTransportCost.hpp"
 
 namespace Star {
 
-// GPU-02 / m50 preparation-admission vertical (cloud-safe):
+// GPU-02 / m50 preparation-admission + GPU-05 transport cost (limited):
 // Admit Terrain/Biome preparation work into the compute service and track it
 // for later staging via PublishGate. Never writes tiles/entities/generateQueue.
 // DenseUint32 kernels are refused here (horizontal STOP).
 //
-// Backend selection is a heuristic stub for GPU-05 prep — not measured transport
-// cost, not a 50% claim, and not GPU-05 acceptance.
+// Backend selection uses the transport-cost model (estimate or measured sample).
+// Not a 50% claim and not full GPU-05 acceptance (setores/s / Project review).
 
 enum class WorldGenerationComputeAdmissionVerdict : uint8_t {
   Admitted = 0,
@@ -32,7 +33,7 @@ struct WorldGenerationComputeAdmissionRequest {
 struct WorldGenerationComputeAdmissionDecision {
   WorldGenerationComputeBackend backend = WorldGenerationComputeBackend::CpuReference;
   char const* reason = "uninitialized";
-  // Opaque heuristic score (bytes-weighted); for tests/observation only.
+  // Predicted CPU or GPU wall us from the transport-cost model.
   uint64_t costScore = 0;
 };
 
@@ -51,13 +52,26 @@ public:
   // Preparation kernels only (TerrainField* / BiomeIdBucket). DenseUint32* → false.
   static bool isPreparationKernel(WorldGenerationComputeKernel kernel) noexcept;
 
-  // Heuristic backend pick. Does not measure real upload/dispatch/readback cost.
+  // Transport-inclusive backend pick (estimate unless model has measured sample).
   static WorldGenerationComputeAdmissionDecision selectBackend(
+      WorldGenerationComputeCapabilities const& capabilities,
+      WorldGenerationComputeAdmissionRequest const& request, bool gpuFenceRehearsal) noexcept;
+
+  static WorldGenerationComputeAdmissionDecision selectBackend(
+      WorldGenerationComputeTransportCostModel const& model,
       WorldGenerationComputeCapabilities const& capabilities,
       WorldGenerationComputeAdmissionRequest const& request, bool gpuFenceRehearsal) noexcept;
 
   static char const* admissionVerdictName(WorldGenerationComputeAdmissionVerdict verdict) noexcept;
   static char const* fingerprintReason(WorldGenerationComputeAdmissionDecision const& decision) noexcept;
+
+  WorldGenerationComputeTransportCostModel& transportCostModel() noexcept { return m_transport; }
+  WorldGenerationComputeTransportCostModel const& transportCostModel() const noexcept {
+    return m_transport;
+  }
+  void recordTransportSample(WorldGenerationComputeTransportCostSample sample) noexcept {
+    m_transport.recordSample(std::move(sample));
+  }
 
   // Submit preparation work; track fingerprints for later stageReadyOpen.
   // Does not stage and does not apply to the live world.
@@ -76,6 +90,7 @@ public:
 
 private:
   List<WorldGenerationComputeAdmissionRecord> m_pending;
+  WorldGenerationComputeTransportCostModel m_transport;
 };
 
 }

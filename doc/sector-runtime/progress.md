@@ -2,11 +2,11 @@
 
 Atualizado em **28/11/2026**. Branch de integração:
 `cursor/integration-sector-runtime-7342` (H0+H1+H2+H3+H4+H5+R1+R2; não `main`).
-Tip INT: merge H4 material `7db250dc` (BaseTiles materialize limited) após
-`fd8fe4fd`. Desktop dual_context PASS; multi-driver PASS; share BLOCKED;
-BaseTiles mapping + private BlockBiome materialize (sem live install); marco 50%
-**sem claim**. Tip-final Build hold enquanto `46151461774` in_progress.
-Última H4: BaseTiles materialize limited (`7db250dc`); H4 25%→50% em progresso.
+Tip INT: merge H4 material `ee862478` (GPU-05 transport + live-install blocked)
+após `7db250dc`. Desktop dual_context PASS; multi-driver PASS; share/live-install
+BLOCKED; BaseTiles map/materialize; GPU-05 transport cost; marco 50% **sem claim**.
+Tip-final Build hold enquanto `46151461774` in_progress.
+Última H4: GPU-05 transport (`ee862478`); H4 25%→50% em progresso.
 Última H5: WorldThreadScale wiring (`1fc652c5`); H5 25%.
 Última H3: TMX cache/reload + flora/replaceBiome + decode/codec (`3bdf1927`); H3 25%.
 Última R2: AuthoritativeOps + REG-03/04/05 sombra (`f86b4d17`).
@@ -20,7 +20,9 @@ BaseTiles mapping + private BlockBiome materialize (sem live install); marco 50%
 · [Relatório H1](../sector-runtime-h1-prepared-sector-2026-11-27.md)
 · [Relatório H2](../sector-runtime-h2-prepared-sector-consume-2026-11-27.md)
 · [Relatório H3](../sector-runtime-h3-tmx-shadow-cache-2026-11-27.md)
-· [Relatório H4](../sector-runtime-h4-gpu-m50-basetiles-materialize-limited-2026-11-28.md)
+· [Relatório H4](../sector-runtime-h4-gpu-m50-gpu05-transport-cost-2026-11-28.md)
+· [Live-install blocked](../sector-runtime-h4-gpu-m50-live-install-blocked-2026-11-28.md)
+· [BaseTiles materialize H4](../sector-runtime-h4-gpu-m50-basetiles-materialize-limited-2026-11-28.md)
 · [BaseTiles mapping H4](../sector-runtime-h4-gpu-m50-basetiles-mapping-limited-2026-11-28.md)
 · [Activation blocked H4](../sector-runtime-h4-gpu-m50-renderer-share-activation-blocked-2026-11-28.md)
 · [Share admission H4](../sector-runtime-h4-gpu-m50-renderer-share-admission-2026-11-28.md)
@@ -53,7 +55,7 @@ ordem de trabalho. Não é uma estimativa da conclusão de todo o OpenStarbound.
 | Progresso de maturidade do programa | **25,5%** — 50 marcos verificados de 196 |
 | Contratos com avanço registrado | **49 de 49**; todos ainda parciais |
 | Contratos integralmente aceitos | **0 de 49 (0%)** no novo programa |
-| Última evidência de testes | BaseTiles materialize limited (`7db250dc`); mapping overlay; activation BLOCKED;
+| Última evidência de testes | GPU-05 transport cost (`ee862478`); live-install BLOCKED; BaseTiles map/materialize;
 |                            | AMD/NVIDIA multi-driver; sem claim 50% |
 | Ganho de setores/s da nova arquitetura | Ainda não demonstrado por benchmark integrado equivalente |
 | Smoke / instalador local | Pendente base local do usuário; sem smoke até lá |
@@ -214,10 +216,10 @@ auditoria de todas as implementações antigas para conceder crédito retroativo
 | 31 | H3 | [IO-04](io-persistence-network.md) | Unload, drain e retorno ao legado | 25% | Unload/drain sombra; GPU/donas reais pendentes |
 | 32 | H3 | [IO-05](io-persistence-network.md) | Pacotes e aplicação no cliente | 25% | Pacotes/marcos sombra; rede/cliente vivos pendentes |
 | 33 | H4 | [GPU-01](gpu-compute.md) | Interface e capacidades CPU/GPU | 25% | Serviço submit/poll/cancel + CPU reference; probe GL PASS |
-| 34 | H4 | [GPU-02](gpu-compute.md) | Contexto e buffers em voo | 25% | Live publish + dual_context + sector-adopt + share BLOCKED + BaseTiles map/materialize (no live install); 50% bloqueado |
+| 34 | H4 | [GPU-02](gpu-compute.md) | Contexto e buffers em voo | 25% | Live publish + dual_context + sector-adopt + share/live-install BLOCKED + BaseTiles map/materialize; 50% bloqueado |
 | 35 | H4 | [GPU-03](gpu-compute.md) | Kernels e equivalência | 25% | DenseUint32 + Terrain/Biome GL + gain_pipeline `gpu_faster=1` (NVIDIA+AMD); 50% bloqueado por review |
 | 36 | H4 | [GPU-04](gpu-compute.md) | Comparação em sombra | 25% | compareShadow* + fingerprint* + catalog; Equal RTX; multi-driver PASS; 50% bloqueado por review |
-| 37 | H5 | [GPU-05](gpu-compute.md) | Seleção heterogênea e render | 25% | WorldThreadScale wired to ComputeRuntime; ganho live/Desktop pendente |
+| 37 | H5 | [GPU-05](gpu-compute.md) | Seleção heterogênea e render | 25% | WorldThreadScale wiring + transport cost model; ganho live/Desktop pendente |
 | 38 | H5 | [VAL-03](validation-and-telemetry.md) | Métricas e marcos de entrega | 25% | transferMs calibrado + bridge; sem Tracy/WorldThread |
 | 39 | H5 | [VAL-04](validation-and-telemetry.md) | Matriz de cenários | 25% | Campaign recorder + skip tipado; streaming real pendente |
 | 40 | H5 | [VAL-05](validation-and-telemetry.md) | Gates de adoção e relatório | 25% | ScaleMetrics→evidence + summary; adopt segue fechado sem suite completa |
@@ -705,6 +707,9 @@ painel junto com roadmap, relatório e checklist. A regra também consta no
 | 28/11/2026 | Integração H4 material fd8fe4fd | Merge; tip-final Build hold (46151461774 in_progress); programa 25,5% | 25,5% |
 | 28/11/2026 | GPU-02 m50 BaseTiles materialize limited | Private BlockBiome BiomeIndex 32x32; refuse live install; H4 permanece 25% | 25,5% |
 | 28/11/2026 | Integração H4 material 7db250dc | Merge; tip-final Build hold (46151461774 in_progress); programa 25,5% | 25,5% |
+| 28/11/2026 | GPU-05 m50 transport cost | Estimated/measured upload/dispatch/readback na admissão; H4/H5 25% | 25,5% |
+| 28/11/2026 | Docs live-install blocked | WorldStorage live BaseTiles install unsafe; tip-final hold; sem claim 50% | 25,5% |
+| 28/11/2026 | Integração H4 material ee862478 | Merge; tip-final Build hold (46151461774 in_progress); programa 25,5% | 25,5% |
 
 Compatibilidade com mods/saves/multiplayer e fallback CPU são gates essenciais.
 Externalização de NPCs permanece suspensa; Linux Clang continua adiado.

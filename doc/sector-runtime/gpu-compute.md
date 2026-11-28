@@ -12,12 +12,13 @@ moderno quando disponível, mas não fornece uma API de compute de worldgen.
 GPU-01/02/03/04 no primeiro marco (25%). **STOP** DenseUint32 horizontal.
 Desktop: `gain_pipeline` `gpu_faster=1` (NVIDIA + **AMD iGPU 2º vendor PASS**).
 WorldThread: `WorldGenerationComputeRuntime` opt-in (pump; rehearsal; publish
-stage; **admission** Terrain/Biome → staged; sector-adopt receipts).
-`applyToLiveWorld` sempre recusa. Dual-context: WorldThreadHidden; share
-admission gated; activation **RefusedActivationBlocked** (sem donor GL público
-/ sync auditado / review). GPU-05 25%. Multi-driver **PASS**; **sem claim 50%**
-([activation blocked](../sector-runtime-h4-gpu-m50-renderer-share-activation-blocked-2026-11-28.md),
-[share admission](../sector-runtime-h4-gpu-m50-renderer-share-admission-2026-11-28.md),
+stage; **admission** Terrain/Biome → staged; sector-adopt; BaseTiles
+map/materialize). `applyToLiveWorld` / live WorldStorage install **recusam**.
+Dual-context: WorldThreadHidden; share activation **RefusedActivationBlocked**.
+GPU-05 25%: transport cost model (upload/dispatch/readback) na admissão.
+Multi-driver **PASS**; **sem claim 50%**
+([GPU-05 transport](../sector-runtime-h4-gpu-m50-gpu05-transport-cost-2026-11-28.md),
+[live-install blocked](../sector-runtime-h4-gpu-m50-live-install-blocked-2026-11-28.md),
 [ledger](../sector-runtime-h4-gpu-m50-criteria-ledger-nvidia-2026-11-28.md)).
 
 ## GPU-01 — Interface e capacidades

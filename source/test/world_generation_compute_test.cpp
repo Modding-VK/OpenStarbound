@@ -2,6 +2,7 @@
 #include "StarWorldGenerationComputeAdmission.hpp"
 #include "StarWorldGenerationComputeBaseTilesMapping.hpp"
 #include "StarWorldGenerationComputeBaseTilesMaterialize.hpp"
+#include "StarWorldGenerationComputeTransportCost.hpp"
 #include "StarWorldGenerationComputeGl.hpp"
 #include "StarWorldGenerationComputePublish.hpp"
 #include "StarWorldGenerationComputeRendererShare.hpp"
@@ -9528,6 +9529,46 @@ TEST(WorldGenerationComputeTest, WorldThreadRuntimePublishGateWiring) {
   EXPECT_EQ(nullptr, runtime.publishGate());
 }
 
+TEST(WorldGenerationComputeTest, TransportCostModelMeasuredSampleRoutesGpu) {
+  WorldGenerationComputeTransportCostModel model;
+  auto est = WorldGenerationComputeTransportCostModel::estimate(128);
+  EXPECT_FALSE(est.measured);
+  EXPECT_EQ(128u * sizeof(uint32_t), est.uploadBytes);
+
+  WorldGenerationComputeCapabilities caps;
+  caps.cpuReference = true;
+  caps.gpuOpenGlCompute = true;
+
+  WorldGenerationComputeTransportCostSample measured;
+  measured.wordCount = 128;
+  measured.uploadBytes = 128u * 4u;
+  measured.downloadBytes = 128u * 4u;
+  measured.uploadUs = 5;
+  measured.dispatchUs = 5;
+  measured.fenceUs = 5;
+  measured.readbackUs = 5;
+  measured.cpuUs = 500;
+  measured.measured = true;
+  model.recordSample(measured);
+
+  auto d = model.chooseBackend(caps, 128, false, false);
+  EXPECT_EQ(WorldGenerationComputeBackend::GpuOpenGlCompute, d.backend);
+  EXPECT_TRUE(d.usedMeasuredSample);
+  EXPECT_STREQ("gpu_measured_transport", d.reason);
+
+  WorldGenerationComputeAdmission admission;
+  admission.recordTransportSample(measured);
+  WorldGenerationComputeAdmissionRequest req;
+  req.identity = makeIdentity(3900, WorldGenerationComputeKernel::BiomeIdBucket);
+  req.input = List<uint32_t>();
+  for (uint32_t i = 0; i < 128; ++i)
+    req.input.append(i);
+  auto decision = WorldGenerationComputeAdmission::selectBackend(
+      admission.transportCostModel(), caps, req, false);
+  EXPECT_EQ(WorldGenerationComputeBackend::GpuOpenGlCompute, decision.backend);
+  EXPECT_STREQ("gpu_measured_transport", decision.reason);
+}
+
 TEST(WorldGenerationComputeTest, PreparationAdmissionStagesWithoutLiveApply) {
   // m50 admission→staged vertical: Terrain/Biome only; DenseUint32 refused;
   // stageReadyOpen never writes the live world.
@@ -9546,16 +9587,16 @@ TEST(WorldGenerationComputeTest, PreparationAdmissionStagesWithoutLiveApply) {
   small.input = List<uint32_t>{0x00200010u};
   auto smallDecision = WorldGenerationComputeAdmission::selectBackend(caps, small, true);
   EXPECT_EQ(WorldGenerationComputeBackend::CpuReference, smallDecision.backend);
-  EXPECT_STREQ("cpu_small_job", smallDecision.reason);
+  EXPECT_STREQ("cpu_estimated_transport", smallDecision.reason);
 
   WorldGenerationComputeAdmissionRequest large = small;
   large.identity.sequence = 3301;
   large.input = List<uint32_t>();
-  for (uint32_t i = 0; i < 80; ++i)
+  for (uint32_t i = 0; i < 200; ++i)
     large.input.append(0x00200010u + i);
   auto largeDecision = WorldGenerationComputeAdmission::selectBackend(caps, large, true);
   EXPECT_EQ(WorldGenerationComputeBackend::GpuOpenGlCompute, largeDecision.backend);
-  EXPECT_STREQ("gpu_rehearsal_amortized", largeDecision.reason);
+  EXPECT_STREQ("gpu_estimated_transport", largeDecision.reason);
 
   large.preferLowLatency = true;
   auto urgent = WorldGenerationComputeAdmission::selectBackend(caps, large, true);
