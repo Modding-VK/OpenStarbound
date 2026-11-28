@@ -14,6 +14,7 @@ WorldGenerationComputeLiveInstallRecord WorldGenerationComputeLiveInstall::insta
   record.sector = offer.sector;
   record.backupPath = offer.backupPath;
   record.tilesMutated = 0;
+  record.appliedBaseTileFields = 0;
   record.installedToLive = false;
   record.rolledBack = false;
 
@@ -48,7 +49,14 @@ WorldGenerationComputeLiveInstallRecord WorldGenerationComputeLiveInstall::insta
     m_last = record;
     return record;
   }
-  if (offer.blockBiomeChannel->size() != sectorTileWordCount()) {
+  size_t const need = sectorTileWordCount();
+  if (offer.blockBiomeChannel->size() != need) {
+    record.verdict = WorldGenerationComputeLiveInstallVerdict::RefusedShapeMismatch;
+    m_last = record;
+    return record;
+  }
+  bool const withEnv = offer.environmentBiomeChannel != nullptr;
+  if (withEnv && offer.environmentBiomeChannel->size() != need) {
     record.verdict = WorldGenerationComputeLiveInstallVerdict::RefusedShapeMismatch;
     m_last = record;
     return record;
@@ -59,22 +67,43 @@ WorldGenerationComputeLiveInstallRecord WorldGenerationComputeLiveInstall::insta
     return record;
   }
 
-  List<BiomeIndex> snapshot;
-  if (!host->snapshotBlockBiomes(offer.sector, snapshot)
-      || snapshot.size() != sectorTileWordCount()) {
+  List<BiomeIndex> snapshotBlock;
+  if (!host->snapshotBlockBiomes(offer.sector, snapshotBlock)
+      || snapshotBlock.size() != need) {
     record.verdict = WorldGenerationComputeLiveInstallVerdict::RefusedApplyFailed;
     m_last = record;
     return record;
+  }
+  List<BiomeIndex> snapshotEnv;
+  if (withEnv) {
+    if (!host->snapshotEnvironmentBiomes(offer.sector, snapshotEnv)
+        || snapshotEnv.size() != need) {
+      record.verdict = WorldGenerationComputeLiveInstallVerdict::RefusedApplyFailed;
+      m_last = record;
+      return record;
+    }
   }
   if (!host->applyBlockBiomes(offer.sector, *offer.blockBiomeChannel)) {
     record.verdict = WorldGenerationComputeLiveInstallVerdict::RefusedApplyFailed;
     m_last = record;
     return record;
   }
+  if (withEnv && !host->applyEnvironmentBiomes(offer.sector, *offer.environmentBiomeChannel)) {
+    // Best-effort restore block channel after env apply failure.
+    (void)host->restoreBlockBiomes(offer.sector, snapshotBlock);
+    record.verdict = WorldGenerationComputeLiveInstallVerdict::RefusedApplyFailed;
+    m_last = record;
+    return record;
+  }
 
   m_snapshotSector = offer.sector;
-  m_snapshot = std::move(snapshot);
+  m_snapshotBlock = std::move(snapshotBlock);
+  m_snapshotEnvironment = withEnv ? std::move(snapshotEnv) : List<BiomeIndex>{};
+  m_snapshotIncludesEnvironment = withEnv;
   record.tilesMutated = offer.blockBiomeChannel->size();
+  record.appliedBaseTileFields = (uint32_t)WorldGenerationBaseTileField::BlockBiome;
+  if (withEnv)
+    record.appliedBaseTileFields |= (uint32_t)WorldGenerationBaseTileField::EnvironmentBiome;
   record.installedToLive = true;
   record.verdict = WorldGenerationComputeLiveInstallVerdict::InstalledLiveLimited;
   m_last = record;
@@ -87,13 +116,20 @@ WorldGenerationComputeLiveInstallRecord WorldGenerationComputeLiveInstall::insta
 WorldGenerationComputeLiveInstallRecord WorldGenerationComputeLiveInstall::rollback(
     WorldGenerationComputeLiveInstallHost* host) {
   WorldGenerationComputeLiveInstallRecord record = m_last;
-  if (!host || m_snapshot.empty()) {
+  if (!host || m_snapshotBlock.empty()) {
     record.verdict = WorldGenerationComputeLiveInstallVerdict::RefusedRollbackFailed;
     record.rolledBack = false;
     m_last = record;
     return record;
   }
-  if (!host->restoreBlockBiomes(m_snapshotSector, m_snapshot)) {
+  if (!host->restoreBlockBiomes(m_snapshotSector, m_snapshotBlock)) {
+    record.verdict = WorldGenerationComputeLiveInstallVerdict::RefusedRollbackFailed;
+    record.rolledBack = false;
+    m_last = record;
+    return record;
+  }
+  if (m_snapshotIncludesEnvironment
+      && !host->restoreEnvironmentBiomes(m_snapshotSector, m_snapshotEnvironment)) {
     record.verdict = WorldGenerationComputeLiveInstallVerdict::RefusedRollbackFailed;
     record.rolledBack = false;
     m_last = record;
@@ -102,15 +138,20 @@ WorldGenerationComputeLiveInstallRecord WorldGenerationComputeLiveInstall::rollb
   record.rolledBack = true;
   record.installedToLive = false;
   record.tilesMutated = 0;
+  record.appliedBaseTileFields = 0;
   record.verdict = WorldGenerationComputeLiveInstallVerdict::RolledBack;
-  m_snapshot.clear();
+  m_snapshotBlock.clear();
+  m_snapshotEnvironment.clear();
+  m_snapshotIncludesEnvironment = false;
   m_last = record;
   return record;
 }
 
 size_t WorldGenerationComputeLiveInstall::clear() noexcept {
-  size_t n = m_snapshot.size();
-  m_snapshot.clear();
+  size_t n = m_snapshotBlock.size();
+  m_snapshotBlock.clear();
+  m_snapshotEnvironment.clear();
+  m_snapshotIncludesEnvironment = false;
   m_last = {};
   m_enabled = false;
   return n;

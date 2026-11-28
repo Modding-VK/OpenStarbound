@@ -9396,6 +9396,7 @@ TEST(WorldGenerationComputeTest, RendererShareAdmissionGatedNeverActivates) {
   EXPECT_NE(nullptr, strstr(blocks, "servertile_env_biome_private_shipped"));
   EXPECT_NE(nullptr, strstr(blocks, "basetiles_env_biome_channel_private"));
   EXPECT_NE(nullptr, strstr(blocks, "runtime_servertile_materialize_wired"));
+  EXPECT_NE(nullptr, strstr(blocks, "live_install_optional_env_biome"));
   EXPECT_NE(nullptr, strstr(blocks, "next=awaiting_project_review_for_m50"));
   EXPECT_TRUE(GlShareDonorRegistry::hookImplemented());
   EXPECT_FALSE(WorldGenerationComputeGlDevice::rendererShareSupported());
@@ -9933,25 +9934,41 @@ TEST(WorldGenerationComputeTest, TransportTimingApiClearedWithoutGlDispatch) {
 
 TEST(WorldGenerationComputeTest, LiveInstallGatedRequiresBackupAndSupportsRollback) {
   struct FakeHost : WorldGenerationComputeLiveInstallHost {
-    List<BiomeIndex> live;
+    List<BiomeIndex> liveBlock;
+    List<BiomeIndex> liveEnv;
     bool sectorReady(Vec2I const&) override {
-      if (live.empty()) {
-        live.reserve(WorldGenerationComputeLiveInstall::sectorTileWordCount());
-        for (size_t i = 0; i < WorldGenerationComputeLiveInstall::sectorTileWordCount(); ++i)
-          live.append((BiomeIndex)0);
+      if (liveBlock.empty()) {
+        liveBlock.reserve(WorldGenerationComputeLiveInstall::sectorTileWordCount());
+        liveEnv.reserve(WorldGenerationComputeLiveInstall::sectorTileWordCount());
+        for (size_t i = 0; i < WorldGenerationComputeLiveInstall::sectorTileWordCount(); ++i) {
+          liveBlock.append((BiomeIndex)0);
+          liveEnv.append((BiomeIndex)9);
+        }
       }
       return true;
     }
     bool snapshotBlockBiomes(Vec2I const&, List<BiomeIndex>& out) override {
-      out = live;
+      out = liveBlock;
       return out.size() == WorldGenerationComputeLiveInstall::sectorTileWordCount();
     }
     bool applyBlockBiomes(Vec2I const&, List<BiomeIndex> const& channel) override {
-      live = channel;
+      liveBlock = channel;
       return true;
     }
     bool restoreBlockBiomes(Vec2I const&, List<BiomeIndex> const& snapshot) override {
-      live = snapshot;
+      liveBlock = snapshot;
+      return true;
+    }
+    bool snapshotEnvironmentBiomes(Vec2I const&, List<BiomeIndex>& out) override {
+      out = liveEnv;
+      return out.size() == WorldGenerationComputeLiveInstall::sectorTileWordCount();
+    }
+    bool applyEnvironmentBiomes(Vec2I const&, List<BiomeIndex> const& channel) override {
+      liveEnv = channel;
+      return true;
+    }
+    bool restoreEnvironmentBiomes(Vec2I const&, List<BiomeIndex> const& snapshot) override {
+      liveEnv = snapshot;
       return true;
     }
   };
@@ -9999,12 +10016,29 @@ TEST(WorldGenerationComputeTest, LiveInstallGatedRequiresBackupAndSupportsRollba
   EXPECT_EQ(WorldGenerationComputeLiveInstallVerdict::InstalledLiveLimited, ok.verdict);
   EXPECT_TRUE(ok.installedToLive);
   EXPECT_EQ(n, ok.tilesMutated);
-  EXPECT_EQ((BiomeIndex)1, host.live[0]);
+  EXPECT_EQ((uint32_t)WorldGenerationBaseTileField::BlockBiome, ok.appliedBaseTileFields);
+  EXPECT_EQ((BiomeIndex)1, host.liveBlock[0]);
+  EXPECT_EQ((BiomeIndex)9, host.liveEnv[0]); // env untouched without channel
 
   auto rb = gate.rollback(&host);
   EXPECT_EQ(WorldGenerationComputeLiveInstallVerdict::RolledBack, rb.verdict);
   EXPECT_TRUE(rb.rolledBack);
-  EXPECT_EQ((BiomeIndex)0, host.live[0]);
+  EXPECT_EQ((BiomeIndex)0, host.liveBlock[0]);
+
+  // Optional EnvironmentBiome channel: both indexes mutate + roll back.
+  List<BiomeIndex> envChannel = channel;
+  offer.environmentBiomeChannel = &envChannel;
+  auto okEnv = gate.install(&host, offer);
+  EXPECT_EQ(WorldGenerationComputeLiveInstallVerdict::InstalledLiveLimited, okEnv.verdict);
+  EXPECT_EQ((uint32_t)WorldGenerationBaseTileField::BlockBiome
+          | (uint32_t)WorldGenerationBaseTileField::EnvironmentBiome,
+      okEnv.appliedBaseTileFields);
+  EXPECT_EQ((BiomeIndex)1, host.liveBlock[0]);
+  EXPECT_EQ((BiomeIndex)1, host.liveEnv[0]);
+  auto rbEnv = gate.rollback(&host);
+  EXPECT_EQ(WorldGenerationComputeLiveInstallVerdict::RolledBack, rbEnv.verdict);
+  EXPECT_EQ((BiomeIndex)0, host.liveBlock[0]);
+  EXPECT_EQ((BiomeIndex)9, host.liveEnv[0]);
 }
 
 TEST(WorldGenerationComputeTest, TransportCostModelMeasuredSampleRoutesGpu) {
