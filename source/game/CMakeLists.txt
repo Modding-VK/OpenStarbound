@@ -186,6 +186,7 @@ SET (star_game_HEADERS
     StarWorldGenerationLookupResolver.hpp
     StarWorldGenerationBaseTiles.hpp
     StarWorldGenerationCandidateSequence.hpp
+    StarWorldGenerationPlanetSnapshot.hpp
     StarWorldGenerationEffectBoundary.hpp
     StarWorldGenerationEffectCallSite.hpp
     StarWorldGenerationStreamingScenario.hpp
@@ -492,6 +493,7 @@ SET (star_game_SOURCES
     StarWorldGenerationMemory.cpp
     StarWorldGenerationBaseTiles.cpp
     StarWorldGenerationCandidateSequence.cpp
+    StarWorldGenerationPlanetSnapshot.cpp
     StarWorldGenerationEffectBoundary.cpp
     StarWorldGenerationStreamingScenario.cpp
     StarWorldGenerationCustomTerrain.cpp

@@ -110,6 +110,7 @@ ADD_EXECUTABLE(world_generation_contract_tests
   ../game/StarLiquidTypes.cpp
   ../game/StarWorldGenerationBaseTiles.cpp
   ../game/StarWorldGenerationCandidateSequence.cpp
+  ../game/StarWorldGenerationPlanetSnapshot.cpp
   ../game/StarWorldGenerationEffectBoundary.cpp
   ../game/StarWorldGenerationStreamingScenario.cpp
   ../game/StarWorldGenerationCustomTerrain.cpp
@@ -132,6 +133,7 @@ ADD_EXECUTABLE(world_generation_contract_tests
   StarWorldGenerationPassHarness.hpp
   world_generation_placement_queue_test.cpp
   world_generation_candidate_sequence_test.cpp
+  world_generation_planet_snapshot_test.cpp
   world_generation_effect_boundary_test.cpp
   world_generation_effect_call_site_test.cpp
   world_generation_streaming_scenario_test.cpp
