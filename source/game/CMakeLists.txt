@@ -226,6 +226,7 @@ SET (star_game_HEADERS
     StarWorldGenerationShadowUnload.hpp
     StarWorldGenerationShadowPacket.hpp
     StarWorldGenerationShadowIntegration.hpp
+    StarWorldGenerationEffectCallSite.hpp
     StarWorldGenerationStreamingScenario.hpp
     StarWorldGenerationBlockInfo.hpp
     StarWorldGenerationCustomTerrain.hpp

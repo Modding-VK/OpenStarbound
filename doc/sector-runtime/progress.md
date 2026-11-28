@@ -2,8 +2,8 @@
 
 Atualizado em **28/11/2026**. Branch de integração:
 `cursor/integration-sector-runtime-7342` (H0+H1+H2+H3+H4+H5+R1+R2; não `main`).
-Tip INT: merge R2 ops local-shadow 50% `570921ad` (sem claim 75%)
-após H1 `292cd91c`/`d7e8733d`. Dual_context/multi-driver PASS; live-install gated; wall-clock;
+Tip INT: merge H0 MOD-01 call sites `6cead70c` (OT-34; sem claim 50%)
+após R2 `570921ad`/`33b4a8e0`. Dual_context/multi-driver PASS; live-install gated; wall-clock;
 setores/s; ServerTile private; SHARE_WITH + shared-sibling; independent-review gates;
 activation opt-in default OFF; marco H4 **50% claimed**.
 Última H4: m75 Desktop §6 runbook (`d01b12d0`); H4 **50%** (claim75=false).
@@ -11,7 +11,7 @@ activation opt-in default OFF; marco H4 **50% claimed**.
 Última H3: TMX cache/reload + flora/replaceBiome + decode/codec (`3bdf1927`); H3 25%.
 Última R2: ops local-shadow 50% (`570921ad`); R2 **50%** (sem claim 75%).
 Última R1: m75 gtest gaps (`411ec5be`); R1 **50%** (claim75=false).
-Última H0: VAL-01 multipass + applyOrigin (`41634615`); H0 25% sem claim 50%.
+Última H0: MOD-01 call sites Json/custom-terrain (`6cead70c`); H0 25% sem claim 50%.
 Última H1: residual 47,5% sombra (`292cd91c`); H1 **47,5%** (sem claim 50% global).
 Última H2: m75 §6 T2-T4 residuals (`bfe341ed`); H2 **50%** (claim75=false).
 
@@ -19,6 +19,7 @@ activation opt-in default OFF; marco H4 **50% claimed**.
 · [Relatório H0](../sector-runtime-h0-effect-boundary-deep-2026-11-27.md)
 · [H0 VAL-01 route/save](../sector-runtime-h0-val01-route-save-2026-11-28.md)
 · [H0 VAL-01 multipass shadow](../sector-runtime-h0-val01-multipass-shadow-2026-11-28.md)
+· [H0 MOD-01 call sites](../sector-runtime-h0-mod01-call-sites-2026-11-28.md)
 · [Relatório H1](../sector-runtime-h1-prepared-sector-2026-11-27.md)
 · [H1 stage/path](../sector-runtime-h1-prepared-stage-path-2026-11-28.md)
 · [H1 LivePublishBridge](../sector-runtime-h1-live-publish-bridge-2026-11-28.md)
@@ -225,7 +226,7 @@ auditoria de todas as implementações antigas para conceder crédito retroativo
 | 2 | H0 | [DAG-04](dependency-scheduler.md) | Conclusões e progresso dentro da passagem | 25% | Mailbox executiva/reação a conclusões; continuação/avanço já corrigidos no recorte |
 | 3 | H0 | [RAM-01](memory-and-prefetch.md) | Reserva e contabilização de bytes | 25% | Json retido medido/deduplicado no contexto estático; polígonos/wrappers e admissão/contexto/consumidor globais pendentes |
 | 4 | H0 | [VAL-02](validation-and-telemetry.md) | Comparador de outputs e produtores controlados | 25% | BaseTiles + sombra 2×2 + candidatos BiomeItem (incl. TileDamage); falta planeta/mods e streaming |
-| 5 | H0 | [MOD-01](compatibility.md) | Classificar operações por efeito | 25% | Catálogo+enforcement+reconstruct POD; falta call sites produção e Json/custom-terrain |
+| 5 | H0 | [MOD-01](compatibility.md) | Classificar operações por efeito | 25% | EffectBoundary + call sites Json/custom-terrain; produção/consumo vivo pendente |
 | 6 | H0 | [VAL-01](validation-and-telemetry.md) | Benchmark de streaming | 25% | Rota/save + multipass applyOrigin/route-shadow; falta streaming real/A-B |
 | 7 | H1 | [DAG-02](dependency-scheduler.md) | Grafo persistente e demanda compartilhada | 50% | Path interest + prepared attach sombra; interesse vivo/WS = 75% |
 | 8 | H1 | [DAG-03](dependency-scheduler.md) | Prioridade, justiça e distância correta | 50% | TTL/load/eta/unlock/trace sombra ok; 75% exige integração viva |
@@ -823,6 +824,8 @@ painel junto com roadmap, relatório e checklist. A regra também consta no
 | 28/11/2026 | Integração H1 292cd91c | Merge cloud-safe; tip-final HOLD 461813; H5 HOLD | 36,2% |
 | 28/11/2026 | R2 ops local-shadow 50% | REG-03/04/05 25→50%; R2 25→50%; OpsLocalShadow; **sem claim 75%** | 37,8% |
 | 28/11/2026 | Integração R2 570921ad | Merge cloud-safe (INT LocalShadow retained); tip-final HOLD 461813; H5 HOLD | 37,8% |
+| 28/11/2026 | H0 MOD-01 call sites OT-34 | Json/custom-terrain EffectCallSite; sem claim 50%; H0 permanece 25% | 37,8% |
+| 28/11/2026 | Integração H0 6cead70c | Merge cloud-safe; tip-final após 461813 SUCCESS; H5 HOLD | 37,8% |
 
 Compatibilidade com mods/saves/multiplayer e fallback CPU são gates essenciais.
 Externalização de NPCs permanece suspensa; Linux Clang continua adiado.
