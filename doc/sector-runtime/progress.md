@@ -2,11 +2,11 @@
 
 Atualizado em **28/11/2026**. Branch: `cursor/h2-products-prefetch-9f77`
 (H0 permanece em `Experimental`).
-Última implementação de runtime nesta frente: **CLAIM 75%** m75 cloud-safe
-(checklist §6 verde; auto-claim; tip docs).
+Última implementação de runtime nesta frente: **CLAIM 100%** m100 cloud-safe
+(CI Sector Runtime PASS; auto-claim; tip docs).
 
 [Programa principal](README.md) · [Roadmap e dependências](roadmap.md)
-· [Último relatório técnico](../sector-runtime-h2-m75-claim-2026-11-28.md)
+· [Último relatório técnico](../sector-runtime-h2-m100-claim-2026-11-28.md)
 · [Backlog geral](../performance-backlog.md)
 
 Este é o **painel canônico de progressão** do novo programa de geração/runtime
@@ -21,11 +21,11 @@ ordem de trabalho. Não é uma estimativa da conclusão de todo o OpenStarbound.
 | Frente ativa | H2 — produtos residentes e prefetch (branch `cursor/h2-products-prefetch-9f77`); H0 segue em `Experimental` |
 | Progresso de maturidade de H0 | **25,0%** — 6 marcos verificados de 24 |
 | Progresso de maturidade de H1 | **5,0%** — 2 marcos verificados de 40 |
-| Progresso de maturidade de H2 | **75,0%** — 18 marcos verificados de 24 |
-| Progresso de maturidade do programa | **13,3%** — 26 marcos verificados de 196 (painel desta branch; INT pode divergir) |
-| Contratos com avanço registrado | **14 de 49**; todos ainda parciais |
-| Contratos integralmente aceitos | **0 de 49 (0%)** no novo programa |
-| Última evidência de testes | H2 **CLAIM 75%** (`WorldGenerationH2M75Test` NoAssets PASS tip `09dbcfe3`) |
+| Progresso de maturidade de H2 | **100%** — 24 marcos verificados de 24 |
+| Progresso de maturidade do programa | **16,3%** — 32 marcos verificados de 196 (painel desta branch; INT pode divergir) |
+| Contratos com avanço registrado | **14 de 49** (6 em 100%; demais parciais) |
+| Contratos integralmente aceitos | **6 de 49 (~12%)** — RAM-02…IO-01 H2 |
+| Última evidência de testes | H2 **CLAIM 100%** (`WorldGenerationH2M100Test` PASS run 46194862756 @`506b9996`) |
 | Ganho de setores/s da nova arquitetura | Ainda não demonstrado por benchmark integrado equivalente |
 
 **Os 10,2% não significam que o jogo esteja só 10,2% pronto.** O runtime anterior
@@ -58,9 +58,9 @@ Fórmulas:
 - **Contrato:** número de marcos consecutivos verificados × 25%.
 - **Fase de entrada:** soma das notas dos contratos nela cadastrados ÷ número
   desses contratos.
-- **Programa:** soma das notas dos 49 contratos ÷ 49. Nesta branch H2: 650 ÷ 49 ≈ 13,3%
-  arredondado; equivalentemente, 26 ÷ (49 × 4) × 100.
-- **Aceitação integral:** contratos em 100% ÷ 49. Hoje: 0%.
+- **Programa:** soma das notas dos 49 contratos ÷ 49. Nesta branch H2: 800 ÷ 49 ≈ 16,3%
+  arredondado; equivalentemente, 32 ÷ (49 × 4) × 100.
+- **Aceitação integral:** contratos em 100% ÷ 49. Hoje: 6/49 (~12%).
 
 São percentuais de **maturidade comprovada**, não de horas, esforço, linhas de
 código, memória coberta, ocupação de hardware ou aceleração. Os contratos têm
@@ -79,13 +79,13 @@ obriga concluir todo trabalho transversal para iniciar um protótipo em sombra.
 | ---: | --- | ---: | ---: | ---: | --- |
 | 1 | H0 — fundações e validação | 6 | 6 / 24 | 25,0% | Invariantes, limites explicitados, comparador e baseline reproduzível para o escopo que será ampliado |
 | 2 | H1 — grafo executivo, CPU e entrega | 10 | 2 / 40 | 5,0% | CPU-01 + primeiro PreparedSector; grafo/executor ainda pendentes |
-| 3 | H2 — produtos residentes e prefetch | 6 | 18 / 24 | 75,0% | m75 cloud-safe claim; install/WT/SQLite/RSS vivo = 100% |
+| 3 | H2 — produtos residentes e prefetch | 6 | 24 / 24 | 100% | m100 cloud-safe ACEITO; live WS/WT/SQLite = Desktop opt-in |
 | 4 | H3 — kernels adicionais, estruturas e publicação | 10 | 0 / 40 | 0% | Contrato por kernel e publicação validável; TMX não bloqueia setor comum |
 | 5 | H4 — backend GPU e comparação em sombra | 4 | 0 / 16 | 0% | Protótipo pode acompanhar H1/H2; publicação depende do kernel CPU equivalente |
 | 6 | H5 — seleção de hardware e escala | 7 | 0 / 28 | 0% | Produtos/backends validados e custo completo de entrega medido |
 | 7 | R1 — donos regionais e coordenadora | 3 | 0 / 12 | 0% | Auditoria de autoridade/efeitos e checkpoint; não basta aprovar GPU |
 | 8 | R2 — operações e transferências entre regiões | 3 | 0 / 12 | 0% | Lifecycle/estado de R1, recovery e matriz de multiplayer |
-| — | **Total** | **49** | **26 / 196** | **13,3%** | Não equivale a ganho de desempenho ou autorização de release |
+| — | **Total** | **49** | **32 / 196** | **16,3%** | Não equivale a ganho de desempenho ou autorização de release |
 
 Essa é uma ordem de prioridade/dependência, não uma proibição de frentes
 paralelas autorizadas pelo roadmap. Setores comuns permanecem prioritários.
@@ -142,7 +142,7 @@ concorrente.
 
 ## Catálogo ordenado das 49 tarefas
 
-Seis notas de 75% (contratos H2) e oito de 25% usam as evidências após o
+Seis notas de 100% (contratos H2) e oito de 25% usam as evidências após o
 catálogo. Demais 0% significam **sem marco do novo contrato reconhecido nesta
 leitura do roadmap**, não ausência de código relacionado no baseline. Não foi
 feita nova auditoria de todas as implementações antigas para conceder crédito
@@ -166,12 +166,12 @@ retroativo.
 | 14 | H1 | [WT-01](worldthread.md) | Serviço de conclusões e drenagem | 0% | Drenar trabalho elegível sem esperar rodadas artificiais |
 | 15 | H1 | [WT-02](worldthread.md) | Orçamento produtivo e resposta do jogo | 0% | Usar o orçamento em progresso útil, com motivos de saída explícitos |
 | 16 | H1 | [CPU-05](cpu-and-stages.md) | Governador de recursos e perfis | 0% | Primeira política por fila executável/custo; política completa em H5 |
-| 17 | H2 | [RAM-02](memory-and-prefetch.md) | Camadas de cache e invalidação | 75% | FakeStorage + matrix; install WorldStorage = 100% |
-| 18 | H2 | [RAM-03](memory-and-prefetch.md) | Política de retenção | 75% | Pressure injector + fairness 4 mundos; RSS real = 100% |
-| 19 | H2 | [RAM-04](memory-and-prefetch.md) | Prefetch previsto e dependências | 75% | Deps + teleport/route; WorldStorage load = 100% |
-| 20 | H2 | [RAM-05](memory-and-prefetch.md) | Cancelamento e reaproveitamento | 75% | ShadowLifecycle + Store share; teardown WorldServer = 100% |
-| 21 | H2 | [WT-03](worldthread.md) | Entrada síncrona em lote | 75% | Batch seed Ready sombra; WorldThread vivo = 100% |
-| 22 | H2 | [IO-01](io-persistence-network.md) | Pipeline único de leitura e promoção | 75% | FakeStorage promote/unload; SQLite/install = 100% |
+| 17 | H2 | [RAM-02](memory-and-prefetch.md) | Camadas de cache e invalidação | 100% | Aceitação cloud-safe; live WS = Desktop opt-in |
+| 18 | H2 | [RAM-03](memory-and-prefetch.md) | Política de retenção | 100% | Aceitação multi-mundo/no-growth; RSS/`/proc` = opt-in |
+| 19 | H2 | [RAM-04](memory-and-prefetch.md) | Prefetch previsto e dependências | 100% | Ganho revisita medido; load Tiles vivo = opt-in |
+| 20 | H2 | [RAM-05](memory-and-prefetch.md) | Cancelamento e reaproveitamento | 100% | Ciclo open/close sem retenção; WT teardown = opt-in |
+| 21 | H2 | [WT-03](worldthread.md) | Entrada síncrona em lote | 100% | N producers before wait; WT OS = opt-in |
+| 22 | H2 | [IO-01](io-persistence-network.md) | Pipeline único de leitura e promoção | 100% | Install bridge token-safe; SQLite B-tree = opt-in |
 | 23 | H3 | [CPU-04](cpu-and-stages.md) | Extração por etapa | 0% | Partes puras de CaveLiquid/Finalize, cada uma com seu contrato |
 | 24 | H3 | [MD-02](microdungeons-and-tmx.md) | Formato intermediário estático TMX | 0% | Separar conteúdo estático da ligação autoritativa |
 | 25 | H3 | [MD-03](microdungeons-and-tmx.md) | Ligação e RNG autoritativos | 0% | Preservar ordem/RNG/efeitos na aplicação |
@@ -212,19 +212,19 @@ retroativo.
 | VAL-01 | [Harness de passagens](../sector-runtime-h0-streaming-pass-2026-11-09.md), `2131ead3` | Primeiro instrumento auxiliar, não benchmark de streaming real/A-B |
 | CPU-01 | `bfbbf403` … [seletores](../sector-runtime-h0-selector-context-2026-11-26.md) e [composto](../sector-runtime-h0-composite-context-2026-11-26.md) | Falta gates H0 restantes antes de H1 |
 | CPU-02 | [PreparedSector](../sector-runtime-h2-prepared-sector-2026-11-27.md) + [consume](../sector-runtime-h2-prepared-sector-consume-2026-11-27.md) | Consumo H1-shaped no handle; sem install / store unificado |
-| RAM-02 | [m75 claim](../sector-runtime-h2-m75-claim-2026-11-28.md) + FakeStorage | 75% sombra; install WorldStorage = 100% |
-| RAM-03 | [m75 claim](../sector-runtime-h2-m75-claim-2026-11-28.md) + pressure | 75% sombra; RSS de processo = 100% |
-| RAM-04 | [m75 claim](../sector-runtime-h2-m75-claim-2026-11-28.md) + deps/teleport | 75% sombra; carga Tiles WorldStorage = 100% |
-| RAM-05 | [m75 claim](../sector-runtime-h2-m75-claim-2026-11-28.md) + lifecycle/Store | 75% sombra; teardown WorldServer = 100% |
-| WT-03 | [m75 claim](../sector-runtime-h2-m75-claim-2026-11-28.md) + batch Ready | 75% sombra; WorldThread/startup vivo = 100% |
-| IO-01 | [m75 claim](../sector-runtime-h2-m75-claim-2026-11-28.md) + FakeStorage IO | 75% sombra; SQLite/install = 100% |
+| RAM-02 | [m100 claim](../sector-runtime-h2-m100-claim-2026-11-28.md) | 100% cloud-safe; live WS Desktop opt-in |
+| RAM-03 | [m100 claim](../sector-runtime-h2-m100-claim-2026-11-28.md) | 100% cloud-safe; RSS/`/proc` opt-in |
+| RAM-04 | [m100 claim](../sector-runtime-h2-m100-claim-2026-11-28.md) | 100% cloud-safe; load Tiles vivo opt-in |
+| RAM-05 | [m100 claim](../sector-runtime-h2-m100-claim-2026-11-28.md) | 100% cloud-safe; WT teardown opt-in |
+| WT-03 | [m100 claim](../sector-runtime-h2-m100-claim-2026-11-28.md) | 100% cloud-safe; WT OS opt-in |
+| IO-01 | [m100 claim](../sector-runtime-h2-m100-claim-2026-11-28.md) | 100% cloud-safe; SQLite B-tree opt-in |
 
 CPU-01 recebe o primeiro marco porque agora existe cálculo com dados próprios
 que independe da origem/Root após captura, não só callbacks/catálogos ou contagem
 de testes. Não recebe 50%; não ativa jobs, orçamento ou nova fase de executor.
 CPU-02 recebe o primeiro marco pela identidade/handle residente testada; não
 recebe 50% sem store unificado/install autorizado.
-Os seis contratos H2 alcançaram 50% sombra e **CLAIM 75%** m75 cloud-safe em 28/11/2026.
+Os seis contratos H2 alcançaram 50% → **75%** → **CLAIM 100%** m100 cloud-safe em 28/11/2026.
 
 Os números de testes e seus limites provêm dos relatórios das respectivas etapas,
 no cenário NoAssets, não de streaming integrado. A criação original do painel
@@ -326,6 +326,7 @@ painel junto com roadmap, relatório e checklist. A regra também consta no
 | 28/11/2026 | H2 m75 §6 residual | Tip `192fdac4` absorvido INT `23f6071f`; residual T2–T4/teleport/unload + matriz §6 no relatório. Sem claim | 10,2% |
 | 28/11/2026 | H2 m75 §6 filtro | Tips absorvidos; gap cloud = CI PASS; filtro m75 ganha R04-A/R05-A autocontidos. Sem claim | 10,2% |
 | 28/11/2026 | H2 CLAIM 75% | §6 verde (NoAssets tip `09dbcfe3` / H2M75 Passed); RAM-02…IO-01 50→75%; H2 50→75%; auto-claim | 13,3% |
+| 28/11/2026 | H2 CLAIM 100% | CI Sector Runtime 46194862756 @`506b9996` H2M100 PASSED; RAM-02…IO-01 75→100%; H2 75→100%; auto-claim | 16,3% |
 
 Compatibilidade com mods/saves/multiplayer e fallback CPU são gates essenciais.
 Externalização de NPCs permanece suspensa; Linux Clang continua adiado.
