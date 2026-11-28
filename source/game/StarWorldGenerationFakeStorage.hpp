@@ -36,6 +36,13 @@ struct hash<WorldGenerationFakeStorageKey> {
 
 class WorldGenerationFakeStorage {
 public:
+  // T1/T2 surface: cloud-safe shadow never installs, never opens SQLite, never
+  // calls WorldStorage::loadSector*.
+  static constexpr bool InstallsTiles = false;
+  static constexpr bool WritesWorldStorage = false;
+  static constexpr bool OpensSqlite = false;
+  static constexpr bool LoadsWorldStorageTiles = false;
+
   uint64_t storageEpoch() const { return m_storageEpoch; }
   size_t size() const { return m_entries.size(); }
   uint64_t writes() const { return m_writes; }

@@ -2,8 +2,8 @@
 
 Atualizado em **28/11/2026**. Branch de integração:
 `cursor/integration-sector-runtime-7342` (H0+H1+H2+H3+H4+H5+R1+R2; não `main`).
-Tip INT: merge R1 m75 gtest `411ec5be` (claim75=false)
-após H0 `41634615`/`e7855961`. Dual_context/multi-driver PASS; live-install gated; wall-clock;
+Tip INT: merge H2 m75 §6 T2-T4 `bfe341ed` (claim75=false)
+após R1 m75 `411ec5be`/`607e861c`. Dual_context/multi-driver PASS; live-install gated; wall-clock;
 setores/s; ServerTile private; SHARE_WITH + shared-sibling; independent-review gates;
 activation opt-in default OFF; marco H4 **50% claimed**.
 Última H4: m75 Desktop §6 runbook (`d01b12d0`); H4 **50%** (claim75=false).
@@ -13,7 +13,7 @@ activation opt-in default OFF; marco H4 **50% claimed**.
 Última R1: m75 gtest gaps (`411ec5be`); R1 **50%** (claim75=false).
 Última H0: VAL-01 multipass + applyOrigin (`41634615`); H0 25% sem claim 50%.
 Última H1: PreparedSector stage + live-publish-shadow (`84814e39`); H1 **32,5%**.
-Última H2: m75 shadow harness (`192fdac4`); H2 **50%** (claim75=false).
+Última H2: m75 §6 T2-T4 residuals (`bfe341ed`); H2 **50%** (claim75=false).
 
 [Programa principal](README.md) · [Roadmap e dependências](roadmap.md)
 · [Relatório H0](../sector-runtime-h0-effect-boundary-deep-2026-11-27.md)
@@ -815,6 +815,8 @@ painel junto com roadmap, relatório e checklist. A regra também consta no
 | 28/11/2026 | Integração H0 41634615 | Merge cloud-safe; tip-final HOLD 461813; H5 HOLD | 33,2% |
 | 28/11/2026 | R1 m75 gtest gaps | FakeInterest/payload/dual-mode/FakeJournal + WorldRegionM75Test; **sem claim 75%**; R1 50% | 33,2% |
 | 28/11/2026 | Integração R1 m75 411ec5be | Merge cloud-safe; tip-final HOLD 461813; H5 HOLD | 33,2% |
+| 28/11/2026 | H2 m75 §6 T2-T4 | Residuals FakeStorage/gtest; **sem claim 75%**; H2 permanece 50% | 33,2% |
+| 28/11/2026 | Integração H2 bfe341ed | Merge cloud-safe; tip-final HOLD 461813; H5 HOLD | 33,2% |
 
 Compatibilidade com mods/saves/multiplayer e fallback CPU são gates essenciais.
 Externalização de NPCs permanece suspensa; Linux Clang continua adiado.

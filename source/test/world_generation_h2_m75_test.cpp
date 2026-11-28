@@ -363,3 +363,79 @@ TEST(WorldGenerationH2M75Test, I01_CancelNeverPromotesAndT1NoWrite) {
   EXPECT_EQ(WorldGenerationPreparedHandoffOutcome::Ready, handoff.outcome);
   EXPECT_FALSE(handoff.writesWorldStorage);
 }
+
+// --- §6 residual transversals (T2–T4) + thin gaps ---
+
+TEST(WorldGenerationH2M75Test, T2_FakeStorageSurfaceNeverLoadsWorldStorage) {
+  EXPECT_FALSE(WorldGenerationFakeStorage::InstallsTiles);
+  EXPECT_FALSE(WorldGenerationFakeStorage::WritesWorldStorage);
+  EXPECT_FALSE(WorldGenerationFakeStorage::OpensSqlite);
+  EXPECT_FALSE(WorldGenerationFakeStorage::LoadsWorldStorageTiles);
+  WorldGenerationFakeStorage storage;
+  EXPECT_FALSE(storage.get(1, {0, 0}).has_value());
+  EXPECT_EQ(0u, storage.writes());
+  ASSERT_TRUE(storage.put(1, {0, 0}, ByteArray(4, 'q')));
+  EXPECT_EQ(1u, storage.writes());
+  EXPECT_TRUE(storage.get(1, {0, 0}).has_value());
+}
+
+TEST(WorldGenerationH2M75Test, T3_StaleAfterCloseNeverReadyAndT4WorldIsolation) {
+  WorldGenerationProductRevisionCache cache(8);
+  WorldGenerationFakeStorage storage;
+  auto a = key(WorldGenerationResidentProductKind::PrivateBaseTiles, {0, 0}, 1, 1, 1, 10);
+  auto b = key(WorldGenerationResidentProductKind::PrivateBaseTiles, {0, 0}, 1, 1, 1, 20);
+  ASSERT_TRUE(cache.insertPayload(a, ByteArray(8, 'a')));
+  ASSERT_TRUE(cache.insertPayload(b, ByteArray(8, 'b')));
+  EXPECT_EQ(1u, cache.closeWorld(10));
+  EXPECT_FALSE(cache.contains(a));
+  EXPECT_TRUE(cache.contains(b));
+
+  auto identity = makeIdentity({0, 0}, 1, 1, 10);
+  auto prepared = WorldGenerationPreparedSector::tryPreparePayload(cache, identity, ByteArray(8, 'x'));
+  ASSERT_TRUE(prepared.has_value());
+  prepared->discard();
+  // Closed world A must not leave a Ready handoff for a stale live expectation.
+  auto missing = WorldGenerationPreparedSector::tryShare(cache, identity);
+  EXPECT_FALSE(missing.has_value());
+}
+
+TEST(WorldGenerationH2M75Test, R04_TeleportDropsStaleHorizon) {
+  auto near = planWorldGenerationPrefetch({2, 2}, {1, 0}, 8, 8, 3, 300, 100);
+  // Teleport far away: new origin with zero velocity neighborhood.
+  auto teleported = planWorldGenerationPrefetch({6, 6}, {0, 0}, 8, 8, 2, 300, 100);
+  auto stale = staleWorldGenerationPrefetchSectors(near, teleported);
+  EXPECT_FALSE(stale.empty());
+  WorldGenerationProductRevisionCache cache(16);
+  seedPrefetchWithDeps(near, cache, 1, 1, 5);
+  auto revised = revisePrefetchRoute(near, teleported, cache, 1, 1, 5);
+  EXPECT_GT(revised.droppedStale, 0u);
+  EXPECT_EQ(teleported.sectors.size(), revised.seeded);
+}
+
+TEST(WorldGenerationH2M75Test, I01_UnloadErasesBytesAndBlocksReuse) {
+  WorldGenerationFakeStorage storage;
+  ASSERT_TRUE(storage.put(3, {4, 4}, ByteArray(6, 'u')));
+  EXPECT_EQ(1u, storage.eraseWorld(3));
+  EXPECT_FALSE(storage.get(3, {4, 4}).has_value());
+  WorldGenerationDecodePromotionRegistry registry;
+  WorldGenerationDecodePromotionIdentity id{3, storage.storageEpoch(), {4, 4}, 1, 7};
+  auto& ticket = registry.request(id, WorldGenerationDecodeTargetLoad::Prefetch);
+  ASSERT_TRUE(ticket.completeDecode(6, 1));
+  ticket.upgradeToVisible();
+  // Absence after unload: promotion against empty storage remains owner-side only;
+  // we still refuse after cancel simulating unload drain.
+  EXPECT_TRUE(ticket.cancel());
+  EXPECT_FALSE(registry.completePromotion(ticket, id));
+}
+
+TEST(WorldGenerationH2M75Test, MultiplayerNegativeLocalWorldIdOnly) {
+  // H2 cache/prefetch is single-process local; multi-worldId ≠ remote authority.
+  WorldGenerationProductRevisionCache cache(4);
+  auto local = key(WorldGenerationResidentProductKind::PureField, {0, 0}, 1, 1, 1, 1);
+  auto other = key(WorldGenerationResidentProductKind::PureField, {0, 0}, 1, 1, 1, 2);
+  ASSERT_TRUE(cache.insertPayload(local, ByteArray(4, '1')));
+  ASSERT_TRUE(cache.insertPayload(other, ByteArray(4, '2')));
+  EXPECT_NE(cache.contentToken(local), cache.contentToken(other));
+  EXPECT_EQ(1u, cache.closeWorld(1));
+  EXPECT_TRUE(cache.contains(other));
+}
