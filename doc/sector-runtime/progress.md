@@ -2,10 +2,10 @@
 
 Atualizado em **28/11/2026**. Branch de implementação H3:
 `cursor/h3-kernels-publication-9f77`.
-Último recorte H3: PublicationLiveShadow via `live-publish-shadow` (50% local).
+Último recorte H3: m75 gtest gaps cloud-safe (**claim75=false**; frente permanece 50%).
 
 [Programa principal](README.md) · [Roadmap e dependências](roadmap.md)
-· [Último relatório técnico H3](../sector-runtime-h3-publication-live-shadow-2026-11-28.md)
+· [Último relatório técnico H3](../sector-runtime-h3-m75-gtest-2026-11-28.md)
 · [Backlog geral](../performance-backlog.md)
 
 Este é o **painel canônico de progressão** do novo programa de geração/runtime
@@ -335,6 +335,7 @@ painel junto com roadmap, relatório e checklist. A regra também consta no
 | 27/11/2026 | H3 MD-02 TMX Assets-fixture | Store in-memory + tileset refs/hash; NoAssets. Sem novo marco % (MD-02 25%) | 8,7% |
 | 27/11/2026 | H3 MD-02 TMX cache/reload | Budget LRU + invalidate/reload epoch; 8 NoAssets. Sem novo marco % (MD-02 25%) | 8,7% |
 | 28/11/2026 | H3 PublicationLiveShadow | Consome live-publish-shadow (H1/INT); StepDelta+PublicationPass→applyShadow; LiveDeferred recusado; IO unit pós-shadow. CPU-04…IO-05 25→50%; H3 **50%**; writesWorldStorage=false; sem claim 75% | 13,8% |
+| 28/11/2026 | H3 m75 gtest gaps | `WorldGenerationH3M75Test` (T1/T3/T4/C04/W04/MD-B/IO-A..C); proposta store; **claim75=false**; frente permanece 50% | 13,8% |
 
 Compatibilidade com mods/saves/multiplayer e fallback CPU são gates essenciais.
 Externalização de NPCs permanece suspensa; Linux Clang continua adiado.
