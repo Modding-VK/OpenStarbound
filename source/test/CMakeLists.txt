@@ -136,6 +136,8 @@ ADD_EXECUTABLE(world_generation_contract_tests
   ../game/StarWorldGenerationComputeLiveInstall.cpp
   ../game/StarWorldGenerationComputeRuntime.cpp
   ../game/StarWorldGenerationMemory.cpp
+  ../game/StarWorldGenerationPreparedSector.cpp
+  ../game/StarWorldGenerationLivePublishBridge.cpp
   ../game/StarLiquidTypes.cpp
   ../game/StarWorldGenerationBaseTiles.cpp
   ../game/StarWorldGenerationCandidateSequence.cpp
@@ -240,6 +242,9 @@ ADD_EXECUTABLE(world_generation_contract_tests
   world_generation_structure_command_plan_test.cpp
   world_generation_structure_batch_staging_test.cpp
   world_generation_publication_pass_test.cpp
+  world_generation_prepared_sector_test.cpp
+  world_generation_live_publish_bridge_test.cpp
+  world_generation_publication_live_shadow_test.cpp
   world_generation_shadow_db_test.cpp
   world_generation_shadow_checkpoint_test.cpp
   world_generation_shadow_unload_test.cpp
@@ -298,6 +303,9 @@ FOREACH(world_region_test_suite
     WorldGenerationPrivateComputeContextTest
     WorldGenerationResourceGovernorTest
     WorldGenerationPassTest
+    WorldGenerationPreparedSectorTest
+    WorldGenerationLivePublishBridgeTest
+    WorldGenerationPublicationLiveShadowTest
     WorldGenerationPlacementQueueTest
     WorldGenerationCandidateSequenceTest
     WorldGenerationEffectBoundaryTest

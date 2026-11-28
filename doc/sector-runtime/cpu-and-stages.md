@@ -205,11 +205,14 @@ Recortes em `cursor/h3-kernels-publication-9f77`:
 `WorldGenerationFloraSpawnPlan` (grass-mod + spawn intents) e
 `WorldGenerationReplaceBiomePlan` (placeholders → materiais/hues) sobre
 amostras privadas, com `tryConsume` só após revalidação e sem publicação.
-Ver [CaveLiquid](../sector-runtime-h3-cave-liquid-plan-2026-11-27.md),
+PublicationLiveShadow leva StepDeltas desses estágios ao
+`live-publish-shadow` (`writesWorldStorage=false`) — **50% local**;
+collision/equivalência viva = 75%. Ver
+[CaveLiquid](../sector-runtime-h3-cave-liquid-plan-2026-11-27.md),
 [Finalize](../sector-runtime-h3-finalize-normalize-2026-11-27.md),
-[Flora/spawn](../sector-runtime-h3-flora-spawn-plan-2026-11-27.md) e
-[ReplaceBiome](../sector-runtime-h3-replace-biome-plan-2026-11-27.md).
-Collision autoritativa e equivalência viva continuam abertos.
+[Flora/spawn](../sector-runtime-h3-flora-spawn-plan-2026-11-27.md),
+[ReplaceBiome](../sector-runtime-h3-replace-biome-plan-2026-11-27.md) e
+[live-shadow](../sector-runtime-h3-publication-live-shadow-2026-11-28.md).
 
 **BaseTiles:** preservar materiais preexistentes e regras de oceanos/bioma.
 O cálculo já é privado; reduzir cópias e publicação/invalidação de colisão

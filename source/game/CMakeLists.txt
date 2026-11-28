@@ -222,6 +222,9 @@ SET (star_game_HEADERS
     StarWorldGenerationStructureCommandPlan.hpp
     StarWorldGenerationStructureBatchStaging.hpp
     StarWorldGenerationPublicationPass.hpp
+    StarWorldGenerationPreparedSector.hpp
+    StarWorldGenerationLivePublishBridge.hpp
+    StarWorldGenerationPublicationLiveShadow.hpp
     StarWorldGenerationShadowDb.hpp
     StarWorldGenerationShadowCheckpoint.hpp
     StarWorldGenerationShadowUnload.hpp
@@ -575,6 +578,8 @@ SET (star_game_SOURCES
     StarWorldGenerationPrivateComputeContext.cpp
     StarWorldGenerationResourceGovernor.cpp
     StarWorldGenerationMemory.cpp
+    StarWorldGenerationPreparedSector.cpp
+    StarWorldGenerationLivePublishBridge.cpp
     StarWorldGenerationBaseTiles.cpp
     StarWorldGenerationCandidateSequence.cpp
     StarWorldGenerationEffectBoundary.cpp

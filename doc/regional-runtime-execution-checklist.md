@@ -302,8 +302,11 @@ executivo e o planejador menor são propostas, ainda não implementadas.
   ([TMX Assets-fixture](sector-runtime-h3-tmx-shadow-assets-2026-11-27.md)).
 - [x] H3 cache/reload TMX sombra (MD-02 adicional; sem elevação a 50%)
   ([TMX cache](sector-runtime-h3-tmx-shadow-cache-2026-11-27.md)).
-- [ ] H3 além do primeiro recorte: equivalência viva / publish autoritativo
-  só com `apis_ready` live-publish.
+- [x] H3 PublicationLiveShadow 50% local via `live-publish-shadow`
+  ([live-shadow](sector-runtime-h3-publication-live-shadow-2026-11-28.md));
+  writesWorldStorage=false; sem claim 75%.
+- [ ] H3 75%/vivo: equivalência viva / publish autoritativo só com
+  `apis_ready` live-publish (Desktop/install).
 - [ ] H4/H5: GPU compute opcional, comparação CPU/GPU em sombra, seleção por
   custo e orçamento de VRAM/latência; manter execução CPU independente.
   Recorte inicial H5: seletor por custo com fallback CPU
