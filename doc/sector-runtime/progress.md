@@ -2,8 +2,8 @@
 
 Atualizado em **28/11/2026**. Branch de integração:
 `cursor/integration-sector-runtime-7342` (H0+H1+H2+H3+H4+H5+R1+R2; não `main`).
-Tip INT: merge H0 MOD-01 call sites `6cead70c` (OT-34; sem claim 50%)
-após R2 `570921ad`/`33b4a8e0`. Dual_context/multi-driver PASS; live-install gated; wall-clock;
+Tip INT: merge H2 m75 §6 R04/R05 filter `3f277538` (claim75=false)
+após H0 `6cead70c`/`2489372e`. Dual_context/multi-driver PASS; live-install gated; wall-clock;
 setores/s; ServerTile private; SHARE_WITH + shared-sibling; independent-review gates;
 activation opt-in default OFF; marco H4 **50% claimed**.
 Última H4: m75 Desktop §6 runbook (`d01b12d0`); H4 **50%** (claim75=false).
@@ -13,7 +13,7 @@ activation opt-in default OFF; marco H4 **50% claimed**.
 Última R1: m75 gtest gaps (`411ec5be`); R1 **50%** (claim75=false).
 Última H0: MOD-01 call sites Json/custom-terrain (`6cead70c`); H0 25% sem claim 50%.
 Última H1: residual 47,5% sombra (`292cd91c`); H1 **47,5%** (sem claim 50% global).
-Última H2: m75 §6 T2-T4 residuals (`bfe341ed`); H2 **50%** (claim75=false).
+Última H2: m75 §6 R04/R05 filter self-contained (`3f277538`); H2 **50%** (claim75=false).
 
 [Programa principal](README.md) · [Roadmap e dependências](roadmap.md)
 · [Relatório H0](../sector-runtime-h0-effect-boundary-deep-2026-11-27.md)
@@ -826,6 +826,8 @@ painel junto com roadmap, relatório e checklist. A regra também consta no
 | 28/11/2026 | Integração R2 570921ad | Merge cloud-safe (INT LocalShadow retained); tip-final HOLD 461813; H5 HOLD | 37,8% |
 | 28/11/2026 | H0 MOD-01 call sites OT-34 | Json/custom-terrain EffectCallSite; sem claim 50%; H0 permanece 25% | 37,8% |
 | 28/11/2026 | Integração H0 6cead70c | Merge cloud-safe; tip-final após 461813 SUCCESS; H5 HOLD | 37,8% |
+| 28/11/2026 | H2 m75 §6 R04/R05 filter | gtest filter self-contained; **sem claim 75%**; H2 permanece 50% | 37,8% |
+| 28/11/2026 | Integração H2 3f277538 | Merge cloud-safe; tip-final 461826 HOLD; H5 HOLD | 37,8% |
 
 Compatibilidade com mods/saves/multiplayer e fallback CPU são gates essenciais.
 Externalização de NPCs permanece suspensa; Linux Clang continua adiado.

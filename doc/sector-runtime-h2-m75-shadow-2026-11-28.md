@@ -17,7 +17,12 @@ Barra: Project ACEITOU proposta m75. Tip `192fdac4` absorvido INT
 | Prefetch deps/métricas | `seedPrefetchWithDeps`, `revisePrefetchRoute`, `consumePrefetchHit` |
 | Suite | `WorldGenerationH2M75Test` |
 
-Filtro gtest estável: `WorldGenerationH2M75Test.*`
+Filtro gtest estável: `WorldGenerationH2M75Test.*` (autocontido: inclui
+R04-A plan + R05-A share; não depender de outras suites para §6).
+
+Absorção INT: `192fdac4`/`bfe341ed` via `23f6071f`/`fda09262`. Gap cloud
+restante: **CI NoAssets completed/success** (runs anteriores cancelled por
+concurrency). Sem claim.
 
 ## Matriz §6 (código vs claim)
 
@@ -25,8 +30,8 @@ Filtro gtest estável: `WorldGenerationH2M75Test.*`
 | --- | --- | --- | --- |
 | R02-A..E | sim | pendente Integrador | não |
 | R03-A..E | sim | pendente | não |
-| R04-A..E (+ teleport) | sim | pendente | não |
-| R05-A..E | sim | pendente | não |
+| R04-A..E (+ teleport + plan no filtro) | sim | pendente | não |
+| R05-A..E (+ share no filtro) | sim | pendente | não |
 | W03-A..E | sim | pendente | não |
 | I01-A..F (+ unload) | sim | pendente | não |
 | T1 writesWorldStorage=false | sim | pendente | não |
@@ -50,7 +55,8 @@ Filtro gtest estável: `WorldGenerationH2M75Test.*`
 world_generation_contract_tests --gtest_filter=WorldGenerationH2M75Test.*
 ```
 
-Cloud agente sem vcpkg — Integrador/CI INT valida NoAssets.
+Esperado ≥ **23** casos PASS. Cloud agente sem vcpkg — Integrador/CI INT
+precisa de um run **completed/success** pós-`fda09262` (não cancelled).
 
 ## Limitações
 
