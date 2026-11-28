@@ -16,7 +16,8 @@ stage; **admission** Terrain/Biome → staged; sector-adopt; BaseTiles
 materialize/mapping limited). `applyToLiveWorld` gated.
 Dual-context: WorldThreadHidden; share activation **opt-in default-off**.
 H4→H5: `SelectionQuery` + Runtime `queryBackendSelection` (transport timing →
-sample → chooseBackend) consumidos por H5 GPU-05 (**50%** local).
+sample → chooseBackend) tip H5 `7f58f2c6` pronto — **HOLD claim GPU-05 50%**
+até liberação Project/user (sem merge INT até lá).
 Multi-driver **PASS**; H4 **50% claimed** (sem claim extra)
 ([selection query](../sector-runtime-h4-gpu-m50-selection-query-for-gpu05-2026-11-28.md),
 [H5 SelectionQuery consume](../sector-runtime-h5-gpu05-selection-query-consume-2026-11-28.md),
@@ -92,14 +93,16 @@ do commit; equivalência de kernel não substitui validade do ticket.
 
 ## GPU-05 — Seleção heterogênea e render
 
-**Estado: 50%** (28/11/2026, branch `cursor/h5-hardware-scale-9f77`).
+**Estado: 25%** (tip material `7f58f2c6` pronto; **HOLD claim 50%** até
+Project/user). Branch `cursor/h5-hardware-scale-9f77`.
 [`WorldGenerationHardwareSelector`](../source/game/StarWorldGenerationHardwareSelection.hpp)
 + [`WorldGenerationWorldThreadScale`](../source/game/StarWorldGenerationWorldThreadScale.hpp)
 consomem H4 `SelectionQuery` / `queryBackendSelection` (INT `1ecb6c6b`) com
 amostra Desktop `gain_pipeline` tip `509aaed0` proveniada. Evidence bundle
 inclui `worldThreadCalibratedGain`. Relatório:
 [SelectionQuery consume](../sector-runtime-h5-gpu05-selection-query-consume-2026-11-28.md).
-Publicação autoritativa / adopt = 75%. Sem DenseUint32 inventado neste caminho.
+Sem DenseUint32 inventado neste caminho. Sem merge INT / self-claim até
+liberação.
 
 Comparar custo CPU com espera GPU + upload + dispatch + fence + readback +
 materialização. Escolher backend por classe/tamanho e prazo, com histerese.

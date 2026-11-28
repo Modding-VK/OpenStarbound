@@ -4,15 +4,19 @@ Data: 28/11/2026 UTC. Branch `cursor/h5-hardware-scale-9f77`.
 
 ## Objetivo
 
-Avançar GPU-05 **25%→50%** consumindo a superfície H4
-`WorldGenerationComputeSelectionQuery` / Runtime `queryBackendSelection`
-(absorvida em INT `1ecb6c6b`), com amostras Desktop `gain_pipeline` proveniadas
-e evidence bundle WorldThread — cloud-safe, sem DenseUint32, sem mouse.
+Preparar tip material GPU-05 (caminho SelectionQuery + ganho calibrado)
+consumindo H4 `WorldGenerationComputeSelectionQuery` / Runtime
+`queryBackendSelection` (INT `1ecb6c6b`), com amostras Desktop `gain_pipeline`
+proveniadas e evidence bundle WorldThread — cloud-safe, sem DenseUint32,
+sem mouse.
+
+**HOLD:** claim **50%** e merge INT **aguardam liberação Project/user**.
+Tip `7f58f2c6` não entra na integração até liberado. Sem self-claim.
 
 ## Branch / base
 
-- INT tip consumido: `1ecb6c6b` (merge H4 SelectionQuery `2c7cbea8`)
-- Tip H5 desta entrega: ver `git log -1` após commit
+- INT tip consumido localmente: `1ecb6c6b` (merge H4 SelectionQuery `2c7cbea8`)
+- Tip H5: `7f58f2c6` (HOLD merge)
 
 ## Entrega
 
@@ -36,18 +40,17 @@ e evidence bundle WorldThread — cloud-safe, sem DenseUint32, sem mouse.
 
 ## Claim
 
-**GPU-05 = 50%** — requisitos locais do contrato de seleção heterogênea cobertos:
-seletor por custo, histerese/fallback CPU, pump WorldThread, ganho calibrado
-proveniado, SelectionQuery H4, evidence pack. Sem publicação autoritativa
-(adotion continua fechada) — isso permanece no marco 75%.
+**Não claimed.** Tip material pronto; painel permanece GPU-05 **25%** até
+Project/user liberar claim 50% e Integrador mergear. Autores não self-claim.
 
 ## Limites
 
+- Sem merge INT até liberação.
 - Publish live / dual-context share product default-on: fora deste tip.
-- Benchmark setores/s ponta a ponta: H4 residual / 75%.
-- 2º vendor já no H4 50%; H5 não reabre DenseUint32.
+- DenseUint32 recusado.
 
 ## Próximo
 
-VAL/MOD H5 25→50 só com evidência própria; GPU-05 75% exige integração viva
-e revisão independente de adoção.
+1. Liberação Project/user → claim 50% + merge INT.  
+2. Proposta critérios GPU-05→75%: store
+   `internal/h5-m75-criteria-proposal-2026-11-28.md` (sem self-claim).
