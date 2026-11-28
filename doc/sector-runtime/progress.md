@@ -2,12 +2,11 @@
 
 Atualizado em **28/11/2026**. Branch de integração:
 `cursor/integration-sector-runtime-7342` (H0+H1+H2+H3+H4+H5+R1+R2; não `main`).
-Tip INT: merge H4 claim `cd0818b9` (Project/user **CLAIM 50% LIBERADO**;
-GPU-01..04 → 50%; DenseUint32 refused)
-após `b7d0be6b`/`17ca3f25`. Dual_context/multi-driver PASS; live-install gated; wall-clock;
+Tip INT: merge H4 SelectionQuery `2c7cbea8` (H5 GPU-05 surface; cloud-safe)
+após claim `cd0818b9`/`22cb35be`. Dual_context/multi-driver PASS; live-install gated; wall-clock;
 setores/s; ServerTile private; SHARE_WITH + shared-sibling; independent-review gates;
 activation opt-in default OFF; marco H4 **50% claimed**.
-Última H4: milestone 50% claim (`cd0818b9`); H4 **50%**.
+Última H4: SelectionQuery for GPU-05 (`2c7cbea8`); H4 **50%** (sem claim extra).
 Última H5: WorldThreadScale wiring (`1fc652c5`); H5 25%.
 Última H3: TMX cache/reload + flora/replaceBiome + decode/codec (`3bdf1927`); H3 25%.
 Última R2: AuthoritativeOps + REG-03/04/05 sombra (`f86b4d17`).
@@ -29,6 +28,7 @@ activation opt-in default OFF; marco H4 **50% claimed**.
 · [LiveInstall EnvironmentBiome H4](../sector-runtime-h4-gpu-m50-live-install-environment-biome-2026-11-28.md)
 · [ServerTile Block+Env semanticComplete H4](../sector-runtime-h4-gpu-m50-servertile-block-env-semantic-complete-2026-11-28.md)
 · [Claim H4 50%](../sector-runtime-h4-gpu-m50-fifty-pct-claim-2026-11-28.md)
+· [SelectionQuery H4→H5](../sector-runtime-h4-gpu-m50-selection-query-for-gpu05-2026-11-28.md)
 · [Relatório H4](../sector-runtime-h4-gpu-m50-renderer-share-activation-opt-in-2026-11-28.md)
 · [Independent-review H4](../sector-runtime-h4-gpu-m50-renderer-share-independent-review-2026-11-28.md)
 · [Shared-sibling compute H4](../sector-runtime-h4-gpu-m50-gl-share-shared-sibling-compute-2026-11-28.md)
@@ -782,7 +782,8 @@ painel junto com roadmap, relatório e checklist. A regra também consta no
 | 28/11/2026 | Integração H4 material b7d0be6b | Merge idle semanticComplete; tip-final hold→Build no HEAD; programa 25,5% | 25,5% |
 | 28/11/2026 | H4 CLAIM 50% LIBERADO | Project/user; GPU-01..04 25→50%; H4 25→50%; programa 25,5→27,6%; DenseUint32 refused | 27,6% |
 | 28/11/2026 | Integração H4 claim cd0818b9 | Merge idle claim docs+gate; tip-final hold→Build no HEAD; H4 **50% claimed** | 27,6% |
-
+| 28/11/2026 | H4 SelectionQuery for GPU-05 | GlTiming→sample + Runtime query; cross-phase; sem claim extra; DenseUint32 refused | 27,6% |
+| 28/11/2026 | Integração H4 SelectionQuery 2c7cbea8 | Merge idle cloud-safe; tip-final hold→Build no HEAD; sem claim extra | 27,6% |
 
 Compatibilidade com mods/saves/multiplayer e fallback CPU são gates essenciais.
 Externalização de NPCs permanece suspensa; Linux Clang continua adiado.

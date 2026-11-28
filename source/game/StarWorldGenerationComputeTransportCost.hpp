@@ -7,7 +7,8 @@ namespace Star {
 // GPU-05 / m50 transport cost (limited, cloud-safe):
 // Estimate or record upload/dispatch/fence/readback costs for backend choice.
 // DenseUint32 not admitted here (preparation path only via Admission).
-// Not a 50% claim: Desktop wall-clock setores/s and Project review remain open.
+// H4 m50 claimed; SelectionQuery wraps this model for H5 consumers.
+// Not GPU-05 acceptance and not H4 75%.
 
 struct WorldGenerationComputeTransportCostSample {
   size_t wordCount = 0;

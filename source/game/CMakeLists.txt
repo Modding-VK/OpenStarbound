@@ -251,6 +251,7 @@ SET (star_game_HEADERS
     StarWorldGenerationComputeBaseTilesMaterialize.hpp
     StarWorldGenerationComputeServerTileMaterialize.hpp
     StarWorldGenerationComputeTransportCost.hpp
+    StarWorldGenerationComputeSelectionQuery.hpp
     StarWorldGenerationComputeSectorThroughput.hpp
     StarWorldGenerationComputeLiveInstall.hpp
     StarWorldGenerationComputeLiveInstallWorldStorage.hpp
@@ -577,6 +578,7 @@ SET (star_game_SOURCES
     StarWorldGenerationComputeBaseTilesMaterialize.cpp
     StarWorldGenerationComputeServerTileMaterialize.cpp
     StarWorldGenerationComputeTransportCost.cpp
+    StarWorldGenerationComputeSelectionQuery.cpp
     StarWorldGenerationComputeSectorThroughput.cpp
     StarWorldGenerationComputeLiveInstall.cpp
     StarWorldGenerationComputeRuntime.cpp

@@ -9,15 +9,18 @@ liberar CPU para outros produtores. O renderer atual negocia contexto OpenGL
 moderno quando disponível, mas não fornece uma API de compute de worldgen.
 
 **Estado (28/11/2026, INT `cursor/integration-sector-runtime-7342`):**
-GPU-01/02/03/04 no primeiro marco (25%). **STOP** DenseUint32 horizontal.
+GPU-01/02/03/04 a **50%** (m50 claimed). **STOP** DenseUint32 horizontal.
 Desktop: `gain_pipeline` `gpu_faster=1` (NVIDIA + **AMD iGPU 2º vendor PASS**).
 WorldThread: `WorldGenerationComputeRuntime` opt-in (pump; rehearsal; publish
 stage; **admission** Terrain/Biome → staged; sector-adopt; BaseTiles
-map/materialize). `applyToLiveWorld` / live WorldStorage install **recusam**.
-Dual-context: WorldThreadHidden; share activation **RefusedActivationBlocked**.
+materialize/mapping limited). `applyToLiveWorld` gated.
+Dual-context: WorldThreadHidden; share activation **opt-in default-off**.
+H4→H5: `SelectionQuery` + Runtime `queryBackendSelection` (transport timing →
+sample → chooseBackend) — **não** aceitação GPU-05 nem H4 75%.
 GPU-05 25%: transport cost model (upload/dispatch/readback) na admissão.
-Multi-driver **PASS**; **sem claim 50%**
-([GPU-05 transport](../sector-runtime-h4-gpu-m50-gpu05-transport-cost-2026-11-28.md),
+Multi-driver **PASS**; H4 **50% claimed** (sem claim extra neste tip)
+([selection query](../sector-runtime-h4-gpu-m50-selection-query-for-gpu05-2026-11-28.md),
+[GPU-05 transport](../sector-runtime-h4-gpu-m50-gpu05-transport-cost-2026-11-28.md),
 [live-install blocked](../sector-runtime-h4-gpu-m50-live-install-blocked-2026-11-28.md),
 [ledger](../sector-runtime-h4-gpu-m50-criteria-ledger-nvidia-2026-11-28.md)).
 
@@ -105,6 +108,11 @@ materialização. Escolher backend por classe/tamanho e prazo, com histerese.
 Lotes antecipados podem amortizar transferências; setor urgente pode ter
 menor latência na CPU. GPU ociosa é capacidade disponível, não prova de ganho
 para qualquer tarefa.
+
+**Superfície H4 pronta para consumo H5 (sem editar H5 aqui):**
+`WorldGenerationComputeSelectionQuery` + Runtime `queryBackendSelection`
+convertem `GlTransportTiming` → sample e consultam o modelo de transporte.
+Política de perfis/prazo de render permanece em H5.
 
 Limitar duração de dispatch e serviço de compute conforme prazo de render.
 Uma carga longa já iniciada pode não ser preemptível. O perfil alto throughput

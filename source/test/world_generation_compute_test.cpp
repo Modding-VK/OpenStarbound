@@ -9399,7 +9399,8 @@ TEST(WorldGenerationComputeTest, RendererShareAdmissionGatedNeverActivates) {
   EXPECT_NE(nullptr, strstr(blocks, "live_install_optional_env_biome"));
   EXPECT_NE(nullptr, strstr(blocks, "servertile_block_env_semantic_complete"));
   EXPECT_NE(nullptr, strstr(blocks, "h4_m50_fifty_pct_claimed"));
-  EXPECT_NE(nullptr, strstr(blocks, "next=h4_m50_claimed_await_tip_final_ops"));
+  EXPECT_NE(nullptr, strstr(blocks, "gpu05_h4_selection_query_surface"));
+  EXPECT_NE(nullptr, strstr(blocks, "next=h4_idle_await_project_75_or_h5_consume"));
   EXPECT_TRUE(GlShareDonorRegistry::hookImplemented());
   EXPECT_FALSE(WorldGenerationComputeGlDevice::rendererShareSupported());
   EXPECT_FALSE(WorldGenerationComputeGlDevice::claimPendingShareSibling());
@@ -10081,6 +10082,62 @@ TEST(WorldGenerationComputeTest, TransportCostModelMeasuredSampleRoutesGpu) {
       admission.transportCostModel(), caps, req, false);
   EXPECT_EQ(WorldGenerationComputeBackend::GpuOpenGlCompute, decision.backend);
   EXPECT_STREQ("gpu_measured_transport", decision.reason);
+}
+
+TEST(WorldGenerationComputeTest, SelectionQueryH4SurfaceForGpu05) {
+  // H4-owned cross-phase API for H5 GPU-05. Cloud-safe; no share activate; no claim.
+  EXPECT_STREQ("gpu05_h4_selection_query_surface",
+      WorldGenerationComputeSelectionQuery::contractMarker());
+
+  WorldGenerationComputeGlTransportTiming timing;
+  timing.wordCount = 64;
+  timing.uploadUs = 4;
+  timing.dispatchUs = 4;
+  timing.fenceUs = 4;
+  timing.readbackUs = 4;
+  timing.valid = true;
+  auto sample = WorldGenerationComputeSelectionQuery::sampleFromGlTiming(timing);
+  EXPECT_TRUE(sample.measured);
+  EXPECT_EQ(64u, sample.wordCount);
+  EXPECT_EQ(4u * 64u, sample.uploadBytes);
+
+  WorldGenerationComputeCapabilities caps;
+  caps.cpuReference = true;
+  caps.gpuOpenGlCompute = true;
+  // Force CPU cost high relative to measured GPU stages.
+  sample.cpuUs = 400;
+  WorldGenerationComputeSelectionOffer offer;
+  offer.wordCount = 64;
+  offer.capabilities = caps;
+  offer.measuredSample = &sample;
+  auto rec = WorldGenerationComputeSelectionQuery::evaluate(offer);
+  EXPECT_FALSE(rec.refusedInvalidOffer);
+  EXPECT_TRUE(rec.usedMeasuredSample);
+  EXPECT_EQ(WorldGenerationComputeBackend::GpuOpenGlCompute, rec.decision.backend);
+  EXPECT_STREQ("gpu_measured_transport", rec.decision.reason);
+
+  WorldGenerationComputeSelectionOffer empty;
+  empty.capabilities = caps;
+  auto refused = WorldGenerationComputeSelectionQuery::evaluate(empty);
+  EXPECT_TRUE(refused.refusedInvalidOffer);
+  EXPECT_STREQ("refused_empty_word_count", refused.decision.reason);
+
+  WorldGenerationComputeRuntime runtime;
+  WorldGenerationComputeRuntime::Options options;
+  options.enabled = true;
+  options.gpuFenceRehearsal = true;
+  runtime.startOnWorldThread(options);
+  ASSERT_TRUE(runtime.active());
+  WorldGenerationComputeSelectionOffer viaRuntime = offer;
+  viaRuntime.capabilities = {}; // Runtime fills from service
+  viaRuntime.gpuFenceRehearsal = true; // matches Options; enables GPU path without real GL
+  auto via = runtime.queryBackendSelection(viaRuntime);
+  EXPECT_FALSE(via.refusedInvalidOffer);
+  EXPECT_EQ(WorldGenerationComputeBackend::GpuOpenGlCompute, via.decision.backend);
+  runtime.stopOnWorldThread();
+  auto inactive = runtime.queryBackendSelection(offer);
+  EXPECT_TRUE(inactive.refusedInvalidOffer);
+  EXPECT_STREQ("refused_runtime_inactive", inactive.decision.reason);
 }
 
 TEST(WorldGenerationComputeTest, PreparationAdmissionStagesWithoutLiveApply) {
