@@ -9,7 +9,7 @@ using namespace Star;
 
 TEST(WorldGenerationEffectBoundaryTest, CatalogSatisfiesH0Invariants) {
   EXPECT_TRUE(worldGenerationEffectBoundaryCatalogValid());
-  EXPECT_GE(worldGenerationEffectBoundaryCount(), 80u);
+  EXPECT_GE(worldGenerationEffectBoundaryCount(), 83u);
 }
 
 TEST(WorldGenerationEffectBoundaryTest, IdsAreUniqueAndFindable) {
@@ -238,6 +238,15 @@ TEST(WorldGenerationEffectBoundaryTest, EnforcementRefusesUnknownAndNamesDecisio
   auto enforce = worldGenerationEffectBoundaryFind("effect-boundary-enforce");
   ASSERT_TRUE(enforce);
   EXPECT_EQ(enforce->kind, WorldGenerationEffectKind::PureKernel);
+  for (auto id : {"composite-config-float-read", "composite-custom-terrain-weight",
+           "composite-prepared-static-reconstruct"}) {
+    auto entry = worldGenerationEffectBoundaryFind(id);
+    ASSERT_TRUE(entry) << id;
+    EXPECT_EQ(entry->kind, WorldGenerationEffectKind::PreparedDependency) << id;
+    EXPECT_TRUE(worldGenerationEffectBoundaryAllows(id, WorldGenerationEffectExecutionRole::Worker)) << id;
+  }
+  EXPECT_FALSE(worldGenerationEffectBoundaryAllows(
+      "composite-context-capture", WorldGenerationEffectExecutionRole::Worker));
   EXPECT_GE(worldGenerationEffectBoundaryCountForSurface("EffectBoundary"), 1u);
-  EXPECT_GE(worldGenerationEffectBoundaryCountForSurface("CompositeContext"), 3u);
+  EXPECT_GE(worldGenerationEffectBoundaryCountForSurface("CompositeContext"), 6u);
 }

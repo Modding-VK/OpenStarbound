@@ -187,6 +187,7 @@ SET (star_game_HEADERS
     StarWorldGenerationBaseTiles.hpp
     StarWorldGenerationCandidateSequence.hpp
     StarWorldGenerationEffectBoundary.hpp
+    StarWorldGenerationEffectCallSite.hpp
     StarWorldGenerationStreamingScenario.hpp
     StarWorldGenerationBlockInfo.hpp
     StarWorldGenerationCustomTerrain.hpp
