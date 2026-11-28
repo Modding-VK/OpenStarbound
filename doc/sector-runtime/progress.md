@@ -2,11 +2,10 @@
 
 Atualizado em **28/11/2026**. Branch de integração:
 `cursor/integration-sector-runtime-7342` (H0+H1+H2+H3+H4+H5+R1+R2; não `main`).
-Tip INT: merge H4 material `200a6b66` (transport wall-clock Desktop PASS)
-após `69b7fc8a`. Desktop dual_context PASS; multi-driver PASS; live-install gated;
-share activation BLOCKED; BaseTiles; GPU-05 transport + wall-clock; marco 50%
-**sem claim**. Tip-final Build hold se em voo.
-Última H4: transport wall-clock (`200a6b66`); H4 25%→50% em progresso.
+Tip INT: merge H4 material `01b32e10` (setores/s Desktop PASS)
+após `200a6b66`. Desktop dual_context PASS; multi-driver PASS; live-install gated;
+wall-clock; setores/s harness; share activation BLOCKED; marco 50% **sem claim**.
+Última H4: setores/s (`01b32e10`); H4 25%→50% em progresso.
 Última H5: WorldThreadScale wiring (`1fc652c5`); H5 25%.
 Última H3: TMX cache/reload + flora/replaceBiome + decode/codec (`3bdf1927`); H3 25%.
 Última R2: AuthoritativeOps + REG-03/04/05 sombra (`f86b4d17`).
@@ -20,7 +19,8 @@ share activation BLOCKED; BaseTiles; GPU-05 transport + wall-clock; marco 50%
 · [Relatório H1](../sector-runtime-h1-prepared-sector-2026-11-27.md)
 · [Relatório H2](../sector-runtime-h2-prepared-sector-consume-2026-11-27.md)
 · [Relatório H3](../sector-runtime-h3-tmx-shadow-cache-2026-11-27.md)
-· [Relatório H4](../sector-runtime-h4-gpu-m50-transport-wallclock-probe-2026-11-28.md)
+· [Relatório H4](../sector-runtime-h4-gpu-m50-sector-throughput-2026-11-28.md)
+· [Transport wall-clock H4](../sector-runtime-h4-gpu-m50-transport-wallclock-probe-2026-11-28.md)
 · [Live-install gated H4](../sector-runtime-h4-gpu-m50-live-install-gated-2026-11-28.md)
 · [GPU-05 transport H4](../sector-runtime-h4-gpu-m50-gpu05-transport-cost-2026-11-28.md)
 · [Live-install blocked](../sector-runtime-h4-gpu-m50-live-install-blocked-2026-11-28.md)
@@ -57,7 +57,7 @@ ordem de trabalho. Não é uma estimativa da conclusão de todo o OpenStarbound.
 | Progresso de maturidade do programa | **25,5%** — 50 marcos verificados de 196 |
 | Contratos com avanço registrado | **49 de 49**; todos ainda parciais |
 | Contratos integralmente aceitos | **0 de 49 (0%)** no novo programa |
-| Última evidência de testes | transport wall-clock Desktop PASS (`200a6b66`); live-install gated;
+| Última evidência de testes | setores/s Desktop PASS (`01b32e10`); transport wall-clock; live-install gated;
 |                            | AMD/NVIDIA multi-driver; share activation BLOCKED; sem claim 50% |
 | Ganho de setores/s da nova arquitetura | Ainda não demonstrado por benchmark integrado equivalente |
 | Smoke / instalador local | Pendente base local do usuário; sem smoke até lá |
@@ -718,6 +718,8 @@ painel junto com roadmap, relatório e checklist. A regra também consta no
 | 28/11/2026 | Integração H4 docs a674eb35 | Merge docs-only Desktop PASS notes; tip-final intacto; sem novo Build; programa 25,5% |
 | 28/11/2026 | GPU-05 m50 transport wall-clock harness | GL stage timings + Desktop probe; H4 permanece 25% | 25,5% |
 | 28/11/2026 | Integração H4 material 200a6b66 | Merge idle após Desktop PASS; tip-final Build hold se em voo; programa 25,5% | 25,5% |
+| 28/11/2026 | m50 production setores/s harness | SectorThroughput + Desktop PASS; ≠ gain/transport; H4 permanece 25%; sem claim | 25,5% |
+| 28/11/2026 | Integração H4 material 01b32e10 | Merge idle após Desktop PASS; tip-final Build no HEAD; programa 25,5% | 25,5% |
 
 Compatibilidade com mods/saves/multiplayer e fallback CPU são gates essenciais.
 Externalização de NPCs permanece suspensa; Linux Clang continua adiado.

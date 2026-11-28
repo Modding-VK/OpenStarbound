@@ -39,9 +39,10 @@ histórico, sem outra fila de prioridades. O
 marcos e ordem das 49 tarefas; atualizar junto com roadmap/relatório a cada
 entrega material, mesmo quando o percentual continuar igual.
 Branch de integração: `cursor/integration-sector-runtime-7342` (H0+H1+H2+H3+H4+H5+R1+R2).
-Tip INT: H4 material `200a6b66` (transport wall-clock Desktop PASS).
-H4 m50: dual_context PASS; multi-driver PASS; live-install gated; wall-clock probe;
-share activation BLOCKED; BaseTiles; GPU-05 transport; **sem claim 50%**.
+Tip INT: H4 material `01b32e10` (setores/s Desktop PASS).
+H4 m50: dual_context PASS; multi-driver PASS; live-install gated; wall-clock;
+setores/s harness; share activation BLOCKED; **sem claim 50%**.
+[setores/s](sector-runtime-h4-gpu-m50-sector-throughput-2026-11-28.md) ·
 [transport wall-clock](sector-runtime-h4-gpu-m50-transport-wallclock-probe-2026-11-28.md) ·
 [live-install gated](sector-runtime-h4-gpu-m50-live-install-gated-2026-11-28.md) ·
 [GPU-05 transport](sector-runtime-h4-gpu-m50-gpu05-transport-cost-2026-11-28.md) ·

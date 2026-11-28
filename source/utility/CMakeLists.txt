@@ -75,6 +75,15 @@ IF(STAR_ENABLE_WORLDGEN_GL_COMPUTE)
   IF(STAR_ENABLE_TRACY)
     TARGET_LINK_LIBRARIES (world_generation_transport_wallclock_probe PRIVATE Tracy::TracyClient)
   ENDIF()
+
+  # Desktop production-shaped setores/s (32² BaseTiles stack; ≠ gain ratio).
+  ADD_EXECUTABLE (world_generation_sector_throughput_probe
+    $<TARGET_OBJECTS:star_extern> $<TARGET_OBJECTS:star_core> $<TARGET_OBJECTS:star_base> $<TARGET_OBJECTS:star_game>
+    world_generation_sector_throughput_probe.cpp)
+  TARGET_LINK_LIBRARIES (world_generation_sector_throughput_probe PRIVATE ${STAR_EXT_LIBS})
+  IF(STAR_ENABLE_TRACY)
+    TARGET_LINK_LIBRARIES (world_generation_sector_throughput_probe PRIVATE Tracy::TracyClient)
+  ENDIF()
 ENDIF()
 
 # Desktop WorldStorage sector-adopt probe (CPU path; needs Root + assets from Instalaveis).

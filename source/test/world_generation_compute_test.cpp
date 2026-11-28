@@ -3,6 +3,7 @@
 #include "StarWorldGenerationComputeBaseTilesMapping.hpp"
 #include "StarWorldGenerationComputeBaseTilesMaterialize.hpp"
 #include "StarWorldGenerationComputeTransportCost.hpp"
+#include "StarWorldGenerationComputeSectorThroughput.hpp"
 #include "StarWorldGenerationComputeLiveInstall.hpp"
 #include "StarWorldGenerationComputeGl.hpp"
 #include "StarWorldGenerationComputePublish.hpp"
@@ -9530,6 +9531,43 @@ TEST(WorldGenerationComputeTest, WorldThreadRuntimePublishGateWiring) {
   EXPECT_EQ(nullptr, runtime.publishGate());
 }
 
+TEST(WorldGenerationComputeTest, SectorThroughputProductionShapedMeasuresSetoresPerS) {
+  WorldGenerationComputeSectorThroughput meter;
+  WorldGenerationComputeSectorThroughputOffer offer;
+  offer.sectors = 64;
+  offer.wordsPerSector = WorldGenerationComputeSectorThroughput::productionWordsPerSector();
+  offer.stackPasses = 1;
+  offer.cpuWallUs = 2'000'000ull; // 2s → 32 setores/s
+  offer.gpuWallUs = 1'000'000ull; // 1s → 64 setores/s
+  offer.equalOk = true;
+  offer.gpuAvailable = true;
+
+  EXPECT_EQ(WorldGenerationComputeSectorThroughputVerdict::RefusedDisabled,
+      meter.measure(offer).verdict);
+  meter.setEnabled(true);
+  offer.wordsPerSector = 16;
+  EXPECT_EQ(WorldGenerationComputeSectorThroughputVerdict::RefusedNoSectors,
+      meter.measure(offer).verdict);
+  offer.wordsPerSector = WorldGenerationComputeSectorThroughput::productionWordsPerSector();
+  offer.equalOk = false;
+  EXPECT_EQ(WorldGenerationComputeSectorThroughputVerdict::RefusedNotEqual,
+      meter.measure(offer).verdict);
+  offer.equalOk = true;
+  offer.gpuAvailable = false;
+  EXPECT_EQ(WorldGenerationComputeSectorThroughputVerdict::RefusedNoGpu,
+      meter.measure(offer).verdict);
+  offer.gpuAvailable = true;
+
+  auto rec = meter.measure(offer);
+  EXPECT_EQ(WorldGenerationComputeSectorThroughputVerdict::MeasuredProductionShaped, rec.verdict);
+  EXPECT_TRUE(rec.measured);
+  EXPECT_TRUE(rec.gpuFaster);
+  EXPECT_NEAR(32.0, rec.cpuSetoresPerS, 1e-9);
+  EXPECT_NEAR(64.0, rec.gpuSetoresPerS, 1e-9);
+  EXPECT_NEAR(2.0, rec.ratioCpuOverGpu, 1e-9);
+  EXPECT_EQ(1024u, WorldGenerationComputeSectorThroughput::productionWordsPerSector());
+}
+
 TEST(WorldGenerationComputeTest, TransportTimingApiClearedWithoutGlDispatch) {
   WorldGenerationComputeGlDevice::clearTransportTiming();
   auto timing = WorldGenerationComputeGlDevice::lastTransportTiming();
@@ -9539,12 +9577,17 @@ TEST(WorldGenerationComputeTest, TransportTimingApiClearedWithoutGlDispatch) {
   EXPECT_EQ(0u, timing.fenceUs);
   EXPECT_EQ(0u, timing.readbackUs);
 
-  List<uint32_t> in{1u, 2u};
-  List<uint32_t> out;
-  EXPECT_FALSE(WorldGenerationComputeGlDevice::dispatch(
-      WorldGenerationComputeKernel::TerrainFieldMax2, 1u, in, 0u, out));
-  timing = WorldGenerationComputeGlDevice::lastTransportTiming();
-  EXPECT_FALSE(timing.valid);
+  // Failed dispatch clears timing. On GL-ON Desktop builds, real dispatch may
+  // succeed — skip the fail-path assertion when compute is actually available.
+  if (!WorldGenerationComputeGlDevice::isBuildEnabled()
+      || !WorldGenerationComputeGlDevice::probeCapabilities().gpuOpenGlCompute) {
+    List<uint32_t> in{1u, 2u};
+    List<uint32_t> out;
+    EXPECT_FALSE(WorldGenerationComputeGlDevice::dispatch(
+        WorldGenerationComputeKernel::TerrainFieldMax2, 1u, in, 0u, out));
+    timing = WorldGenerationComputeGlDevice::lastTransportTiming();
+    EXPECT_FALSE(timing.valid);
+  }
 }
 
 TEST(WorldGenerationComputeTest, LiveInstallGatedRequiresBackupAndSupportsRollback) {
