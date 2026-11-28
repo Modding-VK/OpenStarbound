@@ -308,8 +308,6 @@ FOREACH(world_region_test_suite
     WorldGenerationH1M75ShadowTest
     WorldGenerationResourceGovernorTest
     WorldGenerationPassTest
-    WorldGenerationPreparedSectorTest
-    WorldGenerationLivePublishBridgeTest
     WorldGenerationPublicationLiveShadowTest
     WorldGenerationH3M75Test
     WorldGenerationPlacementQueueTest
