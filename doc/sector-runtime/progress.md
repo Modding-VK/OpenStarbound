@@ -2,12 +2,12 @@
 
 Atualizado em **28/11/2026**. Branch: `cursor/h4-gpu-shadow-9f77`
 (frente H4; H0 continua em `Experimental`).
-Base inspecionada: INT `d8c5f3c5`; private BlockBiome materialize; full
-ServerTile/live install OPEN; share activation BLOCKED; tip-final hold
-`@81809c0d`. Multi-driver **PASS**; marco 50% **sem claim**.
+Base inspecionada: INT `f5c116fd`; GPU-05 transport model; live install
+**BLOCKED**; share activation BLOCKED; tip-final hold `@81809c0d`.
+Multi-driver **PASS**; marco 50% **sem claim**.
 
 [Programa principal](README.md) · [Roadmap e dependências](roadmap.md)
-· [Último relatório técnico H4](../sector-runtime-h4-gpu-m50-basetiles-materialize-limited-2026-11-28.md)
+· [Último relatório técnico H4](../sector-runtime-h4-gpu-m50-gpu05-transport-cost-2026-11-28.md)
 · [Ledger critérios](../sector-runtime-h4-gpu-m50-criteria-ledger-nvidia-2026-11-28.md)
 · [Último relatório H0](../sector-runtime-h0-sector-shadow-concurrent-ocean-2026-11-26.md)
 · [Backlog geral](../performance-backlog.md)
@@ -27,7 +27,7 @@ ordem de trabalho. Não é uma estimativa da conclusão de todo o OpenStarbound.
 | Progresso de maturidade do programa | **5,6%** — 11 marcos verificados de 196 |
 | Contratos com avanço registrado | **11 de 49**; todos ainda parciais |
 | Contratos integralmente aceitos | **0 de 49 (0%)** no novo programa |
-| Última evidência de testes | BaseTilesMaterialize BlockBiome private cloud tests; Desktop adopt PASS; share activation BLOCKED; H0: 791+106 RealBlockInfo |
+| Última evidência de testes | TransportCost measured-sample routing + admission; Desktop adopt PASS; live install BLOCKED; H0: 791+106 RealBlockInfo |
 | Ganho de setores/s da nova arquitetura | Ainda não demonstrado por benchmark integrado equivalente |
 
 **Os 5,6% não significam que o jogo esteja só 5,6% pronto.** O runtime anterior
@@ -485,6 +485,7 @@ painel junto com roadmap, relatório e checklist. A regra também consta no
 | 28/11/2026 | GPU-02 m50 renderer share activation BLOCKED | Sem donor API / cross-thread / tip-final hold; RefusedActivationBlocked; H4 25% | 5,6% |
 | 28/11/2026 | GPU-02 m50 BaseTiles mapping limited | Overlay plan; tilesMapped=0; DenseUint32 refused; H4 25% | 5,6% |
 | 28/11/2026 | GPU-02 m50 BaseTiles materialize limited | Private BlockBiome 32²; sem WorldStorage; full ServerTile blocked; H4 25% | 5,6% |
+| 28/11/2026 | GPU-05 m50 transport cost + live install BLOCKED | Model+measured sample routing; live install não seguro; H4 25% | 5,6% |
 
 Compatibilidade com mods/saves/multiplayer e fallback CPU são gates essenciais.
 Externalização de NPCs permanece suspensa; Linux Clang continua adiado.

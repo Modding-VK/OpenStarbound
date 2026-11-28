@@ -16,49 +16,23 @@ bool WorldGenerationComputeAdmission::isPreparationKernel(
 }
 
 WorldGenerationComputeAdmissionDecision WorldGenerationComputeAdmission::selectBackend(
+    WorldGenerationComputeTransportCostModel const& model,
     WorldGenerationComputeCapabilities const& capabilities,
     WorldGenerationComputeAdmissionRequest const& request, bool gpuFenceRehearsal) noexcept {
+  auto chosen = model.chooseBackend(
+      capabilities, request.input.size(), request.preferLowLatency, gpuFenceRehearsal);
   WorldGenerationComputeAdmissionDecision decision;
-  size_t n = request.input.size();
-  decision.costScore = (uint64_t)n * 4ull;
-
-  if (!capabilities.cpuReference && !capabilities.gpuOpenGlCompute) {
-    decision.backend = WorldGenerationComputeBackend::CpuReference;
-    decision.reason = "no_backend";
-    return decision;
-  }
-
-  // Urgent / low-latency preparation stays on CPU when available.
-  if (request.preferLowLatency && capabilities.cpuReference) {
-    decision.backend = WorldGenerationComputeBackend::CpuReference;
-    decision.reason = "cpu_low_latency";
-    return decision;
-  }
-
-  // Small jobs: CPU avoids transfer overhead (heuristic threshold, not measured).
-  constexpr size_t kSmallJobWords = 64;
-  if (n <= kSmallJobWords && capabilities.cpuReference) {
-    decision.backend = WorldGenerationComputeBackend::CpuReference;
-    decision.reason = "cpu_small_job";
-    return decision;
-  }
-
-  if (capabilities.gpuOpenGlCompute) {
-    decision.backend = WorldGenerationComputeBackend::GpuOpenGlCompute;
-    decision.reason = "gpu_amortized_heuristic";
-    return decision;
-  }
-
-  // Cloud/CI: rehearsal may admit GPU tickets that materialize on CPU after pump.
-  if (gpuFenceRehearsal && capabilities.cpuReference && n > kSmallJobWords) {
-    decision.backend = WorldGenerationComputeBackend::GpuOpenGlCompute;
-    decision.reason = "gpu_rehearsal_amortized";
-    return decision;
-  }
-
-  decision.backend = WorldGenerationComputeBackend::CpuReference;
-  decision.reason = capabilities.cpuReference ? "cpu_fallback" : "no_backend";
+  decision.backend = chosen.backend;
+  decision.reason = chosen.reason;
+  decision.costScore = chosen.costScore;
   return decision;
+}
+
+WorldGenerationComputeAdmissionDecision WorldGenerationComputeAdmission::selectBackend(
+    WorldGenerationComputeCapabilities const& capabilities,
+    WorldGenerationComputeAdmissionRequest const& request, bool gpuFenceRehearsal) noexcept {
+  WorldGenerationComputeTransportCostModel empty;
+  return selectBackend(empty, capabilities, request, gpuFenceRehearsal);
 }
 
 char const* WorldGenerationComputeAdmission::admissionVerdictName(
@@ -94,7 +68,7 @@ WorldGenerationComputeAdmissionRecord WorldGenerationComputeAdmission::admit(
     return record;
   }
 
-  auto decision = selectBackend(service.capabilities(), request, gpuFenceRehearsal);
+  auto decision = selectBackend(m_transport, service.capabilities(), request, gpuFenceRehearsal);
   record.backend = decision.backend;
   record.decisionReason = decision.reason;
 

@@ -13,10 +13,10 @@ primeiro marco (25%). **STOP** DenseUint32 horizontal. Desktop: `gain_pipeline`
 `gpu_faster=1` (NVIDIA). WorldThread: `WorldGenerationComputeRuntime` opt-in
 (pump; rehearsal; publish stage; **admission** Terrain/Biome → staged).
 `applyToLiveWorld` sempre recusa. Dual-context: WorldThreadHidden; share
-admission gated; **activation BLOCKED** (sem donor GL público / sync).
-GPU-05 0%. Desktop adopt PASS; INT `79b6651e`. Multi-driver **PASS**;
-**sem claim 50%**
-([blocked](../sector-runtime-h4-gpu-m50-renderer-share-activation-blocked-2026-11-28.md),
+activation **BLOCKED**; live WorldStorage install **BLOCKED**. GPU-05:
+modelo de custo de transporte (estimate/measured) na admission — **não**
+aceitação GPU-05 nem 50%. Multi-driver **PASS**
+([transport](../sector-runtime-h4-gpu-m50-gpu05-transport-cost-2026-11-28.md),
 [ledger](../sector-runtime-h4-gpu-m50-criteria-ledger-nvidia-2026-11-28.md)).
 
 ## GPU-01 — Interface e capacidades
