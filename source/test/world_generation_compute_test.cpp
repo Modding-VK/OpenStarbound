@@ -4,6 +4,7 @@
 #include "StarWorldGenerationComputeBaseTilesMaterialize.hpp"
 #include "StarWorldGenerationComputeTransportCost.hpp"
 #include "StarWorldGenerationComputeSectorThroughput.hpp"
+#include "StarWorldGenerationComputeServerTileMaterialize.hpp"
 #include "StarWorldGenerationComputeLiveInstall.hpp"
 #include "StarWorldGenerationComputeGl.hpp"
 #include "StarWorldGenerationComputePublish.hpp"
@@ -9227,6 +9228,9 @@ TEST(WorldGenerationComputeTest, RendererShareAdmissionGatedNeverActivates) {
   EXPECT_NE(nullptr, strstr(blocks, "no_public_client_gl_donor_api"));
   EXPECT_NE(nullptr, strstr(blocks, "not_cloud_safe"));
   EXPECT_NE(nullptr, strstr(blocks, "high_impact_rendering_needs_independent_review"));
+  EXPECT_NE(nullptr, strstr(blocks, "next=application_opt_in_gl_share_donor_hook"));
+  EXPECT_NE(nullptr, strstr(admission, "donor_sync_design=audited"));
+  EXPECT_NE(nullptr, strstr(admission, "application_donor_hook=missing"));
 
   WorldGenerationComputeRendererShareGate gate;
   WorldGenerationComputeRendererShareOffer offer;
@@ -9274,6 +9278,21 @@ TEST(WorldGenerationComputeTest, RendererShareAdmissionGatedNeverActivates) {
       WorldGenerationComputeRendererShareGate::shareVerdictName(named.verdict));
   EXPECT_NE(WorldGenerationComputeGlContextRole::RendererShared,
       WorldGenerationComputeGlDevice::contextRole());
+
+  auto design = WorldGenerationComputeRendererShareGate::auditedDesignTemplate();
+  EXPECT_TRUE(WorldGenerationComputeRendererShareGate::donorSyncDesignDocumented(design));
+  EXPECT_FALSE(WorldGenerationComputeRendererShareGate::activationUnblockedByDesign(design));
+  offer.donorSyncDesign = &design;
+  auto audited = gate.evaluate(offer);
+  EXPECT_EQ(WorldGenerationComputeRendererShareVerdict::DonorSyncDesignAuditedInactive,
+      audited.verdict);
+  EXPECT_FALSE(audited.shareActivated);
+  offer.requestActivation = true;
+  auto stillBlocked = gate.evaluate(offer);
+  EXPECT_EQ(WorldGenerationComputeRendererShareVerdict::RefusedActivationBlocked,
+      stillBlocked.verdict);
+  offer.requestActivation = false;
+  offer.donorSyncDesign = nullptr;
 
   WorldGenerationComputeRuntime runtime;
   WorldGenerationComputeRuntime::Options options;
@@ -9529,6 +9548,93 @@ TEST(WorldGenerationComputeTest, WorldThreadRuntimePublishGateWiring) {
 
   runtime.stopOnWorldThread();
   EXPECT_EQ(nullptr, runtime.publishGate());
+}
+
+TEST(WorldGenerationComputeTest, ServerTileMaterializePrivateMergePreservesBaseFields) {
+  size_t const n = WorldGenerationComputeServerTileMaterialize::sectorTileCount();
+  List<uint32_t> words;
+  for (size_t i = 0; i < n; ++i)
+    words.append((uint32_t)((i % 40u) + 1u));
+
+  WorldGenerationComputeLivePublication pub;
+  pub.identity = makeIdentity(5000, WorldGenerationComputeKernel::BiomeIdBucket);
+  pub.values = words;
+
+  ServerTileSectorArray::Array base;
+  base(0, 0).foreground = (MaterialId)42;
+  base(0, 0).blockBiomeIndex = (BiomeIndex)9;
+  base(1, 0).foreground = (MaterialId)7;
+
+  WorldGenerationComputeServerTileMaterialize mat;
+  WorldGenerationComputeServerTileMaterializeOffer offer;
+  offer.publication = &pub;
+  offer.baseMode = WorldGenerationComputeServerTileBaseMode::MergeFromBase;
+  offer.baseSector = &base;
+
+  EXPECT_EQ(WorldGenerationComputeServerTileMaterializeVerdict::RefusedDisabled,
+      mat.materialize(offer).verdict);
+  mat.setEnabled(true);
+
+  offer.requestInstallToLive = true;
+  EXPECT_EQ(WorldGenerationComputeServerTileMaterializeVerdict::RefusedInstallToLive,
+      mat.materialize(offer).verdict);
+  offer.requestInstallToLive = false;
+  offer.requestInventFromTerrainField = true;
+  EXPECT_EQ(WorldGenerationComputeServerTileMaterializeVerdict::RefusedSemanticInvent,
+      mat.materialize(offer).verdict);
+  offer.requestInventFromTerrainField = false;
+
+  WorldGenerationComputeLivePublication dense = pub;
+  dense.identity.kernel = WorldGenerationComputeKernel::DenseUint32Xor;
+  offer.publication = &dense;
+  EXPECT_EQ(WorldGenerationComputeServerTileMaterializeVerdict::RefusedKernel,
+      mat.materialize(offer).verdict);
+  offer.publication = &pub;
+
+  offer.baseSector = nullptr;
+  EXPECT_EQ(WorldGenerationComputeServerTileMaterializeVerdict::RefusedNoBaseWhenRequired,
+      mat.materialize(offer).verdict);
+  offer.baseSector = &base;
+
+  auto rec = mat.materialize(offer);
+  EXPECT_EQ(WorldGenerationComputeServerTileMaterializeVerdict::MaterializedPrivateServerTileSector,
+      rec.verdict);
+  EXPECT_TRUE(rec.privateServerTileArray);
+  EXPECT_FALSE(rec.installedToLive);
+  EXPECT_FALSE(rec.semanticComplete);
+  EXPECT_EQ(n, rec.tilesMaterialized);
+  EXPECT_EQ((uint32_t)WorldGenerationBaseTileField::BlockBiome, rec.appliedBaseTileFields);
+
+  auto const* sector = mat.privateSector();
+  ASSERT_NE(nullptr, sector);
+  EXPECT_EQ((BiomeIndex)1, (*sector)(0, 0).blockBiomeIndex);
+  EXPECT_EQ((MaterialId)42, (*sector)(0, 0).foreground); // preserved from base
+  EXPECT_EQ((MaterialId)7, (*sector)(1, 0).foreground);
+  // Caller base not overwritten by materialize write-back.
+  EXPECT_EQ((BiomeIndex)9, base(0, 0).blockBiomeIndex);
+}
+
+TEST(WorldGenerationComputeTest, ServerTileMaterializeDefaultPrivateSector) {
+  size_t const n = WorldGenerationComputeServerTileMaterialize::sectorTileCount();
+  List<uint32_t> words;
+  for (size_t i = 0; i < n; ++i)
+    words.append(3u);
+
+  WorldGenerationComputeLivePublication pub;
+  pub.identity = makeIdentity(5001, WorldGenerationComputeKernel::BiomeIdBucket);
+  pub.values = words;
+
+  WorldGenerationComputeServerTileMaterialize mat;
+  mat.setEnabled(true);
+  WorldGenerationComputeServerTileMaterializeOffer offer;
+  offer.publication = &pub;
+  offer.baseMode = WorldGenerationComputeServerTileBaseMode::DefaultConstruct;
+  auto rec = mat.materialize(offer);
+  EXPECT_EQ(WorldGenerationComputeServerTileMaterializeVerdict::MaterializedPrivateServerTileSector,
+      rec.verdict);
+  ASSERT_NE(nullptr, mat.privateSector());
+  EXPECT_EQ((BiomeIndex)3, (*mat.privateSector())(0, 0).blockBiomeIndex);
+  EXPECT_EQ((BiomeIndex)3, (*mat.privateSector())(31, 31).blockBiomeIndex);
 }
 
 TEST(WorldGenerationComputeTest, SectorThroughputProductionShapedMeasuresSetoresPerS) {

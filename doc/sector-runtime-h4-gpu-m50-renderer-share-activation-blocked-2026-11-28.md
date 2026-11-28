@@ -1,49 +1,42 @@
 # H4 GPU milestone-50 — renderer share **activation BLOCKED**
 
-**Date:** 2026-11-28  
+**Date:** 2026-11-28 (Gap 3 update)  
 **Branch:** `cursor/h4-gpu-shadow-9f77`  
-**Base INT:** `79b6651e` (absorveu `9d925b90`)  
-**tip-final hold:** `@81809c0d` (não forçar activation na fila tip-final)  
 **Milestone:** **25%** — **sem claim 50%**  
 **DenseUint32:** stop  
 
 ## Verdict
 
-**Activation is not safe in this tip.** Keep
-`rendererShareSupported()=false` and `contextRole≠RendererShared`.
-Admission gates remain named (`GatesNamedShareInactive`); explicit
-`requestActivation` → `RefusedActivationBlocked`.
+**Activation remains BLOCKED.** Design donor/sync is **AUDITED**
+([design](sector-runtime-h4-gpu-m50-renderer-share-activation-design-2026-11-28.md))
+but Application still has no public opt-in GL donor hook.
+`rendererShareSupported()=false`; `contextRole≠RendererShared`.
 
 ## Why activation is blocked
 
 | Blocker | Evidence |
 | --- | --- |
-| No public client GL donor API | `StarMainApplication_sdl` keeps `m_sdlGlContext` private; no share-with hook for WorldThread |
-| Cross-thread GL | Application/render thread ≠ WorldThread; no audited MakeCurrent/fence plan between them |
-| Hidden compute context | `WorldGenerationComputeGlDevice::createContext` uses its own hidden SDL window/context with no `SHARE_WITH` |
-| High-impact surface | AGENTS.md: threading/rendering changes need independent review; mods/saves/multiplayer risk if contexts corrupt |
-| Not cloud-safe | No client renderer / no RTX window in cloud workers |
-| tip-final hold | Build tip-final parked `@81809c0d`; activation must not sneak into that hold |
+| No public client GL donor API | `m_sdlGlContext` private in `StarMainApplication_sdl` |
+| Cross-thread GL | App render ≠ WorldThread; MakeCurrent/fence plan not wired |
+| Hidden compute context | No `SHARE_WITH` on create |
+| High-impact surface | AGENTS.md independent review required |
+| Not cloud-safe | No client renderer in cloud |
 
-Machine tags:
-`WorldGenerationComputeRendererShareGate::activationBlockReasons()`.
+Machine tags: `activationBlockReasons()` ends with
+`next=application_opt_in_gl_share_donor_hook`.
 
-## What this tip delivers
+## Gap 3 deliverable
 
-- Documented blocker (this report) + ledger update  
-- `RefusedActivationBlocked` when `requestActivation=true`  
-- `activation_blocked=1` in `admissionStatus()`  
-- Tests/probe assert block reasons; **never** activate share  
+- Audited design doc + `DonorSyncDesign` checklist in gate  
+- Verdict `DonorSyncDesignAuditedInactive` when design complete / hook missing  
+- Activation requests still `RefusedActivationBlocked`
 
-## What would unblock (future, audited tip)
+## Next concrete step (unblocks)
 
-1. Public, opt-in donor handle from Application (opaque token, same process)  
-2. Written sync plan: which thread MakesCurrent, fence ownership, shutdown order  
-3. Desktop RTX validation with live client + Instalaveis (auth ≤ 2026-11-29)  
-4. Independent review of the high-impact tip  
-5. tip-final / INT absorb after review — not during hold `@81809c0d`  
+**Implement Application opt-in `GlShareDonorToken`** (+ config flag) in
+`StarMainApplication_sdl`, then Desktop RTX validation tip. No claim 50%
+without Project review.
 
 ## Non-claims
 
-- Not renderer↔compute share PASS  
-- Not H4 50% (Project review + BaseTiles mapping + activation + setores/s still open)  
+Not share PASS. Not H4 50%.
