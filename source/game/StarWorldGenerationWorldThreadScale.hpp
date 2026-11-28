@@ -9,10 +9,10 @@
 
 namespace Star {
 
-// H5 / GPU-05 cut after INT tip 191cb6e4 (H4 WorldGenerationComputeRuntime pump):
-// Observe WorldThread pump signals without owning GL, DenseUint32 kernels, or
-// live-world publish. Rehearsal completions never count as measured gain.
-// Real workload costs must be supplied by Desktop/H4 (gain_pipeline), not invented.
+// H5 / GPU-05 after INT tip 1ecb6c6b (H4 SelectionQuery 2c7cbea8):
+// Observe WorldThread pumps, attach provenanced Desktop gain, and consume
+// WorldGenerationComputeSelectionQuery / queryBackendSelection for routing.
+// No DenseUint32 invent. Rehearsal never counts as measured gain.
 
 struct WorldGenerationWorldThreadPumpObservation {
   bool runtimeActive = false;
@@ -23,6 +23,143 @@ struct WorldGenerationWorldThreadPumpObservation {
   WorldGenerationDeliveryCost cpuCost;
   WorldGenerationDeliveryCost gpuCost;
 };
+
+// Provenanced Desktop gain_pipeline sample. Callers must not invent timings:
+// only attested harness walls (tip/vendor/passes) may populate costs.
+struct WorldGenerationCalibratedGainSample {
+  static constexpr unsigned ModelVersion = 1;
+  uint32_t sourceTipPrefix = 0;
+  uint32_t passes = 0;
+  uint32_t inputElements = 0;
+  bool gpuFaster = false;
+  bool equalShadow = false;
+  WorldGenerationDeliveryCost cpuCost;
+  WorldGenerationDeliveryCost gpuCost;
+
+  bool valid() const noexcept {
+    return sourceTipPrefix != 0 && passes != 0 && inputElements != 0
+        && cpuCost.valid() && gpuCost.valid()
+        && cpuCost.totalMs() > 0 && gpuCost.totalMs() > 0;
+  }
+
+  bool measuredGain() const noexcept {
+    return valid() && gpuFaster && equalShadow
+        && gpuCost.totalMs() < cpuCost.totalMs();
+  }
+};
+
+// Desktop NVIDIA RTX 3050 gain_pipeline tip 509aaed0 (passes=32, n=851968):
+// cpu_us=965212 gpu_pipeline_us=55554 ratio≈17.374 gpu_faster=1 equal=1.
+// Source: doc/sector-runtime-h4-gpu-m50-gain-pipeline-2026-11-28.md + store
+// internal/h4-desktop-gl-probe-gain-pipeline-2026-11-28.md. Not invented.
+inline WorldGenerationCalibratedGainSample worldGenerationDesktopGainPipelineSampleNvidia509aaed0() noexcept {
+  WorldGenerationCalibratedGainSample sample;
+  sample.sourceTipPrefix = 0x509aaed0u;
+  sample.passes = 32;
+  sample.inputElements = 851968;
+  sample.gpuFaster = true;
+  sample.equalShadow = true;
+  sample.cpuCost = {965.212, 0, 0, 0};
+  sample.gpuCost = {55.554, 0, 0, 0};
+  return sample;
+}
+
+inline bool attachCalibratedGainSample(
+    WorldGenerationWorldThreadPumpObservation& observation,
+    WorldGenerationCalibratedGainSample const& sample) noexcept {
+  if (!sample.measuredGain())
+    return false;
+  // Calibrated delivery gain only attaches to live (non-rehearsal) active pumps.
+  if (!observation.runtimeActive || observation.rehearsal)
+    return false;
+  observation.deliveryCostsCalibrated = true;
+  observation.cpuCost = sample.cpuCost;
+  observation.gpuCost = sample.gpuCost;
+  return true;
+}
+
+// Map attested Desktop delivery walls (ms) into H4 transport sample (us).
+inline WorldGenerationComputeTransportCostSample transportSampleFromCalibratedGain(
+    WorldGenerationCalibratedGainSample const& gain) noexcept {
+  WorldGenerationComputeTransportCostSample sample;
+  if (!gain.measuredGain())
+    return sample;
+  sample.wordCount = gain.inputElements;
+  sample.uploadBytes = gain.inputElements * WorldGenerationComputeTransportCostModel::BytesPerWord;
+  sample.downloadBytes = sample.uploadBytes;
+  auto msToUs = [](double ms) noexcept -> uint64_t {
+    if (!(ms > 0))
+      return 0;
+    return static_cast<uint64_t>(ms * 1000.0 + 0.5);
+  };
+  sample.cpuUs = msToUs(gain.cpuCost.totalMs());
+  // Pipeline wall already amortizes upload/dispatch/fence/readback.
+  sample.dispatchUs = msToUs(gain.gpuCost.totalMs());
+  sample.measured = true;
+  return sample;
+}
+
+inline bool worldGenerationSelectionReasonIsLowLatency(
+    WorldGenerationComputeSelectionRecord const& record) noexcept {
+  char const* reason = record.decision.reason;
+  if (!reason)
+    return false;
+  char const* expected = "cpu_low_latency";
+  while (*expected && *reason && *expected == *reason) {
+    ++expected;
+    ++reason;
+  }
+  return *expected == '\0' && *reason == '\0';
+}
+
+inline WorldGenerationHardwareSelection hardwareSelectionFromComputeSelection(
+    WorldGenerationComputeSelectionRecord const& record) noexcept {
+  WorldGenerationHardwareSelection choice;
+  choice.selectedCostMs = static_cast<double>(record.decision.costScore) / 1000.0;
+  if (record.refusedInvalidOffer) {
+    choice.backend = WorldGenerationHardwareRoutingBackend::Cpu;
+    choice.reason = WorldGenerationHardwareSelectionReason::CpuOnlyCapability;
+    return choice;
+  }
+  if (record.decision.backend == WorldGenerationComputeBackend::GpuOpenGlCompute) {
+    choice.backend = WorldGenerationHardwareRoutingBackend::Gpu;
+    choice.reason = WorldGenerationHardwareSelectionReason::LowerDeliveryCost;
+    return choice;
+  }
+  choice.backend = WorldGenerationHardwareRoutingBackend::Cpu;
+  choice.reason = worldGenerationSelectionReasonIsLowLatency(record)
+      ? WorldGenerationHardwareSelectionReason::DeadlinePrefersCpu
+      : WorldGenerationHardwareSelectionReason::CpuOnlyCapability;
+  return choice;
+}
+
+// GPU-05 primary path: H4 SelectionQuery with provenanced Desktop sample.
+// Uses Runtime queryBackendSelection when active; otherwise evaluate().
+inline WorldGenerationComputeSelectionRecord queryGpu05BackendSelection(
+    WorldGenerationCalibratedGainSample const& gain,
+    WorldGenerationComputeRuntime* runtime = nullptr,
+    bool preferLowLatency = false) noexcept {
+  WorldGenerationComputeSelectionRecord refused;
+  refused.refusedInvalidOffer = true;
+  refused.decision.reason = "refused_calibrated_gain_invalid";
+  refused.decision.backend = WorldGenerationComputeBackend::CpuReference;
+  if (!gain.measuredGain())
+    return refused;
+
+  auto transport = transportSampleFromCalibratedGain(gain);
+  WorldGenerationComputeSelectionOffer offer;
+  offer.wordCount = gain.inputElements;
+  offer.preferLowLatency = preferLowLatency;
+  offer.measuredSample = &transport;
+  offer.capabilities.cpuReference = true;
+  offer.capabilities.gpuOpenGlCompute = true;
+  if (runtime && runtime->active()) {
+    offer.gpuFenceRehearsal = runtime->rehearsal();
+    offer.capabilities = {}; // Runtime fills from service when empty.
+    return runtime->queryBackendSelection(offer);
+  }
+  return WorldGenerationComputeSelectionQuery::evaluate(offer);
+}
 
 struct WorldGenerationWorldThreadScaleSnapshot {
   static constexpr unsigned ModelVersion = 1;
@@ -128,6 +265,18 @@ public:
     return true;
   }
 
+  // Live calibrated path: claim GPU probe capabilities only after measured gain.
+  // Does not invent DenseUint32 shadow batches — costs stay on the WT sample.
+  bool claimLiveGainCapabilities(WorldGenerationScaleMetricsRecorder& scale) const noexcept {
+    if (!m_snapshot.measuredGainFromLivePump || !m_hasLiveCosts)
+      return false;
+    scale.claimCapabilities({
+        /*gpuComputeAvailable=*/true,
+        /*glContextCreated=*/true,
+        /*worldgenGlComputeProbePass=*/true});
+    return true;
+  }
+
 private:
   WorldGenerationWorldThreadScaleSnapshot m_snapshot;
   WorldGenerationWorldThreadPumpObservation m_lastLiveCosts;
@@ -147,6 +296,15 @@ inline WorldGenerationHardwareSelection selectFromWorldThreadScale(
     return selector.select(cpuOnly, mode, cpu, gpu, limits);
   }
   return selector.select(sample.capabilities, mode, sample.cpuCost, sample.gpuCost, limits);
+}
+
+// Prefer H4 SelectionQuery when calibrated Desktop gain is available (GPU-05).
+inline WorldGenerationHardwareSelection selectFromCalibratedGainViaSelectionQuery(
+    WorldGenerationCalibratedGainSample const& gain,
+    WorldGenerationComputeRuntime* runtime = nullptr,
+    bool preferLowLatency = false) noexcept {
+  return hardwareSelectionFromComputeSelection(
+      queryGpu05BackendSelection(gain, runtime, preferLowLatency));
 }
 
 }

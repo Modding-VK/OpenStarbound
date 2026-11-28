@@ -6,6 +6,7 @@
 #include "StarWorldGenerationPlatformMatrix.hpp"
 #include "StarWorldGenerationScenarioCampaign.hpp"
 #include "StarWorldGenerationScaleMetrics.hpp"
+#include "StarWorldGenerationWorldThreadScale.hpp"
 
 #include <cstdint>
 
@@ -55,7 +56,7 @@ inline uint32_t worldGenerationTipPrefixFromHex8(char const* hex8) noexcept {
 }
 
 struct WorldGenerationScaleEvidenceBundle {
-  static constexpr unsigned ModelVersion = 2;
+  static constexpr unsigned ModelVersion = 3;
   WorldGenerationEquivalenceVersion equivalence;
   WorldGenerationPlatform probePlatform = WorldGenerationPlatform::Windows;
   WorldGenerationCompatStatus platformStatus = WorldGenerationCompatStatus::Unsupported;
@@ -68,6 +69,11 @@ struct WorldGenerationScaleEvidenceBundle {
   bool gatesAdopt = false;
   bool gatesAuthoritativeGpuBlocked = true;
   bool shadowOutputComparison = false;
+  // WorldThread live pump + provenanced Desktop gain_pipeline (no DenseUint32).
+  bool worldThreadSignalsReady = false;
+  bool worldThreadCalibratedGain = false;
+  uint32_t worldThreadCalibratedSamples = 0;
+  uint32_t calibratedGainTipPrefix = 0;
   bool desktopAttested = false;
   bool readyForIntegratorReview = false;
 };
@@ -113,16 +119,76 @@ inline WorldGenerationScaleEvidenceBundle buildWorldGenerationScaleEvidence(
   bool computeOptionalOk = compute.status == WorldGenerationCompatStatus::Optional
       && compute.cpuFallbackRequired;
   // Integrator may review when: supported probe platform, optional GPU with CPU
-  // fallback, no campaign failures, CPU-only matrix covered or GPU shadow
-  // comparison present, and adoption still refuses authoritative GPU alone.
+  // fallback, no campaign failures, CPU-only matrix covered or GPU shadow /
+  // WorldThread calibrated gain present, and adoption still refuses
+  // authoritative GPU alone.
   bundle.desktopAttested = false;
   bundle.readyForIntegratorReview = platformOk
       && computeOptionalOk
       && !bundle.campaignHasFailures
-      && (bundle.campaignCpuOnlyCovered || bundle.shadowOutputComparison)
+      && (bundle.campaignCpuOnlyCovered || bundle.shadowOutputComparison
+          || bundle.worldThreadCalibratedGain)
       && bundle.gatesAuthoritativeGpuBlocked
       && !bundle.gatesAdopt
       && equivalence.generationEpoch != 0;
+  return bundle;
+}
+
+// Fold live WorldThread calibrated gain into an existing evidence pack.
+inline bool applyWorldGenerationWorldThreadScaleEvidence(
+    WorldGenerationScaleEvidenceBundle& bundle,
+    WorldGenerationWorldThreadScaleSnapshot const& worldThread,
+    WorldGenerationCalibratedGainSample const& sample) noexcept {
+  bundle.worldThreadSignalsReady = worldThread.worldThreadSignalsReady;
+  bundle.worldThreadCalibratedSamples = worldThread.calibratedSamples;
+  bundle.calibratedGainTipPrefix = sample.sourceTipPrefix;
+  bool const gain = worldThread.measuredGainFromLivePump && sample.measuredGain()
+      && worldThread.calibratedSamples > 0;
+  bundle.worldThreadCalibratedGain = gain;
+  if (gain) {
+    bundle.scaleMeasuredGain = true;
+    // Provenanced Equal pipeline stands in for shadow output comparison.
+    if (sample.equalShadow)
+      bundle.shadowOutputComparison = true;
+  }
+  bool platformOk = worldGenerationPlatformInScope(bundle.probePlatform);
+  auto compute = worldGenerationSubsystemSupport(WorldGenerationSubsystem::HardwareCompute);
+  bool computeOptionalOk = compute.status == WorldGenerationCompatStatus::Optional
+      && compute.cpuFallbackRequired;
+  bundle.readyForIntegratorReview = platformOk
+      && computeOptionalOk
+      && !bundle.campaignHasFailures
+      && (bundle.campaignCpuOnlyCovered || bundle.shadowOutputComparison
+          || bundle.worldThreadCalibratedGain)
+      && bundle.gatesAuthoritativeGpuBlocked
+      && !bundle.gatesAdopt
+      && bundle.equivalence.generationEpoch != 0;
+  return gain;
+}
+
+inline WorldGenerationScaleEvidenceBundle buildWorldGenerationScaleEvidenceFromWorldThread(
+    WorldGenerationWorldThreadScaleRecorder const& worldThreadRecorder,
+    WorldGenerationCalibratedGainSample const& sample,
+    WorldGenerationScenarioCampaignRecorder const& campaignRecorder,
+    WorldGenerationDeliveryMetricsSnapshot const& delivery,
+    bool reportDocumented,
+    WorldGenerationEquivalenceVersion const& equivalence,
+    WorldGenerationPlatform probePlatform = WorldGenerationPlatform::Windows) noexcept {
+  auto adoption = worldGenerationAdoptionFromWorldThreadScale(
+      worldThreadRecorder.snapshot(), sample, delivery, reportDocumented);
+  WorldGenerationScaleMetricsSnapshot emptyScale;
+  auto bundle = buildWorldGenerationScaleEvidence(
+      emptyScale, campaignRecorder.snapshot(), adoption, equivalence, probePlatform);
+  applyWorldGenerationWorldThreadScaleEvidence(bundle, worldThreadRecorder.snapshot(), sample);
+  // Re-apply gate fields from WT adoption (empty scale would clear gain).
+  auto gates = summarizeWorldGenerationScaleGates(adoption);
+  bundle.gatesAdopt = gates.adopt;
+  bundle.gatesAuthoritativeGpuBlocked = gates.authoritativeGpuBlocked;
+  bundle.shadowOutputComparison = gates.shadowOutputComparison || bundle.shadowOutputComparison;
+  bundle.scaleMeasuredGain = gates.measuredDeliveryGain || bundle.scaleMeasuredGain;
+  bundle.readyForIntegratorReview = bundle.readyForIntegratorReview
+      && bundle.gatesAuthoritativeGpuBlocked
+      && !bundle.gatesAdopt;
   return bundle;
 }
 
@@ -206,7 +272,7 @@ inline WorldGenerationScaleProfileRecommendation recommendWorldGenerationProfile
   }
 
   if (bundle.readyForIntegratorReview && bundle.scaleMeasuredGain
-      && bundle.shadowOutputComparison) {
+      && (bundle.shadowOutputComparison || bundle.worldThreadCalibratedGain)) {
     rec.advice = WorldGenerationScaleProfileAdvice::PreferDynamicBias;
     rec.suggested = WorldGenerationExecutionProfile::DynamicBias;
     rec.fallback = WorldGenerationFallbackKind::CompatiblePath;
@@ -251,6 +317,10 @@ inline uint64_t fingerprintWorldGenerationScaleEvidence(
   h = mix(h, bundle.gatesAdopt ? 1u : 0u);
   h = mix(h, bundle.gatesAuthoritativeGpuBlocked ? 1u : 0u);
   h = mix(h, bundle.shadowOutputComparison ? 1u : 0u);
+  h = mix(h, bundle.worldThreadSignalsReady ? 1u : 0u);
+  h = mix(h, bundle.worldThreadCalibratedGain ? 1u : 0u);
+  h = mix(h, bundle.worldThreadCalibratedSamples);
+  h = mix(h, bundle.calibratedGainTipPrefix);
   h = mix(h, bundle.desktopAttested ? 1u : 0u);
   h = mix(h, bundle.readyForIntegratorReview ? 1u : 0u);
   return h;

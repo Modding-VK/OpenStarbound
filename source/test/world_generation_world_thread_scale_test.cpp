@@ -122,3 +122,98 @@ TEST(WorldGenerationWorldThreadScaleTest, ObserveRealComputeRuntimeRehearsal) {
 
   runtime.stopOnWorldThread();
 }
+
+TEST(WorldGenerationWorldThreadScaleTest, DesktopGainSampleAttestedNotInvented) {
+  auto sample = worldGenerationDesktopGainPipelineSampleNvidia509aaed0();
+  EXPECT_EQ(sample.sourceTipPrefix, 0x509aaed0u);
+  EXPECT_EQ(sample.passes, 32u);
+  EXPECT_EQ(sample.inputElements, 851968u);
+  EXPECT_TRUE(sample.measuredGain());
+  EXPECT_GT(sample.cpuCost.totalMs(), sample.gpuCost.totalMs());
+
+  WorldGenerationWorldThreadPumpObservation rehearsal;
+  rehearsal.runtimeActive = true;
+  rehearsal.rehearsal = true;
+  rehearsal.lastPumpCompletions = 1;
+  EXPECT_FALSE(attachCalibratedGainSample(rehearsal, sample));
+  EXPECT_FALSE(rehearsal.deliveryCostsCalibrated);
+}
+
+TEST(WorldGenerationWorldThreadScaleTest, LiveRuntimeWithDesktopSampleYieldsGain) {
+  // Cloud-safe live path: runtime with rehearsal off + CPU deferred completions,
+  // costs from attested Desktop gain_pipeline (tip 509aaed0), not invented.
+  WorldGenerationComputeRuntime runtime;
+  WorldGenerationComputeRuntime::Options options;
+  options.enabled = true;
+  options.gpuFenceRehearsal = false;
+  options.deferredCompletion = true;
+  runtime.startOnWorldThread(options);
+  ASSERT_TRUE(runtime.active());
+  ASSERT_FALSE(runtime.rehearsal());
+  ASSERT_TRUE(runtime.service());
+
+  auto ticket = runtime.service()->submit(
+      makeScaleIdentity(4202, WorldGenerationComputeKernel::TerrainFieldMax2),
+      List<uint32_t>{0x00200010u}, 0u, WorldGenerationComputeBackend::CpuReference);
+  ASSERT_TRUE(ticket);
+  EXPECT_EQ(1u, runtime.pumpUpdate());
+
+  auto sample = worldGenerationDesktopGainPipelineSampleNvidia509aaed0();
+  auto observation = observeWorldGenerationComputeRuntime(runtime);
+  ASSERT_TRUE(attachCalibratedGainSample(observation, sample));
+  EXPECT_TRUE(observation.deliveryCostsCalibrated);
+  EXPECT_FALSE(observation.rehearsal);
+
+  WorldGenerationWorldThreadScaleRecorder recorder;
+  EXPECT_TRUE(recorder.recordPump(observation));
+  EXPECT_EQ(recorder.snapshot().livePumpTicks, 1u);
+  EXPECT_EQ(recorder.snapshot().calibratedSamples, 1u);
+  EXPECT_TRUE(recorder.snapshot().measuredGainFromLivePump);
+
+  WorldGenerationScaleMetricsRecorder scale;
+  EXPECT_TRUE(recorder.claimLiveGainCapabilities(scale));
+  EXPECT_TRUE(scale.snapshot().capabilities.gpuComputeAvailable);
+
+  WorldGenerationHardwareSelector selector;
+  auto choice = selectFromWorldThreadScale(
+      selector, recorder, WorldGenerationPerformanceMode::Dynamic);
+  EXPECT_EQ(choice.backend, WorldGenerationHardwareRoutingBackend::Gpu);
+  EXPECT_EQ(choice.reason, WorldGenerationHardwareSelectionReason::LowerDeliveryCost);
+
+  runtime.stopOnWorldThread();
+}
+
+TEST(WorldGenerationWorldThreadScaleTest, SelectionQueryConsumesDesktopGainForGpu05) {
+  // INT 1ecb6c6b / H4 2c7cbea8: GPU-05 consumes SelectionQuery + queryBackendSelection.
+  EXPECT_STREQ("gpu05_h4_selection_query_surface",
+      WorldGenerationComputeSelectionQuery::contractMarker());
+
+  auto gain = worldGenerationDesktopGainPipelineSampleNvidia509aaed0();
+  auto transport = transportSampleFromCalibratedGain(gain);
+  EXPECT_TRUE(transport.measured);
+  EXPECT_EQ(transport.wordCount, gain.inputElements);
+  EXPECT_GT(transport.cpuUs, transport.dispatchUs);
+
+  auto offline = queryGpu05BackendSelection(gain, nullptr, false);
+  EXPECT_FALSE(offline.refusedInvalidOffer);
+  EXPECT_TRUE(offline.usedMeasuredSample);
+  EXPECT_EQ(offline.decision.backend, WorldGenerationComputeBackend::GpuOpenGlCompute);
+
+  auto hardware = selectFromCalibratedGainViaSelectionQuery(gain, nullptr, false);
+  EXPECT_EQ(hardware.backend, WorldGenerationHardwareRoutingBackend::Gpu);
+  EXPECT_EQ(hardware.reason, WorldGenerationHardwareSelectionReason::LowerDeliveryCost);
+
+  WorldGenerationComputeRuntime runtime;
+  WorldGenerationComputeRuntime::Options options;
+  options.enabled = true;
+  options.gpuFenceRehearsal = true;
+  options.deferredCompletion = true;
+  runtime.startOnWorldThread(options);
+  ASSERT_TRUE(runtime.active());
+  auto viaRuntime = queryGpu05BackendSelection(gain, &runtime, false);
+  EXPECT_FALSE(viaRuntime.refusedInvalidOffer);
+  EXPECT_EQ(viaRuntime.decision.backend, WorldGenerationComputeBackend::GpuOpenGlCompute);
+  EXPECT_EQ(selectFromCalibratedGainViaSelectionQuery(gain, &runtime, false).backend,
+      WorldGenerationHardwareRoutingBackend::Gpu);
+  runtime.stopOnWorldThread();
+}
