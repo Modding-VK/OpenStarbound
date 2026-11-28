@@ -871,13 +871,24 @@ private:
 
     Logger::info(
         "Application: worldgen GL SHARE_WITH sibling created; WorldThread MakeCurrent handoff "
-        "pending; rendererShareSupported stays false; status='{}'",
+        "pending; product opt-in set; rendererShareSupported after claim; status='{}'",
         GlShareDonorRegistry::status());
   }
 
   void publishGlShareDonorUnlocked() {
     if (!m_sdlGlContext || !m_sdlWindow)
       return;
+    // OT-25: do not republish while a live donor/sibling is already registered.
+    if (m_glShareDonorToken.valid() && GlShareDonorRegistry::isValid(m_glShareDonorToken))
+      return;
+    if (GlShareDonorRegistry::hasClaimedSharedSibling()
+        || GlShareDonorRegistry::hasUnclaimedSharedSibling()) {
+      Logger::warn(
+          "Application: refusing GL share donor republish while sibling still wired "
+          "(state={}); wait for WorldThread release / takeUnclaimed",
+          GlShareDonorRegistry::shareSyncClaimState());
+      return;
+    }
     auto token = GlShareDonorRegistry::publish(
         (void*)m_sdlGlContext, (void*)m_sdlWindow, GlShareDonorRegistry::BackendSdl3);
     if (token) {
@@ -886,12 +897,16 @@ private:
           "Application: worldgen GL share donor published (opt-in); status='{}'",
           GlShareDonorRegistry::status());
       createSharedComputeSiblingUnlocked();
+      // Product flag opt-in (default was off). Supported only after WorldThread claim.
+      GlShareDonorRegistry::setProductShareOptIn(true);
     } else {
-      Logger::warn("Application: failed to publish worldgen GL share donor");
+      Logger::warn(
+          "Application: failed to publish worldgen GL share donor (wired_claimed harden?)");
     }
   }
 
   void revokeGlShareDonorUnlocked() {
+    GlShareDonorRegistry::setProductShareOptIn(false);
     if (m_glShareDonorToken.valid()) {
       if (auto unclaimed =
               GlShareDonorRegistry::takeUnclaimedSharedSiblingForDestroy(m_glShareDonorToken)) {

@@ -327,9 +327,11 @@ int runRendererShareAdmission() {
   std::printf("--- m50 renderer_share admission ---\n");
   char const* status = WorldGenerationComputeRendererShareGate::admissionStatus();
   std::printf("renderer_share_admission: status='%s'\n", status ? status : "");
-  if (!status || !std::strstr(status, "activation=off")
-      || !std::strstr(status, "activation_blocked=1")
-      || !std::strstr(status, "renderer_share=unsupported"))
+  if (!status || !std::strstr(status, "dense_uint32=refused")
+      || !std::strstr(status, "republish_harden=on")
+      || !(std::strstr(status, "renderer_share=opt_in_off")
+             || std::strstr(status, "renderer_share=opt_in_pending_claim")
+             || std::strstr(status, "renderer_share=opt_in_supported")))
     return 9;
 
   WorldGenerationComputeRuntime runtime;
@@ -348,11 +350,10 @@ int runRendererShareAdmission() {
   if (!blocks || !std::strstr(blocks, "application_donor_hook_implemented")
       || !std::strstr(blocks, "share_with_sibling_path_wired")
       || !std::strstr(blocks, "worldthread_claim_path_implemented")
-      || !std::strstr(blocks, "headless_share_handoff_desktop_pass")
-      || !std::strstr(blocks, "headless_shared_sibling_compute_desktop_pass")
+      || !std::strstr(blocks, "republish_while_claimed_hardened")
+      || !std::strstr(blocks, "product_opt_in_default_off")
       || !std::strstr(blocks, "gui_mouse_automation_forbidden")
-      || !std::strstr(blocks,
-             "next=awaiting_independent_review_for_rendererShareSupported_tip"))
+      || !std::strstr(blocks, "next=desktop_headless_opt_in_supported_after_claim"))
     return 9;
 
   WorldGenerationComputeRendererShareOffer offer;
@@ -498,6 +499,9 @@ int runShareWithWorldThreadClaimHandoff() {
 
   // Concurrent stress: WorldThread claims + compute+fence on sibling while
   // "Application" thread keeps MakeCurrent(donor). Still no product activation.
+  // Product opt-in (Application sets this on publish). Default remains off without this.
+  GlShareDonorRegistry::setProductShareOptIn(true);
+
   std::atomic<int> claimRc{9};
   std::atomic<bool> worldDone{false};
   std::thread worldThread([&] {
@@ -513,15 +517,18 @@ int runShareWithWorldThreadClaimHandoff() {
     int share = WorldGenerationComputeRuntime::rendererShareSupported() ? 1 : 0;
     bool wired = WorldGenerationComputeGlDevice::shareSyncWired();
     char const* dual = WorldGenerationComputeGlDevice::dualContextPrepStatus();
+    auto role = WorldGenerationComputeGlDevice::contextRole();
     std::printf(
-        "share_handoff: after_claim ok=%d state=%s wired=%d renderer_share=%d dual='%s' "
+        "share_handoff: after_claim ok=%d state=%s wired=%d renderer_share=%d role=%s dual='%s' "
         "status='%s'\n",
-        (state && std::strcmp(state, "wired_claimed") == 0 && wired) ? 1 : 0,
-        state ? state : "", wired ? 1 : 0, share, dual ? dual : "",
+        (state && std::strcmp(state, "wired_claimed") == 0 && wired && share == 1) ? 1 : 0,
+        state ? state : "", wired ? 1 : 0, share,
+        WorldGenerationComputeGlDevice::contextRoleName(role), dual ? dual : "",
         GlShareDonorRegistry::status());
 
     int local = 0;
-    if (!state || std::strcmp(state, "wired_claimed") != 0 || !wired || share != 0
+    if (!state || std::strcmp(state, "wired_claimed") != 0 || !wired || share != 1
+        || role == WorldGenerationComputeGlContextRole::RendererShared
         || !runtime.active() || !runtime.service())
       local = 9;
 
@@ -551,12 +558,13 @@ int runShareWithWorldThreadClaimHandoff() {
         else
           std::printf(
               "share_handoff: shared_sibling_compute+fence OK; donor thread kept MakeCurrent; "
-              "rendererShareSupported=0\n");
+              "rendererShareSupported=1 (opt-in); role=WorldThreadHidden\n");
       }
     }
 
     claimRc = local;
     runtime.stopOnWorldThread();
+    GlShareDonorRegistry::setProductShareOptIn(false);
     worldDone = true;
   });
 
@@ -588,10 +596,11 @@ int runShareWithWorldThreadClaimHandoff() {
   char const* finalState = GlShareDonorRegistry::shareSyncClaimState();
   std::printf("share_handoff: final state=%s status='%s'\n",
       finalState ? finalState : "", GlShareDonorRegistry::status());
+  GlShareDonorRegistry::setProductShareOptIn(false);
   if (rc == 0)
     std::printf(
         "share_handoff: wired_claimed + shared_sibling_compute OK; "
-        "renderer_share unsupported; no mouse/GUI client\n");
+        "opt_in rendererShareSupported after claim; role!=RendererShared; no mouse/GUI\n");
   return rc;
 }
 
