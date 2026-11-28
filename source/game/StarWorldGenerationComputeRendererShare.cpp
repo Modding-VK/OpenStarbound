@@ -13,6 +13,12 @@ WorldGenerationComputeRendererShareRecord WorldGenerationComputeRendererShareGat
     m_last = record;
     return record;
   }
+  if (offer.requestActivation) {
+    record.verdict = WorldGenerationComputeRendererShareVerdict::RefusedActivationBlocked;
+    record.reason = "activation_blocked_see_activationBlockReasons";
+    m_last = record;
+    return record;
+  }
   if (!offer.hasDonorContextToken) {
     record.verdict = WorldGenerationComputeRendererShareVerdict::RefusedNoDonor;
     record.reason = "no_donor_context_token";
@@ -64,13 +70,25 @@ char const* WorldGenerationComputeRendererShareGate::shareVerdictName(
       return "RefusedNoWorldThreadOwner";
     case WorldGenerationComputeRendererShareVerdict::RefusedDenseUint32Policy:
       return "RefusedDenseUint32Policy";
+    case WorldGenerationComputeRendererShareVerdict::RefusedActivationBlocked:
+      return "RefusedActivationBlocked";
   }
   return nullptr;
 }
 
 char const* WorldGenerationComputeRendererShareGate::admissionStatus() noexcept {
   return "renderer_share=unsupported; admission=gated; activation=off; "
-         "dense_uint32=refused; desktop_client_share=pending";
+         "activation_blocked=1; dense_uint32=refused; desktop_client_share=blocked";
+}
+
+char const* WorldGenerationComputeRendererShareGate::activationBlockReasons() noexcept {
+  // Stable machine-readable tags for docs/probes. Order is not priority.
+  return "no_public_client_gl_donor_api;"
+         "worldthread_vs_application_thread_unsynchronized;"
+         "hidden_sdl_context_no_share_with_current;"
+         "high_impact_rendering_needs_independent_review;"
+         "not_cloud_safe;"
+         "tip_final_hold_prefers_docs_over_activation";
 }
 
 }

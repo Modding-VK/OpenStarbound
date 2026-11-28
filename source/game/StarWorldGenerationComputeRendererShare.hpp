@@ -9,8 +9,9 @@ namespace Star {
 // Name the gates required before a client-renderer GL context could be shared
 // with WorldThread compute. This tip NEVER activates share:
 //   rendererShareSupported() stays false; contextRole never becomes RendererShared.
+// Activation is BLOCKED (see activationBlockReasons) — not safe without a public
+// donor API, audited cross-thread GL plan, and independent review.
 // No SDL/WGL/GLX share lists; no DenseUint32 path; no 50% claim.
-// Desktop must validate any future activation with the live client renderer.
 
 enum class WorldGenerationComputeRendererShareVerdict : uint8_t {
   GatesNamedShareInactive = 0, // all gates present; share still inactive
@@ -18,7 +19,8 @@ enum class WorldGenerationComputeRendererShareVerdict : uint8_t {
   RefusedCrossProcess = 2,
   RefusedNoSyncPlan = 3,
   RefusedNoWorldThreadOwner = 4,
-  RefusedDenseUint32Policy = 5
+  RefusedDenseUint32Policy = 5,
+  RefusedActivationBlocked = 6 // explicit activation request refused
 };
 
 struct WorldGenerationComputeRendererShareOffer {
@@ -29,6 +31,8 @@ struct WorldGenerationComputeRendererShareOffer {
   bool worldThreadOwnsCompute = false;
   // If true, refuse: DenseUint32 horizontal STOP extends to share policy.
   bool requestDenseUint32Share = false;
+  // If true, refuse: activation is documented-blocked in this tip.
+  bool requestActivation = false;
 };
 
 struct WorldGenerationComputeRendererShareRecord {
@@ -55,6 +59,8 @@ public:
       WorldGenerationComputeRendererShareVerdict verdict) noexcept;
   // Stable observation string for probes/tests (share never supported here).
   static char const* admissionStatus() noexcept;
+  // Why activation is refused even when admission gates are named.
+  static char const* activationBlockReasons() noexcept;
 
 private:
   WorldGenerationComputeRendererShareRecord m_last{};
