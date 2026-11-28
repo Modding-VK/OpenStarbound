@@ -9288,16 +9288,17 @@ TEST(WorldGenerationComputeTest, RendererShareAdmissionGatedNeverActivates) {
   EXPECT_NE(nullptr, strstr(blocks, "application_donor_hook_implemented"));
   EXPECT_NE(nullptr, strstr(blocks, "share_with_sibling_path_wired"));
   EXPECT_NE(nullptr, strstr(blocks, "worldthread_claim_path_implemented"));
-  EXPECT_NE(nullptr, strstr(blocks, "headless_share_handoff_probe_implemented"));
-  EXPECT_NE(nullptr, strstr(blocks, "headless_shared_sibling_compute_fence_path"));
+  EXPECT_NE(nullptr, strstr(blocks, "headless_share_handoff_desktop_pass"));
+  EXPECT_NE(nullptr, strstr(blocks, "headless_shared_sibling_compute_desktop_pass"));
   EXPECT_NE(nullptr, strstr(blocks, "gui_mouse_automation_forbidden"));
-  EXPECT_NE(nullptr, strstr(blocks, "not_cloud_safe"));
+  EXPECT_NE(nullptr, strstr(blocks, "not_cloud_safe_as_product"));
   EXPECT_NE(nullptr, strstr(blocks, "high_impact_rendering_needs_independent_review"));
   EXPECT_NE(nullptr,
-      strstr(blocks, "next=desktop_headless_shared_sibling_compute_then_independent_review"));
+      strstr(blocks, "next=awaiting_independent_review_for_rendererShareSupported_tip"));
   EXPECT_NE(nullptr, strstr(admission, "donor_sync_design=audited"));
   EXPECT_NE(nullptr, strstr(admission, "application_donor_hook=implemented"));
   EXPECT_NE(nullptr, strstr(admission, "share_sync=path_wired"));
+  EXPECT_NE(nullptr, strstr(admission, "independent_review=pending"));
   EXPECT_NE(nullptr, strstr(admission, "activation=off"));
   EXPECT_TRUE(GlShareDonorRegistry::hookImplemented());
   EXPECT_FALSE(WorldGenerationComputeGlDevice::rendererShareSupported());

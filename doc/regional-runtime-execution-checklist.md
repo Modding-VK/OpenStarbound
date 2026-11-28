@@ -39,18 +39,19 @@ histórico, sem outra fila de prioridades. O
 marcos e ordem das 49 tarefas; atualizar junto com roadmap/relatório a cada
 entrega material, mesmo quando o percentual continuar igual.
 Branch de integração: `cursor/integration-sector-runtime-7342` (H0+H1+H2+H3+H4+H5+R1+R2).
-Tip INT: H4 material `4ef6ba4c` (shared-sibling compute+fence Desktop PASS).
+Tip INT: H4 material `bf19973e` (independent-review packet + admission gates; rendererShareSupported OFF).
 H4 m50: dual_context/multi-driver PASS; live-install gated; wall-clock; setores/s;
-ServerTile private; SHARE_WITH claim + shared-sibling compute (activation OFF; renderer_share=0); **sem claim 50%**.
+ServerTile private; SHARE_WITH + shared-sibling compute; independent-review gates (activation OFF); **sem claim 50%**.
+[independent-review](sector-runtime-h4-gpu-m50-renderer-share-independent-review-2026-11-28.md) ·
 [shared-sibling compute](sector-runtime-h4-gpu-m50-gl-share-shared-sibling-compute-2026-11-28.md) ·
 [headless handoff](sector-runtime-h4-gpu-m50-gl-share-headless-handoff-2026-11-28.md) ·
 [WorldThread claim](sector-runtime-h4-gpu-m50-gl-share-worldthread-claim-2026-11-28.md) ·
 [SHARE_WITH MakeCurrent](sector-runtime-h4-gpu-m50-gl-share-with-makecurrent-sync-2026-11-28.md) ·
 [GL share donor hook](sector-runtime-h4-gpu-m50-gl-share-donor-hook-2026-11-28.md) ·
 [share design](sector-runtime-h4-gpu-m50-renderer-share-activation-design-2026-11-28.md) ·
+[activation blocked](sector-runtime-h4-gpu-m50-renderer-share-activation-blocked-2026-11-28.md) ·
 [ServerTile private](sector-runtime-h4-gpu-m50-servertile-materialize-private-2026-11-28.md) ·
 [setores/s](sector-runtime-h4-gpu-m50-sector-throughput-2026-11-28.md) ·
-[activation blocked](sector-runtime-h4-gpu-m50-renderer-share-activation-blocked-2026-11-28.md) ·
 [NVIDIA ledger](sector-runtime-h4-gpu-m50-criteria-ledger-nvidia-2026-11-28.md).
 Painel: [progress.md](sector-runtime/progress.md).
 [contrato de cobertura/exclusões](sector-runtime-memory-envelope.md).
