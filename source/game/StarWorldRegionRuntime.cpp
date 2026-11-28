@@ -8,7 +8,7 @@ WorldRegionRuntimeCoordinator::WorldRegionRuntimeCoordinator(uint64_t worldEpoch
     bool creationAllowed)
   : m_owners(worldEpoch, std::move(partition), creationAllowed), m_borders(m_owners), m_localState(m_owners),
     m_checkpoints(m_owners), m_authority(m_owners), m_threadStubs(m_authority, creationAllowed),
-    m_localShadows(m_authority, m_owners, creationAllowed) {}
+    m_localShadows(m_authority, m_owners, creationAllowed), m_worldEpoch(worldEpoch) {}
 
 WorldRegionRuntimeInterestResult WorldRegionRuntimeCoordinator::noteInterest(Vec2U const& sector,
     WorldRegionMemberLevel level) {
@@ -36,10 +36,44 @@ void WorldRegionRuntimeCoordinator::joinLocalShadow(Vec2U const& region) {
 }
 
 WorldRegionLocalShadowStartResult WorldRegionRuntimeCoordinator::ensureLocalShadow(Vec2U const& region) {
+  if (!m_regionalMode)
+    return WorldRegionLocalShadowStartResult::CreationFailed;
   auto phase = m_localShadows.phase(region);
   if (phase == WorldRegionLocalShadowPhase::Running)
     return WorldRegionLocalShadowStartResult::AlreadyRunning;
   return startAuthoritativeLocalShadow(region);
+}
+
+bool WorldRegionRuntimeCoordinator::regionalMode() const {
+  return m_regionalMode;
+}
+
+bool WorldRegionRuntimeCoordinator::frontierStableForModeSwitch() const {
+  if (m_stepInterrupted)
+    return false;
+  if (runningLocalShadowCount() != 0)
+    return false;
+  // Stable frontier: no draining owners and no pending journal intents.
+  for (auto const& key : m_owners.activeRegions()) {
+    if (m_owners.phase(key) == WorldRegionOwnerPhase::Draining)
+      return false;
+  }
+  if (m_fakeJournal.pendingCount() != 0)
+    return false;
+  return true;
+}
+
+WorldRegionModeSwitchResult WorldRegionRuntimeCoordinator::setRegionalMode(bool enabled) {
+  if (m_regionalMode == enabled)
+    return WorldRegionModeSwitchResult::Unchanged;
+  if (!frontierStableForModeSwitch())
+    return WorldRegionModeSwitchResult::RejectedUnstableFrontier;
+  // Mid-command guard: active authoritative owners block switch.
+  if (m_authority.authoritativeCount() != 0)
+    return WorldRegionModeSwitchResult::RejectedMidCommand;
+  m_regionalMode = enabled;
+  ++m_modeSwitches;
+  return WorldRegionModeSwitchResult::Switched;
 }
 
 WorldRegionOwnerReleaseResult WorldRegionRuntimeCoordinator::releaseInterest(Vec2U const& sector) {
@@ -75,6 +109,8 @@ bool WorldRegionRuntimeCoordinator::clearPendingWork(Vec2U const& region, uint64
 }
 
 WorldRegionAuthorityPromoteResult WorldRegionRuntimeCoordinator::promoteAuthoritative(Vec2U const& region) {
+  if (!m_regionalMode)
+    return WorldRegionAuthorityPromoteResult::NotActive;
   auto owner = activeOwner(region);
   if (!owner)
     return WorldRegionAuthorityPromoteResult::RegionAbsent;
@@ -116,6 +152,8 @@ void WorldRegionRuntimeCoordinator::setThreadStubCreationAllowed(bool allowed) {
 }
 
 WorldRegionLocalShadowStartResult WorldRegionRuntimeCoordinator::startAuthoritativeLocalShadow(Vec2U const& region) {
+  if (!m_regionalMode)
+    return WorldRegionLocalShadowStartResult::CreationFailed;
   auto owner = authoritativeOwner(region);
   if (!owner)
     return WorldRegionLocalShadowStartResult::NotAuthoritative;
@@ -129,6 +167,10 @@ WorldRegionLocalShadowStopResult WorldRegionRuntimeCoordinator::beginAuthoritati
 WorldRegionLocalShadowStopResult WorldRegionRuntimeCoordinator::completeAuthoritativeLocalShadowJoin(
     Vec2U const& region) {
   return m_localShadows.completeJoin(region);
+}
+
+WorldRegionLocalShadowStopResult WorldRegionRuntimeCoordinator::forceStopLocalShadow(Vec2U const& region) {
+  return m_localShadows.forceStop(region);
 }
 
 WorldRegionLocalShadowPhase WorldRegionRuntimeCoordinator::localShadowPhase(Vec2U const& region) const {
@@ -162,6 +204,8 @@ WorldRegionBorderCaptureResult WorldRegionRuntimeCoordinator::publishBorder(Vec2
 
 WorldRegionBorderCaptureResult WorldRegionRuntimeCoordinator::publishAuthoritativeBorder(Vec2U const& region,
     List<WorldRegionBorderCell> cells) {
+  if (!m_regionalMode)
+    return WorldRegionBorderCaptureResult::NotAuthoritative;
   if (!m_authority.isAuthoritative(region))
     return WorldRegionBorderCaptureResult::NotAuthoritative;
   auto owner = authoritativeOwner(region);
@@ -195,6 +239,7 @@ size_t WorldRegionRuntimeCoordinator::retireAllOwners() {
   m_threadStubs.clear();
   m_localShadows.clear();
   m_authority.clear();
+  m_fakeJournal.seal();
   return m_owners.retireAll();
 }
 
@@ -213,6 +258,8 @@ WorldRegionLocalDeclareResult WorldRegionRuntimeCoordinator::declareLocalKinds(V
 
 WorldRegionLocalDeclareResult WorldRegionRuntimeCoordinator::declareAuthoritativeLocalKinds(Vec2U const& region,
     uint8_t kinds) {
+  if (!m_regionalMode)
+    return WorldRegionLocalDeclareResult::NotAuthoritative;
   if (!m_authority.isAuthoritative(region))
     return WorldRegionLocalDeclareResult::NotAuthoritative;
   auto owner = authoritativeOwner(region);
@@ -225,6 +272,33 @@ WorldRegionLocalDeclareResult WorldRegionRuntimeCoordinator::declareAuthoritativ
       && started != WorldRegionLocalShadowStartResult::AlreadyRunning)
     return WorldRegionLocalDeclareResult::OwnerThreadAbsent;
   return m_localShadows.submitDeclareKinds(*owner, kinds);
+}
+
+WorldRegionLocalShadowPayloadResult WorldRegionRuntimeCoordinator::putAuthoritativeLocalPayload(Vec2U const& region,
+    WorldRegionLocalKind kind, ByteArray contentToken) {
+  if (!m_regionalMode)
+    return WorldRegionLocalShadowPayloadResult::OwnerThreadAbsent;
+  if (!m_authority.isAuthoritative(region))
+    return WorldRegionLocalShadowPayloadResult::OwnerThreadAbsent;
+  auto owner = authoritativeOwner(region);
+  if (!owner)
+    return WorldRegionLocalShadowPayloadResult::OwnerThreadAbsent;
+  auto started = ensureLocalShadow(region);
+  if (started != WorldRegionLocalShadowStartResult::Started
+      && started != WorldRegionLocalShadowStartResult::AlreadyRunning)
+    return WorldRegionLocalShadowPayloadResult::OwnerThreadAbsent;
+  return m_localShadows.submitPutPayload(*owner, kind, std::move(contentToken));
+}
+
+WorldRegionAuxiliaryRejectResult WorldRegionRuntimeCoordinator::auxiliaryDeclareKinds(Vec2U const& region,
+    uint8_t) {
+  if (!m_regionalMode) {
+    ++m_auxiliaryRejects;
+    return WorldRegionAuxiliaryRejectResult::RegionalModeOff;
+  }
+  (void)region;
+  ++m_auxiliaryRejects;
+  return WorldRegionAuxiliaryRejectResult::RejectedNotOwnerThread;
 }
 
 Maybe<WorldRegionLocalInventorySnapshot> WorldRegionRuntimeCoordinator::localInventory(Vec2U const& region) const {
@@ -240,6 +314,11 @@ Maybe<WorldRegionLocalInventorySnapshot> WorldRegionRuntimeCoordinator::localInv
   return m_localState.snapshot(region);
 }
 
+Maybe<WorldRegionLocalShadowPayload> WorldRegionRuntimeCoordinator::localPayload(Vec2U const& region,
+    WorldRegionLocalKind kind) const {
+  return m_localShadows.payload(region, kind);
+}
+
 WorldRegionCheckpointNoteResult WorldRegionRuntimeCoordinator::confirmCheckpoint(Vec2U const& region, uint64_t step) {
   auto owner = activeOwner(region);
   if (!owner)
@@ -249,6 +328,10 @@ WorldRegionCheckpointNoteResult WorldRegionRuntimeCoordinator::confirmCheckpoint
 
 WorldRegionCheckpointNoteResult WorldRegionRuntimeCoordinator::confirmAuthoritativeCheckpoint(Vec2U const& region,
     uint64_t step) {
+  if (!m_regionalMode)
+    return WorldRegionCheckpointNoteResult::NotAuthoritative;
+  if (m_stepInterrupted)
+    return WorldRegionCheckpointNoteResult::RegionDraining;
   if (!m_authority.isAuthoritative(region))
     return WorldRegionCheckpointNoteResult::NotAuthoritative;
   auto owner = authoritativeOwner(region);
@@ -263,16 +346,49 @@ WorldRegionCheckpointNoteResult WorldRegionRuntimeCoordinator::confirmAuthoritat
   auto noted = m_localShadows.submitConfirmCheckpoint(*owner, step);
   if (noted != WorldRegionCheckpointNoteResult::Noted)
     return noted;
-  // Shared IO-03 barrier remains coordinator-owned after the owner thread ACK.
+  ++m_readyToConfirm;
+  m_fakeJournal.append(*owner, step);
   return m_checkpoints.noteConfirmed(*owner, step);
 }
 
 WorldRegionCheckpointAdvanceResult WorldRegionRuntimeCoordinator::advanceCheckpoint(uint64_t targetStep) {
-  return m_checkpoints.tryAdvance(targetStep);
+  if (m_stepInterrupted) {
+    ++m_barrierWaits;
+    return WorldRegionCheckpointAdvanceResult::WaitingOnOwners;
+  }
+  if (m_fakeJournal.pendingCount() != 0) {
+    // Durabilidade sombra: pending journal must commit before barrier advance.
+    ++m_barrierWaits;
+    return WorldRegionCheckpointAdvanceResult::WaitingOnOwners;
+  }
+  auto result = m_checkpoints.tryAdvance(targetStep);
+  if (result == WorldRegionCheckpointAdvanceResult::WaitingOnOwners)
+    ++m_barrierWaits;
+  else if (result == WorldRegionCheckpointAdvanceResult::Advanced)
+    ++m_barrierAdvances;
+  return result;
 }
 
 uint64_t WorldRegionRuntimeCoordinator::committedCheckpoint() const {
   return m_checkpoints.committedStep();
+}
+
+void WorldRegionRuntimeCoordinator::interruptStep() {
+  m_stepInterrupted = true;
+  ++m_stepInterruptions;
+  m_fakeJournal.crashBeforeCommit();
+}
+
+bool WorldRegionRuntimeCoordinator::stepInterrupted() const {
+  return m_stepInterrupted;
+}
+
+WorldRegionFakeJournal& WorldRegionRuntimeCoordinator::fakeJournal() {
+  return m_fakeJournal;
+}
+
+WorldRegionFakeJournal const& WorldRegionRuntimeCoordinator::fakeJournal() const {
+  return m_fakeJournal;
 }
 
 uint64_t WorldRegionRuntimeCoordinator::advanceClock() {
@@ -283,6 +399,10 @@ uint64_t WorldRegionRuntimeCoordinator::advanceClock() {
 
 uint64_t WorldRegionRuntimeCoordinator::clock() const {
   return m_clock;
+}
+
+uint64_t WorldRegionRuntimeCoordinator::worldEpoch() const {
+  return m_worldEpoch;
 }
 
 size_t WorldRegionRuntimeCoordinator::ownerCount() const {
@@ -299,6 +419,18 @@ size_t WorldRegionRuntimeCoordinator::runningThreadStubCount() const {
 
 size_t WorldRegionRuntimeCoordinator::runningLocalShadowCount() const {
   return m_localShadows.runningCount();
+}
+
+WorldRegionRuntimeMetrics WorldRegionRuntimeCoordinator::metrics() const {
+  WorldRegionRuntimeMetrics out;
+  out.localShadow = m_localShadows.metrics();
+  out.readyToConfirm = m_readyToConfirm;
+  out.barrierWaits = m_barrierWaits;
+  out.barrierAdvances = m_barrierAdvances;
+  out.modeSwitches = m_modeSwitches;
+  out.auxiliaryRejects = m_auxiliaryRejects;
+  out.stepInterruptions = m_stepInterruptions;
+  return out;
 }
 
 WorldRegionOwnerRegistry const& WorldRegionRuntimeCoordinator::owners() const {

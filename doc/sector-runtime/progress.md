@@ -2,15 +2,15 @@
 
 Atualizado em **28/11/2026**. Branch de integração:
 `cursor/integration-sector-runtime-7342` (H0+H1+H2+H3+H4+H5+R1+R2; não `main`).
-Tip INT: merge H0 VAL-01 multipass/applyOrigin `41634615` (sem claim 50%)
-após H4 docs `d01b12d0`/`bf97063a`. Dual_context/multi-driver PASS; live-install gated; wall-clock;
+Tip INT: merge R1 m75 gtest `411ec5be` (claim75=false)
+após H0 `41634615`/`e7855961`. Dual_context/multi-driver PASS; live-install gated; wall-clock;
 setores/s; ServerTile private; SHARE_WITH + shared-sibling; independent-review gates;
 activation opt-in default OFF; marco H4 **50% claimed**.
 Última H4: m75 Desktop §6 runbook (`d01b12d0`); H4 **50%** (claim75=false).
 Última H5: WorldThreadScale wiring (`1fc652c5`); H5 25%.
 Última H3: TMX cache/reload + flora/replaceBiome + decode/codec (`3bdf1927`); H3 25%.
 Última R2: AuthoritativeOps + REG-03/04/05 sombra (`f86b4d17`).
-Última R1: local-shadow owner mailbox (`32205fb9`); R1 **50%**.
+Última R1: m75 gtest gaps (`411ec5be`); R1 **50%** (claim75=false).
 Última H0: VAL-01 multipass + applyOrigin (`41634615`); H0 25% sem claim 50%.
 Última H1: PreparedSector stage + live-publish-shadow (`84814e39`); H1 **32,5%**.
 Última H2: m75 shadow harness (`192fdac4`); H2 **50%** (claim75=false).
@@ -62,6 +62,7 @@ activation opt-in default OFF; marco H4 **50% claimed**.
 · [Relatório H5](../sector-runtime-h5-worldthread-runtime-wire-2026-11-28.md)
 · [Relatório R1](../sector-runtime-r1-thread-stub-cpu-2026-11-27.md)
 · [R1 local-shadow owner](../sector-runtime-r1-local-shadow-owner-2026-11-28.md)
+· [R1 m75 gtest](../sector-runtime-r1-m75-gtest-2026-11-28.md)
 · [Relatório R2](../sector-runtime-r2-authoritative-ops-2026-11-27.md)
 · [Backlog geral](../performance-backlog.md)
 
@@ -812,6 +813,8 @@ painel junto com roadmap, relatório e checklist. A regra também consta no
 | 28/11/2026 | Integração H4 docs d01b12d0 | Batch pós-H2 192fdac4; H5 HOLD; tip-final HOLD 461813 | 33,2% |
 | 28/11/2026 | H0 VAL-01 multipass/applyOrigin | PassHarness windows + route-shadow admissions; sem claim 50%; H0 25% | 33,2% |
 | 28/11/2026 | Integração H0 41634615 | Merge cloud-safe; tip-final HOLD 461813; H5 HOLD | 33,2% |
+| 28/11/2026 | R1 m75 gtest gaps | FakeInterest/payload/dual-mode/FakeJournal + WorldRegionM75Test; **sem claim 75%**; R1 50% | 33,2% |
+| 28/11/2026 | Integração R1 m75 411ec5be | Merge cloud-safe; tip-final HOLD 461813; H5 HOLD | 33,2% |
 
 Compatibilidade com mods/saves/multiplayer e fallback CPU são gates essenciais.
 Externalização de NPCs permanece suspensa; Linux Clang continua adiado.

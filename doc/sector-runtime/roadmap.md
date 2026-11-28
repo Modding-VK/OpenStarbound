@@ -662,9 +662,12 @@ propriedade e efeitos; não é liberada por um kernel GPU aprovado.
 - [x] R1: owner local-shadow OS thread (mailbox kinds/borda/checkpoint)
   ([relatório](../sector-runtime-r1-local-shadow-owner-2026-11-28.md));
   REG-01/02/WT-05 → 50% em sombra local; sem WorldServer vivo.
+- [x] R1: m75 gtest gaps sob barra ACEITA (FakeInterest/payload/dual-mode/FakeJournal)
+  ([relatório](../sector-runtime-r1-m75-gtest-2026-11-28.md));
+  **sem claim 75%** até checklist Project.
 - [ ] R1: REG-01/02 restantes + MOD-01 — WorldStorage / mundo vivo
-  e equivalência integrada (gate 75%).
-- [ ] R1: WT-05 restante — integração WorldServerThread / legado (gate 75%).
+  e equivalência integrada (gate 75% vivo / pós-checklist).
+- [ ] R1: WT-05 restante — integração WorldServerThread / legado (gate 75% vivo).
 - [ ] R1/H3: IO-03 restante — journal/.world e recuperação pós-falha.
 - [ ] R2: REG-03/04/05 — intenções multirregião, handoff, falhas e custo real.
   Sombra + gate `WorldRegionAuthoritativeOps` (consome R1
