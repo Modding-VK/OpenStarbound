@@ -2,14 +2,14 @@
 
 Atualizado em **28/11/2026**. Branch de integração:
 `cursor/integration-sector-runtime-7342` (H0+H1+H2+H3+H4+H5+R1+R2; não `main`).
-Tip INT: merge H1 CPU-01 50% `65149238` (sem claim adoção)
-após H2 filter `3f277538`/`c34b16c2`. Dual_context/multi-driver PASS; live-install gated; wall-clock;
+Tip INT: merge R2 m75 gtest `b3c8c3eb` (claim75=false)
+após H1 CPU-01 `65149238`/`8d200a66`. Dual_context/multi-driver PASS; live-install gated; wall-clock;
 setores/s; ServerTile private; SHARE_WITH + shared-sibling; independent-review gates;
 activation opt-in default OFF; marco H4 **50% claimed**.
 Última H4: m75 Desktop §6 runbook (`d01b12d0`); H4 **50%** (claim75=false).
 Última H5: WorldThreadScale wiring (`1fc652c5`); H5 25%.
 Última H3: TMX cache/reload + flora/replaceBiome + decode/codec (`3bdf1927`); H3 25%.
-Última R2: ops local-shadow 50% (`570921ad`); R2 **50%** (sem claim 75%).
+Última R2: m75 gtest OpsM75 (`b3c8c3eb`); R2 **50%** (claim75=false).
 Última R1: m75 gtest gaps (`411ec5be`); R1 **50%** (claim75=false).
 Última H0: MOD-01 call sites Json/custom-terrain (`6cead70c`); H0 25% sem claim 50%.
 Última H1: CPU-01 private context 50% (`65149238`); H1 **50%** rubrica **sem claim adoção**.
@@ -68,6 +68,7 @@ activation opt-in default OFF; marco H4 **50% claimed**.
 · [R1 m75 gtest](../sector-runtime-r1-m75-gtest-2026-11-28.md)
 · [Relatório R2](../sector-runtime-r2-authoritative-ops-2026-11-27.md)
 · [R2 ops local-shadow](../sector-runtime-r2-ops-local-shadow-2026-11-28.md)
+· [R2 m75 gtest](../sector-runtime-r2-m75-gtest-2026-11-28.md)
 · [Backlog geral](../performance-backlog.md)
 
 
@@ -831,6 +832,8 @@ painel junto com roadmap, relatório e checklist. A regra também consta no
 | 28/11/2026 | Integração H2 3f277538 | Merge cloud-safe; tip-final 461826 HOLD; H5 HOLD | 37,8% |
 | 28/11/2026 | H1 CPU-01 50% private context | CPU-01 25→50%; H1 47,5→50% rubrica; **sem claim adoção** | 38,3% |
 | 28/11/2026 | Integração H1 65149238 | Merge cloud-safe; tip-final 461826 HOLD/acumula; H5 HOLD | 38,3% |
+| 28/11/2026 | R2 m75 gtest gaps | OpsM75 + FakeJournal/gtest; barra ACEITA; **sem claim 75%**; R2 50% | 38,3% |
+| 28/11/2026 | Integração R2 m75 b3c8c3eb | Merge cloud-safe; tip-final 461826 HOLD/acumula → Build no HEAD final; H5 HOLD | 38,3% |
 
 Compatibilidade com mods/saves/multiplayer e fallback CPU são gates essenciais.
 Externalização de NPCs permanece suspensa; Linux Clang continua adiado.
