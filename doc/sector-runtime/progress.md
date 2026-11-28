@@ -318,6 +318,7 @@ painel junto com roadmap, relatório e checklist. A regra também consta no
 | 28/11/2026 | R1 local-shadow owner | Mailbox kinds/borda/checkpoint na OS thread dona; 40 testes. REG-01/02/WT-05 25→50%; R1 25→50%; programa 5,6%→7,1% | 7,1% |
 | 28/11/2026 | R1 m75 gtest gaps | FakeInterest/payload/dual-mode/FakeJournal + `WorldRegionM75Test`; barra ACEITA; % R1 permanece 50% até CI PASS | 7,1% |
 | 28/11/2026 | R1 CLAIM 75% | Checklist §7 verde; `WorldRegionM75Test` PASS @ INT `09dbcfe3` (run 46188547287); REG-01/02/WT-05 50→75%; R1 50→75%; programa 7,1%→8,7% | 8,7% |
+| 28/11/2026 | R1 m100 gtest gaps | FakeStorage/adoção/full-kinds/cost ledger + `WorldRegionM100Test`; barra ACEITA; **% R1 permanece 75% (sem claim)** | 8,7% |
 
 Compatibilidade com mods/saves/multiplayer e fallback CPU são gates essenciais.
 Externalização de NPCs permanece suspensa; Linux Clang continua adiado.

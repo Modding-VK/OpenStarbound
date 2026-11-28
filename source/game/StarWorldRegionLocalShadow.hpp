@@ -114,6 +114,8 @@ public:
   Maybe<WorldRegionLocalShadowPayload> payload(Vec2U const& region, WorldRegionLocalKind kind) const;
   size_t runningCount() const;
   WorldRegionLocalShadowMetrics metrics() const;
+  // Sum of appliedCommands across currently held workers (cost ledger m100).
+  uint64_t liveAppliedCommands() const;
 
 private:
   enum class CommandKind : uint8_t {

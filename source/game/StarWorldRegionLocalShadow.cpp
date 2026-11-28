@@ -26,6 +26,18 @@ WorldRegionLocalShadowMetrics WorldRegionOwnerLocalShadowLedger::metrics() const
   return m_metrics;
 }
 
+uint64_t WorldRegionOwnerLocalShadowLedger::liveAppliedCommands() const {
+  uint64_t total = 0;
+  for (auto const& key : m_workers.keys()) {
+    auto const& worker = m_workers.get(key);
+    if (!worker)
+      continue;
+    MutexLocker lock(worker->mutex);
+    total += worker->record.appliedCommands;
+  }
+  return total;
+}
+
 size_t WorldRegionOwnerLocalShadowLedger::runningCount() const {
   size_t count = 0;
   for (auto const& key : m_workers.keys()) {

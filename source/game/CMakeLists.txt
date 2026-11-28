@@ -211,6 +211,8 @@ SET (star_game_HEADERS
     StarWorldRegionThreadStub.hpp
     StarWorldRegionLocalShadow.hpp
     StarWorldRegionFakeJournal.hpp
+    StarWorldRegionFakeStorage.hpp
+    StarWorldRegionAdoption.hpp
     StarWorldImpl.hpp
     StarWorldLayout.hpp
     StarWorldParameters.hpp
@@ -513,6 +515,7 @@ SET (star_game_SOURCES
     StarWorldRegionThreadStub.cpp
     StarWorldRegionLocalShadow.cpp
     StarWorldRegionFakeJournal.cpp
+    StarWorldRegionFakeStorage.cpp
     StarWorldLayout.cpp
     StarWorldParameters.cpp
     StarWorldPerformance.cpp

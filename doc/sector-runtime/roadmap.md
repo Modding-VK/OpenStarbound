@@ -524,9 +524,10 @@ propriedade e efeitos; não é liberada por um kernel GPU aprovado.
 - [x] R1: CLAIM 75% REG-01/02/WT-05 sombra local cloud-safe
   ([claim](../sector-runtime-r1-m75-claim-2026-11-28.md));
   CI NoAssets `WorldRegionM75Test` PASS @ INT `09dbcfe3`.
-- [ ] R1: REG-01/02 restantes + MOD-01 — WorldStorage / mundo vivo
-  e equivalência integrada (gate 100% / vivo).
-- [ ] R1: WT-05 restante — integração WorldServerThread / legado (gate 100% / vivo).
+- [x] R1: m100 gtest gaps sob barra ACEITA (FakeStorage/adoção/full-kinds/cost)
+  ([relatório](../sector-runtime-r1-m100-gtest-2026-11-28.md));
+  **sem claim 100%** até checklist CI PASS.
+- [ ] R1: WorldStorage / WorldServerThread / MP vivos (fora barra cloud-safe m100).
 - [ ] R1/H3: IO-03 restante — journal/.world e recuperação pós-falha.
 - [ ] R2: REG-03/04/05 — intenções multirregião, handoff, falhas e custo real.
 - [ ] R2 posterior: avaliar independência de passos após relógio/rede/save
