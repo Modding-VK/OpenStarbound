@@ -246,3 +246,95 @@ TEST(WorldGenerationStreamingScenarioTest, RouteShadowPlanOverlaysPlanetNoAssets
     sample.shadowState = WorldGenerationPlanetShadowState::None;
   EXPECT_NE(worldGenerationPlanetSnapshotFingerprint(planet), worldGenerationPlanetSnapshotFingerprint(bare));
 }
+
+namespace {
+uint64_t planetOverlayFingerprint(WorldGenerationStreamingScenario const& scenario, size_t maxShadows) {
+  auto plan = worldGenerationRouteShadowPlan(scenario, maxShadows);
+  WorldGenerationPlanetSnapshot planet;
+  planet.seed = scenario.seed;
+  planet.worldSize = {128, 128};
+  planet.templateRevision = 1;
+  planet.configFingerprint = scenario.configFingerprint;
+  planet.modsFingerprint = scenario.modsFingerprint;
+  planet.label = "val02-streaming-ab-planet";
+  for (auto const& sector : worldGenerationPlanetSectorGrid(planet.worldSize, 4)) {
+    WorldGenerationPlanetIdentityFields fields;
+    fields.worldEpoch = 1;
+    fields.sequence = 1;
+    fields.sector = sector;
+    fields.region = Vec2U(sector[0] / 2, sector[1] / 2);
+    fields.templateRevision = 1;
+    fields.worldSize = planet.worldSize;
+    fields.tileMinX = int(sector[0] * 32);
+    fields.tileMinY = int(sector[1] * 32);
+    fields.tileMaxX = fields.tileMinX + 32;
+    fields.tileMaxY = fields.tileMinY + 32;
+    planet.sectors.push_back(worldGenerationPlanetSectorSample(fields));
+  }
+  std::vector<WorldGenerationPlanetShadowEvent> events;
+  for (auto const& admission : plan.admissions)
+    events.push_back({admission.sectorKey, admission.admitted, admission.reusedHot, admission.refused});
+  worldGenerationPlanetApplyShadowEvents(planet, 4, events);
+  return worldGenerationPlanetSnapshotFingerprint(planet);
+}
+}
+
+TEST(WorldGenerationStreamingScenarioTest, StreamingABSidesMatchForIdenticalScenarios) {
+  auto scenario = makeFixedScenario();
+  auto a = worldGenerationStreamingABSide(scenario, 4);
+  auto b = worldGenerationStreamingABSide(scenario, 4);
+  a.includePlanetOverlay = true;
+  a.planetOverlayFingerprint = planetOverlayFingerprint(scenario, 4);
+  b.includePlanetOverlay = true;
+  b.planetOverlayFingerprint = a.planetOverlayFingerprint;
+
+  auto result = compareWorldGenerationStreamingAB(a, b);
+  EXPECT_TRUE(result.valid);
+  EXPECT_TRUE(result.equal());
+  EXPECT_EQ(result.differentFields, 0u);
+  EXPECT_EQ(result.comparedAdmissions, a.shadowPlan.admissions.size());
+  EXPECT_TRUE(worldGenerationRouteShadowPlansEqual(a.shadowPlan, b.shadowPlan));
+}
+
+TEST(WorldGenerationStreamingScenarioTest, StreamingABIsolatesModsAndShadowCapacity) {
+  using ABField = WorldGenerationStreamingABField;
+  auto base = makeFixedScenario();
+  auto left = worldGenerationStreamingABSide(base, 4);
+
+  auto modsVariant = base;
+  modsVariant.modsFingerprint ^= 0xabcULL;
+  auto rightMods = worldGenerationStreamingABSide(modsVariant, 4);
+  auto modsDiff = compareWorldGenerationStreamingAB(left, rightMods);
+  EXPECT_FALSE(modsDiff.equal());
+  EXPECT_TRUE(modsDiff.differentFields & static_cast<uint32_t>(ABField::ScenarioFingerprint));
+  EXPECT_TRUE(modsDiff.differentFields & static_cast<uint32_t>(ABField::Transcript));
+  EXPECT_TRUE(modsDiff.differentFields & static_cast<uint32_t>(ABField::ShadowPlan));
+
+  auto rightCap = worldGenerationStreamingABSide(base, 2);
+  auto capDiff = compareWorldGenerationStreamingAB(left, rightCap);
+  EXPECT_FALSE(capDiff.equal());
+  // FIFO eviction keeps admission flags identical on this route; capacity is
+  // isolated on MaxConcurrentShadows without claiming a ShadowPlan content diff.
+  EXPECT_EQ(capDiff.differentFields, static_cast<uint32_t>(ABField::MaxConcurrentShadows));
+  EXPECT_FALSE(capDiff.differentFields & static_cast<uint32_t>(ABField::ScenarioFingerprint));
+  EXPECT_FALSE(worldGenerationRouteShadowPlansEqual(left.shadowPlan, rightCap.shadowPlan));
+
+  left.includePlanetOverlay = true;
+  left.planetOverlayFingerprint = planetOverlayFingerprint(base, 4);
+  auto rightPlanet = left;
+  rightPlanet.planetOverlayFingerprint ^= 1;
+  auto planetDiff = compareWorldGenerationStreamingAB(left, rightPlanet);
+  EXPECT_EQ(planetDiff.differentFields, static_cast<uint32_t>(ABField::PlanetOverlay));
+}
+
+TEST(WorldGenerationStreamingScenarioTest, StreamingABPlanMatchesObserveWithoutWallClock) {
+  auto scenario = makeFixedScenario();
+  auto planned = worldGenerationStreamingABSide(scenario, 4);
+  std::vector<WorldGenerationStreamingEvent> observed;
+  for (auto const& waypoint : scenario.route)
+    observed.push_back({waypoint.sectorKey, waypoint.arriveTickMs, WorldGenerationStreamingSectorOrigin::NewTerrain});
+  auto observe = worldGenerationStreamingObserveTranscript(scenario, observed);
+  EXPECT_TRUE(worldGenerationStreamingTranscriptsEqual(planned.transcript, observe));
+  // Not a live A/B throughput claim — fingerprints only.
+  EXPECT_EQ(planned.scenarioFingerprint, worldGenerationStreamingScenarioFingerprint(scenario));
+}
