@@ -1,5 +1,7 @@
 #include "StarWorldGenerationComputeRuntime.hpp"
 #include "StarWorldGenerationComputeGl.hpp"
+#include "StarGlShareDonor.hpp"
+#include "StarLogging.hpp"
 
 namespace Star {
 
@@ -52,6 +54,42 @@ void WorldGenerationComputeRuntime::startOnWorldThread(Options options) {
   m_lastPumpCompletions = 0;
   m_lastAutoStaged = 0;
   m_active = true;
+  m_shareHandoffOnly = false;
+  if (WorldGenerationComputeGlDevice::shareSyncWired()) {
+    Logger::info(
+        "WorldGenerationComputeRuntime: SHARE_WITH handoff wired_claimed on start; "
+        "status='{}'; rendererShareSupported=0",
+        GlShareDonorRegistry::status());
+  }
+}
+
+bool WorldGenerationComputeRuntime::claimShareSiblingOnWorldThread() noexcept {
+  if (WorldGenerationComputeGlDevice::shareSyncWired())
+    return true;
+  if (!GlShareDonorRegistry::hasUnclaimedSharedSibling())
+    return false;
+
+  WorldGenerationComputeGlDevice::adoptOwnerThread();
+  bool ok = WorldGenerationComputeGlDevice::claimPendingShareSibling();
+  if (ok) {
+    // Handoff-only ownership when pump was not enabled; stopOnWorldThread must release.
+    if (!m_active)
+      m_shareHandoffOnly = true;
+    Logger::info(
+        "WorldGenerationComputeRuntime: SHARE_WITH sibling claimed on WorldThread; "
+        "share_sync={}; handoff_only={}; rendererShareSupported=0; status='{}'",
+        GlShareDonorRegistry::shareSyncClaimState(), m_shareHandoffOnly ? 1 : 0,
+        GlShareDonorRegistry::status());
+  } else {
+    Logger::warn(
+        "WorldGenerationComputeRuntime: SHARE_WITH sibling claim failed; status='{}'",
+        GlShareDonorRegistry::status());
+    if (!m_active) {
+      WorldGenerationComputeGlDevice::clearOwnerThread();
+      WorldGenerationComputeGlDevice::shutdown();
+    }
+  }
+  return ok;
 }
 
 size_t WorldGenerationComputeRuntime::pumpUpdate(size_t maxCompletions) {
@@ -65,7 +103,7 @@ size_t WorldGenerationComputeRuntime::pumpUpdate(size_t maxCompletions) {
 }
 
 void WorldGenerationComputeRuntime::stopOnWorldThread() {
-  if (!m_active && !m_service)
+  if (!m_active && !m_service && !m_shareHandoffOnly)
     return;
   if (m_service) {
     m_service->cancelAll();
@@ -86,6 +124,7 @@ void WorldGenerationComputeRuntime::stopOnWorldThread() {
   m_baseTilesMaterialize.setEnabled(false);
   m_admission.clearPending();
   m_active = false;
+  m_shareHandoffOnly = false;
   m_rehearsal = false;
   m_autoStageReady = false;
   m_lastPumpCompletions = 0;

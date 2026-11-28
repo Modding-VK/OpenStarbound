@@ -30,6 +30,8 @@ public:
 
   static bool hookImplemented() noexcept;
   static bool shareSyncWired() noexcept; // sibling created (handoff may be pending/claimed)
+  // "not_wired" | "wired_unclaimed" | "wired_claimed"
+  static char const* shareSyncClaimState() noexcept;
 
   // Application: publish donor context + window (needed for MakeCurrent + SHARE_WITH).
   static Maybe<GlShareDonorToken> publish(
