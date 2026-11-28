@@ -7,7 +7,7 @@ Base inspecionada: INT `f5c116fd`; GPU-05 transport model; live install
 Multi-driver **PASS**; marco 50% **sem claim**.
 
 [Programa principal](README.md) · [Roadmap e dependências](roadmap.md)
-· [Último relatório técnico H4](../sector-runtime-h4-gpu-m50-gpu05-transport-cost-2026-11-28.md)
+· [Último relatório técnico H4](../sector-runtime-h4-gpu-m50-live-install-gated-2026-11-28.md)
 · [Ledger critérios](../sector-runtime-h4-gpu-m50-criteria-ledger-nvidia-2026-11-28.md)
 · [Último relatório H0](../sector-runtime-h0-sector-shadow-concurrent-ocean-2026-11-26.md)
 · [Backlog geral](../performance-backlog.md)
@@ -486,6 +486,7 @@ painel junto com roadmap, relatório e checklist. A regra também consta no
 | 28/11/2026 | GPU-02 m50 BaseTiles mapping limited | Overlay plan; tilesMapped=0; DenseUint32 refused; H4 25% | 5,6% |
 | 28/11/2026 | GPU-02 m50 BaseTiles materialize limited | Private BlockBiome 32²; sem WorldStorage; full ServerTile blocked; H4 25% | 5,6% |
 | 28/11/2026 | GPU-05 m50 transport cost + live install BLOCKED | Model+measured sample routing; live install não seguro; H4 25% | 5,6% |
+| 28/11/2026 | GPU-02 m50 live install gated (Owner+backup) | BlockBiome live+rollback; backup verified; 331/331; Desktop probe; H4 25% | 5,6% |
 
 Compatibilidade com mods/saves/multiplayer e fallback CPU são gates essenciais.
 Externalização de NPCs permanece suspensa; Linux Clang continua adiado.

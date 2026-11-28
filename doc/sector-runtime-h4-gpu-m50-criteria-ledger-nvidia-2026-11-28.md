@@ -15,7 +15,7 @@ Multi-driver PASS does **not** authorize 50%. Live WorldStorage install is
 
 | Criterion | Status | Notes |
 | --- | --- | --- |
-| Live BaseTiles / WorldStorage **install** | **BLOCKED** | [blocked](sector-runtime-h4-gpu-m50-live-install-blocked-2026-11-28.md) — high-impact; tip-final hold |
+| Live BaseTiles / WorldStorage **install** | PARTIAL — **gated** (backup+rollback; Owner auth) | [gated](sector-runtime-h4-gpu-m50-live-install-gated-2026-11-28.md); Desktop probe pending |
 | Renderer↔compute **share activation** | **BLOCKED** | [blocked](sector-runtime-h4-gpu-m50-renderer-share-activation-blocked-2026-11-28.md) |
 | Full ServerTile materialize | OPEN | private BlockBiome only ([materialize](sector-runtime-h4-gpu-m50-basetiles-materialize-limited-2026-11-28.md)) |
 | Measured GPU-05 transport / Desktop wall-clock | PARTIAL | [transport model](sector-runtime-h4-gpu-m50-gpu05-transport-cost-2026-11-28.md); setores/s still OPEN |
