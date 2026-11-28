@@ -1,8 +1,10 @@
 # H4 — renderer↔compute share activation — audited design (Gap 3)
 
 **Date:** 2026-11-28 · Branch `cursor/h4-gpu-shadow-9f77`  
-**Status:** design **AUDITED** · activation **still BLOCKED**  
+**Status:** design **AUDITED** · Application donor hook **IMPLEMENTED** (opt-in) ·
+activation **still BLOCKED** (sync not wired)  
 **Milestone:** 25% — **sem claim 50%** · **DenseUint32:** refused  
+
 
 ## Decision
 
@@ -56,11 +58,16 @@ All of:
 
 Else: `RefusedActivationBlocked` / existing refuse reasons.
 
-## Next concrete step (unblocks Gap 3)
+## Donor hook status
 
-**Implement Application opt-in `GlShareDonorToken` in `StarMainApplication_sdl`
-(+ config flag).** Then a follow-up tip may attempt Desktop RTX validation
-with live client — still no claim 50% without Project review.
+**Done:** `GlShareDonorRegistry` + Application opt-in publish/revoke
+([hook tip](sector-runtime-h4-gpu-m50-gl-share-donor-hook-2026-11-28.md)).
+
+## Next concrete step (unblocks activation)
+
+**Wire SDL `SHARE_WITH` + WorldThread MakeCurrent/fence sync** (high-impact;
+independent review). Desktop may validate donor publish today without activation.
+
 
 ## Non-claims
 

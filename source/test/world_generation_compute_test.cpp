@@ -7,6 +7,7 @@
 #include "StarWorldGenerationComputeServerTileMaterialize.hpp"
 #include "StarWorldGenerationComputeLiveInstall.hpp"
 #include "StarWorldGenerationComputeGl.hpp"
+#include "StarGlShareDonor.hpp"
 #include "StarWorldGenerationComputePublish.hpp"
 #include "StarWorldGenerationComputeRendererShare.hpp"
 #include "StarWorldGenerationComputeSectorAdopt.hpp"
@@ -9212,6 +9213,26 @@ TEST(WorldGenerationComputeTest, DualContextPrepStubsCloudSafe) {
 #endif
 }
 
+TEST(WorldGenerationComputeTest, GlShareDonorRegistryOpaqueNoNativeLeak) {
+  GlShareDonorRegistry::revokeAll();
+  EXPECT_TRUE(GlShareDonorRegistry::hookImplemented());
+  EXPECT_FALSE(GlShareDonorRegistry::hasActiveDonor());
+  EXPECT_NE(nullptr, strstr(GlShareDonorRegistry::status(), "hook=implemented"));
+  EXPECT_NE(nullptr, strstr(GlShareDonorRegistry::status(), "share_activation=blocked_sync"));
+
+  int fakeContext = 42;
+  auto token = GlShareDonorRegistry::publish(&fakeContext, GlShareDonorRegistry::BackendSdl3);
+  ASSERT_TRUE(token.isValid());
+  EXPECT_TRUE(GlShareDonorRegistry::hasActiveDonor());
+  EXPECT_TRUE(GlShareDonorRegistry::isValid(*token));
+  EXPECT_STREQ(GlShareDonorRegistry::BackendSdl3, GlShareDonorRegistry::activeBackend());
+  EXPECT_EQ(nullptr, strstr(GlShareDonorRegistry::status(), "0x")); // no pointer dump
+
+  GlShareDonorRegistry::revoke(*token);
+  EXPECT_FALSE(GlShareDonorRegistry::hasActiveDonor());
+  EXPECT_FALSE(GlShareDonorRegistry::isValid(*token));
+}
+
 TEST(WorldGenerationComputeTest, RendererShareAdmissionGatedNeverActivates) {
   // Criterion path for renderer↔compute share: name gates, never activate.
   EXPECT_FALSE(WorldGenerationComputeGlDevice::rendererShareSupported());
@@ -9225,12 +9246,14 @@ TEST(WorldGenerationComputeTest, RendererShareAdmissionGatedNeverActivates) {
 
   char const* blocks = WorldGenerationComputeRendererShareGate::activationBlockReasons();
   ASSERT_NE(nullptr, blocks);
-  EXPECT_NE(nullptr, strstr(blocks, "no_public_client_gl_donor_api"));
+  EXPECT_NE(nullptr, strstr(blocks, "application_donor_hook_implemented"));
   EXPECT_NE(nullptr, strstr(blocks, "not_cloud_safe"));
   EXPECT_NE(nullptr, strstr(blocks, "high_impact_rendering_needs_independent_review"));
-  EXPECT_NE(nullptr, strstr(blocks, "next=application_opt_in_gl_share_donor_hook"));
+  EXPECT_NE(nullptr, strstr(blocks, "next=wire_sdl_gl_share_with_and_worldthread_makecurrent_sync"));
   EXPECT_NE(nullptr, strstr(admission, "donor_sync_design=audited"));
-  EXPECT_NE(nullptr, strstr(admission, "application_donor_hook=missing"));
+  EXPECT_NE(nullptr, strstr(admission, "application_donor_hook=implemented"));
+  EXPECT_NE(nullptr, strstr(admission, "share_sync=not_wired"));
+  EXPECT_TRUE(GlShareDonorRegistry::hookImplemented());
 
   WorldGenerationComputeRendererShareGate gate;
   WorldGenerationComputeRendererShareOffer offer;
@@ -9281,16 +9304,18 @@ TEST(WorldGenerationComputeTest, RendererShareAdmissionGatedNeverActivates) {
 
   auto design = WorldGenerationComputeRendererShareGate::auditedDesignTemplate();
   EXPECT_TRUE(WorldGenerationComputeRendererShareGate::donorSyncDesignDocumented(design));
-  EXPECT_FALSE(WorldGenerationComputeRendererShareGate::activationUnblockedByDesign(design));
+  EXPECT_TRUE(design.applicationDonorHookImplemented);
+  EXPECT_TRUE(WorldGenerationComputeRendererShareGate::activationUnblockedByDesign(design));
   offer.donorSyncDesign = &design;
+  // Hook implemented → gates named; share still inactive (sync not wired).
   auto audited = gate.evaluate(offer);
-  EXPECT_EQ(WorldGenerationComputeRendererShareVerdict::DonorSyncDesignAuditedInactive,
-      audited.verdict);
+  EXPECT_EQ(WorldGenerationComputeRendererShareVerdict::GatesNamedShareInactive, audited.verdict);
   EXPECT_FALSE(audited.shareActivated);
   offer.requestActivation = true;
   auto stillBlocked = gate.evaluate(offer);
   EXPECT_EQ(WorldGenerationComputeRendererShareVerdict::RefusedActivationBlocked,
       stillBlocked.verdict);
+  EXPECT_STREQ("activation_blocked_share_sync_not_wired", stillBlocked.reason);
   offer.requestActivation = false;
   offer.donorSyncDesign = nullptr;
 

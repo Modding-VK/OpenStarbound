@@ -1,4 +1,5 @@
 #include "StarMainApplication.hpp"
+#include "StarGlShareDonor.hpp"
 #include "StarLogging.hpp"
 #include "StarSignalHandler.hpp"
 #include "StarTickRateMonitor.hpp"
@@ -6,6 +7,7 @@
 #include "StarTtlCache.hpp"
 #include "StarImage.hpp"
 #include "StarImageProcessing.hpp"
+#include "StarFile.hpp"
 
 #include "SDL3/SDL.h"
 #include "StarPlatformServices_pc.hpp"
@@ -448,13 +450,24 @@ public:
     cmdLineArgs = cmdLineArgs.slice(1);
 
     StringList platformArguments;
-    eraseWhere(cmdLineArgs, [&platformArguments](String& argument) {
+    eraseWhere(cmdLineArgs, [&platformArguments, this](String& argument) {
         if (argument.beginsWith("+platform")) {
           platformArguments.append(std::move(argument));
           return true;
         }
+        // Opt-in donor registration only — does not activate renderer share.
+        if (argument == "+worldgenShareRendererContext"
+            || argument == "--worldgen-share-renderer-context") {
+          m_shareRendererContextOptIn = true;
+          return true;
+        }
         return false;
       });
+    if (char const* envShare = getenv("STAR_WORLDGEN_COMPUTE_SHARE_RENDERER_CONTEXT")) {
+      if (envShare[0] == '1' || envShare[0] == 't' || envShare[0] == 'T'
+          || envShare[0] == 'y' || envShare[0] == 'Y')
+        m_shareRendererContextOptIn = true;
+    }
 
     SDL_SetAppMetadataProperty(SDL_PROP_APP_METADATA_NAME_STRING, "OpenStarbound");
     SDL_SetAppMetadataProperty(SDL_PROP_APP_METADATA_IDENTIFIER_STRING, "io.github.openstarbound.openstarbound");
@@ -591,6 +604,10 @@ public:
     if (!m_sdlGlContext)
       throw ApplicationException::format("Application: Could not create OpenGL context: {}", SDL_GetError());
 
+    // Gap-3 donor hook: optional publish. Never SHARE_WITH / never activate share.
+    if (m_shareRendererContextOptIn)
+      publishGlShareDonorUnlocked();
+
     SDL_ShowWindow(m_sdlWindow);
     SDL_RaiseWindow(m_sdlWindow);
 
@@ -657,7 +674,10 @@ public:
     ImGui::DestroyContext();
 
     Logger::info("Application: Destroying SDL Window");
+    // Revoke donor before destroying the client GL context (design shutdown order).
+    revokeGlShareDonorUnlocked();
     SDL_GL_DestroyContext(m_sdlGlContext);
+    m_sdlGlContext = nullptr;
     SDL_DestroyWindow(m_sdlWindow);
 
     SDL_Quit();
@@ -797,9 +817,51 @@ public:
   }
 
 private:
+  void publishGlShareDonorUnlocked() {
+    if (!m_sdlGlContext)
+      return;
+    auto token = GlShareDonorRegistry::publish((void*)m_sdlGlContext, GlShareDonorRegistry::BackendSdl3);
+    if (token) {
+      m_glShareDonorToken = *token;
+      Logger::info(
+          "Application: worldgen GL share donor published (opt-in); activation remains blocked "
+          "until SHARE_WITH sync tip; status='{}'",
+          GlShareDonorRegistry::status());
+    } else {
+      Logger::warn("Application: failed to publish worldgen GL share donor");
+    }
+  }
+
+  void revokeGlShareDonorUnlocked() {
+    if (m_glShareDonorToken.valid()) {
+      GlShareDonorRegistry::revoke(m_glShareDonorToken);
+      m_glShareDonorToken = {};
+      Logger::info("Application: worldgen GL share donor revoked; status='{}'",
+          GlShareDonorRegistry::status());
+    } else {
+      GlShareDonorRegistry::revokeAll();
+    }
+  }
+
   struct Controller : public ApplicationController {
     Controller(SdlPlatform* parent)
       : parent(parent) {}
+
+    bool worldGenerationGlShareDonorHookImplemented() const override {
+      return GlShareDonorRegistry::hookImplemented();
+    }
+
+    Maybe<GlShareDonorToken> worldGenerationGlShareDonorToken() const override {
+      return GlShareDonorRegistry::activeToken();
+    }
+
+    void setWorldGenerationComputeShareRendererContext(bool enabled) override {
+      parent->m_shareRendererContextOptIn = enabled;
+      if (enabled)
+        parent->publishGlShareDonorUnlocked();
+      else
+        parent->revokeGlShareDonorUnlocked();
+    }
 
     bool hasClipboard() override {
       return SDL_HasClipboardText();
@@ -1314,6 +1376,8 @@ private:
 
   SDL_Window* m_sdlWindow = nullptr;
   SDL_GLContext m_sdlGlContext = nullptr;
+  bool m_shareRendererContextOptIn = false;
+  GlShareDonorToken m_glShareDonorToken{};
   SDL_AudioStream* m_sdlAudioOutputStream = 0;
   SDL_AudioStream* m_sdlAudioInputStream = 0;
   AudioCallback m_audioInputCallback;

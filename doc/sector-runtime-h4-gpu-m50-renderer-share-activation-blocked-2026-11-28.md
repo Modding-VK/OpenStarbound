@@ -7,35 +7,33 @@
 
 ## Verdict
 
-**Activation remains BLOCKED.** Design donor/sync is **AUDITED**
-([design](sector-runtime-h4-gpu-m50-renderer-share-activation-design-2026-11-28.md))
-but Application still has no public opt-in GL donor hook.
+**Activation remains BLOCKED.** Design audited; Application **opt-in donor hook**
+exists ([hook](sector-runtime-h4-gpu-m50-gl-share-donor-hook-2026-11-28.md)) but
+`SHARE_WITH` / MakeCurrent sync is **not wired**.
 `rendererShareSupported()=false`; `contextRole≠RendererShared`.
 
 ## Why activation is blocked
 
 | Blocker | Evidence |
 | --- | --- |
-| No public client GL donor API | `m_sdlGlContext` private in `StarMainApplication_sdl` |
-| Cross-thread GL | App render ≠ WorldThread; MakeCurrent/fence plan not wired |
-| Hidden compute context | No `SHARE_WITH` on create |
+| Sync not wired | No SDL share-with; WorldThread MakeCurrent protocol not implemented |
+| Cross-thread GL | App render ≠ WorldThread; fence ownership not coded |
+| Hidden compute context | Still creates private context without share group |
 | High-impact surface | AGENTS.md independent review required |
-| Not cloud-safe | No client renderer in cloud |
+| Not cloud-safe | Full client share needs Desktop |
 
-Machine tags: `activationBlockReasons()` ends with
-`next=application_opt_in_gl_share_donor_hook`.
+Machine tags end with
+`next=wire_sdl_gl_share_with_and_worldthread_makecurrent_sync`.
 
-## Gap 3 deliverable
+## Gap 3 / donor hook
 
-- Audited design doc + `DonorSyncDesign` checklist in gate  
-- Verdict `DonorSyncDesignAuditedInactive` when design complete / hook missing  
+- `GlShareDonorRegistry` opaque token; Controller opt-in  
 - Activation requests still `RefusedActivationBlocked`
 
-## Next concrete step (unblocks)
+## Next concrete step (unblocks activation)
 
-**Implement Application opt-in `GlShareDonorToken`** (+ config flag) in
-`StarMainApplication_sdl`, then Desktop RTX validation tip. No claim 50%
-without Project review.
+**Wire SDL GL share-with + WorldThread sync** (reviewed tip). Desktop can validate
+donor publish/revoke now without activating share.
 
 ## Non-claims
 

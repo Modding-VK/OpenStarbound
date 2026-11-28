@@ -2,11 +2,11 @@
 
 Atualizado em **28/11/2026**. Branch de integração:
 `cursor/integration-sector-runtime-7342` (H0+H1+H2+H3+H4+H5+R1+R2; não `main`).
-Tip INT: merge H4 material `70db11cc` (Gaps 2–3: ServerTile + share design)
-após `01b32e10`. Dual_context/multi-driver PASS; live-install gated; wall-clock;
-setores/s; Full ServerTile private; share design audited (activation BLOCKED);
+Tip INT: merge H4 material `aeec0a81` (GlShareDonorRegistry opt-in Desktop PASS)
+após `70db11cc`. Dual_context/multi-driver PASS; live-install gated; wall-clock;
+setores/s; ServerTile private; share donor hook (activation still OFF);
 marco 50% **sem claim**.
-Última H4: Gaps 2–3 (`70db11cc`); H4 25%→50% em progresso.
+Última H4: GlShareDonorRegistry (`aeec0a81`); H4 25%→50% em progresso.
 Última H5: WorldThreadScale wiring (`1fc652c5`); H5 25%.
 Última H3: TMX cache/reload + flora/replaceBiome + decode/codec (`3bdf1927`); H3 25%.
 Última R2: AuthoritativeOps + REG-03/04/05 sombra (`f86b4d17`).
@@ -20,7 +20,8 @@ marco 50% **sem claim**.
 · [Relatório H1](../sector-runtime-h1-prepared-sector-2026-11-27.md)
 · [Relatório H2](../sector-runtime-h2-prepared-sector-consume-2026-11-27.md)
 · [Relatório H3](../sector-runtime-h3-tmx-shadow-cache-2026-11-27.md)
-· [Relatório H4](../sector-runtime-h4-gpu-m50-renderer-share-activation-design-2026-11-28.md)
+· [Relatório H4](../sector-runtime-h4-gpu-m50-gl-share-donor-hook-2026-11-28.md)
+· [Share design H4](../sector-runtime-h4-gpu-m50-renderer-share-activation-design-2026-11-28.md)
 · [ServerTile private H4](../sector-runtime-h4-gpu-m50-servertile-materialize-private-2026-11-28.md)
 · [Setores/s H4](../sector-runtime-h4-gpu-m50-sector-throughput-2026-11-28.md)
 · [Transport wall-clock H4](../sector-runtime-h4-gpu-m50-transport-wallclock-probe-2026-11-28.md)
@@ -60,8 +61,8 @@ ordem de trabalho. Não é uma estimativa da conclusão de todo o OpenStarbound.
 | Progresso de maturidade do programa | **25,5%** — 50 marcos verificados de 196 |
 | Contratos com avanço registrado | **49 de 49**; todos ainda parciais |
 | Contratos integralmente aceitos | **0 de 49 (0%)** no novo programa |
-| Última evidência de testes | Gaps 2–3 (`70db11cc`): ServerTile private + share design; setores/s PASS;
-|                            | share activation BLOCKED; AMD/NVIDIA; sem claim 50% |
+| Última evidência de testes | GlShareDonorRegistry Desktop PASS (`aeec0a81`); share still OFF; Gaps 2–3;
+|                            | setores/s; AMD/NVIDIA; sem claim 50% |
 | Ganho de setores/s da nova arquitetura | Ainda não demonstrado por benchmark integrado equivalente |
 | Smoke / instalador local | Pendente base local do usuário; sem smoke até lá |
 
@@ -727,6 +728,8 @@ painel junto com roadmap, relatório e checklist. A regra também consta no
 | 28/11/2026 | Integração H4 material 013e67a6 | Merge idle Gaps 2–3 lote; tip-final hold se em voo; programa 25,5% | 25,5% |
 | 28/11/2026 | Gap 3 share design audited; activation BLOCKED | DonorSyncDesign + next=Application donor hook; H4 permanece 25%; sem claim | 25,5% |
 | 28/11/2026 | Integração H4 material 70db11cc | Merge Gaps 2–3 (ServerTile + share design); tip-final hold se em voo; programa 25,5% | 25,5% |
+| 28/11/2026 | GlShareDonorRegistry opt-in | Application donor hook; share still off; Desktop PASS; H4 permanece 25%; sem claim | 25,5% |
+| 28/11/2026 | Integração H4 material aeec0a81 | Merge idle após Desktop PASS; tip-final hold se em voo; programa 25,5% | 25,5% |
 
 Compatibilidade com mods/saves/multiplayer e fallback CPU são gates essenciais.
 Externalização de NPCs permanece suspensa; Linux Clang continua adiado.
