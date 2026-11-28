@@ -15,11 +15,11 @@ Multi-driver PASS does **not** authorize 50%. Live install is **gated PASS**
 
 | Criterion | Status | Notes |
 | --- | --- | --- |
-| Live BaseTiles / WorldStorage **install** | PARTIAL — **gated Desktop PASS** | tip `69b7fc8a`; store `h4-desktop-live-install-gated-2026-11-28.md` |
-| Renderer↔compute **share activation** | **BLOCKED** | [blocked](sector-runtime-h4-gpu-m50-renderer-share-activation-blocked-2026-11-28.md) |
-| Full ServerTile materialize | OPEN — **not advance** | private BlockBiome only |
-| Measured GPU-05 transport / Desktop wall-clock | PARTIAL — Desktop PASS | tip `200a6b66`; store Desktop wall-clock PASS |
-| Production-shaped **setores/s** | PARTIAL — harness tip | [throughput](sector-runtime-h4-gpu-m50-sector-throughput-2026-11-28.md); Desktop measure pending |
+| Live BaseTiles / WorldStorage **install** | PARTIAL — **gated Desktop PASS** | tip `69b7fc8a`; store Desktop gated PASS |
+| Renderer↔compute **share activation** | **BLOCKED** (Gap 3) | [blocked](sector-runtime-h4-gpu-m50-renderer-share-activation-blocked-2026-11-28.md) |
+| Full ServerTile materialize | PARTIAL — **private safe** | [private](sector-runtime-h4-gpu-m50-servertile-materialize-private-2026-11-28.md); merge-from-base; semanticComplete=false |
+| Measured GPU-05 transport / Desktop wall-clock | PARTIAL — Desktop PASS | tip `200a6b66` |
+| Production-shaped **setores/s** | PARTIAL — Desktop PASS | tip `01b32e10`; ~13k gpu setores/s; store Desktop measure |
 | Project review (harness ≠ setores/s) | **OPEN** | SHA256s ready |
 
 ## Criteria matrix (summary)
@@ -33,9 +33,11 @@ Multi-driver PASS does **not** authorize 50%. Live install is **gated PASS**
 | Sector adopt receipt | PARTIAL / Desktop PASS | `81809c0d`; tilesMutated=0 |
 | BaseTiles overlay mapping | PARTIAL | `fd8fe4fd` |
 | BaseTiles private materialize | PARTIAL | `7db250dc` |
+| Full ServerTile private array | PARTIAL | Gap 2 tip (merge-from-base) |
 | Renderer share | PARTIAL; activation **BLOCKED** | `84d8e5a6` |
 | Live install | PARTIAL gated Desktop **PASS** | `69b7fc8a` |
-| GPU-05 transport cost | PARTIAL | model tip |
+| setores/s production-shaped | PARTIAL Desktop **PASS** | `01b32e10` |
+| GPU-05 transport cost | PARTIAL | model + wall-clock |
 | Project review | **OPEN** | blocks claim |
 
 ## 50% evaluation
@@ -43,14 +45,14 @@ Multi-driver PASS does **not** authorize 50%. Live install is **gated PASS**
 | Question | Answer |
 | --- | --- |
 | Claim H4 / GPU-* **50%** now? | **No** |
-| Why not | Project review OPEN; share activation BLOCKED; Full ServerTile gap; setores/s OPEN |
+| Why not | Project review OPEN; share activation BLOCKED; ServerTile semanticComplete=false |
 
 Percentages stay **25%** until Project review decides otherwise.
 
 ## Next
 
-1. Project review of manifests (primary unlock for 50%)  
-2. Optional Desktop RTX: transport wall-clock samples (auth ≤ 2026-11-29)  
-3. Share activation / Full ServerTile only after audited design + review  
-**H4 idle** until a clear remaining criterion is authorized.  
+1. Gap 3: share activation design audit (donor/sync) — tip só se path seguro  
+2. Project review of manifests  
+**Sem claim 50%.**  
+
 

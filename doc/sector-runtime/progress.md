@@ -490,6 +490,8 @@ painel junto com roadmap, relatório e checklist. A regra também consta no
 | 28/11/2026 | Desktop PASS live-install gated | tip 69b7fc8a sandbox; live untouched; H4 idle (review/share/setores OPEN) | 5,6% |
 | 28/11/2026 | GPU-05 transport wall-clock probe | lastTransportTiming + Desktop probe; 332/331+; awaits Desktop report; H4 25% | 5,6% |
 | 28/11/2026 | m50 production setores/s harness | SectorThroughput + Desktop probe; ≠ gain/transport; H4 25% no claim | 5,6% |
+| 28/11/2026 | Desktop PASS setores/s produção | tip 01b32e10 ~13k gpu setores/s; CPU>>GPU transfer; H4 25% | 5,6% |
+| 28/11/2026 | Full ServerTile private materialize | MergeFromBase + BlockBiome only; no live overwrite; H4 25% | 5,6% |
 
 Compatibilidade com mods/saves/multiplayer e fallback CPU são gates essenciais.
 Externalização de NPCs permanece suspensa; Linux Clang continua adiado.

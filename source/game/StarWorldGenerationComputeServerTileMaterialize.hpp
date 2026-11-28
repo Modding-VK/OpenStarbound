@@ -1,0 +1,85 @@
+#pragma once
+
+#include "StarWorldGenerationBaseTiles.hpp"
+#include "StarWorldGenerationComputePublish.hpp"
+#include "StarWorldTiles.hpp"
+
+#include <memory>
+
+namespace Star {
+
+// GPU-02 / m50 Full ServerTile materialize (safe, private):
+// Builds a private ServerTileSectorArray::Array without mutating WorldStorage
+// or any caller "live" buffer. Applies only known channels (BlockBiome from
+// BiomeIdBucket). Other fields come from default ServerTile{} or an explicit
+// base sector copy (merge) — never invented from TerrainField/DenseUint32.
+// installedToLive always false. Not a 50% claim.
+
+enum class WorldGenerationComputeServerTileMaterializeVerdict : uint8_t {
+  MaterializedPrivateServerTileSector = 0,
+  RefusedDisabled = 1,
+  RefusedNoPublication = 2,
+  RefusedKernel = 3,
+  RefusedShapeMismatch = 4,
+  RefusedInstallToLive = 5,
+  RefusedNoBaseWhenRequired = 6,
+  RefusedSemanticInvent = 7
+};
+
+enum class WorldGenerationComputeServerTileBaseMode : uint8_t {
+  DefaultConstruct = 0,
+  MergeFromBase = 1
+};
+
+struct WorldGenerationComputeServerTileMaterializeOffer {
+  WorldGenerationComputeLivePublication const* publication = nullptr;
+  WorldGenerationComputeServerTileBaseMode baseMode =
+      WorldGenerationComputeServerTileBaseMode::DefaultConstruct;
+  // Required when baseMode == MergeFromBase. Copied; never written back.
+  ServerTileSectorArray::Array const* baseSector = nullptr;
+  bool requestInstallToLive = false;
+  // Explicitly refuse inventing materials/collision from uint32 field pubs.
+  bool requestInventFromTerrainField = false;
+};
+
+struct WorldGenerationComputeServerTileMaterializeRecord {
+  WorldGenerationComputeTicket ticket{};
+  WorldGenerationComputeInputIdentity identity{};
+  size_t tilesMaterialized = 0;
+  uint32_t appliedBaseTileFields = 0; // WorldGenerationBaseTileField bits
+  bool privateServerTileArray = false;
+  bool installedToLive = false; // always false
+  bool semanticComplete = false; // always false until more channels exist
+  WorldGenerationComputeServerTileMaterializeVerdict verdict =
+      WorldGenerationComputeServerTileMaterializeVerdict::RefusedDisabled;
+};
+
+class WorldGenerationComputeServerTileMaterialize {
+public:
+  WorldGenerationComputeServerTileMaterialize() = default;
+
+  void setEnabled(bool enabled) noexcept { m_enabled = enabled; }
+  bool enabled() const noexcept { return m_enabled; }
+
+  WorldGenerationComputeServerTileMaterializeRecord materialize(
+      WorldGenerationComputeServerTileMaterializeOffer const& offer);
+
+  WorldGenerationComputeServerTileMaterializeRecord const& lastRecord() const noexcept {
+    return m_last;
+  }
+  ServerTileSectorArray::Array const* privateSector() const noexcept {
+    return m_sector.get();
+  }
+  size_t clear() noexcept;
+
+  static size_t sectorTileCount() noexcept;
+  static char const* verdictName(
+      WorldGenerationComputeServerTileMaterializeVerdict verdict) noexcept;
+
+private:
+  bool m_enabled = false;
+  std::unique_ptr<ServerTileSectorArray::Array> m_sector;
+  WorldGenerationComputeServerTileMaterializeRecord m_last{};
+};
+
+}
