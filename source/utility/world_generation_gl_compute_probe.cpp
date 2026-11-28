@@ -505,32 +505,61 @@ int runShareWithWorldThreadClaimHandoff() {
   std::atomic<int> claimRc{9};
   std::atomic<bool> worldDone{false};
   std::thread worldThread([&] {
+    WorldGenerationComputeRuntime::clearShareClaimObservation();
     WorldGenerationComputeRuntime runtime;
     WorldGenerationComputeRuntime::Options options;
     options.enabled = true;
     options.gpuFenceRehearsal = false;
     options.deferredCompletion = true;
     runtime.startOnWorldThread(options);
-    runtime.claimShareSiblingOnWorldThread();
+    runtime.claimShareSiblingOnWorldThread(
+        WorldGenerationComputeRuntime::ShareClaimSource::HandoffOrProbe);
 
     char const* state = GlShareDonorRegistry::shareSyncClaimState();
     int share = WorldGenerationComputeRuntime::rendererShareSupported() ? 1 : 0;
     bool wired = WorldGenerationComputeGlDevice::shareSyncWired();
     char const* dual = WorldGenerationComputeGlDevice::dualContextPrepStatus();
     auto role = WorldGenerationComputeGlDevice::contextRole();
+    char const* obs = WorldGenerationComputeRuntime::lastShareClaimObservation();
+    char const* src = WorldGenerationComputeRuntime::lastShareClaimSourceName();
     std::printf(
         "share_handoff: after_claim ok=%d state=%s wired=%d renderer_share=%d role=%s dual='%s' "
-        "status='%s'\n",
-        (state && std::strcmp(state, "wired_claimed") == 0 && wired && share == 1) ? 1 : 0,
+        "obs=%s source=%s status='%s'\n",
+        (state && std::strcmp(state, "wired_claimed") == 0 && wired && share == 1
+            && obs && std::strcmp(obs, "claimed_handoff") == 0
+            && src && std::strcmp(src, "handoff_or_probe") == 0)
+            ? 1
+            : 0,
         state ? state : "", wired ? 1 : 0, share,
         WorldGenerationComputeGlDevice::contextRoleName(role), dual ? dual : "",
-        GlShareDonorRegistry::status());
+        obs ? obs : "", src ? src : "", GlShareDonorRegistry::status());
 
     int local = 0;
     if (!state || std::strcmp(state, "wired_claimed") != 0 || !wired || share != 1
         || role == WorldGenerationComputeGlContextRole::RendererShared
-        || !runtime.active() || !runtime.service())
+        || !runtime.active() || !runtime.service()
+        || !obs || std::strcmp(obs, "claimed_handoff") != 0
+        || !src || std::strcmp(src, "handoff_or_probe") != 0)
       local = 9;
+
+    // Path C observability without GUI: WorldServerThread source tags
+    // already_wired after handoff claim (same contract WorldServerThread uses).
+    if (local == 0) {
+      runtime.claimShareSiblingOnWorldThread(
+          WorldGenerationComputeRuntime::ShareClaimSource::WorldServerThread);
+      char const* pathCObs = WorldGenerationComputeRuntime::lastShareClaimObservation();
+      char const* pathCSrc = WorldGenerationComputeRuntime::lastShareClaimSourceName();
+      std::printf(
+          "share_handoff: path_c_obs ok=%d obs=%s source=%s (expect already_wired/worldserver)\n",
+          (pathCObs && std::strcmp(pathCObs, "already_wired") == 0
+              && pathCSrc && std::strcmp(pathCSrc, "worldserver") == 0)
+              ? 1
+              : 0,
+          pathCObs ? pathCObs : "", pathCSrc ? pathCSrc : "");
+      if (!pathCObs || std::strcmp(pathCObs, "already_wired") != 0
+          || !pathCSrc || std::strcmp(pathCSrc, "worldserver") != 0)
+        local = 9;
+    }
 
     if (local == 0) {
       auto ticket = runtime.service()->submit(

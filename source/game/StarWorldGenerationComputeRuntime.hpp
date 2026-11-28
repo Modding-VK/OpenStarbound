@@ -9,6 +9,7 @@
 #include "StarWorldGenerationComputeSectorAdopt.hpp"
 #include "StarJson.hpp"
 
+#include <cstdint>
 #include <memory>
 
 namespace Star {
@@ -67,10 +68,23 @@ public:
   size_t pumpUpdate(size_t maxCompletions = 0);
   void stopOnWorldThread();
 
+  // Path C observability: who attempted the SHARE_WITH claim (no GUI required).
+  enum class ShareClaimSource : uint8_t {
+    HandoffOrProbe = 0,
+    WorldServerThread = 1
+  };
+
   // Claim Application SHARE_WITH sibling on this WorldThread (MakeCurrent).
-  // Works even when worldThreadPump is off (handoff-only). Does NOT enable
-  // rendererShareSupported() / product share activation.
-  bool claimShareSiblingOnWorldThread() noexcept;
+  // Works even when worldThreadPump is off (handoff-only). Product
+  // rendererShareSupported still requires opt-in + claimed sibling.
+  bool claimShareSiblingOnWorldThread(
+      ShareClaimSource source = ShareClaimSource::HandoffOrProbe) noexcept;
+
+  // Last claim observation: none | already_wired | claimed_handoff |
+  // claimed_worldserver | failed. Headless/log-only Path C evidence.
+  static char const* lastShareClaimObservation() noexcept;
+  static char const* lastShareClaimSourceName() noexcept;
+  static void clearShareClaimObservation() noexcept;
 
   bool active() const noexcept { return m_active; }
   bool shareHandoffOnly() const noexcept { return m_shareHandoffOnly; }

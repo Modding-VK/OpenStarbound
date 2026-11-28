@@ -9302,13 +9302,50 @@ TEST(WorldGenerationComputeTest, GlShareDonorRefuseRepublishWhileClaimed) {
 TEST(WorldGenerationComputeTest, WorldThreadClaimApiGatedNoActivation) {
   // Claim API is present; without a live sibling / GL handoff it must not activate share.
   GlShareDonorRegistry::revokeAll();
+  WorldGenerationComputeRuntime::clearShareClaimObservation();
   WorldGenerationComputeRuntime runtime;
   EXPECT_FALSE(runtime.claimShareSiblingOnWorldThread());
+  EXPECT_STREQ("none", WorldGenerationComputeRuntime::lastShareClaimObservation());
+  EXPECT_STREQ("handoff_or_probe", WorldGenerationComputeRuntime::lastShareClaimSourceName());
   EXPECT_FALSE(runtime.shareHandoffOnly());
   EXPECT_FALSE(runtime.active());
   EXPECT_FALSE(WorldGenerationComputeGlDevice::rendererShareSupported());
   EXPECT_FALSE(WorldGenerationComputeRuntime::rendererShareSupported());
   EXPECT_STREQ("not_wired", GlShareDonorRegistry::shareSyncClaimState());
+}
+
+TEST(WorldGenerationComputeTest, PathCWorldServerThreadClaimObservation) {
+  // Path C observability: WorldServerThread source is queryable without GUI/mouse.
+  // Stub cannot reach claimed_worldserver (needs live GL); none/failed + source tag
+  // are headless-safe. Live claimed_handoff / already_wired covered by probe.
+  GlShareDonorRegistry::revokeAll();
+  WorldGenerationComputeRuntime::clearShareClaimObservation();
+  EXPECT_STREQ("none", WorldGenerationComputeRuntime::lastShareClaimObservation());
+  EXPECT_STREQ("none", WorldGenerationComputeRuntime::lastShareClaimSourceName());
+
+  WorldGenerationComputeRuntime runtime;
+  EXPECT_FALSE(runtime.claimShareSiblingOnWorldThread(
+      WorldGenerationComputeRuntime::ShareClaimSource::WorldServerThread));
+  EXPECT_STREQ("none", WorldGenerationComputeRuntime::lastShareClaimObservation());
+  EXPECT_STREQ("worldserver", WorldGenerationComputeRuntime::lastShareClaimSourceName());
+
+  int donorCtx = 1, donorWin = 2, sharedCtx = 3, sharedWin = 4;
+  auto token = GlShareDonorRegistry::publish(
+      &donorCtx, &donorWin, GlShareDonorRegistry::BackendSdl3);
+  ASSERT_TRUE(token.isValid());
+  ASSERT_TRUE(GlShareDonorRegistry::attachSharedSibling(*token, &sharedCtx, &sharedWin));
+  EXPECT_TRUE(GlShareDonorRegistry::hasUnclaimedSharedSibling());
+
+  // Stub GlDevice refuses claim → failed + worldserver (no GUI).
+  EXPECT_FALSE(runtime.claimShareSiblingOnWorldThread(
+      WorldGenerationComputeRuntime::ShareClaimSource::WorldServerThread));
+  EXPECT_STREQ("failed", WorldGenerationComputeRuntime::lastShareClaimObservation());
+  EXPECT_STREQ("worldserver", WorldGenerationComputeRuntime::lastShareClaimSourceName());
+  EXPECT_FALSE(WorldGenerationComputeRuntime::rendererShareSupported());
+
+  GlShareDonorRegistry::revoke(*token);
+  GlShareDonorRegistry::revokeAll();
+  WorldGenerationComputeRuntime::clearShareClaimObservation();
 }
 
 TEST(WorldGenerationComputeTest, RendererShareAdmissionGatedNeverActivates) {
@@ -9329,11 +9366,12 @@ TEST(WorldGenerationComputeTest, RendererShareAdmissionGatedNeverActivates) {
   EXPECT_NE(nullptr, strstr(blocks, "application_donor_hook_implemented"));
   EXPECT_NE(nullptr, strstr(blocks, "share_with_sibling_path_wired"));
   EXPECT_NE(nullptr, strstr(blocks, "worldthread_claim_path_implemented"));
+  EXPECT_NE(nullptr, strstr(blocks, "path_c_claim_observation_queryable"));
   EXPECT_NE(nullptr, strstr(blocks, "republish_while_claimed_hardened"));
   EXPECT_NE(nullptr, strstr(blocks, "product_opt_in_default_off"));
   EXPECT_NE(nullptr, strstr(blocks, "context_role_stays_worldthread_hidden"));
   EXPECT_NE(nullptr, strstr(blocks, "gui_mouse_automation_forbidden"));
-  EXPECT_NE(nullptr, strstr(blocks, "next=desktop_headless_opt_in_supported_after_claim"));
+  EXPECT_NE(nullptr, strstr(blocks, "next=desktop_live_install_no_mouse_evidence"));
   EXPECT_TRUE(GlShareDonorRegistry::hookImplemented());
   EXPECT_FALSE(WorldGenerationComputeGlDevice::rendererShareSupported());
   EXPECT_FALSE(WorldGenerationComputeGlDevice::claimPendingShareSibling());
