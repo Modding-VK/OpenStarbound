@@ -1,12 +1,13 @@
 # Progressão do projeto — percentuais e ordem das tarefas
 
-Atualizado em **28/11/2026**. Branch: `cursor/h0-foundations-9f77`.
-Base inspecionada: `41634615`;
-última implementação H0: MOD-01 call sites Json/custom-terrain (OT-34)
-(ver [relatório](../sector-runtime-h0-mod01-call-sites-2026-11-28.md)).
+Atualizado em **28/11/2026**. Branch: `cursor/h0-claim50-docs-013c`
+(base tip material `6dd848c3`).
+Última H0: **front claim 50%** OT-47 (T1+T2 Desktop PASS; T3 wall-clock
+BLOCKED aceito Project) — [relatório](../sector-runtime-h0-fifty-pct-claim-2026-11-28.md).
+VAL-01/VAL-02 → 50%; DAG/RAM/MOD permanecem 25%.
 
 [Programa principal](README.md) · [Roadmap e dependências](roadmap.md)
-· [Último relatório técnico](../sector-runtime-h0-mod01-call-sites-2026-11-28.md)
+· [Último relatório técnico](../sector-runtime-h0-fifty-pct-claim-2026-11-28.md)
 · [Backlog geral](../performance-backlog.md)
 
 Este é o **painel canônico de progressão** do novo programa de geração/runtime
@@ -19,14 +20,14 @@ ordem de trabalho. Não é uma estimativa da conclusão de todo o OpenStarbound.
 | Indicador | Estado |
 | --- | --- |
 | Frente ativa | H0 — fundações, invariantes e validação acelerada |
-| Progresso de maturidade de H0 | **25,0%** — 6 marcos verificados de 24 |
-| Progresso de maturidade do programa | **3,6%** — 7 marcos verificados de 196 |
+| Progresso de maturidade de H0 | **33,3%** — 8 marcos verificados de 24 (fórmula); **front claim50** OT-47 |
+| Progresso de maturidade do programa | **4,6%** — 9 marcos verificados de 196 |
 | Contratos com avanço registrado | **7 de 49**; todos ainda parciais |
 | Contratos integralmente aceitos | **0 de 49 (0%)** no novo programa |
-| Última evidência de testes | EffectBoundary+CallSite 15/15 ASan/UBSan (MOD-01 call sites); sem claim 50% |
-| Ganho de setores/s da nova arquitetura | Ainda não demonstrado por benchmark integrado equivalente |
+| Última evidência de testes | Desktop H0-T1/T2 PASS; T3 BLOCKED aceito; VAL-01/02 a 50%; front `milestone_pct: 50` |
+| Ganho de setores/s da nova arquitetura | Ainda não demonstrado por benchmark wall-clock (adiado a m75/VAL) |
 
-**Os 3,6% não significam que o jogo esteja só 3,6% pronto.** O runtime anterior
+**Os 4,6% não significam que o jogo esteja só 4,6% pronto.** O runtime anterior
 já possui workers, schedulers, IO/decode e previews. O denominador aqui são os
 49 contratos completos do rework, incluindo GPU e simulação regional futura.
 Recortes de RAM-01 podem estar implementados/testados e o contrato abrangente
@@ -55,8 +56,10 @@ Fórmulas:
 - **Contrato:** número de marcos consecutivos verificados × 25%.
 - **Fase de entrada:** soma das notas dos contratos nela cadastrados ÷ número
   desses contratos.
-- **Programa:** soma das notas dos 49 contratos ÷ 49. Hoje: 175 ÷ 49 = 3,6%
-  arredondado; equivalentemente, 7 ÷ (49 × 4) × 100.
+- **Programa:** soma das notas dos 49 contratos ÷ 49. Hoje: 225 ÷ 49 = 4,6%
+  arredondado; equivalentemente, 9 ÷ (49 × 4) × 100.
+  Preferência Project (28/11/2026): claim de marco **auto-liberado** quando
+  checklist/metas do marco estiverem cumpridas — sem pedir “liberado” ao user.
 - **Aceitação integral:** contratos em 100% ÷ 49. Hoje: 0%.
 
 São percentuais de **maturidade comprovada**, não de horas, esforço, linhas de
@@ -74,7 +77,7 @@ obriga concluir todo trabalho transversal para iniciar um protótipo em sombra.
 
 | Ordem | Fase de entrada | Contratos | Marcos verificados / total | Progresso | Condição de avanço |
 | ---: | --- | ---: | ---: | ---: | --- |
-| 1 | H0 — fundações e validação | 6 | 6 / 24 | 25,0% | Invariantes, limites explicitados, comparador e baseline reproduzível para o escopo que será ampliado |
+| 1 | H0 — fundações e validação | 6 | 8 / 24 | 33,3% | VAL-01/02 a 50% (front claim50 OT-47); DAG/RAM/MOD a 25%; wall-clock → m75 |
 | 2 | H1 — grafo executivo, CPU e entrega | 10 | 1 / 40 | 2,5% | Primeiro recorte proprietário de CPU-01 em apoio a H0; grafo/executor ainda pendentes |
 | 3 | H2 — produtos residentes e prefetch | 6 | 0 / 24 | 0% | Identidade/versionamento de H1 e orçamento de RAM |
 | 4 | H3 — kernels adicionais, estruturas e publicação | 10 | 0 / 40 | 0% | Contrato por kernel e publicação validável; TMX não bloqueia setor comum |
@@ -82,7 +85,7 @@ obriga concluir todo trabalho transversal para iniciar um protótipo em sombra.
 | 6 | H5 — seleção de hardware e escala | 7 | 0 / 28 | 0% | Produtos/backends validados e custo completo de entrega medido |
 | 7 | R1 — donos regionais e coordenadora | 3 | 0 / 12 | 0% | Auditoria de autoridade/efeitos e checkpoint; não basta aprovar GPU |
 | 8 | R2 — operações e transferências entre regiões | 3 | 0 / 12 | 0% | Lifecycle/estado de R1, recovery e matriz de multiplayer |
-| — | **Total** | **49** | **7 / 196** | **3,6%** | Não equivale a ganho de desempenho ou autorização de release |
+| — | **Total** | **49** | **9 / 196** | **4,6%** | Não equivale a ganho de desempenho ou autorização de release |
 
 Essa é uma ordem de prioridade/dependência, não uma proibição de frentes
 paralelas autorizadas pelo roadmap. Setores comuns permanecem prioritários.
@@ -117,18 +120,14 @@ autoritativa. GPU é opcional, com fallback CPU completo.
    mailbox/DAG, provider, promoção/fairness e pressão externa. A
    [cobertura de memória](../sector-runtime-memory-envelope.md) não é heap completo;
    não ampliar filas/defaults por teste controlado.
-2. **VAL-02, próxima entrega e apoio à primeira:** sequência + payload
-   BiomeItem + planeta/mods/overlay + streaming A/B NoAssets (scenario/
-   transcript/shadow/planet fingerprints); falta mods instalados reais,
-   streaming wall-clock setores/s e builder terrestre com assets. Manter
-   os controles de colisões de hash como gate de qualquer eliminação de
-   cópias.
+2. **VAL-02 (50% claimed):** planeta/mods FP/overlay + streaming A/B NoAssets +
+   terrestrial Desktop T2. Residual m75: mods instalados reais, noise/caches
+   mutáveis. Manter controles de hash como gate de eliminação de cópias.
 3. **MOD-01:** catálogo + enforcement + call sites Json/custom-terrain no
    composto; defaults auditados sinalizados. Falta produtor BaseTiles completo
    / mais superfícies — não VAL-01.
-4. **VAL-01 + validação de DAG-01/DAG-04:** rota/save + multipass/transcript
-   cloud-safe entregues; falta streaming real com assets/mods e A/B setores/s.
-   Não pedir apenas outra run sem hipótese e comparador.
+4. **VAL-01 (50% claimed):** rota/save + multipass/transcript + fingerprints A/B;
+   wall-clock setores/s → m75 (T3 BLOCKED aceito Project para 50%).
 5. **H1, após os gates aplicáveis de H0:** DAG-02 em sombra, depois prioridade/
    cancelamento, contexto/produtos/executor CPU e drenagem produtiva, conforme
    a ordem abaixo. Não ampliar filas/defaults com contabilidade parcial.
@@ -140,19 +139,20 @@ concorrente.
 
 ## Catálogo ordenado das 49 tarefas
 
-As sete notas de 25% usam as evidências indicadas após o catálogo. Demais 0%
-significam **sem marco do novo contrato reconhecido nesta leitura do roadmap**,
-não ausência de código relacionado no baseline. Não foi feita nova auditoria
-de todas as implementações antigas para conceder crédito retroativo.
+Cinco notas de 25% e duas de 50% (VAL-01/VAL-02) usam as evidências após o
+catálogo. Demais 0% significam **sem marco do novo contrato reconhecido nesta
+leitura do roadmap**, não ausência de código relacionado no baseline. Não foi
+feita nova auditoria de todas as implementações antigas para conceder crédito
+retroativo.
 
 | Ordem | Entrada | ID / contrato | Tarefa | Progresso | Próxima entrega ou lacuna principal |
 | ---: | --- | --- | --- | ---: | --- |
 | 1 | H0 | [DAG-01](dependency-scheduler.md) | Identidades estáveis | 25% | IDs de colocações e ticket BaseTiles testados; contexto profundo/integração geral pendentes |
 | 2 | H0 | [DAG-04](dependency-scheduler.md) | Conclusões e progresso dentro da passagem | 25% | Mailbox executiva/reação a conclusões; continuação/avanço já corrigidos no recorte |
 | 3 | H0 | [RAM-01](memory-and-prefetch.md) | Reserva e contabilização de bytes | 25% | Json retido medido/deduplicado no contexto estático; polígonos/wrappers e admissão/contexto/consumidor globais pendentes |
-| 4 | H0 | [VAL-02](validation-and-telemetry.md) | Comparador de outputs e produtores controlados | 25% | Planeta+mods+overlay + streaming A/B NoAssets (fingerprints/shadow); falta mods reais/streaming wall-clock/builder terrestre |
+| 4 | H0 | [VAL-02](validation-and-telemetry.md) | Comparador de outputs e produtores controlados | 50% | **50% claimed**; residual m75: mods reais / noise mutáveis |
 | 5 | H0 | [MOD-01](compatibility.md) | Classificar operações por efeito | 25% | Catálogo+enforcement+call sites Json/custom-terrain; falta produtor BaseTiles completo |
-| 6 | H0 | [VAL-01](validation-and-telemetry.md) | Benchmark de streaming | 25% | Rota/save + multipass/transcript; falta streaming real/A-B |
+| 6 | H0 | [VAL-01](validation-and-telemetry.md) | Benchmark de streaming | 50% | **50% claimed**; wall-clock A/B setores/s → m75 |
 | 7 | H1 | [DAG-02](dependency-scheduler.md) | Grafo persistente e demanda compartilhada | 0% | Grafo executivo em sombra, separado das dependências de publicação |
 | 8 | H1 | [DAG-03](dependency-scheduler.md) | Prioridade, justiça e distância correta | 0% | Prioridade herdada e justiça entre consumidores com wrap |
 | 9 | H1 | [DAG-05](dependency-scheduler.md) | Cancelamento, falha e invalidação | 0% | Retry/drain e retenção até término físico no novo executor |
@@ -199,15 +199,15 @@ de todas as implementações antigas para conceder crédito retroativo.
 
 ## Evidências das notas atuais
 
-| Contrato | Evidência que sustenta 25% | Por que não recebe 50% ou mais |
+| Contrato | Evidência que sustenta a nota | Por que não sobe além |
 | --- | --- | --- |
-| DAG-01 | `d72b7239`, [identidades de colocações](../sector-runtime-h0-placement-identities-2026-11-08.md) e [ticket BaseTiles](../sector-runtime-base-tiles-contract.md), `f7785963` | Não cobre contexto profundo/assets nem todo o contrato de identidade/integração |
-| DAG-04 | `2131ead3`, [passagem/continuação](../sector-runtime-h0-streaming-pass-2026-11-09.md) | Não implementa a mailbox executiva nem reação a conclusões na mesma passagem |
-| RAM-01 | Recortes `5c3c4c8f` a `e076d96a`, [inventário](memory-and-prefetch.md), [envelope](../sector-runtime-memory-envelope.md) e [último relatório](../sector-runtime-h0-real-sector-sampling-2026-11-10.md) | Json v2 acompanha capturas rastreadas; polígonos/wrappers/layout, admissão completa, consumidor/demanda/provider/fairness e pressão externa pendentes |
-| VAL-02 | [Harness inicial](../sector-runtime-h0-streaming-pass-2026-11-09.md), [comparador de tiles](../sector-runtime-h0-base-tiles-identity-2026-11-09.md), [kernel blockInfo](../sector-runtime-h0-block-info-kernel-2026-11-10.md) e [amostragem/BaseTiles reais](../sector-runtime-h0-real-sector-sampling-2026-11-10.md) | Noise/caches mutáveis, builder de planeta/assets/mods completos/streaming pendentes; controles de hash continuam gates |
-| MOD-01 | [EffectBoundary](../sector-runtime-h0-effect-boundary-2026-11-27.md) + [profundo](../sector-runtime-h0-effect-boundary-deep-2026-11-27.md) + [call sites](../sector-runtime-h0-mod01-call-sites-2026-11-28.md) | Call sites Json/custom-terrain wired; defaults não normalizados; produtor BaseTiles completo aberto |
-| VAL-01 | [Harness](../sector-runtime-h0-streaming-pass-2026-11-09.md), [rota/save](../sector-runtime-h0-val01-route-save-2026-11-28.md), [multipass](../sector-runtime-h0-val01-multipass-2026-11-28.md) | Cenário+janelas+transcript observado; sem assets/Steam nem A/B setores/s |
-| CPU-01 | `bfbbf403` … [seletores](../sector-runtime-h0-selector-context-2026-11-26.md) e [composto](../sector-runtime-h0-composite-context-2026-11-26.md) | Falta gates H0 restantes antes de H1 |
+| DAG-01 | `d72b7239`, [identidades de colocações](../sector-runtime-h0-placement-identities-2026-11-08.md) e [ticket BaseTiles](../sector-runtime-base-tiles-contract.md), `f7785963` | 25%: não cobre contexto profundo/assets nem integração completa |
+| DAG-04 | `2131ead3`, [passagem/continuação](../sector-runtime-h0-streaming-pass-2026-11-09.md) | 25%: mailbox executiva / reação a conclusões pendentes |
+| RAM-01 | Recortes `5c3c4c8f` a `e076d96a`, [inventário](memory-and-prefetch.md), [envelope](../sector-runtime-memory-envelope.md) e [último relatório](../sector-runtime-h0-real-sector-sampling-2026-11-10.md) | 25%: polígonos/wrappers, admissão completa, consumidor/fairness pendentes |
+| VAL-02 | [planet/mods/overlay](../sector-runtime-h0-val02-planet-shadow-mods-2026-11-28.md) + [streaming A/B](../sector-runtime-h0-val02-streaming-ab-shadow-2026-11-28.md) + Desktop T2 terrestrial PASS + [claim 50%](../sector-runtime-h0-fifty-pct-claim-2026-11-28.md) | **50% claimed**; 75%: mods reais / noise mutáveis / equivalência integrada |
+| MOD-01 | [EffectBoundary](../sector-runtime-h0-effect-boundary-2026-11-27.md) + [profundo](../sector-runtime-h0-effect-boundary-deep-2026-11-27.md) + [call sites](../sector-runtime-h0-mod01-call-sites-2026-11-28.md) | 25%: defaults não normalizados; produtor BaseTiles completo aberto |
+| VAL-01 | [rota/save](../sector-runtime-h0-val01-route-save-2026-11-28.md) + [multipass](../sector-runtime-h0-val01-multipass-2026-11-28.md) + fingerprints A/B + Desktop T1 + [claim 50%](../sector-runtime-h0-fifty-pct-claim-2026-11-28.md) | **50% claimed**; 75%: wall-clock A/B setores/s (T3 BLOCKED → m75) |
+| CPU-01 | `bfbbf403` … [seletores](../sector-runtime-h0-selector-context-2026-11-26.md) e [composto](../sector-runtime-h0-composite-context-2026-11-26.md) | 25%: falta gates H0 residual antes de H1 pleno |
 
 CPU-01 recebe o primeiro marco porque agora existe cálculo com dados próprios
 que independe da origem/Root após captura, não só callbacks/catálogos ou contagem
@@ -328,6 +328,7 @@ painel junto com roadmap, relatório e checklist. A regra também consta no
 | 28/11/2026 | VAL-01 multipass transcript | Pass windows + observe transcript + driver PassHarness; 11 testes ASan/UBSan. Sem streaming real/A-B. Sem novo marco completo | 3,6% |
 | 28/11/2026 | multipass + route-shadow apply | applyOrigin no driver; 12 testes ASan/UBSan. Sem publish/A-B. Sem novo marco completo | 3,6% |
 | 28/11/2026 | MOD-01 call sites Json/custom-terrain | CallSite gate + Composite capture/reads/prepared reconstruct; 15 testes ASan/UBSan. Sem claim 50%. Sem novo marco completo | 3,6% |
+| 28/11/2026 | H0 CLAIM 50% (OT-47) | Desktop T1+T2 PASS; T3 wall-clock BLOCKED aceito Project; VAL-01/VAL-02 → 50%; front `milestone_pct: 50`; tip docs-only → Integrador sem Build | 4,6% |
 
 Compatibilidade com mods/saves/multiplayer e fallback CPU são gates essenciais.
 Externalização de NPCs permanece suspensa; Linux Clang continua adiado.
