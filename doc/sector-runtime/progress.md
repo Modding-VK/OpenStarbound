@@ -2,14 +2,14 @@
 
 Atualizado em **28/11/2026**. Branch de integração:
 `cursor/integration-sector-runtime-7342` (H0+H1+H2+H3+H4+H5+R1+R2; não `main`).
-Tip INT: merge H5 GPU-05 fifty-pct claim docs `edb31b64` (checklist liberado; claim75=false)
-após H5 `3dd58619`/`c2f93ce1`.
+Tip INT: merge R2 CLAIM 75% REG-03/04/05 `72fdbbab` (m75 checklist green; sem live network)
+após H5 claim docs `edb31b64`/`86f06f6e`.
 setores/s; ServerTile private; SHARE_WITH + shared-sibling; independent-review gates;
 activation opt-in default OFF; marco H4 **50% claimed**.
 Última H4: m75 Desktop §6 runbook (`d01b12d0`); H4 **50%** (claim75=false).
 Última H5: GPU-05 **50% claimed** (`edb31b64` docs + `3dd58619`); H5 **28,6%**; auto-liberado por checklist; claim75=false.
 Última H3: m75 MD-D/IO-D/E (`b38eae7f`); H3 **50%** (barra ACEITA; claim75=false).
-Última R2: m75 gtest OpsM75 (`b3c8c3eb`); R2 **50%** (claim75=false).
+Última R2: CLAIM 75% REG-03/04/05 (`72fdbbab`); R2 **75%** (sem live network/MP).
 Última R1: m75 gtest gaps (`411ec5be`); R1 **50%** (claim75=false).
 Última H0: VAL-02 streaming A/B (`5bd93be2`); H0 25% sem claim 50%.
 Última H1: m75 gaps latest (`50b281eb`); H1 **50%** (barra ACEITA; claim75=false; sem claim adoção).
@@ -75,6 +75,7 @@ activation opt-in default OFF; marco H4 **50% claimed**.
 · [Relatório R2](../sector-runtime-r2-authoritative-ops-2026-11-27.md)
 · [R2 ops local-shadow](../sector-runtime-r2-ops-local-shadow-2026-11-28.md)
 · [R2 m75 gtest](../sector-runtime-r2-m75-gtest-2026-11-28.md)
+· [R2 m75 CLAIM 75%](../sector-runtime-r2-m75-claim-2026-11-28.md)
 · [Backlog geral](../performance-backlog.md)
 
 
@@ -98,8 +99,8 @@ ordem de trabalho. Não é uma estimativa da conclusão de todo o OpenStarbound.
 | Progresso de maturidade de H4 | **50,0%** — 8 marcos verificados de 16 |
 | Progresso de maturidade de H5 | **28,6%** — 8 marcos verificados de 28 |
 | Progresso de maturidade de R1 | **50,0%** — 6 marcos verificados de 12 |
-| Progresso de maturidade de R2 | **50,0%** — 6 marcos verificados de 12 |
-| Progresso de maturidade do programa | **43,9%** — 86 marcos verificados de 196 |
+| Progresso de maturidade de R2 | **75,0%** — 9 marcos verificados de 12 |
+| Progresso de maturidade do programa | **45,4%** — 89 marcos verificados de 196 |
 | Contratos com avanço registrado | **49 de 49**; todos ainda parciais |
 | Contratos integralmente aceitos | **0 de 49 (0%)** no novo programa |
 | Última evidência de testes | H4 m50 triad + Project/user CLAIM 50%; tip-final Build @`17ca3f25`;
@@ -107,7 +108,7 @@ ordem de trabalho. Não é uma estimativa da conclusão de todo o OpenStarbound.
 | Ganho de setores/s da nova arquitetura | Ainda não demonstrado por benchmark integrado equivalente |
 | Smoke / instalador local | Pendente base local do usuário; sem smoke até lá |
 
-**Os 43,9% não significam que o jogo esteja só 43,9% pronto.** O runtime anterior
+**Os 45,4% não significam que o jogo esteja só 45,4% pronto.** O runtime anterior
 já possui workers, schedulers, IO/decode e previews. O denominador aqui são os
 49 contratos completos do rework, incluindo GPU e simulação regional futura.
 
@@ -133,8 +134,8 @@ Fórmulas:
 - **Contrato:** número de marcos consecutivos verificados × 25%.
 - **Fase de entrada:** soma das notas dos contratos nela cadastrados ÷ número
   desses contratos.
-- **Programa:** soma das notas dos 49 contratos ÷ 49. Hoje: 2150 ÷ 49 = 43,9%
-  arredondado; equivalentemente, 86 ÷ (49 × 4) × 100.
+- **Programa:** soma das notas dos 49 contratos ÷ 49. Hoje: 2225 ÷ 49 = 45,4%
+  arredondado; equivalentemente, 89 ÷ (49 × 4) × 100.
 
 - **Aceitação integral:** contratos em 100% ÷ 49. Hoje: 0%.
 
@@ -160,8 +161,8 @@ obriga concluir todo trabalho transversal para iniciar um protótipo em sombra.
 | 5 | H4 — backend GPU e comparação em sombra | 4 | 8 / 16 | 50,0% | GPU-01…04 a 50% (m50 triad Project-authorized); 75%+ pendente |
 | 6 | H5 — seleção de hardware e escala | 7 | 8 / 28 | 28,6% | GPU-05 50% claimed (liberado); demais H5 25%; claim75=false |
 | 7 | R1 — donos regionais e coordenadora | 3 | 6 / 12 | 50,0% | REG-01/02/WT-05 local-shadow owner; WorldServer/WorldStorage = 75% |
-| 8 | R2 — operações entre regiões | 3 | 6 / 12 | 50,0% | REG-03/04/05 ops local-shadow; sem claim 75% |
-| — | **Total** | **49** | **86 / 196** | **43,9%** | Não equivale a ganho de desempenho ou autorização de release |
+| 8 | R2 — operações entre regiões | 3 | 9 / 12 | 75,0% | REG-03/04/05 m75 claim 75%; rede/MP vivo = 100% |
+| — | **Total** | **49** | **89 / 196** | **45,4%** | Não equivale a ganho de desempenho ou autorização de release |
 
 Essa é uma ordem de prioridade/dependência, não uma proibição de frentes
 paralelas autorizadas pelo roadmap. Setores comuns permanecem prioritários.
@@ -281,9 +282,9 @@ auditoria de todas as implementações antigas para conceder crédito retroativo
 | 44 | R1 | [REG-01](regional-threads.md) | Lifecycle e identidade da dona | 50% | Owner local-shadow OS thread; WorldServer/WorldStorage = 75% |
 | 45 | R1 | [REG-02](regional-threads.md) | Estado local e visões de borda | 50% | Kinds/borda exclusivos na thread dona; tiles vivos = 75% |
 | 46 | R1 | [WT-05](worldthread.md) | Coordenadora do runtime regional | 50% | Start/join local-shadow + barreira pós-ACK; WorldServerThread = 75% |
-| 47 | R2 | [REG-03](regional-threads.md) | Tempo e operações entre regiões | 50% | Ops local-shadow cross-op + barreira; multiplayer vivo = 75% |
-| 48 | R2 | [REG-04](regional-threads.md) | Transferência de entidades | 50% | Handoff local-shadow; rede/índice vivo = 75% |
-| 49 | R2 | [REG-05](regional-threads.md) | Falha, checkpoint e custo de escala | 50% | RecoveryFail + custo sombra; reload legado vivo = 75% |
+| 47 | R2 | [REG-03](regional-threads.md) | Tempo e operações entre regiões | 75% | Mailbox in-process + barreira; rede viva = 100% |
+| 48 | R2 | [REG-04](regional-threads.md) | Transferência de entidades | 75% | Índice sombra tipado; rede/índice vivos = 100% |
+| 49 | R2 | [REG-05](regional-threads.md) | Falha, checkpoint e custo de escala | 75% | FakeJournal + scale; save real = 100% |
 
 ## Evidências das notas atuais
 
@@ -866,6 +867,8 @@ painel junto com roadmap, relatório e checklist. A regra também consta no
 | 28/11/2026 | Integração H5 3dd58619 | Merge pós-liberação; tip-final 461859 HOLD→1 Build @HEAD final se material | 43,9% |
 | 28/11/2026 | H5 GPU-05 fifty-pct claim docs | Checklist auto-liberation report `edb31b64`; GPU-05 permanece **50%**; claim75=false | 43,9% |
 | 28/11/2026 | Integração H5 edb31b64 | Merge docs stack pós `3dd58619`; tip-final 461859 HOLD→1 Build @HEAD; sem hold-h5 | 43,9% |
+| 28/11/2026 | R2 CLAIM 75% | REG-03/04/05 50→75%; R2 50→75%; checklist §7; sem live network | 45,4% |
+| 28/11/2026 | Integração R2 72fdbbab | Merge PR#20 lote INT; tip-final 461859 HOLD→1 Build @HEAD; hold-h5 removed | 45,4% |
 
 Compatibilidade com mods/saves/multiplayer e fallback CPU são gates essenciais.
 Externalização de NPCs permanece suspensa; Linux Clang continua adiado.

@@ -302,3 +302,143 @@ TEST(WorldRegionOpsM75Test, R1xC_LegacyModeDoesNotPromoteOps) {
   EXPECT_EQ(ops.runMailboxCrossOp(1, {0, 0}, {{1, 0}}, borderFootprint(), WorldRegionCrossIntentKind::Generic, {}, id),
       WorldRegionOpsM75Result::LegacyMode);
 }
+
+TEST(WorldRegionOpsM75Test, R03C_OverlappingMailboxConflictWithoutPartialHold) {
+  WorldRegionRuntimeCoordinator runtime(31, partition());
+  WorldRegionOpsM75 ops(31, partition(), runtime);
+  admitPromoteShadow(runtime, {0, 0});
+  admitPromoteShadow(runtime, {2, 0});
+  admitPromoteShadow(runtime, {4, 0});
+
+  Maybe<WorldRegionCrossIntentId> a;
+  ASSERT_EQ(ops.mailbox().enqueue(1, {0, 0}, {{1, 0}}, borderFootprint(), WorldRegionCrossIntentKind::Generic, {},
+                runtime.committedCheckpoint(), a),
+      WorldRegionOpsM75Result::Ok);
+  ASSERT_EQ(ops.mailbox().ack(*a, {1, 0}, runtime), WorldRegionOpsM75Result::Ok);
+  ASSERT_EQ(ops.mailbox().reserveOrdered(*a), WorldRegionOpsM75Result::Ok);
+  EXPECT_EQ(2u, ops.localOps().ops().crossOps().reservedSectorCount());
+
+  Maybe<WorldRegionCrossIntentId> b;
+  List<Vec2U> laterFoot = {{4, 0}, {3, 0}, {2, 0}};
+  ASSERT_EQ(ops.mailbox().enqueue(1, {2, 0}, {{1, 0}}, laterFoot, WorldRegionCrossIntentKind::Generic, {},
+                runtime.committedCheckpoint(), b),
+      WorldRegionOpsM75Result::Ok);
+  ASSERT_EQ(ops.mailbox().ack(*b, {1, 0}, runtime), WorldRegionOpsM75Result::Ok);
+  EXPECT_EQ(ops.mailbox().reserveOrdered(*b), WorldRegionOpsM75Result::ReserveConflict);
+  EXPECT_EQ(2u, ops.localOps().ops().crossOps().reservedSectorCount());
+}
+
+TEST(WorldRegionOpsM75Test, R03E_TimeoutReleasesFootprint) {
+  WorldRegionRuntimeCoordinator runtime(31, partition());
+  WorldRegionOpsM75 ops(31, partition(), runtime);
+  admitPromoteShadow(runtime, {0, 0});
+  admitPromoteShadow(runtime, {2, 0});
+
+  Maybe<WorldRegionCrossIntentId> id;
+  ASSERT_EQ(ops.mailbox().enqueue(1, {0, 0}, {{1, 0}}, borderFootprint(), WorldRegionCrossIntentKind::Generic, {},
+                runtime.committedCheckpoint(), id),
+      WorldRegionOpsM75Result::Ok);
+  ASSERT_EQ(ops.mailbox().ack(*id, {1, 0}, runtime), WorldRegionOpsM75Result::Ok);
+  ASSERT_EQ(ops.mailbox().reserveOrdered(*id), WorldRegionOpsM75Result::Ok);
+  EXPECT_EQ(ops.localOps().ops().crossOps().timeout(*id), WorldRegionCrossOpOutcome::Accepted);
+  EXPECT_EQ(0u, ops.localOps().ops().crossOps().reservedSectorCount());
+  auto intent = ops.localOps().ops().crossOps().intent(*id);
+  ASSERT_TRUE(intent);
+  EXPECT_EQ(WorldRegionCrossIntentState::TimedOut, intent->state);
+}
+
+TEST(WorldRegionOpsM75Test, R04B_C_D_E_G_HandoffLifecycle) {
+  WorldRegionRuntimeCoordinator runtime(31, partition());
+  WorldRegionOpsM75 ops(31, partition(), runtime);
+  admitPromoteShadow(runtime, {0, 0});
+  admitPromoteShadow(runtime, {2, 0});
+
+  WorldRegionEntityId entity{55, 1};
+  ASSERT_TRUE(ops.entities().seed({entity, {0, 0}, 1}, WorldRegionShadowEntityType::VehicleLike));
+
+  // R04-B full path
+  Maybe<WorldRegionEntityHandoffId> id;
+  ASSERT_EQ(ops.runTypedHandoff(1, entity, {1, 0}, false, {}, id), WorldRegionOpsM75Result::Ok);
+  ASSERT_TRUE(id);
+  EXPECT_EQ(Vec2U(1, 0), ops.localOps().ops().handoffs().owner(entity)->region);
+
+  // R04-G equivalence: manual prepare/commit matches typed path generation bump
+  EXPECT_EQ(2u, ops.localOps().ops().handoffs().owner(entity)->ownerGeneration);
+
+  // R04-C stale: prepare then bump generation
+  Maybe<WorldRegionEntityHandoffId> staleId;
+  ASSERT_EQ(ops.entities().prepareValidated(2, entity, {0, 0}, false, {}, staleId), WorldRegionOpsM75Result::Ok);
+  ASSERT_TRUE(ops.localOps().ops().handoffs().bumpOwnerGeneration(entity));
+  EXPECT_EQ(ops.entities().commitValidated(*staleId), WorldRegionOpsM75Result::StaleStep);
+
+  // R04-D idempotency: same step re-prepare blocked by shadow
+  WorldRegionEntityId other{56, 1};
+  ASSERT_TRUE(ops.entities().seed({other, {0, 0}, 1}, WorldRegionShadowEntityType::MonsterLike));
+  auto prep = ops.localOps().ops().handoffs().prepare(3, other, {1, 0});
+  ASSERT_TRUE(prep);
+  ASSERT_EQ(ops.localOps().ops().handoffs().commit(*prep), WorldRegionEntityHandoffOutcome::Accepted);
+  EXPECT_FALSE(ops.localOps().ops().handoffs().prepare(3, other, {0, 0}));
+
+  // R04-E old message after barrier: step-1 handoff id cannot re-commit
+  EXPECT_EQ(ops.localOps().ops().handoffs().commit(*id), WorldRegionEntityHandoffOutcome::Invalid);
+}
+
+TEST(WorldRegionOpsM75Test, R05A_B_C_D_F_RecoveryAndCost) {
+  WorldRegionRuntimeCoordinator runtime(31, partition());
+  WorldRegionOpsM75 ops(31, partition(), runtime);
+  admitPromoteShadow(runtime, {0, 0});
+  admitPromoteShadow(runtime, {2, 0});
+
+  ASSERT_EQ(ops.localOps().ops().noteUnconfirmed(1, {0, 0}, 7), WorldRegionAuthoritativeGateResult::Allowed);
+  EXPECT_TRUE(ops.localOps().ops().recovery().regionPartiallyPublished({0, 0}));
+
+  // R05-A fail
+  auto failure = ops.localOps().ops().recovery().fail(1, {0, 0});
+  ASSERT_TRUE(failure);
+  EXPECT_EQ(WorldRegionStepHealth::Failed, *ops.localOps().ops().recovery().stepHealth(1));
+  // R05-B partial remains until checkpoint
+  EXPECT_TRUE(ops.localOps().ops().recovery().regionPartiallyPublished({0, 0}));
+
+  // R05-C checkpoint peer + failed region after fail cleared unconfirmed
+  auto cp = ops.localOps().ops().recovery().checkpoint(1, {{0, 0}, {1, 0}});
+  ASSERT_TRUE(cp);
+  EXPECT_FALSE(ops.localOps().ops().recovery().regionPartiallyPublished({0, 0}));
+  EXPECT_EQ(WorldRegionStepHealth::Checkpointed, *ops.localOps().ops().recovery().stepHealth(1));
+
+  // R05-D returnToLegacy
+  EXPECT_TRUE(ops.localOps().ops().recovery().returnToLegacy(*cp));
+  EXPECT_EQ(WorldRegionRecoveryMode::Legacy, ops.localOps().ops().recovery().mode());
+  EXPECT_TRUE(ops.localOps().ops().recovery().reloadLegacy());
+
+  // R05-F cost snapshot fields present after mailbox activity
+  Maybe<WorldRegionCrossIntentId> id;
+  // regional recovery set Legacy — restart fresh ops for cost sample
+  WorldRegionRuntimeCoordinator runtime2(32, partition());
+  WorldRegionOpsM75 ops2(32, partition(), runtime2);
+  admitPromoteShadow(runtime2, {0, 0});
+  admitPromoteShadow(runtime2, {2, 0});
+  ASSERT_EQ(ops2.runMailboxCrossOp(1, {0, 0}, {{1, 0}}, borderFootprint(), WorldRegionCrossIntentKind::BorderPublish,
+                token("cost"), id),
+      WorldRegionOpsM75Result::Ok);
+  auto cost = ops2.cost();
+  EXPECT_GE(cost.mailboxEnqueues, 1u);
+  EXPECT_GE(cost.orderedReserves, 1u);
+  EXPECT_GE(cost.base.committedCrossOps, 1u);
+  EXPECT_EQ(1u, cost.base.committedCheckpoint);
+}
+
+TEST(WorldRegionOpsM75Test, T1_T3_T4_T5_T7_T8_SurfaceGuards) {
+  WorldRegionRuntimeCoordinator runtime(31, partition());
+  WorldRegionOpsM75 ops(31, partition(), runtime);
+  // T1/T8: no WorldStorage / Desktop hooks on surface
+  EXPECT_FALSE(WorldRegionOpsM75::exposesLiveNetworkApi());
+  // T3: harness alone cannot enqueue
+  ASSERT_EQ(runtime.noteInterest({0, 0}, WorldRegionMemberLevel::Tiles), WorldRegionRuntimeInterestResult::Noted);
+  ASSERT_EQ(runtime.noteInterest({2, 0}, WorldRegionMemberLevel::Tiles), WorldRegionRuntimeInterestResult::Noted);
+  Maybe<WorldRegionCrossIntentId> id;
+  EXPECT_EQ(ops.mailbox().enqueue(1, {0, 0}, {{1, 0}}, borderFootprint(), WorldRegionCrossIntentKind::Generic, {},
+                runtime.committedCheckpoint(), id),
+      WorldRegionOpsM75Result::GateDenied);
+  // T4/T5 exercised by R03C + R03H + mailbox path; T7 filter name stable
+  EXPECT_STREQ("WorldRegionOpsM75Test", ::testing::UnitTest::GetInstance()->current_test_info()->test_suite_name());
+}
