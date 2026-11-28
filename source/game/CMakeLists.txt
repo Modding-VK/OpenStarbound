@@ -207,6 +207,7 @@ SET (star_game_HEADERS
     StarWorldGenerationComputeSectorAdopt.hpp
     StarWorldGenerationComputeSectorAdoptWorldStorage.hpp
     StarWorldGenerationComputeRendererShare.hpp
+    StarWorldGenerationComputeBaseTilesMapping.hpp
     StarWorldGenerationComputeRuntime.hpp
     StarWorldRegionPartition.hpp
     StarWorldRegionCoordinator.hpp
@@ -507,6 +508,7 @@ SET (star_game_SOURCES
     StarWorldGenerationComputeAdmission.cpp
     StarWorldGenerationComputeSectorAdopt.cpp
     StarWorldGenerationComputeRendererShare.cpp
+    StarWorldGenerationComputeBaseTilesMapping.cpp
     StarWorldGenerationComputeRuntime.cpp
     StarWorldRegionPartition.cpp
     StarWorldRegionCoordinator.cpp

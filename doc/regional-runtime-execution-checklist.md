@@ -41,10 +41,10 @@ entrega material, mesmo quando o percentual continuar igual.
 Frente ativa nesta branch H4: GPU-01…04 (WorldThread + publish stage + prep
 admission→staged; 2º vendor estacionado; sem claim 50%).
 Relatório atual:
+[BaseTiles mapping limited](sector-runtime-h4-gpu-m50-basetiles-mapping-limited-2026-11-28.md),
 [renderer share activation BLOCKED](sector-runtime-h4-gpu-m50-renderer-share-activation-blocked-2026-11-28.md),
-[criteria ledger](sector-runtime-h4-gpu-m50-criteria-ledger-nvidia-2026-11-28.md),
-com [GPU-01](sector-runtime-h4-gpu01-compute-interface-2026-11-27.md).
-H4: INT `79b6651e`; tip-final hold `@81809c0d`; share activation **bloqueada**; **sem claim 50%**.
+[criteria ledger](sector-runtime-h4-gpu-m50-criteria-ledger-nvidia-2026-11-28.md).
+H4: overlay plan BaseTiles; materialize OPEN; share activation bloqueada; **sem claim 50%**.
 AMD store: `internal/h4-desktop-gl-probe-amd-igpu-2026-11-28.md`.
 Desktop dual_context NVIDIA: `internal/h4-desktop-gl-probe-dualcontext-2026-11-28.md` (`462e2cbc`).
 H0 continua em `Experimental` com
