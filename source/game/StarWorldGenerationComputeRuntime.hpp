@@ -7,6 +7,7 @@
 #include "StarWorldGenerationComputePublish.hpp"
 #include "StarWorldGenerationComputeRendererShare.hpp"
 #include "StarWorldGenerationComputeSectorAdopt.hpp"
+#include "StarWorldGenerationComputeSelectionQuery.hpp"
 #include "StarWorldGenerationComputeServerTileMaterialize.hpp"
 #include "StarJson.hpp"
 
@@ -22,10 +23,10 @@ STAR_CLASS(WorldGenerationComputeRuntime);
 // without blocking. Preparation Terrain/Biome work may be admitted and staged for
 // review; live world apply always refuses. Default inactive.
 //
-// Does not claim H4 50%. Real GL on this thread still needs Desktop validation
+// H4 m50 claimed. Real GL on this thread still needs Desktop validation
 // (hidden SDL context is separate from the renderer; share admission is gated
-// but never activated here). Multi-driver evidence remains a separate gate.
-// Backend selection is heuristic.
+// opt-in default-off). Exposes H4-owned selection query for H5 GPU-05 consumers.
+// Not H4 75%. DenseUint32 refused.
 class WorldGenerationComputeRuntime {
 public:
   struct Options {
@@ -172,6 +173,11 @@ public:
   // semanticComplete=true for Block+Env biome-index contract only (not H4 50%).
   WorldGenerationComputeServerTileMaterializeRecord materializeServerTilePrivate(
       WorldGenerationComputeServerTileMaterializeOffer const& offer);
+
+  // H4→H5 selection query while active (transport-cost + optional GL timing).
+  // Never activates product share. Not GPU-05 acceptance.
+  WorldGenerationComputeSelectionRecord queryBackendSelection(
+      WorldGenerationComputeSelectionOffer offer) noexcept;
 
 private:
   bool m_active = false;

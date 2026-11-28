@@ -116,6 +116,7 @@ ADD_EXECUTABLE(world_generation_contract_tests
   ../game/StarWorldGenerationComputeBaseTilesMaterialize.cpp
   ../game/StarWorldGenerationComputeServerTileMaterialize.cpp
   ../game/StarWorldGenerationComputeTransportCost.cpp
+  ../game/StarWorldGenerationComputeSelectionQuery.cpp
   ../game/StarWorldGenerationComputeSectorThroughput.cpp
   ../game/StarWorldGenerationComputeLiveInstall.cpp
   ../game/StarWorldGenerationComputeRuntime.cpp

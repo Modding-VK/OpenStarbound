@@ -8,15 +8,16 @@ Usar GPU disponível para reduzir o tempo de kernels regulares em lotes e
 liberar CPU para outros produtores. O renderer atual negocia contexto OpenGL
 moderno quando disponível, mas não fornece uma API de compute de worldgen.
 
-**Estado (28/11/2026, `cursor/h4-gpu-shadow-9f77`):** GPU-01/02/03/04 no
-primeiro marco (25%). **STOP** DenseUint32 horizontal. Desktop: `gain_pipeline`
+**Estado (28/11/2026, `cursor/h4-gpu-shadow-9f77`):** GPU-01/02/03/04 a
+**50%** (m50 claimed). **STOP** DenseUint32 horizontal. Desktop: `gain_pipeline`
 `gpu_faster=1` (NVIDIA). WorldThread: `WorldGenerationComputeRuntime` opt-in
 (pump; rehearsal; publish stage; **admission** Terrain/Biome → staged).
-`applyToLiveWorld` sempre recusa. Dual-context: WorldThreadHidden; share
-activation **BLOCKED**; live WorldStorage install **BLOCKED**. GPU-05:
-modelo de custo de transporte (estimate/measured) na admission — **não**
-aceitação GPU-05 nem 50%. Multi-driver **PASS**
-([transport](../sector-runtime-h4-gpu-m50-gpu05-transport-cost-2026-11-28.md),
+`applyToLiveWorld` gated. Dual-context: WorldThreadHidden; share
+**opt-in default-off**. H4→H5: `SelectionQuery` + Runtime
+`queryBackendSelection` (transport timing → sample → chooseBackend) —
+**não** aceitação GPU-05 nem H4 75%. Multi-driver **PASS**
+([selection query](../sector-runtime-h4-gpu-m50-selection-query-for-gpu05-2026-11-28.md),
+[transport](../sector-runtime-h4-gpu-m50-gpu05-transport-cost-2026-11-28.md),
 [ledger](../sector-runtime-h4-gpu-m50-criteria-ledger-nvidia-2026-11-28.md)).
 
 ## GPU-01 — Interface e capacidades
@@ -92,6 +93,11 @@ materialização. Escolher backend por classe/tamanho e prazo, com histerese.
 Lotes antecipados podem amortizar transferências; setor urgente pode ter
 menor latência na CPU. GPU ociosa é capacidade disponível, não prova de ganho
 para qualquer tarefa.
+
+**Superfície H4 pronta para consumo H5 (sem editar H5 aqui):**
+`WorldGenerationComputeSelectionQuery` + Runtime `queryBackendSelection`
+convertem `GlTransportTiming` → sample e consultam o modelo de transporte.
+Política de perfis/prazo de render permanece em H5.
 
 Limitar duração de dispatch e serviço de compute conforme prazo de render.
 Uma carga longa já iniciada pode não ser preemptível. O perfil alto throughput

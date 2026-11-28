@@ -288,4 +288,17 @@ WorldGenerationComputeRuntime::materializeServerTilePrivate(
   return m_serverTileMaterialize.materialize(offer);
 }
 
+WorldGenerationComputeSelectionRecord WorldGenerationComputeRuntime::queryBackendSelection(
+    WorldGenerationComputeSelectionOffer offer) noexcept {
+  WorldGenerationComputeSelectionRecord refused;
+  refused.refusedInvalidOffer = true;
+  refused.decision.reason = "refused_runtime_inactive";
+  refused.decision.backend = WorldGenerationComputeBackend::CpuReference;
+  if (!m_active || !m_service)
+    return refused;
+  if (!offer.capabilities.cpuReference && !offer.capabilities.gpuOpenGlCompute)
+    offer.capabilities = m_service->capabilities();
+  return WorldGenerationComputeSelectionQuery::query(m_admission.transportCostModel(), offer);
+}
+
 }

@@ -512,6 +512,7 @@ painel junto com roadmap, relatório e checklist. A regra também consta no
 | 28/11/2026 | LiveInstall optional EnvironmentBiome | Block+Env gated; rollback; sem claim 50%; H4 25% | 5,6% |
 | 28/11/2026 | ServerTile Block+Env semanticComplete | private biome-index contract closed; sem claim 50%; H4 25% | 5,6% |
 | 28/11/2026 | H4 M50 CLAIM 50% | Project/user liberou; triad setores/s+Path C+ServerTile; GPU-01…04→50%; DenseUint32 refused | 7,7% |
+| 28/11/2026 | H4 SelectionQuery for GPU-05 | GlTiming→sample + Runtime query; cross-phase; sem claim 75%; DenseUint32 refused | 7,7% |
 
 Compatibilidade com mods/saves/multiplayer e fallback CPU são gates essenciais.
 Externalização de NPCs permanece suspensa; Linux Clang continua adiado.
