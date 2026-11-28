@@ -2,6 +2,7 @@
 #include "StarWorldGenerationComputeAdmission.hpp"
 #include "StarWorldGenerationComputeGl.hpp"
 #include "StarWorldGenerationComputePublish.hpp"
+#include "StarWorldGenerationComputeRendererShare.hpp"
 #include "StarWorldGenerationComputeSectorAdopt.hpp"
 #include "StarWorldGenerationComputeRuntime.hpp"
 
@@ -9203,6 +9204,70 @@ TEST(WorldGenerationComputeTest, DualContextPrepStubsCloudSafe) {
 #else
   EXPECT_NE(nullptr, strstr(status, "desktop_validation=worldthread_hidden_ok"));
 #endif
+}
+
+TEST(WorldGenerationComputeTest, RendererShareAdmissionGatedNeverActivates) {
+  // Criterion path for renderer↔compute share: name gates, never activate.
+  EXPECT_FALSE(WorldGenerationComputeGlDevice::rendererShareSupported());
+  char const* admission = WorldGenerationComputeRendererShareGate::admissionStatus();
+  ASSERT_NE(nullptr, admission);
+  EXPECT_NE(nullptr, strstr(admission, "renderer_share=unsupported"));
+  EXPECT_NE(nullptr, strstr(admission, "activation=off"));
+  EXPECT_NE(nullptr, strstr(admission, "dense_uint32=refused"));
+  EXPECT_STREQ(admission, WorldGenerationComputeRuntime::rendererShareAdmissionStatus());
+
+  WorldGenerationComputeRendererShareGate gate;
+  WorldGenerationComputeRendererShareOffer offer;
+
+  auto noDonor = gate.evaluate(offer);
+  EXPECT_EQ(WorldGenerationComputeRendererShareVerdict::RefusedNoDonor, noDonor.verdict);
+  EXPECT_FALSE(noDonor.shareActivated);
+
+  offer.hasDonorContextToken = true;
+  auto cross = gate.evaluate(offer);
+  EXPECT_EQ(WorldGenerationComputeRendererShareVerdict::RefusedCrossProcess, cross.verdict);
+  EXPECT_FALSE(cross.shareActivated);
+
+  offer.donorSameProcess = true;
+  auto noSync = gate.evaluate(offer);
+  EXPECT_EQ(WorldGenerationComputeRendererShareVerdict::RefusedNoSyncPlan, noSync.verdict);
+
+  offer.auditedSyncPlan = true;
+  auto noOwner = gate.evaluate(offer);
+  EXPECT_EQ(
+      WorldGenerationComputeRendererShareVerdict::RefusedNoWorldThreadOwner, noOwner.verdict);
+
+  offer.worldThreadOwnsCompute = true;
+  offer.requestDenseUint32Share = true;
+  auto dense = gate.evaluate(offer);
+  EXPECT_EQ(
+      WorldGenerationComputeRendererShareVerdict::RefusedDenseUint32Policy, dense.verdict);
+  EXPECT_FALSE(dense.shareActivated);
+
+  offer.requestDenseUint32Share = false;
+  auto named = gate.evaluate(offer);
+  EXPECT_EQ(
+      WorldGenerationComputeRendererShareVerdict::GatesNamedShareInactive, named.verdict);
+  EXPECT_FALSE(named.shareActivated);
+  EXPECT_STREQ("GatesNamedShareInactive",
+      WorldGenerationComputeRendererShareGate::shareVerdictName(named.verdict));
+  EXPECT_NE(WorldGenerationComputeGlContextRole::RendererShared,
+      WorldGenerationComputeGlDevice::contextRole());
+
+  WorldGenerationComputeRuntime runtime;
+  WorldGenerationComputeRuntime::Options options;
+  options.enabled = true;
+  options.gpuFenceRehearsal = true;
+  options.deferredCompletion = true;
+  runtime.startOnWorldThread(options);
+  ASSERT_TRUE(runtime.active());
+  ASSERT_NE(nullptr, runtime.rendererShareGate());
+  auto viaRuntime = runtime.evaluateRendererShare(offer);
+  EXPECT_EQ(
+      WorldGenerationComputeRendererShareVerdict::GatesNamedShareInactive, viaRuntime.verdict);
+  EXPECT_FALSE(viaRuntime.shareActivated);
+  EXPECT_FALSE(WorldGenerationComputeRuntime::rendererShareSupported());
+  runtime.stopOnWorldThread();
 }
 
 #ifdef STAR_ENABLE_WORLDGEN_GL_COMPUTE

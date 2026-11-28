@@ -75,6 +75,7 @@ void WorldGenerationComputeRuntime::stopOnWorldThread() {
   m_publishGate.setLivePublishLimited(false);
   m_sectorAdopt.clear();
   m_sectorAdopt.setEnabled(false);
+  m_rendererShare.clear();
   m_admission.clearPending();
   m_active = false;
   m_rehearsal = false;
@@ -105,6 +106,21 @@ char const* WorldGenerationComputeRuntime::dualContextPrepStatus() noexcept {
 
 bool WorldGenerationComputeRuntime::rendererShareSupported() noexcept {
   return WorldGenerationComputeGlDevice::rendererShareSupported();
+}
+
+char const* WorldGenerationComputeRuntime::rendererShareAdmissionStatus() noexcept {
+  return WorldGenerationComputeRendererShareGate::admissionStatus();
+}
+
+WorldGenerationComputeRendererShareRecord WorldGenerationComputeRuntime::evaluateRendererShare(
+    WorldGenerationComputeRendererShareOffer const& offer) noexcept {
+  WorldGenerationComputeRendererShareRecord refused;
+  refused.verdict = WorldGenerationComputeRendererShareVerdict::RefusedNoWorldThreadOwner;
+  refused.shareActivated = false;
+  refused.reason = "runtime_inactive";
+  if (!m_active)
+    return refused;
+  return m_rendererShare.evaluate(offer);
 }
 
 }

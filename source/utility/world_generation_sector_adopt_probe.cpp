@@ -41,23 +41,27 @@ WorldGenerationComputeInputIdentity makeId() {
 
 }
 
-// Desktop RTX / Instalaveis: create Root with assetSources + storageDirectory,
-// then WorldStorage + limited sector adopt (tilesMutated must stay 0).
+// Desktop RTX / Instalaveis: Root scans assetDirectories for packed.pak + opensb.pak
+// (raw assetSources without preload.config → AssetException). Then WorldStorage +
+// limited sector adopt (tilesMutated must stay 0).
 int main(int argc, char** argv) {
   std::printf("world_generation_sector_adopt_probe\n");
   if (argc < 3) {
-    std::printf("usage: %s <assetSourceDir> <storageDir>\n", argv[0]);
-    std::printf("Desktop: CWD Instalaveis; assetSource = packed/unpacked assets path from sbinit.\n");
+    std::printf("usage: %s <assetDirectory> <storageDir>\n", argv[0]);
+    std::printf(
+        "Desktop: CWD Instalaveis; assetDirectory = OSB assets dir containing "
+        "packed.pak (+ opensb.pak); scanned via Root assetDirectories.\n");
     return 2;
   }
 
-  String assetSource(argv[1]);
+  String assetDirectory(argv[1]);
   String storageDir(argv[2]);
   Root::Settings settings{};
   settings.assetsSettings.assetTimeToLive = 60.0f;
   settings.assetsSettings.audioDecompressLimit = 0.0f;
   settings.assetsSettings.workerPoolSize = 0;
-  settings.assetSources = {assetSource};
+  // Scan directory for pak sources — do not pass a raw tree as assetSources.
+  settings.assetDirectories = {assetDirectory};
   settings.storageDirectory = storageDir;
   settings.defaultConfiguration = JsonObject{{"configurationVersion", 1}};
   settings.logLevel = LogLevel::Error;
@@ -110,7 +114,7 @@ int main(int argc, char** argv) {
     }
 
     // Confirm tile array still empty/unloaded for sector — no generation applied.
-    auto level = storage.sectorGenerationLevel(WorldStorage::Sector{0, 0});
+    auto level = storage.sectorGenerationLevel(WorldStorage::Sector{(size_t)0, (size_t)0});
     std::printf("sector_adopt: storage_generationLevel_present=%d\n", level ? 1 : 0);
     std::printf("PASS: sector adopt limited (receipt only; tiles not mutated)\n");
     return 0;

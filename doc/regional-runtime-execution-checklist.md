@@ -39,9 +39,10 @@ histórico, sem outra fila de prioridades. O
 marcos e ordem das 49 tarefas; atualizar junto com roadmap/relatório a cada
 entrega material, mesmo quando o percentual continuar igual.
 Branch de integração: `cursor/integration-sector-runtime-7342` (H0+H1+H2+H3+H4+H5+R1+R2).
-Tip INT: H4 material `5bd21c58` (WorldStorage sector-adopt limited + Desktop probe).
-H4 m50: dual_context PASS; NVIDIA+AMD multi-driver PASS; sector-adopt receipts opt-in;
-**sem claim 50%** (review Project + adopt gaps).
+Tip INT: H4 material `9d925b90` (Desktop adopt clang/assets + renderer-share admission).
+H4 m50: dual_context PASS; NVIDIA+AMD multi-driver PASS; sector-adopt + share admission
+(activation off); **sem claim 50%** (review Project + tile mapping + share activation).
+[share admission](sector-runtime-h4-gpu-m50-renderer-share-admission-2026-11-28.md) ·
 [sector-adopt](sector-runtime-h4-gpu-m50-worldstorage-sector-adopt-2026-11-28.md) ·
 [multidriver path](sector-runtime-h4-gpu-m50-multidriver-path-2026-11-28.md) ·
 [WorldStorage standby](sector-runtime-h4-gpu-m50-worldstorage-adopt-standby-2026-11-28.md) ·

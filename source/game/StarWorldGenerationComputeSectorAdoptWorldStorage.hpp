@@ -13,9 +13,11 @@ public:
     : m_storage(storage) {}
 
   bool sectorValid(Vec2I const& sector) const override {
+    // Sector is Vec2S (size_t). Avoid (int16_t) brace-init — clang -Wc++11-narrowing
+    // treats signed→unsigned as narrowing (Desktop LLVM RelWithDebInfo).
     if (!m_storage || sector[0] < 0 || sector[1] < 0)
       return false;
-    WorldStorage::Sector s{(int16_t)sector[0], (int16_t)sector[1]};
+    WorldStorage::Sector s{(size_t)sector[0], (size_t)sector[1]};
     return (bool)m_storage->regionForSector(s);
   }
 
