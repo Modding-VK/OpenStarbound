@@ -20,10 +20,11 @@ char const* WorldGenerationComputeBaseTilesMapping::overlayKindForKernel(
 
 uint32_t WorldGenerationComputeBaseTilesMapping::plannedFieldsForKernel(
     WorldGenerationComputeKernel kernel) noexcept {
-  // Only BiomeIdBucket names a BaseTile field channel today. TerrainField*
-  // remain preparation overlays (uint16 packed in uint32) — not ServerTile.
+  // BiomeIdBucket names BlockBiome + EnvironmentBiome. TerrainField* remain
+  // preparation overlays (uint16 packed in uint32) — not ServerTile.
   if (kernel == WorldGenerationComputeKernel::BiomeIdBucket)
-    return (uint32_t)WorldGenerationBaseTileField::BlockBiome;
+    return (uint32_t)WorldGenerationBaseTileField::BlockBiome
+        | (uint32_t)WorldGenerationBaseTileField::EnvironmentBiome;
   return 0u;
 }
 

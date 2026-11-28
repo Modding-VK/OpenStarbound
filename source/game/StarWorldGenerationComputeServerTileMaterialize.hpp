@@ -10,10 +10,12 @@ namespace Star {
 
 // GPU-02 / m50 Full ServerTile materialize (safe, private):
 // Builds a private ServerTileSectorArray::Array without mutating WorldStorage
-// or any caller "live" buffer. Applies only known channels (BlockBiome from
-// BiomeIdBucket). Other fields come from default ServerTile{} or an explicit
-// base sector copy (merge) — never invented from TerrainField/DenseUint32.
-// installedToLive always false. Not a 50% claim.
+// or any caller "live" buffer. Applies known BiomeIdBucket channels:
+// BlockBiome + EnvironmentBiome (same clamped id → both indexes, matching
+// common legacy worldgen). Other fields come from default ServerTile{} or an
+// explicit base sector copy (merge) — never invented from TerrainField /
+// DenseUint32. installedToLive always false. semanticComplete stays false
+// (materials/collision/liquid/… still absent). Not a 50% claim.
 
 enum class WorldGenerationComputeServerTileMaterializeVerdict : uint8_t {
   MaterializedPrivateServerTileSector = 0,

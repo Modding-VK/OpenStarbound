@@ -2,12 +2,12 @@
 
 Atualizado em **28/11/2026**. Branch de integração:
 `cursor/integration-sector-runtime-7342` (H0+H1+H2+H3+H4+H5+R1+R2; não `main`).
-Tip INT: merge H4 material `c3888af3` (Path C first-wired claim records
-claimed_* when obs=none; absorb live-install next= Path C smoke)
-após `cd95c4ac`/`de0dcc41`. Dual_context/multi-driver PASS; live-install gated; wall-clock;
+Tip INT: merge H4 material `497ad143` (ServerTile private EnvironmentBiome;
+BiomeIdBucket → block+environment biome indexes; Path C smoke closed)
+após `c3888af3`/`fb4a06df`. Dual_context/multi-driver PASS; live-install gated; wall-clock;
 setores/s; ServerTile private; SHARE_WITH + shared-sibling; independent-review gates;
 activation opt-in default OFF; marco 50% **sem claim**.
-Última H4: Path C first-wired obs fix (`c3888af3`); H4 25%→50% em progresso.
+Última H4: ServerTile EnvironmentBiome (`497ad143`); H4 25%→50% em progresso.
 Última H5: WorldThreadScale wiring (`1fc652c5`); H5 25%.
 Última H3: TMX cache/reload + flora/replaceBiome + decode/codec (`3bdf1927`); H3 25%.
 Última R2: AuthoritativeOps + REG-03/04/05 sombra (`f86b4d17`).
@@ -23,6 +23,7 @@ activation opt-in default OFF; marco 50% **sem claim**.
 · [Relatório H3](../sector-runtime-h3-tmx-shadow-cache-2026-11-27.md)
 · [Path C claim observation H4](../sector-runtime-h4-gpu-m50-path-c-claim-observation-2026-11-28.md)
 · [Path C first-wired obs fix H4](../sector-runtime-h4-gpu-m50-path-c-first-wired-obs-fix-2026-11-28.md)
+· [ServerTile EnvironmentBiome H4](../sector-runtime-h4-gpu-m50-servertile-environment-biome-2026-11-28.md)
 · [Relatório H4](../sector-runtime-h4-gpu-m50-renderer-share-activation-opt-in-2026-11-28.md)
 · [Independent-review H4](../sector-runtime-h4-gpu-m50-renderer-share-independent-review-2026-11-28.md)
 · [Shared-sibling compute H4](../sector-runtime-h4-gpu-m50-gl-share-shared-sibling-compute-2026-11-28.md)
@@ -763,6 +764,9 @@ painel junto com roadmap, relatório e checklist. A regra também consta no
 | 28/11/2026 | Desktop LIVE INSTALL tip-final de0dcc41 PASS | Installer→Instalaveis; next=headless Path C smoke; H4 permanece 25%; sem claim | 25,5% |
 | 28/11/2026 | Path C first-wired obs fix | wired+obs=none → claimed_*; headless; H4 permanece 25%; sem claim | 25,5% |
 | 28/11/2026 | Integração H4 material c3888af3 | Merge idle Path C first-wired (+ absorb); tip-final Build no HEAD; programa 25,5% | 25,5% |
+| 28/11/2026 | Desktop Path C smoke PASS fb4a06df | claimed_handoff + path_c_obs; share ladder closed headless; H4 permanece 25%; sem claim | 25,5% |
+| 28/11/2026 | ServerTile private EnvironmentBiome | BlockBiome|EnvBiome BiomeIdBucket; semanticComplete=false; H4 permanece 25%; sem claim | 25,5% |
+| 28/11/2026 | Integração H4 material 497ad143 | Merge idle EnvironmentBiome (cloud-safe); tip-final Build no HEAD; programa 25,5% | 25,5% |
 
 
 Compatibilidade com mods/saves/multiplayer e fallback CPU são gates essenciais.

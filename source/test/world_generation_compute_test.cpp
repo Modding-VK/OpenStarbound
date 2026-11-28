@@ -9388,11 +9388,12 @@ TEST(WorldGenerationComputeTest, RendererShareAdmissionGatedNeverActivates) {
   EXPECT_NE(nullptr, strstr(blocks, "share_with_sibling_path_wired"));
   EXPECT_NE(nullptr, strstr(blocks, "worldthread_claim_path_implemented"));
   EXPECT_NE(nullptr, strstr(blocks, "path_c_claim_observation_queryable"));
+  EXPECT_NE(nullptr, strstr(blocks, "path_c_post_install_smoke_desktop_pass"));
   EXPECT_NE(nullptr, strstr(blocks, "republish_while_claimed_hardened"));
   EXPECT_NE(nullptr, strstr(blocks, "product_opt_in_default_off"));
   EXPECT_NE(nullptr, strstr(blocks, "context_role_stays_worldthread_hidden"));
   EXPECT_NE(nullptr, strstr(blocks, "gui_mouse_automation_forbidden"));
-  EXPECT_NE(nullptr, strstr(blocks, "next=desktop_path_c_smoke_retry_after_first_wired_obs_fix"));
+  EXPECT_NE(nullptr, strstr(blocks, "next=servertile_env_biome_private_then_project_review"));
   EXPECT_TRUE(GlShareDonorRegistry::hookImplemented());
   EXPECT_FALSE(WorldGenerationComputeGlDevice::rendererShareSupported());
   EXPECT_FALSE(WorldGenerationComputeGlDevice::claimPendingShareSibling());
@@ -9534,7 +9535,9 @@ TEST(WorldGenerationComputeTest, BaseTilesMappingOverlayPlanNeverInstalls) {
   EXPECT_FALSE(plan.tilesMapped);
   EXPECT_FALSE(plan.installedToLive);
   EXPECT_STREQ("biome_id_bucket", plan.overlayKind);
-  EXPECT_EQ((uint32_t)WorldGenerationBaseTileField::BlockBiome, plan.plannedBaseTileFields);
+  EXPECT_EQ((uint32_t)WorldGenerationBaseTileField::BlockBiome
+          | (uint32_t)WorldGenerationBaseTileField::EnvironmentBiome,
+      plan.plannedBaseTileFields);
   EXPECT_STREQ("OverlayPlanNamed",
       WorldGenerationComputeBaseTilesMapping::mappingVerdictName(plan.verdict));
 
@@ -9778,11 +9781,14 @@ TEST(WorldGenerationComputeTest, ServerTileMaterializePrivateMergePreservesBaseF
   EXPECT_FALSE(rec.installedToLive);
   EXPECT_FALSE(rec.semanticComplete);
   EXPECT_EQ(n, rec.tilesMaterialized);
-  EXPECT_EQ((uint32_t)WorldGenerationBaseTileField::BlockBiome, rec.appliedBaseTileFields);
+  EXPECT_EQ((uint32_t)WorldGenerationBaseTileField::BlockBiome
+          | (uint32_t)WorldGenerationBaseTileField::EnvironmentBiome,
+      rec.appliedBaseTileFields);
 
   auto const* sector = mat.privateSector();
   ASSERT_NE(nullptr, sector);
   EXPECT_EQ((BiomeIndex)1, (*sector)(0, 0).blockBiomeIndex);
+  EXPECT_EQ((BiomeIndex)1, (*sector)(0, 0).environmentBiomeIndex);
   EXPECT_EQ((MaterialId)42, (*sector)(0, 0).foreground); // preserved from base
   EXPECT_EQ((MaterialId)7, (*sector)(1, 0).foreground);
   // Caller base not overwritten by materialize write-back.
@@ -9809,7 +9815,10 @@ TEST(WorldGenerationComputeTest, ServerTileMaterializeDefaultPrivateSector) {
       rec.verdict);
   ASSERT_NE(nullptr, mat.privateSector());
   EXPECT_EQ((BiomeIndex)3, (*mat.privateSector())(0, 0).blockBiomeIndex);
+  EXPECT_EQ((BiomeIndex)3, (*mat.privateSector())(0, 0).environmentBiomeIndex);
   EXPECT_EQ((BiomeIndex)3, (*mat.privateSector())(31, 31).blockBiomeIndex);
+  EXPECT_EQ((BiomeIndex)3, (*mat.privateSector())(31, 31).environmentBiomeIndex);
+  EXPECT_FALSE(rec.semanticComplete);
 }
 
 TEST(WorldGenerationComputeTest, SectorThroughputProductionShapedMeasuresSetoresPerS) {
