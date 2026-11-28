@@ -1222,3 +1222,14 @@ integração: **nenhum**.
 - H3: `cursor/h3-kernels-publication-9f77` @ `528785b6` — claim75 absorvido; source bridge/unload idêntico; residual test expect não urgente.
 - H4/H5: m75 Desktop §6 / gaps PASS @`09dbcfe3`; GPU-01…05 **75%**. HOLD off. Sem Actions nesta revisão.
 
+
+## Revisão 2026-11-28T22:06Z — front-review (lote m100 absorvido; tip-final in_progress)
+
+- INT tip `506b9996` — programa **67,9%** (133/196); aceitação integral **8/49** (H4×4 + GPU-05 + R2×3).
+- Lote material absorvido cirurgicamente (não tip-a-tip): H1 `65411a23`, H2 `ac2f67bd`, H3 `ebda0002` (branch `cursor/h3-m100-kernels-cb55`), H4 `7fb1a55c`, H5 `46db51bb`, R1 `44d2cfbc`, R2 OpsM100 `05a6d83b`/`264ef719`, H0 docs CLAIM50 `724c038b`.
+- Ahead vs INT (história tip; **conteúdo source já in** — blobs chave SAME): H1/H2/H5/R1=2; H3=1; H4=3; R2=3. Wholesale merge **não** — tips atrás de INT.
+- R2: tip inclui `d11acd42` OpsM75 regressivo → **não merge** OpsM75; só OpsM100 absorvido.
+- Marcos: H4 **100%**; R2 **100%**; GPU-05 **100%**; H0 VAL-01/02 **50%**; H1/H2/H3/R1 **75%** (claim100=false até CI).
+- PRs base INT: #25 H3 m100, #27 R2 CLAIM100, #28 R1 m100 — veredito: **conteúdo absorvido em `506b9996`**; pode fechar após tip-final/CI. #29 H0 base `h0-foundations`. #8/#26 base `main` (fora do fluxo INT).
+- Gates: tip-final Build `46194873647` **in_progress** @`506b9996` (windows=true, 1× ciclo); CI Sector Runtime `46194862756` **in_progress**. Sem Actions disparadas nesta revisão.
+- `cursor/h3-kernels-9f77` remote MISSING; H3 ativa = `cursor/h3-m100-kernels-cb55`.
