@@ -2,11 +2,11 @@
 
 Atualizado em **28/11/2026**. Branch de integração:
 `cursor/integration-sector-runtime-7342` (H0+H1+H2+H3+H4+H5+R1+R2; não `main`).
-Tip INT: merge H4 material `903f6444` (LiveInstall optional EnvironmentBiome channel)
-após `348d51be`/`af1efad8`. Dual_context/multi-driver PASS; live-install gated; wall-clock;
+Tip INT: merge H4 material `b7d0be6b` (ServerTile Block+Env semanticComplete=true)
+após `903f6444`/`897275f8`. Dual_context/multi-driver PASS; live-install gated; wall-clock;
 setores/s; ServerTile private; SHARE_WITH + shared-sibling; independent-review gates;
 activation opt-in default OFF; marco 50% **sem claim**.
-Última H4: LiveInstall EnvironmentBiome (`903f6444`); H4 25%→50% em progresso.
+Última H4: ServerTile Block+Env semanticComplete (`b7d0be6b`); H4 25%→50% em progresso.
 Última H5: WorldThreadScale wiring (`1fc652c5`); H5 25%.
 Última H3: TMX cache/reload + flora/replaceBiome + decode/codec (`3bdf1927`); H3 25%.
 Última R2: AuthoritativeOps + REG-03/04/05 sombra (`f86b4d17`).
@@ -26,6 +26,7 @@ activation opt-in default OFF; marco 50% **sem claim**.
 · [BaseTiles EnvironmentBiome channel H4](../sector-runtime-h4-gpu-m50-basetiles-environment-biome-channel-2026-11-28.md)
 · [Runtime ServerTile materialize H4](../sector-runtime-h4-gpu-m50-runtime-servertile-materialize-2026-11-28.md)
 · [LiveInstall EnvironmentBiome H4](../sector-runtime-h4-gpu-m50-live-install-environment-biome-2026-11-28.md)
+· [ServerTile Block+Env semanticComplete H4](../sector-runtime-h4-gpu-m50-servertile-block-env-semantic-complete-2026-11-28.md)
 · [Relatório H4](../sector-runtime-h4-gpu-m50-renderer-share-activation-opt-in-2026-11-28.md)
 · [Independent-review H4](../sector-runtime-h4-gpu-m50-renderer-share-independent-review-2026-11-28.md)
 · [Shared-sibling compute H4](../sector-runtime-h4-gpu-m50-gl-share-shared-sibling-compute-2026-11-28.md)
@@ -775,6 +776,8 @@ painel junto com roadmap, relatório e checklist. A regra também consta no
 | 28/11/2026 | Integração H4 material 348d51be | Merge idle Runtime ServerTile; tip-final hold→Build no HEAD; programa 25,5% | 25,5% |
 | 28/11/2026 | LiveInstall optional EnvironmentBiome | gated path may apply EnvBiome channel; cloud-safe; H4 permanece 25%; sem claim | 25,5% |
 | 28/11/2026 | Integração H4 material 903f6444 | Merge idle LiveInstall EnvBiome; tip-final hold→Build no HEAD; programa 25,5% | 25,5% |
+| 28/11/2026 | ServerTile Block+Env semanticComplete | private Block|Env marks semanticComplete=true; H4 permanece 25%; sem claim | 25,5% |
+| 28/11/2026 | Integração H4 material b7d0be6b | Merge idle semanticComplete; tip-final hold→Build no HEAD; programa 25,5% | 25,5% |
 
 
 Compatibilidade com mods/saves/multiplayer e fallback CPU são gates essenciais.

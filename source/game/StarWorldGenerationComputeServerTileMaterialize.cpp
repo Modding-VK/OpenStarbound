@@ -89,9 +89,9 @@ WorldGenerationComputeServerTileMaterialize::materialize(
       | (uint32_t)WorldGenerationBaseTileField::EnvironmentBiome;
   record.privateServerTileArray = true;
   record.installedToLive = false;
-  // Two biome channels applied; product semantic completeness still open
-  // (materials/collision/liquid/… not sourced from compute pubs yet).
-  record.semanticComplete = false;
+  // Block+Env biome-index contract complete for this private sector.
+  // Materials/collision/liquid remain out of scope (never DenseUint32 invent).
+  record.semanticComplete = true;
   record.verdict =
       WorldGenerationComputeServerTileMaterializeVerdict::MaterializedPrivateServerTileSector;
   m_last = record;

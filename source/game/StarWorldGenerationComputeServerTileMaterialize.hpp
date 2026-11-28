@@ -14,8 +14,11 @@ namespace Star {
 // BlockBiome + EnvironmentBiome (same clamped id → both indexes, matching
 // common legacy worldgen). Other fields come from default ServerTile{} or an
 // explicit base sector copy (merge) — never invented from TerrainField /
-// DenseUint32. installedToLive always false. semanticComplete stays false
-// (materials/collision/liquid/… still absent). Not a 50% claim.
+// DenseUint32. installedToLive always false.
+//
+// semanticComplete=true means the Block+Env biome-index contract is filled
+// for this private sector (not full materials/collision/liquid product).
+// Not a H4 50% claim.
 
 enum class WorldGenerationComputeServerTileMaterializeVerdict : uint8_t {
   MaterializedPrivateServerTileSector = 0,
@@ -51,7 +54,8 @@ struct WorldGenerationComputeServerTileMaterializeRecord {
   uint32_t appliedBaseTileFields = 0; // WorldGenerationBaseTileField bits
   bool privateServerTileArray = false;
   bool installedToLive = false; // always false
-  bool semanticComplete = false; // always false until more channels exist
+  // true when BlockBiome|EnvironmentBiome both applied from BiomeIdBucket.
+  bool semanticComplete = false;
   WorldGenerationComputeServerTileMaterializeVerdict verdict =
       WorldGenerationComputeServerTileMaterializeVerdict::RefusedDisabled;
 };

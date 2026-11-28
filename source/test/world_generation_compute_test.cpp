@@ -9397,6 +9397,7 @@ TEST(WorldGenerationComputeTest, RendererShareAdmissionGatedNeverActivates) {
   EXPECT_NE(nullptr, strstr(blocks, "basetiles_env_biome_channel_private"));
   EXPECT_NE(nullptr, strstr(blocks, "runtime_servertile_materialize_wired"));
   EXPECT_NE(nullptr, strstr(blocks, "live_install_optional_env_biome"));
+  EXPECT_NE(nullptr, strstr(blocks, "servertile_block_env_semantic_complete"));
   EXPECT_NE(nullptr, strstr(blocks, "next=awaiting_project_review_for_m50"));
   EXPECT_TRUE(GlShareDonorRegistry::hookImplemented());
   EXPECT_FALSE(WorldGenerationComputeGlDevice::rendererShareSupported());
@@ -9791,7 +9792,7 @@ TEST(WorldGenerationComputeTest, ServerTileMaterializePrivateMergePreservesBaseF
       rec.verdict);
   EXPECT_TRUE(rec.privateServerTileArray);
   EXPECT_FALSE(rec.installedToLive);
-  EXPECT_FALSE(rec.semanticComplete);
+  EXPECT_TRUE(rec.semanticComplete); // Block+Env biome-index contract closed
   EXPECT_EQ(n, rec.tilesMaterialized);
   EXPECT_EQ((uint32_t)WorldGenerationBaseTileField::BlockBiome
           | (uint32_t)WorldGenerationBaseTileField::EnvironmentBiome,
@@ -9830,7 +9831,7 @@ TEST(WorldGenerationComputeTest, ServerTileMaterializeDefaultPrivateSector) {
   EXPECT_EQ((BiomeIndex)3, (*mat.privateSector())(0, 0).environmentBiomeIndex);
   EXPECT_EQ((BiomeIndex)3, (*mat.privateSector())(31, 31).blockBiomeIndex);
   EXPECT_EQ((BiomeIndex)3, (*mat.privateSector())(31, 31).environmentBiomeIndex);
-  EXPECT_FALSE(rec.semanticComplete);
+  EXPECT_TRUE(rec.semanticComplete);
 }
 
 TEST(WorldGenerationComputeTest, RuntimeServerTileMaterializePrivateWiring) {
@@ -9865,7 +9866,7 @@ TEST(WorldGenerationComputeTest, RuntimeServerTileMaterializePrivateWiring) {
       via.verdict);
   EXPECT_TRUE(via.privateServerTileArray);
   EXPECT_FALSE(via.installedToLive);
-  EXPECT_FALSE(via.semanticComplete);
+  EXPECT_TRUE(via.semanticComplete);
   EXPECT_EQ((BiomeIndex)5, (*runtime.serverTileMaterialize()->privateSector())(0, 0).blockBiomeIndex);
   EXPECT_EQ((BiomeIndex)5,
       (*runtime.serverTileMaterialize()->privateSector())(0, 0).environmentBiomeIndex);
