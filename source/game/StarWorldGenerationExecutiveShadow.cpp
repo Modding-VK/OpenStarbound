@@ -247,12 +247,39 @@ bool WorldGenerationExecutiveShadowGraph::markExecuting(WorldGenerationDependenc
   auto it = m_nodes.find(node);
   if (it == m_nodes.end())
     return false;
-  if (it->second.preparationPhase == WorldGenerationExecutiveNodePhase::Discarded)
+  if (it->second.preparationPhase == WorldGenerationExecutiveNodePhase::Discarded
+      && !it->second.taskKeyRetained)
     return false;
   it->second.executing = executing;
-  if (executing && it->second.preparationPhase == WorldGenerationExecutiveNodePhase::Reserved)
-    it->second.preparationPhase = WorldGenerationExecutiveNodePhase::Preparing;
+  if (executing) {
+    ++it->second.taskIncarnation;
+    it->second.taskKeyRetained = true;
+    if (it->second.preparationPhase == WorldGenerationExecutiveNodePhase::Reserved)
+      it->second.preparationPhase = WorldGenerationExecutiveNodePhase::Preparing;
+  }
   return true;
+}
+
+bool WorldGenerationExecutiveShadowGraph::confirmProducerStopped(
+    WorldGenerationDependencyNode const& node, uint64_t expectedIncarnation) {
+  auto it = m_nodes.find(node);
+  if (it == m_nodes.end())
+    return false;
+  if (!it->second.taskKeyRetained)
+    return false;
+  if (expectedIncarnation != 0 && it->second.taskIncarnation != expectedIncarnation)
+    return false;
+  if (it->second.executing)
+    return false;
+  it->second.taskKeyRetained = false;
+  return true;
+}
+
+bool WorldGenerationExecutiveShadowGraph::taskKeyRetained(WorldGenerationDependencyNode const& node) const {
+  auto it = m_nodes.find(node);
+  if (it == m_nodes.end())
+    return false;
+  return it->second.taskKeyRetained;
 }
 
 bool WorldGenerationExecutiveShadowGraph::invalidate(WorldGenerationDependencyNode const& node) {
@@ -291,6 +318,9 @@ size_t WorldGenerationExecutiveShadowGraph::drainDiscarded() {
       continue;
     if (entry.second.executing)
       continue;
+    // DAG-05: keep exclusion of the task key until producer stop is confirmed.
+    if (entry.second.taskKeyRetained)
+      continue;
     victims.append(entry.first);
   }
   auto isVictim = [&](WorldGenerationDependencyNode const& node) {
@@ -315,6 +345,8 @@ bool WorldGenerationExecutiveShadowGraph::noteRetry(WorldGenerationDependencyNod
   if (it == m_nodes.end())
     return false;
   if (it->second.retryCount >= retryLimit)
+    return false;
+  if (it->second.taskKeyRetained)
     return false;
   ++it->second.retryCount;
   it->second.publishAuthorized = true;

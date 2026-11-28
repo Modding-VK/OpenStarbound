@@ -52,6 +52,10 @@ Primeiro recorte H1 sombra (27/11/2026):
 observação. Ver
 [cancel/mailbox/scheduler](../sector-runtime-h1-executive-cancel-mailbox-2026-11-27.md).
 
+Recorte 28/11/2026: `drainMailboxAt` (BeforeSelect/AfterCommit/BeforePackets)
+e ordenação OOO por `resultToken`. WT-01 **50%** local; WorldThread vivo = 75%.
+Ver [residual](../sector-runtime-h1-residual-47-2026-11-28.md).
+
 ## WT-02 — Orçamento produtivo e resposta do jogo
 
 Separar tempo de simulação, preparação, publicação e montagem de pacotes.
@@ -70,6 +74,10 @@ Primeiro recorte H1 sombra (27/11/2026): `runPass` aplica tetos de starts/
 drain/deadline e devolve `WorldGenerationExecutivePassExitReason` com
 contagens e ticks began/ended. Não altera `dt` de simulação nem monta pacotes.
 Ver [cancel/mailbox/scheduler](../sector-runtime-h1-executive-cancel-mailbox-2026-11-27.md).
+
+Recorte 28/11/2026: phase budgets prep/publish + `IndivisibleOverrun` tipado.
+WT-02 **50%** local; frame vivo = 75%. Ver
+[residual](../sector-runtime-h1-residual-47-2026-11-28.md).
 
 ## WT-03 — Entrada síncrona em lote
 

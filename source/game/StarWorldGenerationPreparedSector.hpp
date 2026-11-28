@@ -183,6 +183,17 @@ public:
   size_t discardStagedForSector(Vec2I const& sector);
   size_t stagedCount() const;
 
+  // MD-01: ordered candidates from a private template fingerprint + catalog.
+  // No halo tiles; placementEpoch in identity gates staleness.
+  static List<WorldGenerationMicroDungeonCandidate> selectOrderedCandidates(
+      WorldGenerationPreparedProductIdentity const& identity,
+      uint64_t templateContentToken,
+      List<String> const& dungeonCatalog,
+      uint64_t selectionSeed,
+      size_t maxCandidates);
+  static bool placementEpochStale(WorldGenerationPreparedSectorProduct const& product,
+      uint64_t livePlacementEpoch);
+
   static WorldGenerationPreparedSectorProduct makeEmpty(WorldGenerationPreparedProductIdentity identity);
   static WorldGenerationPreparedSectorProduct makeOrderedCandidates(
       WorldGenerationPreparedProductIdentity identity,

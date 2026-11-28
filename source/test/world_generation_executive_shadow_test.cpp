@@ -159,6 +159,12 @@ TEST(WorldGenerationExecutiveShadowTest, InvalidateBlocksPublishUntilDrainAfterP
   EXPECT_NE(WorldGenerationExecutiveNodePhase::Discarded, mid->preparationPhase);
   ASSERT_TRUE(shadow.markExecuting(root, false));
   ASSERT_TRUE(shadow.invalidate(root));
+  // Task key stays retained until producer stop is confirmed.
+  EXPECT_TRUE(shadow.taskKeyRetained(root));
+  EXPECT_EQ(0u, shadow.drainDiscarded());
+  auto mid2 = shadow.record(root);
+  ASSERT_TRUE(mid2);
+  ASSERT_TRUE(shadow.confirmProducerStopped(root, mid2->taskIncarnation));
   EXPECT_EQ(1u, shadow.drainDiscarded());
   EXPECT_FALSE(shadow.contains(root));
 }
@@ -170,14 +176,39 @@ TEST(WorldGenerationExecutiveShadowTest, CancelKeepsReservationWhileExecutingThe
   WorldGenerationDependencyNode root{{4, 7}, 1};
   ASSERT_TRUE(shadow.markPrepared(root));
   ASSERT_TRUE(shadow.markExecuting(root, true));
+  auto started = shadow.record(root);
+  ASSERT_TRUE(started);
+  uint64_t incarnation = started->taskIncarnation;
   ASSERT_TRUE(shadow.cancel(root));
   EXPECT_EQ(0u, shadow.consumerCount(root));
   EXPECT_TRUE(shadow.contains(root));
   ASSERT_TRUE(shadow.markExecuting(root, false));
   EXPECT_EQ(0u, shadow.drainDiscarded());
   ASSERT_TRUE(shadow.cancel(root));
+  EXPECT_TRUE(shadow.taskKeyRetained(root));
+  EXPECT_EQ(0u, shadow.drainDiscarded());
+  ASSERT_TRUE(shadow.confirmProducerStopped(root, incarnation));
   EXPECT_EQ(1u, shadow.drainDiscarded());
   EXPECT_FALSE(shadow.contains(root));
+}
+
+TEST(WorldGenerationExecutiveShadowTest, TaskKeyRetentionBlocksDrainUntilConfirmed) {
+  auto plan = WorldGenerationDependencyGraph::build({4, 7}, 1, crossNeighbors);
+  WorldGenerationExecutiveShadowGraph shadow;
+  shadow.applyInterest({1, 9}, plan);
+  WorldGenerationDependencyNode root{{4, 7}, 1};
+  ASSERT_TRUE(shadow.markExecuting(root, true));
+  auto rec = shadow.record(root);
+  ASSERT_TRUE(rec);
+  EXPECT_TRUE(rec->taskKeyRetained);
+  EXPECT_EQ(1u, rec->taskIncarnation);
+  ASSERT_TRUE(shadow.markExecuting(root, false));
+  ASSERT_TRUE(shadow.invalidate(root));
+  EXPECT_EQ(0u, shadow.drainDiscarded());
+  EXPECT_FALSE(shadow.confirmProducerStopped(root, 99));
+  ASSERT_TRUE(shadow.confirmProducerStopped(root, 1));
+  EXPECT_FALSE(shadow.taskKeyRetained(root));
+  EXPECT_EQ(1u, shadow.drainDiscarded());
 }
 
 TEST(WorldGenerationExecutiveShadowTest, RetryHonorsLimitWithoutSilentSuccess) {

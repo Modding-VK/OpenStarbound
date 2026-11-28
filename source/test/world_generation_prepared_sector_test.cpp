@@ -198,6 +198,20 @@ TEST(WorldGenerationPreparedSectorTest, StageHandoffBeyondProbeWithoutWorldStora
   EXPECT_FALSE(store.staged(staged.path));
 }
 
+TEST(WorldGenerationPreparedSectorTest, SelectOrderedCandidatesFromPrivateTemplate) {
+  WorldGenerationPreparedProductIdentity identity{{2, 3}, 5, 6, 7};
+  List<String> catalog{String("apexapartments"), String("humanbunker"), String("floranhut")};
+  auto candidates = WorldGenerationPreparedSectorStore::selectOrderedCandidates(
+      identity, 0xdeadbeef, catalog, 99, 2);
+  ASSERT_EQ(2u, candidates.size());
+  EXPECT_NE(candidates[0].dungeonName, candidates[1].dungeonName);
+  EXPECT_FALSE(candidates[0].dungeonName.empty());
+  auto product = WorldGenerationPreparedSectorStore::makeOrderedCandidates(identity, candidates);
+  EXPECT_FALSE(WorldGenerationPreparedSectorStore::placementEpochStale(product, 7));
+  EXPECT_TRUE(WorldGenerationPreparedSectorStore::placementEpochStale(product, 8));
+  EXPECT_FALSE(product.mutatesPersistedLevel());
+}
+
 TEST(WorldGenerationPreparedSectorTest, OpaqueTerrainAndDeltaFactoriesRemainCompatible) {
   WorldGenerationPreparedSectorStore store;
   WorldGenerationPreparedProductIdentity identity{{8, 9}, 1, 1, 1};

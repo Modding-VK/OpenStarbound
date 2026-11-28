@@ -1,4 +1,6 @@
 #include "StarWorldGenerationPreparedSector.hpp"
+#include "StarMathCommon.hpp"
+#include "StarSet.hpp"
 
 namespace Star {
 
@@ -128,6 +130,51 @@ WorldGenerationPreparedPayloadView WorldGenerationPreparedSectorStore::buildPayl
       break;
   }
   return view;
+}
+
+List<WorldGenerationMicroDungeonCandidate> WorldGenerationPreparedSectorStore::selectOrderedCandidates(
+    WorldGenerationPreparedProductIdentity const& identity,
+    uint64_t templateContentToken,
+    List<String> const& dungeonCatalog,
+    uint64_t selectionSeed,
+    size_t maxCandidates) {
+  List<WorldGenerationMicroDungeonCandidate> selected;
+  if (dungeonCatalog.empty() || maxCandidates == 0)
+    return selected;
+  uint64_t state = selectionSeed ^ templateContentToken ^ hashIdentity(identity);
+  if (!state)
+    state = 1;
+  size_t catalogSize = dungeonCatalog.size();
+  size_t want = min(maxCandidates, catalogSize);
+  Set<size_t> used;
+  while (selected.size() < want) {
+    state ^= state << 13;
+    state ^= state >> 7;
+    state ^= state << 17;
+    size_t index = (size_t)(state % catalogSize);
+    size_t guard = 0;
+    while (used.contains(index) && guard < catalogSize) {
+      index = (index + 1) % catalogSize;
+      ++guard;
+    }
+    if (used.contains(index))
+      break;
+    used.add(index);
+    WorldGenerationMicroDungeonCandidate candidate;
+    candidate.placementId = (WorldGenerationPlacementId)(selected.size() + 1);
+    candidate.dungeonName = dungeonCatalog[index];
+    candidate.position = {
+        identity.sector[0] * 32 + (int)(state & 31),
+        identity.sector[1] * 32 + (int)((state >> 5) & 31)};
+    candidate.seed = state;
+    selected.append(std::move(candidate));
+  }
+  return selected;
+}
+
+bool WorldGenerationPreparedSectorStore::placementEpochStale(
+    WorldGenerationPreparedSectorProduct const& product, uint64_t livePlacementEpoch) {
+  return product.identity.placementEpoch != livePlacementEpoch;
 }
 
 WorldGenerationPreparedSectorProduct WorldGenerationPreparedSectorStore::makeEmpty(
