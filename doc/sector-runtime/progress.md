@@ -325,6 +325,7 @@ painel junto com roadmap, relatório e checklist. A regra também consta no
 | 28/11/2026 | H2 prefetch/cache 50% | Payloads opacos, fairness multi-mundo, pressão externa, shrink de rota, closeWorld/flushProcess, sync drain, completion ledger, tryPreparePayload/tryShare. RAM-02…IO-01 25→50%; H2 25%→50%; programa 7,1%→10,2% | 10,2% |
 | 28/11/2026 | H2 m75 sombra tip | FakeStorage, seedPrefetchWithDeps, ShadowLifecycle/pressure, suite `WorldGenerationH2M75Test`. Barra ACEITA; **sem claim 75%** até §6 | 10,2% |
 | 28/11/2026 | H2 m75 §6 residual | Tip `192fdac4` absorvido INT `23f6071f`; residual T2–T4/teleport/unload + matriz §6 no relatório. Sem claim | 10,2% |
+| 28/11/2026 | H2 m75 §6 filtro | Tips absorvidos; gap cloud = CI PASS; filtro m75 ganha R04-A/R05-A autocontidos. Sem claim | 10,2% |
 
 Compatibilidade com mods/saves/multiplayer e fallback CPU são gates essenciais.
 Externalização de NPCs permanece suspensa; Linux Clang continua adiado.

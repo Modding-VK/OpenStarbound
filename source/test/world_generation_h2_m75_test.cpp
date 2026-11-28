@@ -191,6 +191,19 @@ TEST(WorldGenerationH2M75Test, R03_ExternalPressureCounterAndCeiling) {
 
 // --- R04 ---
 
+TEST(WorldGenerationH2M75Test, R04_PlanDirectionalWrapAndStationary) {
+  // Keep R04-A inside the m75 filter (not only PrefetchPlanTest).
+  auto directional = planWorldGenerationPrefetch({2, 2}, {1, 0}, 8, 8, 3, 300, 100);
+  ASSERT_FALSE(directional.sectors.empty());
+  EXPECT_EQ(Vec2U(3, 2), directional.sectors[0]);
+  auto wrapped = planWorldGenerationPrefetch({7, 1}, {1, 0}, 8, 4, 4, 200, 100);
+  ASSERT_FALSE(wrapped.sectors.empty());
+  EXPECT_EQ(Vec2U(0, 1), wrapped.sectors[0]);
+  auto stationary = planWorldGenerationPrefetch({4, 4}, {0, 0}, 10, 10, 2, 1000, 1);
+  ASSERT_GE(stationary.sectors.size(), 5u);
+  EXPECT_EQ(Vec2U(4, 4), stationary.sectors[0]);
+}
+
 TEST(WorldGenerationH2M75Test, R04_DepsBeforeBaseAndRouteMetrics) {
   auto forward = planWorldGenerationPrefetch({2, 2}, {1, 0}, 8, 8, 3, 300, 100);
   ASSERT_FALSE(forward.sectors.empty());
@@ -228,6 +241,22 @@ TEST(WorldGenerationH2M75Test, R04_SoftPressureRefusesSeedsButPlanSurvives) {
 }
 
 // --- R05 ---
+
+TEST(WorldGenerationH2M75Test, R05_ShareSurvivesPartialDiscard) {
+  WorldGenerationProductRevisionCache cache(4);
+  auto identity = makeIdentity({5, 5}, 2, 3, 8);
+  identity.product = WorldGenerationPreparedProduct::OrderedCandidates;
+  auto prepared = WorldGenerationPreparedSector::tryPreparePayload(cache, identity, ByteArray(24, 's'));
+  ASSERT_TRUE(prepared.has_value());
+  auto shared = WorldGenerationPreparedSector::tryShare(cache, identity);
+  ASSERT_TRUE(shared.has_value());
+  prepared->discard();
+  EXPECT_TRUE(cache.contains(identity.residentKey()));
+  EXPECT_EQ(24u, shared->payloadView().payloadBytes);
+  EXPECT_FALSE(shared->probeHandoff(8, identity).writesWorldStorage);
+  shared->discard();
+  EXPECT_FALSE(cache.contains(identity.residentKey()));
+}
 
 TEST(WorldGenerationH2M75Test, R05_ShadowLifecycleFlushLoopAndPinnedClose) {
   WorldGenerationProductRevisionCache cache(32);
