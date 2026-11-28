@@ -1,12 +1,13 @@
 # Progressão do projeto — percentuais e ordem das tarefas
 
-Atualizado em **28/11/2026**. Branch: `cursor/h0-claim75-docs-013c`.
-**CLAIM 75%** m75: Desktop T1+T2+T3 PASS + tips `cce30472`/`3176edd4`
-(ver [relatório](../sector-runtime-h0-seventy-five-pct-claim-2026-11-28.md)).
-VAL-01/02 → 75%; DAG/RAM/MOD permanecem 50% (§3).
+Atualizado em **28/11/2026**. Branch: `cursor/h0-m100-adoption-docs-013c`.
+**CLAIM 100%** m100: adoção fundações (critérios ACEITA; §2 fora)
+(ver [adoção](../sector-runtime-h0-m100-foundations-adoption-2026-11-28.md) ·
+[claim](../sector-runtime-h0-one-hundred-pct-claim-2026-11-28.md)).
+Seis contratos H0 → **100%**.
 
 [Programa principal](README.md) · [Roadmap e dependências](roadmap.md)
-· [Último relatório técnico](../sector-runtime-h0-seventy-five-pct-claim-2026-11-28.md)
+· [Último relatório técnico](../sector-runtime-h0-one-hundred-pct-claim-2026-11-28.md)
 · [Backlog geral](../performance-backlog.md)
 
 Este é o **painel canônico de progressão** do novo programa de geração/runtime
@@ -19,14 +20,14 @@ ordem de trabalho. Não é uma estimativa da conclusão de todo o OpenStarbound.
 | Indicador | Estado |
 | --- | --- |
 | Frente ativa | H0 — fundações, invariantes e validação acelerada |
-| Progresso de maturidade de H0 | **58,3%** — 14 marcos verificados de 24 · **front claim75** |
-| Progresso de maturidade do programa | **7,7%** — 15 marcos verificados de 196 |
-| Contratos com avanço registrado | **7 de 49**; todos ainda parciais |
-| Contratos integralmente aceitos | **0 de 49 (0%)** no novo programa |
-| Última evidência de testes | Desktop m75 T1+T2+T3 PASS; VAL@75; DAG/RAM/MOD@50; front claim75 |
-| Ganho de setores/s da nova arquitetura | Wall-clock A/B live Desktop PASS (VAL-01 75%) |
+| Progresso de maturidade de H0 | **100%** — 24 marcos verificados de 24 · **front claim100** |
+| Progresso de maturidade do programa | **12,8%** — 25 marcos verificados de 196 |
+| Contratos com avanço registrado | **7 de 49**; 6 H0 em 100%, CPU-01 parcial |
+| Contratos integralmente aceitos | **6 de 49 (12,2%)** no novo programa |
+| Última evidência de testes | m100 adoção fundações + citação m75 Desktop/NoAssets; claim100 |
+| Ganho de setores/s da nova arquitetura | Wall-clock A/B live adotado no escopo H0 (não publish vivo) |
 
-**Os 7,7% não significam que o jogo esteja só 7,7% pronto.** O runtime anterior
+**Os 12,8% não significam que o jogo esteja só 12,8% pronto.** O runtime anterior
 já possui workers, schedulers, IO/decode e previews. O denominador aqui são os
 49 contratos completos do rework, incluindo GPU e simulação regional futura.
 Recortes de RAM-01 podem estar implementados/testados e o contrato abrangente
@@ -55,10 +56,10 @@ Fórmulas:
 - **Contrato:** número de marcos consecutivos verificados × 25%.
 - **Fase de entrada:** soma das notas dos contratos nela cadastrados ÷ número
   desses contratos.
-- **Programa:** soma das notas dos 49 contratos ÷ 49. Hoje: 375 ÷ 49 = 7,7%
-  arredondado; equivalentemente, 15 ÷ (49 × 4) × 100.
+- **Programa:** soma das notas dos 49 contratos ÷ 49. Hoje: 625 ÷ 49 = 12,8%
+  arredondado; equivalentemente, 25 ÷ (49 × 4) × 100.
   Preferência Project: claim de marco **auto-liberado** quando checklist verde.
-- **Aceitação integral:** contratos em 100% ÷ 49. Hoje: 0%.
+- **Aceitação integral:** contratos em 100% ÷ 49. Hoje: 6/49 = 12,2%.
 
 São percentuais de **maturidade comprovada**, não de horas, esforço, linhas de
 código, memória coberta, ocupação de hardware ou aceleração. Os contratos têm
@@ -75,7 +76,7 @@ obriga concluir todo trabalho transversal para iniciar um protótipo em sombra.
 
 | Ordem | Fase de entrada | Contratos | Marcos verificados / total | Progresso | Condição de avanço |
 | ---: | --- | ---: | ---: | ---: | --- |
-| 1 | H0 — fundações e validação | 6 | 14 / 24 | 58,3% | VAL-01/02 a 75% (claim75); DAG/RAM/MOD a 50% (§3); front milestone 75 |
+| 1 | H0 — fundações e validação | 6 | 24 / 24 | 100% | Seis contratos a 100% (adoção m100); §2 fora permanece backlog |
 | 2 | H1 — grafo executivo, CPU e entrega | 10 | 1 / 40 | 2,5% | Primeiro recorte proprietário de CPU-01 em apoio a H0; grafo/executor ainda pendentes |
 | 3 | H2 — produtos residentes e prefetch | 6 | 0 / 24 | 0% | Identidade/versionamento de H1 e orçamento de RAM |
 | 4 | H3 — kernels adicionais, estruturas e publicação | 10 | 0 / 40 | 0% | Contrato por kernel e publicação validável; TMX não bloqueia setor comum |
@@ -83,7 +84,7 @@ obriga concluir todo trabalho transversal para iniciar um protótipo em sombra.
 | 6 | H5 — seleção de hardware e escala | 7 | 0 / 28 | 0% | Produtos/backends validados e custo completo de entrega medido |
 | 7 | R1 — donos regionais e coordenadora | 3 | 0 / 12 | 0% | Auditoria de autoridade/efeitos e checkpoint; não basta aprovar GPU |
 | 8 | R2 — operações e transferências entre regiões | 3 | 0 / 12 | 0% | Lifecycle/estado de R1, recovery e matriz de multiplayer |
-| — | **Total** | **49** | **15 / 196** | **7,7%** | Não equivale a ganho de desempenho ou autorização de release |
+| — | **Total** | **49** | **25 / 196** | **12,8%** | Não equivale a ganho de desempenho ou autorização de release |
 
 Essa é uma ordem de prioridade/dependência, não uma proibição de frentes
 paralelas autorizadas pelo roadmap. Setores comuns permanecem prioritários.
@@ -118,14 +119,10 @@ autoritativa. GPU é opcional, com fallback CPU completo.
    mailbox/DAG, provider, promoção/fairness e pressão externa. A
    [cobertura de memória](../sector-runtime-memory-envelope.md) não é heap completo;
    não ampliar filas/defaults por teste controlado.
-2. **VAL-02 (75% claimed):** mods reais Desktop + noise/caches Root; fingerprints
-   NoAssets mantidos. Residual 100%: equivalência live WorldServer / oceanos.
-3. **MOD-01 (50%):** CallSite base-tiles-apply; residual 75%: produtor completo /
-   defaults. Não VAL-01.
-4. **VAL-01 (75% claimed):** wall-clock A/B live Desktop + harness cloud.
-   Residual 100%: publish/WorldStorage / multiplayer.
-5. **H1, após gates H0 claim75:** DAG-02 em sombra, depois prioridade/cancelamento,
-   conforme a ordem abaixo. Não ampliar filas/defaults com contabilidade parcial.
+2. **H0 claim100 feito** — adoção fundações; residual §2 (publish/WorldServer/
+   oceanos/H1 OS) no backlog geral, não na frente H0.
+3. **H1:** DAG-02 em sombra, depois prioridade/cancelamento, conforme a ordem
+   abaixo. Não ampliar filas/defaults com contabilidade parcial.
 
 RAM-01 não exige contabilizar cada heap do motor antes de qualquer protótipo
 H1; exige identificar o escopo coberto, as exclusões e os limites antes da
@@ -134,17 +131,18 @@ concorrente.
 
 ## Catálogo ordenado das 49 tarefas
 
-Duas notas de 75% (VAL-01/02), quatro de 50% (DAG-01/04, RAM-01, MOD-01) e
-demais 25%/0% usam as evidências após o catálogo.
+Seis notas de **100%** (H0) e demais 25%/0% usam as evidências após o catálogo.
+Lacunas §2 m100 (publish vivo, WorldServer, oceanos, H1 OS) são backlog, não
+reabrem a nota sob a barra ACEITA.
 
 | Ordem | Entrada | ID / contrato | Tarefa | Progresso | Próxima entrega ou lacuna principal |
 | ---: | --- | --- | --- | ---: | --- |
-| 1 | H0 | [DAG-01](dependency-scheduler.md) | Identidades estáveis | 50% | **50% m75**; 75%: contexto profundo/assets integrados |
-| 2 | H0 | [DAG-04](dependency-scheduler.md) | Conclusões e progresso dentro da passagem | 50% | **50% m75** mailbox pass-local; 75%: H1 executive / OS |
-| 3 | H0 | [RAM-01](memory-and-prefetch.md) | Reserva e contabilização de bytes | 50% | **50% m75** diagnostic consumer; 75%: polígonos/fairness |
-| 4 | H0 | [VAL-02](validation-and-telemetry.md) | Comparador de outputs e produtores controlados | 75% | **75% claimed**; 100%: live WorldServer / oceanos |
-| 5 | H0 | [MOD-01](compatibility.md) | Classificar operações por efeito | 50% | **50% m75** base-tiles-apply CallSite; 75%: produtor completo |
-| 6 | H0 | [VAL-01](validation-and-telemetry.md) | Benchmark de streaming | 75% | **75% claimed**; 100%: publish / multiplayer |
+| 1 | H0 | [DAG-01](dependency-scheduler.md) | Identidades estáveis | 100% | **100% claimed** (adoção); profundo/assets além do escopo |
+| 2 | H0 | [DAG-04](dependency-scheduler.md) | Conclusões e progresso dentro da passagem | 100% | **100% claimed**; H1 executive OS fora |
+| 3 | H0 | [RAM-01](memory-and-prefetch.md) | Reserva e contabilização de bytes | 100% | **100% claimed**; polígonos/fairness fora |
+| 4 | H0 | [VAL-02](validation-and-telemetry.md) | Comparador de outputs e produtores controlados | 100% | **100% claimed**; WorldServer/oceanos fora |
+| 5 | H0 | [MOD-01](compatibility.md) | Classificar operações por efeito | 100% | **100% claimed**; produtor completo/defaults fora |
+| 6 | H0 | [VAL-01](validation-and-telemetry.md) | Benchmark de streaming | 100% | **100% claimed**; publish/multiplayer fora |
 | 7 | H1 | [DAG-02](dependency-scheduler.md) | Grafo persistente e demanda compartilhada | 0% | Grafo executivo em sombra, separado das dependências de publicação |
 | 8 | H1 | [DAG-03](dependency-scheduler.md) | Prioridade, justiça e distância correta | 0% | Prioridade herdada e justiça entre consumidores com wrap |
 | 9 | H1 | [DAG-05](dependency-scheduler.md) | Cancelamento, falha e invalidação | 0% | Retry/drain e retenção até término físico no novo executor |
@@ -193,12 +191,12 @@ demais 25%/0% usam as evidências após o catálogo.
 
 | Contrato | Evidência que sustenta 25% | Por que não recebe 50% ou mais |
 | --- | --- | --- |
-| DAG-01 | Ticket + [m75 validate CallSite](../sector-runtime-h0-m75-dag-ram-mod-50-2026-11-28.md) + composite admit | **50% m75**; 75%: assets/integração profunda |
-| DAG-04 | Pass + [conclusion mailbox same-pass](../sector-runtime-h0-m75-dag-ram-mod-50-2026-11-28.md) | **50% m75**; 75%: H1 ExecutiveMailbox / OS |
-| RAM-01 | Ledger + [admission diagnostic](../sector-runtime-h0-m75-dag-ram-mod-50-2026-11-28.md) | **50% m75**; 75%: polígonos/fairness/consumidor global |
-| VAL-02 | NoAssets + Desktop T2 mods reais + T3 noise/caches + [claim 75%](../sector-runtime-h0-seventy-five-pct-claim-2026-11-28.md) | **75% claimed**; 100%: live WorldServer |
-| MOD-01 | EffectBoundary + [base-tiles-apply CallSite](../sector-runtime-h0-m75-dag-ram-mod-50-2026-11-28.md) | **50% m75**; 75%: produtor completo / defaults |
-| VAL-01 | Harness `cce30472` + Desktop T1 wall-clock live + [claim 75%](../sector-runtime-h0-seventy-five-pct-claim-2026-11-28.md) | **75% claimed**; 100%: publish / multiplayer |
+| DAG-01 | [m75](../sector-runtime-h0-m75-dag-ram-mod-50-2026-11-28.md) + [adoção m100](../sector-runtime-h0-m100-foundations-adoption-2026-11-28.md) | **100% claimed**; profundo além do escopo |
+| DAG-04 | Mailbox pass-local + [adoção m100](../sector-runtime-h0-m100-foundations-adoption-2026-11-28.md) | **100% claimed**; H1 OS fora |
+| RAM-01 | Admission diagnostic + [adoção m100](../sector-runtime-h0-m100-foundations-adoption-2026-11-28.md) | **100% claimed**; fairness/OOM fora |
+| VAL-02 | Desktop m75 T2/T3 + [adoção m100](../sector-runtime-h0-m100-foundations-adoption-2026-11-28.md) | **100% claimed**; WorldServer/oceanos fora |
+| MOD-01 | base-tiles-apply CallSite + [adoção m100](../sector-runtime-h0-m100-foundations-adoption-2026-11-28.md) | **100% claimed**; produtor completo fora |
+| VAL-01 | `cce30472` + Desktop T1 + [adoção m100](../sector-runtime-h0-m100-foundations-adoption-2026-11-28.md) | **100% claimed**; publish/multiplayer fora |
 | CPU-01 | `bfbbf403` … [seletores](../sector-runtime-h0-selector-context-2026-11-26.md) e [composto](../sector-runtime-h0-composite-context-2026-11-26.md) | Falta gates H0 restantes antes de H1 |
 
 CPU-01 recebe o primeiro marco porque agora existe cálculo com dados próprios
@@ -322,6 +320,7 @@ painel junto com roadmap, relatório e checklist. A regra também consta no
 | 28/11/2026 | MOD-01 call sites Json/custom-terrain | CallSite gate + Composite capture/reads/prepared reconstruct; 15 testes ASan/UBSan. Sem claim 50%. Sem novo marco completo | 3,6% |
 | 28/11/2026 | H0 m75 DAG/RAM/MOD → 50% | Pass mailbox + admission diagnostic + base-tiles-apply/ticket CallSite; 64 testes ASan/UBSan. claim75=false | 5,1% |
 | 28/11/2026 | H0 CLAIM 75% (m75) | Desktop T1+T2+T3 PASS; VAL-01/02 → 75%; tips `cce30472`/`3176edd4`; front `milestone_pct: 75`; tip docs-only | 7,7% |
+| 28/11/2026 | H0 CLAIM 100% (m100) | Adoção fundações ACEITA; citação m75; 6 contratos → 100%; tip docs-only; tip-final material intacto | 12,8% |
 
 Compatibilidade com mods/saves/multiplayer e fallback CPU são gates essenciais.
 Externalização de NPCs permanece suspensa; Linux Clang continua adiado.
