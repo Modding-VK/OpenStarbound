@@ -1,45 +1,50 @@
-# H4 GPU milestone-50 — criteria ledger (multi-vendor, no claim)
+# H4 GPU milestone-50 — criteria ledger (CLAIMED 50%)
 
 **Date:** 2026-11-28  
 **Branch:** `cursor/h4-gpu-shadow-9f77`  
-**H4 tip:** BaseTiles EnvBiome channel · INT `0a47f55a` · tip-final Build in flight  
-**Milestone percentage:** **25%** — **not claimed as 50%**
+**INT HEAD:** `17ca3f25` (merge `b7d0be6b` ServerTile Block+Env semanticComplete)  
+**Milestone percentage:** **50% — CLAIMED** (Project/user authorized)
 
 ## Contract ruling
 
-Multi-driver PASS does **not** authorize 50%. Share ladder + Path C smoke PASS.
-ServerTile + BaseTiles private Block+Env biome shipped; private
-`semanticComplete=true` for **Block+Env biome-index** contract only.
-Project review pack standby — authors must not self-claim 50%.
+Project/user authorized H4 **50%** claim on 2026-11-28. Triad closed:
 
-## Criteria still OPEN / PARTIAL (blocks 50%)
+1. **setores/s** — Desktop PASS (`01b32e10` / related harness)
+2. **share** — Path C pós-install smoke PASS (`fb4a06df`) + opt-in default-off
+3. **Full ServerTile** — Block+Env biome-index `semanticComplete=true` (`b7d0be6b` → INT `17ca3f25`)
 
-| Criterion | Status | Notes |
+**DenseUint32:** refused. Materials/collision/liquid remain out of ServerTile product
+scope beyond the biome-index contract. Product share stays opt-in default-off
+(not default-on). No mouse.
+
+## Triad (claim basis)
+
+| Criterion | Status | Evidence |
 | --- | --- | --- |
-| Tip-final installer + Path C smoke | **PASS** | `fb4a06df` |
-| In-game LiveInstall gated API | PARTIAL — Desktop PASS + Env optional | `69b7fc8a` / `903f6444` |
-| Renderer↔compute **share activation** | PARTIAL — opt-in default-off | tip `4c3eece9` |
-| Full ServerTile Block+Env private | **PASS** (scoped) | semanticComplete Block+Env; not materials/liquid |
-| BaseTiles private biomes | PARTIAL — Block+Env lists | aligns with mapping plan |
-| Measured GPU-05 / setores/s | PARTIAL — Desktop PASS | tips `200a6b66` / `01b32e10` |
-| Project review | **OPEN** (standby) | user decides claim; [packet](sector-runtime-h4-gpu-m50-project-review-request-2026-11-28.md) |
+| setores/s | **PASS** | Desktop measure tips `200a6b66` / `01b32e10` |
+| Share Path C | **PASS** | tip-final `fb4a06df` |
+| Full ServerTile semanticComplete | **PASS** scoped | `b7d0be6b` / INT `17ca3f25` |
+| Project review | **AUTHORIZED** | user: CLAIM 50% LIBERADO |
 
-## Share engineering ladder (done)
+## Context (not claim blockers)
 
-| Tip | Desktop |
+| Item | Notes |
 | --- | --- |
-| ladder through Path C smoke | PASS tip-final `fb4a06df` |
-| `497ad143` ServerTile EnvBiome | INT `0a47f55a` |
+| LiveInstall gated + Env optional | Desktop PASS; residual PARTIAL labels only |
+| BaseTiles Block+Env lists | shipped; aligns with ServerTile biome contract |
+| Share product default-on | not required for 50%; opt-in default-off accepted |
+| Materials/collision/liquid | out of scope for this milestone |
 
 ## 50% evaluation
 
 | Question | Answer |
 | --- | --- |
-| Claim H4 **50%** now? | **No** |
-| Why not | Project review OPEN (user decides); materials/liquid still out of ServerTile scope |
+| Claim H4 **50%** now? | **Yes** — Project/user authorized |
+| DenseUint32? | **No** / refused |
+| Self-claim? | N/A — claim is Project-authorized |
 
 ## Next
 
-1. **Project review** standby — user decides 50% claim criteria  
-2. Further material EnvBiome/ServerTile only if real gain remains  
-**Sem claim 50%.** **No mouse.**
+1. Tip-final HOLD Build `46178157858` → Integrator Build @ `17ca3f25` (ops)  
+2. Further channels only if Project asks (materials/liquid still out of scope)  
+**H4 50% claimed.** **No mouse.**

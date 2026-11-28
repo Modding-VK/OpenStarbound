@@ -2,12 +2,12 @@
 
 Atualizado em **28/11/2026**. Branch: `cursor/h4-gpu-shadow-9f77`
 (frente H4; H0 continua em `Experimental`).
-Share ladder + Path C smoke PASS; LiveInstall Env merged INT `897275f8`;
-ServerTile Block+Env `semanticComplete` tip (este); Project review standby;
-GUI mouse forbidden; marco 50% **sem claim**.
+Share Path C + setores/s + ServerTile semanticComplete triad closed;
+INT `17ca3f25`; Project/user **CLAIM 50% LIBERADO**; DenseUint32 refused;
+GUI mouse forbidden; marco H4 **50% claimed**.
 
 [Programa principal](README.md) · [Roadmap e dependências](roadmap.md)
-· [Último relatório técnico H4](../sector-runtime-h4-gpu-m50-path-c-claim-observation-2026-11-28.md)
+· [Claim H4 50%](../sector-runtime-h4-gpu-m50-fifty-pct-claim-2026-11-28.md)
 · [Ledger critérios](../sector-runtime-h4-gpu-m50-criteria-ledger-nvidia-2026-11-28.md)
 · [Último relatório H0](../sector-runtime-h0-sector-shadow-concurrent-ocean-2026-11-26.md)
 · [Backlog geral](../performance-backlog.md)
@@ -21,16 +21,16 @@ ordem de trabalho. Não é uma estimativa da conclusão de todo o OpenStarbound.
 
 | Indicador | Estado |
 | --- | --- |
-| Frente ativa | H4 (`cursor/h4-gpu-shadow-9f77`); 2º vendor AMD PASS; aguarda review Project; H0 em `Experimental` |
+| Frente ativa | H4 (`cursor/h4-gpu-shadow-9f77`); m50 **50% claimed**; H0 em `Experimental` |
 | Progresso de maturidade de H0 | **25,0%** — 6 marcos verificados de 24 |
-| Progresso de maturidade de H4 | **25,0%** — 4 marcos verificados de 16 |
-| Progresso de maturidade do programa | **5,6%** — 11 marcos verificados de 196 |
+| Progresso de maturidade de H4 | **50,0%** — 8 marcos verificados de 16 |
+| Progresso de maturidade do programa | **7,7%** — 15 marcos verificados de 196 |
 | Contratos com avanço registrado | **11 de 49**; todos ainda parciais |
 | Contratos integralmente aceitos | **0 de 49 (0%)** no novo programa |
-| Última evidência de testes | TransportCost measured-sample routing + admission; Desktop adopt PASS; live install BLOCKED; H0: 791+106 RealBlockInfo |
-| Ganho de setores/s da nova arquitetura | Ainda não demonstrado por benchmark integrado equivalente |
+| Última evidência de testes | Triad m50 + gtest ServerTile/LiveInstall/share; Desktop Path C `fb4a06df`; H0: 791+106 RealBlockInfo |
+| Ganho de setores/s da nova arquitetura | Harness Desktop PASS (m50); benchmark integrado de produção ainda não é o painel 75% |
 
-**Os 5,6% não significam que o jogo esteja só 5,6% pronto.** O runtime anterior
+**Os 7,7% não significam que o jogo esteja só 7,7% pronto.** O runtime anterior
 já possui workers, schedulers, IO/decode e previews. O denominador aqui são os
 49 contratos completos do rework, incluindo GPU e simulação regional futura.
 Recortes de RAM-01 podem estar implementados/testados e o contrato abrangente
@@ -59,8 +59,8 @@ Fórmulas:
 - **Contrato:** número de marcos consecutivos verificados × 25%.
 - **Fase de entrada:** soma das notas dos contratos nela cadastrados ÷ número
   desses contratos.
-- **Programa:** soma das notas dos 49 contratos ÷ 49. Hoje: 275 ÷ 49 = 5,6%
-  arredondado; equivalentemente, 11 ÷ (49 × 4) × 100.
+- **Programa:** soma das notas dos 49 contratos ÷ 49. Hoje: 375 ÷ 49 = 7,7%
+  arredondado; equivalentemente, 15 ÷ (49 × 4) × 100.
 - **Aceitação integral:** contratos em 100% ÷ 49. Hoje: 0%.
 
 São percentuais de **maturidade comprovada**, não de horas, esforço, linhas de
@@ -82,11 +82,11 @@ obriga concluir todo trabalho transversal para iniciar um protótipo em sombra.
 | 2 | H1 — grafo executivo, CPU e entrega | 10 | 1 / 40 | 2,5% | Primeiro recorte proprietário de CPU-01 em apoio a H0; grafo/executor ainda pendentes |
 | 3 | H2 — produtos residentes e prefetch | 6 | 0 / 24 | 0% | Identidade/versionamento de H1 e orçamento de RAM |
 | 4 | H3 — kernels adicionais, estruturas e publicação | 10 | 0 / 40 | 0% | Contrato por kernel e publicação validável; TMX não bloqueia setor comum |
-| 5 | H4 — backend GPU e comparação em sombra | 4 | 4 / 16 | 25,0% | GPU-01…04 a 25% CPU-first; GL real/ganho/publicação pendentes |
+| 5 | H4 — backend GPU e comparação em sombra | 4 | 8 / 16 | 50,0% | GPU-01…04 a 50% (m50 triad Project-authorized); 75%+ pendente |
 | 6 | H5 — seleção de hardware e escala | 7 | 0 / 28 | 0% | Produtos/backends validados e custo completo de entrega medido |
 | 7 | R1 — donos regionais e coordenadora | 3 | 0 / 12 | 0% | Auditoria de autoridade/efeitos e checkpoint; não basta aprovar GPU |
 | 8 | R2 — operações e transferências entre regiões | 3 | 0 / 12 | 0% | Lifecycle/estado de R1, recovery e matriz de multiplayer |
-| — | **Total** | **49** | **11 / 196** | **5,6%** | Não equivale a ganho de desempenho ou autorização de release |
+| — | **Total** | **49** | **15 / 196** | **7,7%** | Não equivale a ganho de desempenho ou autorização de release |
 
 Essa é uma ordem de prioridade/dependência, não uma proibição de frentes
 paralelas autorizadas pelo roadmap. Setores comuns permanecem prioritários.
@@ -182,10 +182,10 @@ de todas as implementações antigas para conceder crédito retroativo.
 | 30 | H3 | [IO-03](io-persistence-network.md) | Checkpoint e recuperação | 0% | Estado confirmado/recuperável; continua em R1 |
 | 31 | H3 | [IO-04](io-persistence-network.md) | Unload, drain e retorno ao legado | 0% | Encerrar sem liberar buffers/produtores ainda ativos |
 | 32 | H3 | [IO-05](io-persistence-network.md) | Pacotes e aplicação no cliente | 0% | Medir entrega até o cliente, não apenas commit |
-| 33 | H4 | [GPU-01](gpu-compute.md) | Interface e capacidades CPU/GPU | 25% | submitNamed+runNamedKernel; probe GL opt-in |
-| 34 | H4 | [GPU-02](gpu-compute.md) | Contexto e buffers em voo | 25% | dual_context + sink OK; WorldStorage adopt não cloud-safe → standby 2º vendor |
-| 35 | H4 | [GPU-03](gpu-compute.md) | Kernels e equivalência | 25% | NVIDIA+AMD `gpu_faster=1`; 50% bloqueado por review Project |
-| 36 | H4 | [GPU-04](gpu-compute.md) | Comparação em sombra | 25% | multi-driver PASS; 50% bloqueado por review Project |
+| 33 | H4 | [GPU-01](gpu-compute.md) | Interface e capacidades CPU/GPU | 50% | m50 triad + named/backend; DenseUint32 refused |
+| 34 | H4 | [GPU-02](gpu-compute.md) | Contexto e buffers em voo | 50% | dual_context + share ladder Path C; adopt live gated |
+| 35 | H4 | [GPU-03](gpu-compute.md) | Kernels e equivalência | 50% | NVIDIA+AMD `gpu_faster=1`; setores/s Desktop PASS |
+| 36 | H4 | [GPU-04](gpu-compute.md) | Comparação em sombra | 50% | multi-driver + ServerTile Block+Env semanticComplete |
 | 37 | H5 | [GPU-05](gpu-compute.md) | Seleção heterogênea e render | 0% | Escolher backend pelo custo de entrega, incluindo transporte |
 | 38 | H5 | [VAL-03](validation-and-telemetry.md) | Métricas e marcos de entrega | 0% | Cobertura integral do novo pipeline e CPU/RAM/VRAM |
 | 39 | H5 | [VAL-04](validation-and-telemetry.md) | Matriz de cenários | 0% | Escala, mundos, memória, GPU/fallback e multiplayer |
@@ -202,7 +202,7 @@ de todas as implementações antigas para conceder crédito retroativo.
 
 ## Evidências das notas atuais
 
-| Contrato | Evidência que sustenta 25% | Por que não recebe 50% ou mais |
+| Contrato | Evidência que sustenta a nota | Por que não recebe o próximo marco |
 | --- | --- | --- |
 | DAG-01 | `d72b7239`, [identidades de colocações](../sector-runtime-h0-placement-identities-2026-11-08.md) e [ticket BaseTiles](../sector-runtime-base-tiles-contract.md), `f7785963` | Não cobre contexto profundo/assets nem todo o contrato de identidade/integração |
 | DAG-04 | `2131ead3`, [passagem/continuação](../sector-runtime-h0-streaming-pass-2026-11-09.md) | Não implementa a mailbox executiva nem reação a conclusões na mesma passagem |
@@ -211,16 +211,16 @@ de todas as implementações antigas para conceder crédito retroativo.
 | MOD-01 | [Leitores imutáveis](../sector-runtime-h0-distribution-bundles-2026-11-09.md), [proteção da seleção](../sector-runtime-h0-planning-storage-2026-11-09.md) e [lifecycle/scope 2](../sector-runtime-h0-lookup-source-generations-2026-11-09.md) | Metadata não é sincronização/commit nem auditoria de toda mutação; fronteira biomeTransition e integração abertas |
 | VAL-01 | [Harness de passagens](../sector-runtime-h0-streaming-pass-2026-11-09.md), `2131ead3` | Primeiro instrumento auxiliar, não benchmark de streaming real/A-B |
 | CPU-01 | `bfbbf403` … [seletores](../sector-runtime-h0-selector-context-2026-11-26.md) e [composto](../sector-runtime-h0-composite-context-2026-11-26.md) | Falta gates H0 restantes antes de H1 |
-| GPU-01 | [named/backend](../sector-runtime-h4-gpu01-03-bswap-named-backend-2026-11-27.md) + [submitNamed](../sector-runtime-h4-gpu01-03-bitset-submitnamed-2026-11-27.md) | Sem 50% (publicação versionada / caps driver completas) |
-| GPU-02 | [standby WorldStorage](../sector-runtime-h4-gpu-m50-worldstorage-adopt-standby-2026-11-28.md) + sink + dual_context | Adopt live não cloud-safe; 2º vendor bloqueia 50% |
-| GPU-03 | [multidriver](../sector-runtime-h4-gpu-m50-multidriver-path-2026-11-28.md) NVIDIA+AMD `gpu_faster=1` | Review Project; harness≠setores/s; sem claim 50% |
-| GPU-04 | [multidriver](../sector-runtime-h4-gpu-m50-multidriver-path-2026-11-28.md) AMD `e1938529` + NVIDIA | Review Project; sem claim 50% |
+| GPU-01 | [claim 50%](../sector-runtime-h4-gpu-m50-fifty-pct-claim-2026-11-28.md) + named/backend | Sem 75% (integração/produção/share default-on não exigidos no m50) |
+| GPU-02 | dual_context + [Path C smoke](../sector-runtime-h4-gpu-m50-path-c-claim-observation-2026-11-28.md) `fb4a06df` | Sem 75%; adopt live permanece gated; DenseUint32 refused |
+| GPU-03 | multidriver + setores/s Desktop PASS | Sem 75%; harness≠benchmark integrado de produção |
+| GPU-04 | multidriver + [ServerTile semanticComplete](../sector-runtime-h4-gpu-m50-servertile-block-env-semantic-complete-2026-11-28.md) `b7d0be6b` | Sem 75%; materials/liquid out of scope |
 
 CPU-01 recebe o primeiro marco porque agora existe cálculo com dados próprios
 que independe da origem/Root após captura, não só callbacks/catálogos ou contagem
 de testes. Não recebe 50%; não ativa jobs, orçamento ou nova fase de executor.
-GPU-01…04 recebem o primeiro marco no caminho CPU-first; nenhum recebe 50% sem
-probe GL, publicação versionada e equivalência em hardware.
+GPU-01…04 avançam a **50%** sob autorização Project da triad m50 (setores/s +
+share Path C + Full ServerTile semanticComplete); 75%+ permanece aberto.
 
 Os números de testes e seus limites provêm dos relatórios das respectivas etapas,
 no cenário NoAssets, não de streaming integrado. A criação original do painel
@@ -511,6 +511,7 @@ painel junto com roadmap, relatório e checklist. A regra também consta no
 | 28/11/2026 | Runtime ServerTile materialize wiring | opt-in WorldThread API; sem claim 50%; H4 25% | 5,6% |
 | 28/11/2026 | LiveInstall optional EnvironmentBiome | Block+Env gated; rollback; sem claim 50%; H4 25% | 5,6% |
 | 28/11/2026 | ServerTile Block+Env semanticComplete | private biome-index contract closed; sem claim 50%; H4 25% | 5,6% |
+| 28/11/2026 | H4 M50 CLAIM 50% | Project/user liberou; triad setores/s+Path C+ServerTile; GPU-01…04→50%; DenseUint32 refused | 7,7% |
 
 Compatibilidade com mods/saves/multiplayer e fallback CPU são gates essenciais.
 Externalização de NPCs permanece suspensa; Linux Clang continua adiado.

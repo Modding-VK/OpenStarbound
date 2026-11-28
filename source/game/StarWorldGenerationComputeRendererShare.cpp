@@ -177,7 +177,8 @@ char const* WorldGenerationComputeRendererShareGate::activationBlockReasons() no
          "runtime_servertile_materialize_wired;"
          "live_install_optional_env_biome;"
          "servertile_block_env_semantic_complete;"
-         "next=awaiting_project_review_for_m50";
+         "h4_m50_fifty_pct_claimed;"
+         "next=h4_m50_claimed_await_tip_final_ops";
 }
 
 }
