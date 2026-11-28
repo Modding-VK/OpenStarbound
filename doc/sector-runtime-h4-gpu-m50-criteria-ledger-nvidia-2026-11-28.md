@@ -2,23 +2,23 @@
 
 **Date:** 2026-11-28  
 **Branch:** `cursor/h4-gpu-shadow-9f77`  
-**H4 tip:** GPU-05 transport cost model · INT `f5c116fd`  
+**H4 tip:** live-install gated `69b7fc8a` · INT `c6be2221`  
 **tip-final hold:** `@81809c0d`  
 **Milestone percentage:** **25%** — **not claimed as 50%**
 
 ## Contract ruling
 
-Multi-driver PASS does **not** authorize 50%. Live WorldStorage install is
-**BLOCKED**. Share activation is **BLOCKED**. Project review remains required.
+Multi-driver PASS does **not** authorize 50%. Live install is **gated PASS**
+(Desktop sandbox). Share activation is **BLOCKED**. Project review remains required.
 
 ## Criteria still OPEN / PARTIAL (blocks 50%)
 
 | Criterion | Status | Notes |
 | --- | --- | --- |
-| Live BaseTiles / WorldStorage **install** | PARTIAL — **gated** (backup+rollback; Owner auth) | [gated](sector-runtime-h4-gpu-m50-live-install-gated-2026-11-28.md); Desktop probe pending |
+| Live BaseTiles / WorldStorage **install** | PARTIAL — **gated Desktop PASS** | tip `69b7fc8a`; store `h4-desktop-live-install-gated-2026-11-28.md` |
 | Renderer↔compute **share activation** | **BLOCKED** | [blocked](sector-runtime-h4-gpu-m50-renderer-share-activation-blocked-2026-11-28.md) |
-| Full ServerTile materialize | OPEN | private BlockBiome only ([materialize](sector-runtime-h4-gpu-m50-basetiles-materialize-limited-2026-11-28.md)) |
-| Measured GPU-05 transport / Desktop wall-clock | PARTIAL | [transport model](sector-runtime-h4-gpu-m50-gpu05-transport-cost-2026-11-28.md); setores/s still OPEN |
+| Full ServerTile materialize | OPEN — **not advance** | private BlockBiome only |
+| Measured GPU-05 transport / Desktop wall-clock | PARTIAL | setores/s still OPEN |
 | Project review (harness ≠ setores/s) | **OPEN** | SHA256s ready |
 
 ## Criteria matrix (summary)
@@ -33,8 +33,8 @@ Multi-driver PASS does **not** authorize 50%. Live WorldStorage install is
 | BaseTiles overlay mapping | PARTIAL | `fd8fe4fd` |
 | BaseTiles private materialize | PARTIAL | `7db250dc` |
 | Renderer share | PARTIAL; activation **BLOCKED** | `84d8e5a6` |
-| Live install | **BLOCKED** | this tip companion |
-| GPU-05 transport cost | PARTIAL | this tip |
+| Live install | PARTIAL gated Desktop **PASS** | `69b7fc8a` |
+| GPU-05 transport cost | PARTIAL | model tip |
 | Project review | **OPEN** | blocks claim |
 
 ## 50% evaluation
@@ -42,12 +42,14 @@ Multi-driver PASS does **not** authorize 50%. Live WorldStorage install is
 | Question | Answer |
 | --- | --- |
 | Claim H4 / GPU-* **50%** now? | **No** |
-| Why not | Project review OPEN; live install BLOCKED; share activation BLOCKED; setores/s OPEN |
+| Why not | Project review OPEN; share activation BLOCKED; Full ServerTile gap; setores/s OPEN |
 
 Percentages stay **25%** until Project review decides otherwise.
 
 ## Next
 
-1. Project review of manifests  
-2. Optional Desktop RTX: record real transport samples (auth ≤ 2026-11-29) — no live install  
-3. Live install / share activation only after audited tips + review  
+1. Project review of manifests (primary unlock for 50%)  
+2. Optional Desktop RTX: transport wall-clock samples (auth ≤ 2026-11-29)  
+3. Share activation / Full ServerTile only after audited design + review  
+**H4 idle** until a clear remaining criterion is authorized.  
+

@@ -713,6 +713,8 @@ painel junto com roadmap, relatório e checklist. A regra também consta no
 | 28/11/2026 | Integração H4 material ee862478 | Merge; tip-final Build hold (46151461774 in_progress); programa 25,5% | 25,5% |
 | 28/11/2026 | GPU-02 m50 live install gated (Owner+backup) | BlockBiome live+rollback; backup verified; 331/331; Desktop PASS; H4 permanece 25% | 25,5% |
 | 28/11/2026 | Integração H4 material 69b7fc8a | Merge idle/lote após Desktop PASS; tip-final Build hold se em voo; programa 25,5% | 25,5% |
+| 28/11/2026 | Desktop PASS live-install gated | tip 69b7fc8a sandbox; live untouched; H4 idle (review/share/setores OPEN) | 25,5% |
+| 28/11/2026 | Integração H4 docs a674eb35 | Merge docs-only Desktop PASS notes; tip-final intacto; sem novo Build; programa 25,5% |
 
 Compatibilidade com mods/saves/multiplayer e fallback CPU são gates essenciais.
 Externalização de NPCs permanece suspensa; Linux Clang continua adiado.

@@ -12,10 +12,9 @@
 
 ## Desktop
 
-1. Localizar backups / saves  
-2. Copiar save de teste isolado → `backupDir`  
-3. Build tip; rodar probe (RTX ok)  
-4. Report PASS/FAIL + tip SHA em store  
+**PASS** tip `69b7fc8a` — store
+`internal/h4-desktop-live-install-gated-2026-11-28.md`
+(sandbox; live storage untouched; install + rollback).
 
 ## Non-claims
 
