@@ -29,7 +29,8 @@ Does **not** claim H4 50%.
 - GTest `PathCWorldServerThreadClaimObservation` (stub: `none`/`failed` + `worldserver`)
 - GTest `WorldThreadClaimApiGatedNoActivation` records `handoff_or_probe`
 - Gate string includes `path_c_claim_observation_queryable`
-- Next gate marker: `next=desktop_live_install_no_mouse_evidence`
+- Follow-up fix: first wired+obs==none → `claimed_*` ([doc](sector-runtime-h4-gpu-m50-path-c-first-wired-obs-fix-2026-11-28.md))
+- Next: Desktop Path C smoke **retry** after that fix (no mouse)
 
 ## Evidence (Desktop / headless probe)
 
@@ -38,10 +39,11 @@ Does **not** claim H4 50%.
 1. after handoff claim: `obs=claimed_handoff source=handoff_or_probe`
 2. Path C tag pass: `obs=already_wired source=worldserver`
 
-No mouse. Live-install remains a separate Desktop evidence track.
+No mouse. Tip-final installer LIVE INSTALL Desktop PASS (`de0dcc41` /
+`46172682824`); pós-install Path C smoke still requested from Desktop.
 
 ## Limitations
 
 - Stub builds cannot reach `claimed_worldserver` (needs live GL sibling claim).
 - Product `rendererShareSupported` still opt-in gated.
-- Live BaseTiles install + Project review still OPEN for 50%.
+- Project review + ServerTile semanticComplete still OPEN for 50%.

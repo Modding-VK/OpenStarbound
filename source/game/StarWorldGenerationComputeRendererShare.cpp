@@ -171,7 +171,7 @@ char const* WorldGenerationComputeRendererShareGate::activationBlockReasons() no
          "context_role_stays_worldthread_hidden;"
          "dense_uint32_share_refused;"
          "gui_mouse_automation_forbidden;"
-         "next=desktop_live_install_no_mouse_evidence";
+         "next=desktop_path_c_smoke_retry_after_first_wired_obs_fix";
 }
 
 }

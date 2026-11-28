@@ -9348,6 +9348,27 @@ TEST(WorldGenerationComputeTest, PathCWorldServerThreadClaimObservation) {
   WorldGenerationComputeRuntime::clearShareClaimObservation();
 }
 
+TEST(WorldGenerationComputeTest, PathCFirstWiredClaimRecordsClaimedNotAlreadyWired) {
+  // Desktop FAIL: createContext claims sibling before claimShareSibling*; obs stayed
+  // none and the next claim wrongly became already_wired (path_c_obs never ran).
+  using Src = WorldGenerationComputeRuntime::ShareClaimSource;
+  EXPECT_STREQ("claimed_handoff",
+      WorldGenerationComputeRuntime::shareClaimObservationWhenAlreadyWired(Src::HandoffOrProbe, "none"));
+  EXPECT_STREQ("claimed_handoff",
+      WorldGenerationComputeRuntime::shareClaimObservationWhenAlreadyWired(Src::HandoffOrProbe, nullptr));
+  EXPECT_STREQ("claimed_worldserver",
+      WorldGenerationComputeRuntime::shareClaimObservationWhenAlreadyWired(Src::WorldServerThread, "none"));
+  EXPECT_STREQ("already_wired",
+      WorldGenerationComputeRuntime::shareClaimObservationWhenAlreadyWired(
+          Src::WorldServerThread, "claimed_handoff"));
+  EXPECT_STREQ("already_wired",
+      WorldGenerationComputeRuntime::shareClaimObservationWhenAlreadyWired(
+          Src::HandoffOrProbe, "claimed_worldserver"));
+  EXPECT_STREQ("already_wired",
+      WorldGenerationComputeRuntime::shareClaimObservationWhenAlreadyWired(
+          Src::HandoffOrProbe, "already_wired"));
+}
+
 TEST(WorldGenerationComputeTest, RendererShareAdmissionGatedNeverActivates) {
   // Default-off product path; DenseUint32 refused; stub never supports share.
   WorldGenerationComputeGlDevice::setRendererShareProductOptIn(false);
@@ -9371,7 +9392,7 @@ TEST(WorldGenerationComputeTest, RendererShareAdmissionGatedNeverActivates) {
   EXPECT_NE(nullptr, strstr(blocks, "product_opt_in_default_off"));
   EXPECT_NE(nullptr, strstr(blocks, "context_role_stays_worldthread_hidden"));
   EXPECT_NE(nullptr, strstr(blocks, "gui_mouse_automation_forbidden"));
-  EXPECT_NE(nullptr, strstr(blocks, "next=desktop_live_install_no_mouse_evidence"));
+  EXPECT_NE(nullptr, strstr(blocks, "next=desktop_path_c_smoke_retry_after_first_wired_obs_fix"));
   EXPECT_TRUE(GlShareDonorRegistry::hookImplemented());
   EXPECT_FALSE(WorldGenerationComputeGlDevice::rendererShareSupported());
   EXPECT_FALSE(WorldGenerationComputeGlDevice::claimPendingShareSibling());
