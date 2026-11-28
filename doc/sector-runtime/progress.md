@@ -2,17 +2,17 @@
 
 Atualizado em **28/11/2026**. Branch de integração:
 `cursor/integration-sector-runtime-7342` (H0+H1+H2+H3+H4+H5+R1+R2; não `main`).
-Tip INT: merge H3 m75 gtest gaps `028d5d99` (barra m75 ACEITA Project; claim75=false)
-após VAL-02 `182a1801`/`47ad5f3e`. Dual_context/multi-driver PASS; live-install gated; wall-clock;
+Tip INT: merge H3 m75 MD-D/IO-D/E `b38eae7f` + H1 m75 `bd084dad` (barras ACEITAS; claim75=false)
+após H3 m75 `028d5d99`/`59c0e90a`. Dual_context/multi-driver PASS; live-install gated; wall-clock;
 setores/s; ServerTile private; SHARE_WITH + shared-sibling; independent-review gates;
 activation opt-in default OFF; marco H4 **50% claimed**.
 Última H4: m75 Desktop §6 runbook (`d01b12d0`); H4 **50%** (claim75=false).
 Última H5: WorldThreadScale wiring (`1fc652c5`); H5 25%.
-Última H3: m75 gtest gaps (`028d5d99`); H3 **50%** (barra m75 ACEITA; claim75=false).
+Última H3: m75 MD-D/IO-D/E (`b38eae7f`); H3 **50%** (barra ACEITA; claim75=false).
 Última R2: m75 gtest OpsM75 (`b3c8c3eb`); R2 **50%** (claim75=false).
 Última R1: m75 gtest gaps (`411ec5be`); R1 **50%** (claim75=false).
 Última H0: VAL-02 planeta NoAssets (`182a1801`); H0 25% sem claim 50%.
-Última H1: CPU-01 private context 50% (`65149238`); H1 **50%** rubrica **sem claim adoção**.
+Última H1: m75 shadow gtest (`bd084dad`); H1 **50%** (barra ACEITA; claim75=false; sem claim adoção).
 Última H2: m75 §6 R04/R05 filter self-contained (`3f277538`); H2 **50%** (claim75=false).
 
 [Programa principal](README.md) · [Roadmap e dependências](roadmap.md)
@@ -25,6 +25,7 @@ activation opt-in default OFF; marco H4 **50% claimed**.
 · [H1 LivePublishBridge](../sector-runtime-h1-live-publish-bridge-2026-11-28.md)
 · [H1 residual 47,5%](../sector-runtime-h1-residual-47-2026-11-28.md)
 · [H1 CPU-01 private context](../sector-runtime-h1-cpu01-private-context-2026-11-28.md)
+· [H1 m75 criteria](../sector-runtime-h1-m75-criteria-proposal-2026-11-28.md)
 · [Relatório H2](../sector-runtime-h2-prepared-sector-consume-2026-11-27.md)
 · [H2 prefetch/cache 50%](../sector-runtime-h2-prefetch-cache-50-2026-11-28.md)
 · [H2 m75 shadow](../sector-runtime-h2-m75-shadow-2026-11-28.md)
@@ -839,6 +840,10 @@ painel junto com roadmap, relatório e checklist. A regra também consta no
 | 28/11/2026 | Integração VAL-02 182a1801 | Merge cloud-safe após H3; tip-final 461826 HOLD→Build no HEAD final; H5 HOLD | 43,4% |
 | 28/11/2026 | H3 m75 gtest gaps | WorldGenerationH3M75Test T1/T3/T4/C04/W04/MD-B/IO-A..C; barra m75 ACEITA Project; **claim75=false**; H3 permanece 50% | 43,4% |
 | 28/11/2026 | Integração H3 m75 028d5d99 | Merge cloud-safe PR#16; tip-final 461826 FAILURE→fix+1 Build no HEAD; H5 HOLD | 43,4% |
+| 28/11/2026 | H1 m75 shadow gtest | WorldGenerationH1M75ShadowTest + proposta; barra ACEITA; **claim75=false**; H1 permanece 50% | 43,4% |
+| 28/11/2026 | Integração H1 m75 bd084dad | Merge cloud-safe após H3 m75 #16; tip-final 461838 HOLD→Build no HEAD final; H5 HOLD | 43,4% |
+| 28/11/2026 | H3 m75 MD-D/IO-D/E | Stale pass + partial checkpoint reject + unload keepAlive/handoff; barra ACEITA; **claim75=false**; H3 50% | 43,4% |
+| 28/11/2026 | Integração H3 residual b38eae7f | Merge PR#17 após H1; tip-final 461838 HOLD→1 Build @HEAD final; H5 HOLD | 43,4% |
 
 Compatibilidade com mods/saves/multiplayer e fallback CPU são gates essenciais.
 Externalização de NPCs permanece suspensa; Linux Clang continua adiado.

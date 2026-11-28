@@ -1,4 +1,5 @@
 #include "StarWorldGenerationPublicationLiveShadow.hpp"
+#include "StarWorldGenerationShadowUnload.hpp"
 
 #include <cstring>
 
@@ -280,4 +281,113 @@ TEST(WorldGenerationH3M75Test, T4_TwoWorldIdsIsolatedPackets) {
   EXPECT_FALSE(worldB.integration().packets().sectorActive({0, 0}));
   EXPECT_EQ(0u, worldB.appliedCount());
   EXPECT_FALSE(worldB.integration().unitCommitted());
+}
+
+// MD-D: stale identity on pass.run discards before dirty; no journal.
+TEST(WorldGenerationH3M75Test, MDD_StalePassDiscardsBeforeJournal) {
+  List<WorldGenerationStructureCommandDraft> drafts = {
+      {WorldGenerationStructureCommandKind::MarkTerrain, {6, 6}, {}, {{6, 6}}, {}, 0, 0, "mark"}};
+  auto bundle = makePlan(drafts, "dungeons/h3-m75/stale-pass.json");
+  auto staging = WorldGenerationStructureBatchStaging::tryOpen(bundle.plan, 1);
+  ASSERT_TRUE(staging.has_value());
+  auto pass = WorldGenerationPublicationPass::tryOpen(std::move(*staging), {2, 8});
+  ASSERT_TRUE(pass.has_value());
+
+  auto live = bundle.plan.identity();
+  live.structureEpoch = 99;
+  EXPECT_EQ(WorldGenerationPublicationPassExit::StaleDiscarded,
+      pass->run(live, bundle.revisions, bundle.plan));
+  EXPECT_FALSE(pass->frontierConfirmed());
+  EXPECT_TRUE(pass->deferredDirty().empty());
+
+  WorldGenerationPublicationLiveShadowHarness harness("h3-m75-md-d");
+  auto result = harness.publishConfirmedPass(*pass, 3, sampleIdentity({0, 0}),
+      bundle.plan.identity().structureEpoch,
+      bundle.plan.identity().bindingIdentity.bindingSeed);
+  EXPECT_EQ(WorldGenerationPublicationLiveShadowStatus::FrontierNotConfirmed, result.status);
+  EXPECT_FALSE(result.writesWorldStorage);
+  EXPECT_EQ(0u, harness.appliedCount());
+  EXPECT_EQ(WorldGenerationPublicationLiveShadowStatus::FrontierNotConfirmed,
+      harness.deliverIoAfterShadow(*pass, {0, 0}, 1, bytes("stale")));
+}
+
+// IO-D: partial checkpoint unit rejected → no packet delivery.
+TEST(WorldGenerationH3M75Test, IOD_PartialCheckpointRejectsPacket) {
+  List<WorldGenerationStructureCommandDraft> drafts = {
+      {WorldGenerationStructureCommandKind::SetForegroundMaterial, {2, 2}, {}, {}, {}, 1, 0, "p"},
+      {WorldGenerationStructureCommandKind::PlaceObject, {3, 2}, {}, {}, {{3, 2}}, 1, 0, "o"}};
+  auto bundle = makePlan(drafts, "dungeons/h3-m75/partial-cp.json");
+  auto pass = completePass(bundle);
+  ASSERT_TRUE(pass.has_value());
+
+  WorldGenerationPublicationLiveShadowHarness harness("h3-m75-io-d");
+  ASSERT_EQ(WorldGenerationPublicationLiveShadowStatus::Ok,
+      harness.publishConfirmedPass(*pass, 8, sampleIdentity({0, 0}),
+          bundle.plan.identity().structureEpoch,
+          bundle.plan.identity().bindingIdentity.bindingSeed)
+          .status);
+  ASSERT_EQ(WorldGenerationShadowIntegrationStatus::Ok,
+      harness.integration().ingestPublicationFrontier(*pass, {0, 0}, 1, bytes("partial-tiles")));
+
+  auto& cp = harness.integration().packets().checkpoint();
+  WorldGenerationShadowDbKey tilesKey{{0, 0}, String("Tiles")};
+  WorldGenerationShadowDbKey frontierKey{{0, 0}, String("Frontier")};
+  List<WorldGenerationShadowDbKey> required = {tilesKey, frontierKey};
+  ASSERT_EQ(WorldGenerationShadowCheckpointStatus::Ok, cp.beginIntention(1, required));
+  ASSERT_EQ(WorldGenerationShadowCheckpointStatus::Ok,
+      cp.put(tilesKey, 1, bytes("only-tiles")));
+  EXPECT_EQ(WorldGenerationShadowCheckpointStatus::Rejected, cp.recover());
+  EXPECT_FALSE(cp.hasIntention());
+  EXPECT_EQ(0u, cp.confirmedStepEpoch());
+
+  EXPECT_EQ(WorldGenerationShadowIntegrationStatus::NotCommitted,
+      harness.integration().deliverInitialPacket());
+  EXPECT_FALSE(harness.integration().unitCommitted());
+  EXPECT_FALSE(harness.integration().packets().sectorActive({0, 0}));
+  EXPECT_FALSE(
+      harness.publishStepDelta(8, sampleIdentity({9, 9}),
+          WorldGenerationPublicationLiveShadowStage::ShadowIoUnit, 0, 0, 0, 1)
+          .writesWorldStorage);
+}
+
+// IO-E: after shadow packet, unload keepAlive/handoff blocked (IO-04 revalidated).
+TEST(WorldGenerationH3M75Test, IOE_UnloadKeepAliveAndPartialHandoffBlocked) {
+  List<WorldGenerationStructureCommandDraft> drafts = {
+      {WorldGenerationStructureCommandKind::SetBackgroundMaterial, {4, 4}, {}, {}, {}, 7, 0, "bg"},
+      {WorldGenerationStructureCommandKind::PlaceObject, {5, 4}, {}, {}, {{5, 4}}, 1, 0, "obj"}};
+  auto bundle = makePlan(drafts, "dungeons/h3-m75/unload.json");
+  auto pass = completePass(bundle);
+  ASSERT_TRUE(pass.has_value());
+
+  WorldGenerationPublicationLiveShadowHarness live("h3-m75-io-e-live");
+  ASSERT_EQ(WorldGenerationPublicationLiveShadowStatus::Ok,
+      live.publishConfirmedPass(*pass, 9, sampleIdentity({0, 0}),
+          bundle.plan.identity().structureEpoch,
+          bundle.plan.identity().bindingIdentity.bindingSeed)
+          .status);
+  ASSERT_EQ(WorldGenerationPublicationLiveShadowStatus::Ok,
+      live.deliverIoAfterShadow(*pass, {0, 0}, 3, bytes("post-packet")));
+  EXPECT_TRUE(live.integration().packets().sectorActive({0, 0}));
+
+  WorldGenerationShadowUnloadHarness unload("h3-m75-io-e-ul");
+  WorldGenerationShadowDbKey tiles{{0, 0}, String("Tiles")};
+  WorldGenerationShadowDbKey ents{{0, 0}, String("Entities")};
+  ASSERT_EQ(WorldGenerationShadowUnloadStatus::Ok, unload.beginProduce(tiles));
+  ASSERT_EQ(WorldGenerationShadowUnloadStatus::Ok, unload.beginProduce(ents));
+  ASSERT_EQ(WorldGenerationShadowUnloadStatus::Ok,
+      unload.completePrivate(tiles, 1, bytes("tiles")));
+  ASSERT_EQ(WorldGenerationShadowUnloadStatus::Ok,
+      unload.completePrivate(ents, 1, bytes("ents")));
+  ASSERT_EQ(WorldGenerationShadowUnloadStatus::Ok, unload.tryPublish(tiles));
+  ASSERT_EQ(WorldGenerationShadowUnloadStatus::Ok, unload.markKeepAlive(ents));
+  ASSERT_EQ(WorldGenerationShadowUnloadStatus::Ok, unload.requestUnload({0, 0}));
+  EXPECT_EQ(WorldGenerationShadowUnloadStatus::Ok, unload.drainDiscard(tiles));
+  EXPECT_EQ(WorldGenerationShadowUnloadStatus::KeepAliveProtected, unload.drainDiscard(ents));
+  EXPECT_EQ(WorldGenerationShadowUnloadStatus::PartialBlocked,
+      unload.tryHandoffPartialToCentral({0, 0}));
+  EXPECT_EQ(WorldGenerationShadowLeaseState::KeepAlive, unload.lease(ents)->state);
+  EXPECT_FALSE(unload.lease(ents)->publishAuthorized);
+  // Live shadow path never wrote WorldStorage either.
+  EXPECT_GE(live.appliedCount(), 1u);
+  EXPECT_FALSE(live.refuseLiveDeferred(9, sampleIdentity({1, 1}), 1, 8).writesWorldStorage);
 }
