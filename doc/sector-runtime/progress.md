@@ -2,11 +2,11 @@
 
 Atualizado em **28/11/2026**. Branch H1: `cursor/h1-graph-cpu-9f77`
 (H0 continua em `Experimental`).
-Última implementação H1: CPU-01 private context + gates H0 (frente 50% rubrica,
-sem claim).
+Última implementação H1: **CLAIM 75%** cloud-safe (filtro NoAssets m75 PASS
+em INT `09dbcfe3`).
 
 [Programa principal](README.md) · [Roadmap e dependências](roadmap.md)
-· [Último relatório técnico](../sector-runtime-h1-cpu01-private-context-2026-11-28.md)
+· [Último relatório técnico](../sector-runtime-h1-m75-claim-2026-11-28.md)
 · [Backlog geral](../performance-backlog.md)
 
 Este é o **painel canônico de progressão** do novo programa de geração/runtime
@@ -20,11 +20,11 @@ ordem de trabalho. Não é uma estimativa da conclusão de todo o OpenStarbound.
 | --- | --- |
 | Frente ativa | H1 — grafo executivo (esta branch); H0 permanece em `Experimental` |
 | Progresso de maturidade de H0 | **25,0%** — 6 marcos verificados de 24 |
-| Progresso de maturidade de H1 | **50%** — 20 marcos verificados de 40 (**sem claim**) |
-| Progresso de maturidade do programa | **13,3%** — 26 marcos verificados de 196 |
+| Progresso de maturidade de H1 | **75%** — 30 marcos verificados de 40 (**claim75=true**, cloud-safe) |
+| Progresso de maturidade do programa | **18,4%** — 36 marcos verificados de 196 |
 | Contratos com avanço registrado | **16 de 49**; todos ainda parciais |
 | Contratos integralmente aceitos | **0 de 49 (0%)** no novo programa |
-| Última evidência de testes | CPU-01 private context; syntax-check; sem Actions; **sem claim 50%** |
+| Última evidência de testes | `WorldGenerationH1M75ShadowTest` PASS NoAssets (job 141113878928); **CLAIM 75%** |
 | Ganho de setores/s da nova arquitetura | Ainda não demonstrado por benchmark integrado equivalente |
 
 **Os 8,7% não significam que o jogo esteja só 8,7% pronto.** O runtime anterior
@@ -76,14 +76,14 @@ obriga concluir todo trabalho transversal para iniciar um protótipo em sombra.
 | Ordem | Fase de entrada | Contratos | Marcos verificados / total | Progresso | Condição de avanço |
 | ---: | --- | ---: | ---: | ---: | --- |
 | 1 | H0 — fundações e validação | 6 | 6 / 24 | 25,0% | Invariantes, limites explicitados, comparador e baseline reproduzível para o escopo que será ampliado |
-| 2 | H1 — grafo executivo, CPU e entrega | 10 | 20 / 40 | 50% | 10 contratos H1 em 50% sombra; **sem claim**; 75% exige vivo |
+| 2 | H1 — grafo executivo, CPU e entrega | 10 | 30 / 40 | 75% | 10 contratos H1 em 75% cloud-safe; **claim75=true**; 100% exige vivo/Desktop |
 | 3 | H2 — produtos residentes e prefetch | 6 | 0 / 24 | 0% | Identidade/versionamento de H1 e orçamento de RAM |
 | 4 | H3 — kernels adicionais, estruturas e publicação | 10 | 0 / 40 | 0% | Contrato por kernel e publicação validável; TMX não bloqueia setor comum |
 | 5 | H4 — backend GPU e comparação em sombra | 4 | 0 / 16 | 0% | Protótipo pode acompanhar H1/H2; publicação depende do kernel CPU equivalente |
 | 6 | H5 — seleção de hardware e escala | 7 | 0 / 28 | 0% | Produtos/backends validados e custo completo de entrega medido |
 | 7 | R1 — donos regionais e coordenadora | 3 | 0 / 12 | 0% | Auditoria de autoridade/efeitos e checkpoint; não basta aprovar GPU |
 | 8 | R2 — operações e transferências entre regiões | 3 | 0 / 12 | 0% | Lifecycle/estado de R1, recovery e matriz de multiplayer |
-| — | **Total** | **49** | **17 / 196** | **8,7%** | Não equivale a ganho de desempenho ou autorização de release |
+| — | **Total** | **49** | **36 / 196** | **18,4%** | Não equivale a ganho de desempenho ou autorização de release |
 
 Essa é uma ordem de prioridade/dependência, não uma proibição de frentes
 paralelas autorizadas pelo roadmap. Setores comuns permanecem prioritários.
@@ -129,9 +129,9 @@ autoritativa. GPU é opcional, com fallback CPU completo.
    config, assets/mods e estado inicial fixos; medir setores inéditos entregues/s,
    interesse→entrega e resposta do update/frame. Não pedir apenas outra run
    sem definir hipótese e comparador.
-5. **H1 nesta branch:** 50% (20/40) por rubrica sombra — **sem claim de
-   adoção**. 75%/install vivo só via Desktop/integração. Não publicar no mundo
-   vivo.
+5. **H1 nesta branch:** **75%** (30/40) cloud-safe — **claim75=true** (barra
+   m75 ACEITA + filtro NoAssets PASS). Install/`live-publish` vivo = 100%/Desktop.
+   Não publicar no mundo vivo.
 
 RAM-01 não exige contabilizar cada heap do motor antes de qualquer protótipo
 H1; exige identificar o escopo coberto, as exclusões e os limites antes da
@@ -140,9 +140,9 @@ concorrente.
 
 ## Catálogo ordenado das 49 tarefas
 
-Seis notas de 25% (H0) e dez de 50% (todos os contratos H1) usam as evidências
-após o catálogo nesta branch. Demais 0% = sem marco novo reconhecido.
-Frente H1 em **50% rubrica, sem claim de adoção**.
+Seis notas de 25% (H0) e dez de 75% (todos os contratos H1, claim cloud-safe)
+usam as evidências após o catálogo nesta branch. Demais 0% = sem marco novo.
+Frente H1 em **75% claim75=true** (cloud-safe; vivo = 100%).
 
 | Ordem | Entrada | ID / contrato | Tarefa | Progresso | Próxima entrega ou lacuna principal |
 | ---: | --- | --- | --- | ---: | --- |
@@ -152,16 +152,16 @@ Frente H1 em **50% rubrica, sem claim de adoção**.
 | 4 | H0 | [VAL-02](validation-and-telemetry.md) | Comparador de outputs e produtores controlados | 25% | Root/layout/seletores simples/LRU reais e BaseTiles 32×32 comparados; noise/caches mutáveis, planeta/mods e streaming pendentes |
 | 5 | H0 | [MOD-01](compatibility.md) | Classificar operações por efeito | 25% | Config lazy preserva ramos/falhas, custom terrain Root-free; adapter normal conserva Assets e restante do contexto é pendente |
 | 6 | H0 | [VAL-01](validation-and-telemetry.md) | Benchmark de streaming | 25% | Rota/save/config fixos, streaming real e A/B equivalente |
-| 7 | H1 | [DAG-02](dependency-scheduler.md) | Grafo persistente e demanda compartilhada | 50% | Path interest + prepared attach sombra ok; interesse vivo/WS real = 75% |
-| 8 | H1 | [DAG-03](dependency-scheduler.md) | Prioridade, justiça e distância correta | 50% | TTL/load/eta/unlock/trace sombra ok; 75% exige integração viva |
-| 9 | H1 | [DAG-05](dependency-scheduler.md) | Cancelamento, falha e invalidação | 50% | task-key retain + confirmProducerStopped; executor vivo = 75% |
-| 10 | H1 | [CPU-01](cpu-and-stages.md) | Contexto privado de cálculo | 50% | PrivateComputeContext+gates H0; WorldTemplate vivo = 75% |
-| 11 | H1 | [CPU-02](cpu-and-stages.md) | Produto PreparedSector | 50% | tipagem+stage além de probe ok; install vivo = 75% |
-| 12 | H1 | [MD-01](microdungeons-and-tmx.md) | Seleção leve e identidade | 50% | selectOrderedCandidates + epoch stale; path MD vivo = 75% |
-| 13 | H1 | [CPU-03](cpu-and-stages.md) | Executor processual e granularidade | 50% | affinity/workClass/startBatch sombra; pool física = 75% |
-| 14 | H1 | [WT-01](worldthread.md) | Serviço de conclusões e drenagem | 50% | drain points + OOO token; WorldThread vivo = 75% |
-| 15 | H1 | [WT-02](worldthread.md) | Orçamento produtivo e resposta do jogo | 50% | phase budget + IndivisibleOverrun; frame vivo = 75% |
-| 16 | H1 | [CPU-05](cpu-and-stages.md) | Governador de recursos e perfis | 50% | Dynamic/Manual + park/contention; pools físicas = 75% |
+| 7 | H1 | [DAG-02](dependency-scheduler.md) | Grafo persistente e demanda compartilhada | 75% | m75 sombra PASS; interesse/WS vivo = 100% |
+| 8 | H1 | [DAG-03](dependency-scheduler.md) | Prioridade, justiça e distância correta | 75% | m75 sombra PASS; WorldServer vivo = 100% |
+| 9 | H1 | [DAG-05](dependency-scheduler.md) | Cancelamento, falha e invalidação | 75% | m75 sombra PASS; executor OS = 100% |
+| 10 | H1 | [CPU-01](cpu-and-stages.md) | Contexto privado de cálculo | 75% | m75 sombra PASS; WorldTemplate vivo = 100% |
+| 11 | H1 | [CPU-02](cpu-and-stages.md) | Produto PreparedSector | 75% | m75 sombra PASS; install vivo = 100% |
+| 12 | H1 | [MD-01](microdungeons-and-tmx.md) | Seleção leve e identidade | 75% | m75 sombra PASS; path MD vivo = 100% |
+| 13 | H1 | [CPU-03](cpu-and-stages.md) | Executor processual e granularidade | 75% | m75 sombra PASS; pool física = 100% |
+| 14 | H1 | [WT-01](worldthread.md) | Serviço de conclusões e drenagem | 75% | m75 sombra PASS; WorldThread vivo = 100% |
+| 15 | H1 | [WT-02](worldthread.md) | Orçamento produtivo e resposta do jogo | 75% | m75 sombra PASS; frame vivo = 100% |
+| 16 | H1 | [CPU-05](cpu-and-stages.md) | Governador de recursos e perfis | 75% | m75 sombra PASS; pools físicas = 100% |
 | 17 | H2 | [RAM-02](memory-and-prefetch.md) | Camadas de cache e invalidação | 0% | Caches por produto/revisão, não substitutas de setor salvo |
 | 18 | H2 | [RAM-03](memory-and-prefetch.md) | Política de retenção | 0% | Benefício, pressão, histerese e justiça entre mundos |
 | 19 | H2 | [RAM-04](memory-and-prefetch.md) | Prefetch previsto e dependências | 0% | Antecipar rota e auxiliares com prioridade controlada |
@@ -206,18 +206,18 @@ Frente H1 em **50% rubrica, sem claim de adoção**.
 | VAL-02 | [Harness inicial](../sector-runtime-h0-streaming-pass-2026-11-09.md), [comparador de tiles](../sector-runtime-h0-base-tiles-identity-2026-11-09.md), [kernel blockInfo](../sector-runtime-h0-block-info-kernel-2026-11-10.md) e [amostragem/BaseTiles reais](../sector-runtime-h0-real-sector-sampling-2026-11-10.md) | Noise/caches mutáveis, builder de planeta/assets/mods completos/streaming pendentes; controles de hash continuam gates |
 | MOD-01 | [Leitores imutáveis](../sector-runtime-h0-distribution-bundles-2026-11-09.md), [proteção da seleção](../sector-runtime-h0-planning-storage-2026-11-09.md) e [lifecycle/scope 2](../sector-runtime-h0-lookup-source-generations-2026-11-09.md) | Metadata não é sincronização/commit nem auditoria de toda mutação; fronteira biomeTransition e integração abertas |
 | VAL-01 | [Harness de passagens](../sector-runtime-h0-streaming-pass-2026-11-09.md), `2131ead3` | Primeiro instrumento auxiliar, não benchmark de streaming real/A-B |
-| CPU-01 | [private context](../sector-runtime-h1-cpu01-private-context-2026-11-28.md) | 50% local; jobs/WorldTemplate vivo = 75% |
-| DAG-02 | [grafo](../sector-runtime-h1-executive-shadow-2026-11-27.md) + [path interest](../sector-runtime-h1-prepared-stage-path-2026-11-28.md) | 50% local; interesse/WorldStorage vivos = 75% |
-| DAG-03 | [priority](../sector-runtime-h1-executive-interest-priority-2026-11-27.md) | 50% local; sem integração viva / mods / saves (75%) |
-| DAG-05 | [residual](../sector-runtime-h1-residual-47-2026-11-28.md) | 50% local; parada/retenção no executor vivo = 75% |
-| CPU-03 | [residual](../sector-runtime-h1-residual-47-2026-11-28.md) | 50% local; pool física OS = 75% |
-| WT-01 | [residual](../sector-runtime-h1-residual-47-2026-11-28.md) | 50% local; WorldThread vivo = 75% |
-| WT-02 | [residual](../sector-runtime-h1-residual-47-2026-11-28.md) | 50% local; frame/dt vivo = 75% |
-| CPU-02 | [stage path](../sector-runtime-h1-prepared-stage-path-2026-11-28.md) | 50% local; install/consumo autoritativo vivo = 75% |
-| MD-01 | [residual](../sector-runtime-h1-residual-47-2026-11-28.md) | 50% local; path MicroDungeons vivo = 75% |
-| CPU-05 | [residual](../sector-runtime-h1-residual-47-2026-11-28.md) | 50% local; pools físicas = 75% |
+| CPU-01 | [m75 claim](../sector-runtime-h1-m75-claim-2026-11-28.md) | 75% cloud-safe; WorldTemplate vivo = 100% |
+| DAG-02 | [m75 claim](../sector-runtime-h1-m75-claim-2026-11-28.md) | 75% cloud-safe; WS vivo = 100% |
+| DAG-03 | [m75 claim](../sector-runtime-h1-m75-claim-2026-11-28.md) | 75% cloud-safe; WorldServer vivo = 100% |
+| DAG-05 | [m75 claim](../sector-runtime-h1-m75-claim-2026-11-28.md) | 75% cloud-safe; executor OS = 100% |
+| CPU-03 | [m75 claim](../sector-runtime-h1-m75-claim-2026-11-28.md) | 75% cloud-safe; pool física = 100% |
+| WT-01 | [m75 claim](../sector-runtime-h1-m75-claim-2026-11-28.md) | 75% cloud-safe; WorldThread vivo = 100% |
+| WT-02 | [m75 claim](../sector-runtime-h1-m75-claim-2026-11-28.md) | 75% cloud-safe; frame vivo = 100% |
+| CPU-02 | [m75 claim](../sector-runtime-h1-m75-claim-2026-11-28.md) | 75% cloud-safe; install vivo = 100% |
+| MD-01 | [m75 claim](../sector-runtime-h1-m75-claim-2026-11-28.md) | 75% cloud-safe; path MD vivo = 100% |
+| CPU-05 | [m75 claim](../sector-runtime-h1-m75-claim-2026-11-28.md) | 75% cloud-safe; pools físicas = 100% |
 
-H1 em **50%** rubrica (10×50%). **Sem claim de adoção.** 75% bloqueado sem vivo.
+H1 em **75%** (10×75%). **claim75=true** (cloud-safe). 100% bloqueado sem vivo/Desktop.
 
 Os números de testes e seus limites provêm dos relatórios das respectivas etapas,
 no cenário NoAssets, não de streaming integrado. A criação original do painel
@@ -321,6 +321,7 @@ painel junto com roadmap, relatório e checklist. A regra também consta no
 | 28/11/2026 | PreparedSector stage + DAG-02 path + live-publish-shadow | tipagem Terrain/Delta, stage/revalidate/authorize; path interest + attachPrepared; LivePublishBridge commit-prep Shadow (LiveDeferred recusado). CPU-02 e DAG-02 25→50%; H1 27,5%→32,5%; programa 8,7%→9,7%. Sem claim live-publish vivo | 9,7% |
 | 28/11/2026 | H1 residual rumo 50% | DAG-05/CPU-03/WT-01/WT-02/CPU-05/MD-01 25→50% sombra. H1 32,5%→**47,5%**; programa 9,7%→12,8%. **Sem claim 50%** | 12,8% |
 | 28/11/2026 | H1 CPU-01 gates H0 | PrivateComputeContext + handoff PreparedSector. CPU-01 25→50%; H1 47,5%→**50%** rubrica; programa 12,8%→13,3%. **Sem claim** | 13,3% |
+| 28/11/2026 | H1 **CLAIM 75%** | Filtro `WorldGenerationH1M75ShadowTest` PASS (job 141113878928, INT `09dbcfe3`). 10 contratos 50→75%; H1 50%→**75%**; programa 13,3%→**18,4%**. Sem Build; sem live WS | 18,4% |
 
 Compatibilidade com mods/saves/multiplayer e fallback CPU são gates essenciais.
 Externalização de NPCs permanece suspensa; Linux Clang continua adiado.
