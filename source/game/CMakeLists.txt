@@ -247,6 +247,7 @@ SET (star_game_HEADERS
     StarWorldGenerationMemoryEstimate.hpp
     StarWorldGenerationWorkerCache.hpp
     StarWorldGenerationPass.hpp
+    StarWorldGenerationPassConclusionMailbox.hpp
     StarWorldGenerationPlacementQueue.hpp
     StarWorldGenerationTasks.hpp
     StarWorldGenerationCompute.hpp

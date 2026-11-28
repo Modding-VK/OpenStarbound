@@ -4,6 +4,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <memory>
 #include <vector>
@@ -164,6 +165,55 @@ WorldGenerationStreamingABSide worldGenerationStreamingABSide(
 
 WorldGenerationStreamingABComparison compareWorldGenerationStreamingAB(
     WorldGenerationStreamingABSide const& a, WorldGenerationStreamingABSide const& b);
+
+// VAL-01 m75 wall-clock A/B sample along a fixed scenario route.
+// Live generation requires a non-empty liveWork callback (Desktop/Root/assets).
+// Empty liveWork → valid=false (fingerprints alone never claim setores/s).
+// Not WorldStorage publish, mouse, or DenseUint32.
+struct WorldGenerationStreamingWallClockSample {
+  static constexpr unsigned ModelVersion = 1;
+  bool valid = false;
+  bool usedLiveGeneration = false;
+  uint64_t scenarioFingerprint = 0;
+  uint64_t elapsedNanoseconds = 0;
+  unsigned sectorsCompleted = 0;
+  unsigned liveSectorsGenerated = 0;
+
+  double sectorsPerSecond() const {
+    if (!usedLiveGeneration || elapsedNanoseconds == 0 || liveSectorsGenerated == 0)
+      return 0.0;
+    return static_cast<double>(liveSectorsGenerated) * 1e9
+        / static_cast<double>(elapsedNanoseconds);
+  }
+};
+
+using WorldGenerationStreamingLiveSectorWork =
+    std::function<bool(unsigned sectorKey, WorldGenerationStreamingSectorOrigin origin)>;
+
+// Times multipass route admissions; invokes liveWork for NewTerrain/StartupWarmup
+// admissions that succeed. HotRevisit/SavedCompletion do not call liveWork.
+WorldGenerationStreamingWallClockSample worldGenerationStreamingWallClockSample(
+    WorldGenerationStreamingScenario const& scenario, uint64_t budgetMilliseconds,
+    size_t maxConcurrentShadows, WorldGenerationMemoryLedger* shadowLedger,
+    WorldGenerationStreamingLiveSectorWork liveWork);
+
+struct WorldGenerationStreamingWallClockAB {
+  static constexpr unsigned ModelVersion = 1;
+  WorldGenerationStreamingWallClockSample a{};
+  WorldGenerationStreamingWallClockSample b{};
+  bool bothLive() const {
+    return a.valid && b.valid && a.usedLiveGeneration && b.usedLiveGeneration;
+  }
+  double sectorsPerSecondRatio() const {
+    if (!bothLive() || b.sectorsPerSecond() <= 0.0)
+      return 0.0;
+    return a.sectorsPerSecond() / b.sectorsPerSecond();
+  }
+};
+
+WorldGenerationStreamingWallClockAB compareWorldGenerationStreamingWallClockAB(
+    WorldGenerationStreamingWallClockSample const& a,
+    WorldGenerationStreamingWallClockSample const& b);
 
 // Diagnostic identity token for a route sector key. Not a live BaseTiles
 // product ticket — only enough to charge a private shadow reservation and

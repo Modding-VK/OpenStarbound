@@ -42,6 +42,8 @@ constexpr WorldGenerationEffectBoundary kCatalog[] = {
         "NoAssets A/B of scenario/transcript/shadow(+planet overlay); not wall-clock"},
     {"streaming-ab-shadow-plan", "VAL-02", WorldGenerationEffectKind::PureKernel, false, false, false, false,
         "Route-shadow plan equality for streaming A/B; no live publish"},
+    {"streaming-wallclock-ab", "VAL-01", WorldGenerationEffectKind::PreparedDependency, false, false, true, false,
+        "Wall-clock A/B sample via liveWork; Desktop/Root assets; empty work never claims"},
     {"perlin-sample-initialized", "Perlin", WorldGenerationEffectKind::PureKernel, false, false, false, false,
         "Initialized Perlin tables are const for sampling; no mutable cache"},
     {"perlin-uninitialized-copy", "Perlin", WorldGenerationEffectKind::PreparedDependency, false, false, false, true,
@@ -184,6 +186,10 @@ constexpr WorldGenerationEffectBoundary kCatalog[] = {
         "Stable placement/task identities; not deep context/assets"},
     {"pass-continuation", "DAG-04", WorldGenerationEffectKind::PreparedDependency, false, false, true, false,
         "Pass continuation/advance opt-in; not executive mailbox"},
+    {"pass-conclusion-mailbox", "DAG-04", WorldGenerationEffectKind::PreparedDependency, false, false, true, false,
+        "Pass-local conclusion post/consume/react; not H1 ExecutiveMailbox or WorldThread"},
+    {"memory-admission-diagnostic", "Memory", WorldGenerationEffectKind::PreparedDependency, false, false, true, false,
+        "Consumer of admission.lastAdvice beyond envelope-classify; not cancel/OOM"},
 };
 
 bool sameId(char const* a, char const* b) {

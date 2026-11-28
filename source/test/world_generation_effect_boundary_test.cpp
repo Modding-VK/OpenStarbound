@@ -109,12 +109,14 @@ TEST(WorldGenerationEffectBoundaryTest, RemainingH0FoundationSurfacesClassified)
            "assets-clear-cache", "root-reload-rebuild", "block-info-static-inputs",
            "real-sector-sampling", "worker-cache-thread-local", "hash-collision-gate",
            "config-lazy-json", "sector-shadow-ocean", "sector-shadow-island",
-           "sector-shadow-noise-cache", "dependency-identity", "pass-continuation"}) {
+           "sector-shadow-noise-cache", "dependency-identity", "pass-continuation",
+           "pass-conclusion-mailbox", "memory-admission-diagnostic"}) {
     auto entry = worldGenerationEffectBoundaryFind(id);
     ASSERT_TRUE(entry) << id;
     EXPECT_FALSE(entry->kind == WorldGenerationEffectKind::MultiRegionEffect) << id;
   }
-  EXPECT_GE(worldGenerationEffectBoundaryCountForSurface("Memory"), 6u);
+  EXPECT_GE(worldGenerationEffectBoundaryCountForSurface("Memory"), 7u);
+  EXPECT_GE(worldGenerationEffectBoundaryCountForSurface("DAG-04"), 2u);
   EXPECT_GE(worldGenerationEffectBoundaryCountForSurface("SectorShadow"), 5u);
   EXPECT_GE(worldGenerationEffectBoundaryCountForSurface("BaseTiles"), 6u);
 }
@@ -164,7 +166,12 @@ TEST(WorldGenerationEffectBoundaryTest, StreamingPassIsNotRealBenchmark) {
   ASSERT_TRUE(routeShadow);
   EXPECT_TRUE(routeShadow->requiresOwnerThread);
   EXPECT_FALSE(routeShadow->mutatesLiveWorld);
-  EXPECT_GE(worldGenerationEffectBoundaryCountForSurface("VAL-01"), 3u);
+  auto wallclock = worldGenerationEffectBoundaryFind("streaming-wallclock-ab");
+  ASSERT_TRUE(wallclock);
+  EXPECT_EQ(wallclock->kind, WorldGenerationEffectKind::PreparedDependency);
+  EXPECT_TRUE(wallclock->requiresOwnerThread);
+  EXPECT_FALSE(wallclock->mutatesLiveWorld);
+  EXPECT_GE(worldGenerationEffectBoundaryCountForSurface("VAL-01"), 4u);
   auto apply = worldGenerationEffectBoundaryFind("microdungeon-plan-apply");
   ASSERT_TRUE(apply);
   EXPECT_EQ(apply->kind, WorldGenerationEffectKind::AuthoritativeCallback);
@@ -177,6 +184,17 @@ TEST(WorldGenerationEffectBoundaryTest, MemoryAndLookupRefuseWithoutLiveMutation
   ASSERT_TRUE(admit);
   EXPECT_FALSE(admit->mutatesLiveWorld);
   EXPECT_TRUE(admit->requiresOwnerThread);
+
+  auto diagnostic = worldGenerationEffectBoundaryFind("memory-admission-diagnostic");
+  ASSERT_TRUE(diagnostic);
+  EXPECT_EQ(diagnostic->kind, WorldGenerationEffectKind::PreparedDependency);
+  EXPECT_TRUE(diagnostic->requiresOwnerThread);
+  EXPECT_FALSE(diagnostic->mutatesLiveWorld);
+
+  auto mailbox = worldGenerationEffectBoundaryFind("pass-conclusion-mailbox");
+  ASSERT_TRUE(mailbox);
+  EXPECT_STREQ(mailbox->surface, "DAG-04");
+  EXPECT_TRUE(mailbox->requiresOwnerThread);
 
   auto refuse = worldGenerationEffectBoundaryFind("memory-ledger-refuse");
   ASSERT_TRUE(refuse);

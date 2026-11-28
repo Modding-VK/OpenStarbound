@@ -13,6 +13,8 @@ Falhas em INT `506b9996` / CI Sector Runtime `46194862756`:
 
 - `StubIdBase = 0xA11C000000000001` em LocalShadow e ThreadStub.
 - `LocalStateLedger::discard/clear` + reclaim de inventário stale; Runtime
-  descarta local/border/shadow no `OwnerRetired`; `retireAll` limpa ledgers.
+  descarta local/border no `OwnerRetired`; `retireAll` limpa ledgers.
+- Follow-up tip-final `46196273661`: **não** discard shadow worker no
+  `OwnerRetired` — join deixa fase `Stopped` (R01B); Absent quebrava o teste.
 
 Sem claim 100% até CI verde. Sem DenseUint32.

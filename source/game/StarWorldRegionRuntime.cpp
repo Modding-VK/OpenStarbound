@@ -151,9 +151,9 @@ WorldRegionOwnerReleaseResult WorldRegionRuntimeCoordinator::releaseInterest(Vec
     m_authority.demote(*region);
   }
   if (region && result == WorldRegionOwnerReleaseResult::OwnerRetired) {
+    // Keep local-shadow worker in Stopped (R01B); only drop soft ledgers.
     m_localState.discard(*region);
     m_borders.discard(*region);
-    m_localShadows.discard(*region);
   }
   return result;
 }
@@ -165,9 +165,9 @@ WorldRegionOwnerReleaseResult WorldRegionRuntimeCoordinator::completeDrain(Vec2U
     m_threadStubs.completeJoin(region);
     joinLocalShadow(region);
     m_authority.demote(region);
+    // Shadow stays Stopped after join — do not discard worker (Absent breaks R01B).
     m_localState.discard(region);
     m_borders.discard(region);
-    m_localShadows.discard(region);
   }
   return result;
 }
