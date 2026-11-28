@@ -1,40 +1,43 @@
 # H4 GPU milestone-50 — renderer share **activation BLOCKED**
 
-**Date:** 2026-11-28 (Gap 3 update)  
+**Date:** 2026-11-28 (post headless handoff PASS)  
 **Branch:** `cursor/h4-gpu-shadow-9f77`  
 **Milestone:** **25%** — **sem claim 50%**  
 **DenseUint32:** stop  
 
 ## Verdict
 
-**Activation remains BLOCKED.** Design audited; Application **opt-in donor hook**
-exists ([hook](sector-runtime-h4-gpu-m50-gl-share-donor-hook-2026-11-28.md);
-[SHARE_WITH sync](sector-runtime-h4-gpu-m50-gl-share-with-makecurrent-sync-2026-11-28.md)) but
-`SHARE_WITH` / MakeCurrent sync is **not wired**.
-`rendererShareSupported()=false`; `contextRole≠RendererShared`.
+**Activation remains BLOCKED** for product use. Engineering handoff is far along:
 
-## Why activation is blocked
+| Layer | Status |
+| --- | --- |
+| Donor hook | Done (`aeec0a81`) |
+| SHARE_WITH + MakeCurrent sync | Done (`b59eda42`) |
+| WorldThread claim path | Done (`8554d1bc`) |
+| Headless `wired_claimed` | Desktop **PASS** `1bc1fba7` |
+| Shared-sibling compute+fence while donor current | Tip in-tree (headless) |
+| `rendererShareSupported()` | **Still false** |
+| Independent review | **Required** before activation tip |
+
+## Why activation is still blocked
 
 | Blocker | Evidence |
 | --- | --- |
-| Sync not wired | No SDL share-with; WorldThread MakeCurrent protocol not implemented |
-| Cross-thread GL | App render ≠ WorldThread; fence ownership not coded |
-| Hidden compute context | Still creates private context without share group |
-| High-impact surface | AGENTS.md independent review required |
-| Not cloud-safe | Full client share needs Desktop |
+| Independent review | AGENTS.md high-impact rendering |
+| Product flag off | Gate refuses `requestActivation` |
+| Not cloud-safe as product | Desktop GL only |
+| GUI mouse forbidden | No computer-use enter-world required for next validate |
 
-Machine tags end with
-`next=wire_sdl_gl_share_with_and_worldthread_makecurrent_sync`.
+## Parallel (not the next share gate)
 
-## Gap 3 / donor hook
+ServerTile private materialize: `semanticComplete=false` (BlockBiome only). More
+channels stay backlog; does not unblock share activation.
 
-- `GlShareDonorRegistry` opaque token; Controller opt-in  
-- Activation requests still `RefusedActivationBlocked`
+## Next
 
-## Next concrete step (unblocks activation)
-
-**Wire SDL GL share-with + WorldThread sync** (reviewed tip). Desktop can validate
-donor publish/revoke now without activating share.
+1. Desktop headless shared-sibling compute tip  
+2. Independent review  
+3. Only then: tip that may set `rendererShareSupported` under opt-in  
 
 ## Non-claims
 
