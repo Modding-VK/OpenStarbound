@@ -2,8 +2,8 @@
 
 Atualizado em **28/11/2026**. Branch: `cursor/h4-gpu-shadow-9f77`
 (frente H4; H0 continua em `Experimental`).
-Share engineering + opt-in tip `4c3eece9` Desktop PASS; Path C claim
-observability tip (este); live-install Desktop evidence ainda OPEN;
+Share ladder + Path C smoke PASS; LiveInstall Env merged INT `897275f8`;
+ServerTile Block+Env `semanticComplete` tip (este); Project review standby;
 GUI mouse forbidden; marco 50% **sem claim**.
 
 [Programa principal](README.md) · [Roadmap e dependências](roadmap.md)
@@ -510,6 +510,7 @@ painel junto com roadmap, relatório e checklist. A regra também consta no
 | 28/11/2026 | BaseTiles private EnvironmentBiome channel | lists Block+Env; next=Project review; H4 25% | 5,6% |
 | 28/11/2026 | Runtime ServerTile materialize wiring | opt-in WorldThread API; sem claim 50%; H4 25% | 5,6% |
 | 28/11/2026 | LiveInstall optional EnvironmentBiome | Block+Env gated; rollback; sem claim 50%; H4 25% | 5,6% |
+| 28/11/2026 | ServerTile Block+Env semanticComplete | private biome-index contract closed; sem claim 50%; H4 25% | 5,6% |
 
 Compatibilidade com mods/saves/multiplayer e fallback CPU são gates essenciais.
 Externalização de NPCs permanece suspensa; Linux Clang continua adiado.

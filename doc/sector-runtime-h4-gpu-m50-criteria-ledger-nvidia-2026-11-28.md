@@ -8,20 +8,21 @@
 ## Contract ruling
 
 Multi-driver PASS does **not** authorize 50%. Share ladder + Path C smoke PASS.
-ServerTile + BaseTiles private Block+Env biome shipped; `semanticComplete` false.
-Project review is the remaining 50% gate ([request](sector-runtime-h4-gpu-m50-project-review-request-2026-11-28.md)).
+ServerTile + BaseTiles private Block+Env biome shipped; private
+`semanticComplete=true` for **Block+Env biome-index** contract only.
+Project review pack standby — authors must not self-claim 50%.
 
 ## Criteria still OPEN / PARTIAL (blocks 50%)
 
 | Criterion | Status | Notes |
 | --- | --- | --- |
 | Tip-final installer + Path C smoke | **PASS** | `fb4a06df` |
-| In-game LiveInstall gated API | PARTIAL — earlier Desktop PASS | tip `69b7fc8a` |
+| In-game LiveInstall gated API | PARTIAL — Desktop PASS + Env optional | `69b7fc8a` / `903f6444` |
 | Renderer↔compute **share activation** | PARTIAL — opt-in default-off | tip `4c3eece9` |
-| Full ServerTile materialize | PARTIAL — private Block+Env | semanticComplete=false |
+| Full ServerTile Block+Env private | **PASS** (scoped) | semanticComplete Block+Env; not materials/liquid |
 | BaseTiles private biomes | PARTIAL — Block+Env lists | aligns with mapping plan |
 | Measured GPU-05 / setores/s | PARTIAL — Desktop PASS | tips `200a6b66` / `01b32e10` |
-| Project review | **OPEN** | [request packet](sector-runtime-h4-gpu-m50-project-review-request-2026-11-28.md) |
+| Project review | **OPEN** (standby) | user decides claim; [packet](sector-runtime-h4-gpu-m50-project-review-request-2026-11-28.md) |
 
 ## Share engineering ladder (done)
 
@@ -35,10 +36,10 @@ Project review is the remaining 50% gate ([request](sector-runtime-h4-gpu-m50-pr
 | Question | Answer |
 | --- | --- |
 | Claim H4 **50%** now? | **No** |
-| Why not | Project review OPEN; ServerTile semanticComplete=false |
+| Why not | Project review OPEN (user decides); materials/liquid still out of ServerTile scope |
 
 ## Next
 
-1. **Project review** of M50 readiness (authors must not self-claim 50%)  
-2. Further channels only if Project asks (never invent semanticComplete)  
+1. **Project review** standby — user decides 50% claim criteria  
+2. Further material EnvBiome/ServerTile only if real gain remains  
 **Sem claim 50%.** **No mouse.**

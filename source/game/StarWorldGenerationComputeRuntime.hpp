@@ -168,8 +168,8 @@ public:
   WorldGenerationComputeBaseTilesMaterializeRecord materializeBaseTilesBlockBiome(
       WorldGenerationComputeBaseTilesMaterializeOffer const& offer);
 
-  // Private ServerTile Block+Env materialize while active. Never live install;
-  // semanticComplete stays false.
+  // Private ServerTile Block+Env materialize while active. Never live install.
+  // semanticComplete=true for Block+Env biome-index contract only (not H4 50%).
   WorldGenerationComputeServerTileMaterializeRecord materializeServerTilePrivate(
       WorldGenerationComputeServerTileMaterializeOffer const& offer);
 
