@@ -127,6 +127,56 @@ bool worldGenerationStreamingTranscriptsEqual(
   return true;
 }
 
+WorldGenerationStreamingTranscript worldGenerationStreamingObserveTranscript(
+    WorldGenerationStreamingScenario const& scenario,
+    std::vector<WorldGenerationStreamingEvent> const& observedCompletions) {
+  WorldGenerationStreamingTranscript transcript;
+  transcript.scenarioFingerprint = worldGenerationStreamingScenarioFingerprint(scenario);
+  if (!scenario.valid())
+    return transcript;
+
+  std::vector<unsigned> completed;
+  completed.reserve(observedCompletions.size());
+  uint64_t lastTick = 0;
+  bool haveTick = false;
+  for (auto const& event : observedCompletions) {
+    if (haveTick && event.tickMs < lastTick)
+      return {}; // Non-monotonic observations invalidate the transcript.
+    haveTick = true;
+    lastTick = event.tickMs;
+    bool previous = std::find(completed.begin(), completed.end(), event.sectorKey) != completed.end();
+    auto origin = worldGenerationStreamingClassify(scenario, event.sectorKey, previous);
+    transcript.events.push_back({event.sectorKey, event.tickMs, origin});
+    tally(transcript, origin);
+    if (!previous)
+      completed.push_back(event.sectorKey);
+  }
+  return transcript;
+}
+
+std::vector<WorldGenerationStreamingPassWindow> worldGenerationStreamingPassWindows(
+    WorldGenerationStreamingScenario const& scenario, uint64_t budgetMilliseconds) {
+  std::vector<WorldGenerationStreamingPassWindow> windows;
+  if (!scenario.valid() || budgetMilliseconds == 0)
+    return windows;
+
+  // Assign each arrival to pass floor(tick / budget). Empty passes omitted.
+  for (size_t i = 0; i < scenario.route.size(); ++i) {
+    auto const& waypoint = scenario.route[i];
+    unsigned passIndex = static_cast<unsigned>(waypoint.arriveTickMs / budgetMilliseconds);
+    uint64_t start = uint64_t(passIndex) * budgetMilliseconds;
+    if (windows.empty() || windows.back().passIndex != passIndex) {
+      WorldGenerationStreamingPassWindow window;
+      window.passIndex = passIndex;
+      window.windowStartMs = start;
+      window.windowBudgetMs = budgetMilliseconds;
+      windows.push_back(std::move(window));
+    }
+    windows.back().arrivingWaypointIndexes.push_back(i);
+  }
+  return windows;
+}
+
 WorldGenerationRouteShadowPlan worldGenerationRouteShadowPlan(
     WorldGenerationStreamingScenario const& scenario, size_t maxConcurrentShadows) {
   WorldGenerationRouteShadowPlan plan;

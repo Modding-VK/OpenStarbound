@@ -92,6 +92,8 @@ constexpr WorldGenerationEffectBoundary kCatalog[] = {
         "Synthetic pass harness with virtual clock; not real streaming benchmark"},
     {"streaming-scenario-route-save", "VAL-01", WorldGenerationEffectKind::PreparedDependency, false, false, false, false,
         "Fixed route/save/config/seed fingerprints + origin classification; not live A/B"},
+    {"streaming-multipass-driver", "VAL-01", WorldGenerationEffectKind::PreparedDependency, false, false, false, false,
+        "Multi-pass windows + observe transcript over PassHarness; not live A/B"},
     {"route-shadow-ledger", "SectorShadow", WorldGenerationEffectKind::PreparedDependency, false, false, true, false,
         "Private shadows along VAL-01 route beyond first four-sector matrix; no publish"},
     {"terrestrial-builder-capture", "Terrestrial", WorldGenerationEffectKind::PreparedDependency, false, false, false,

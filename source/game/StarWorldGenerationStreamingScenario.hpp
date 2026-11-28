@@ -75,6 +75,27 @@ WorldGenerationStreamingTranscript worldGenerationStreamingPlanTranscript(
 bool worldGenerationStreamingTranscriptsEqual(
     WorldGenerationStreamingTranscript const& a, WorldGenerationStreamingTranscript const& b);
 
+// Build a transcript from ordered observed completions (virtual ticks), using
+// the fixed scenario for origin classification. Does not run worldgen.
+WorldGenerationStreamingTranscript worldGenerationStreamingObserveTranscript(
+    WorldGenerationStreamingScenario const& scenario,
+    std::vector<WorldGenerationStreamingEvent> const& observedCompletions);
+
+struct WorldGenerationStreamingPassWindow {
+  static constexpr unsigned ModelVersion = 1;
+  unsigned passIndex = 0;
+  uint64_t windowStartMs = 0;
+  uint64_t windowBudgetMs = 0;
+  // Indexes into scenario.route that arrive during this window (inclusive start,
+  // exclusive end of the next window). Empty windows are omitted.
+  std::vector<size_t> arrivingWaypointIndexes;
+};
+
+// Split a fixed route into multi-pass interest windows of budgetMilliseconds.
+// Pure planning: not a wall-clock schedule and not WorldStorage streaming.
+std::vector<WorldGenerationStreamingPassWindow> worldGenerationStreamingPassWindows(
+    WorldGenerationStreamingScenario const& scenario, uint64_t budgetMilliseconds);
+
 struct WorldGenerationRouteShadowAdmission {
   static constexpr unsigned ModelVersion = 1;
   unsigned sectorKey = 0;

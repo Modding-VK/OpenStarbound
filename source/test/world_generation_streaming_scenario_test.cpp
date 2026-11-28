@@ -1,5 +1,6 @@
 #include "StarWorldGenerationStreamingScenario.hpp"
 #include "StarWorldGenerationPassHarness.hpp"
+#include "StarWorldGenerationStreamingPassDriver.hpp"
 
 #include "gtest/gtest.h"
 
@@ -131,4 +132,51 @@ TEST(WorldGenerationStreamingScenarioTest, InvalidScenarioRejectsEmptyAndBackwar
   scenario = makeFixedScenario();
   scenario.route[0].initialLevel = 5;
   EXPECT_FALSE(scenario.valid());
+}
+
+TEST(WorldGenerationStreamingScenarioTest, PassWindowsSplitRouteByBudget) {
+  auto scenario = makeFixedScenario();
+  auto windows = worldGenerationStreamingPassWindows(scenario, 25);
+  ASSERT_GE(windows.size(), 2u);
+  EXPECT_EQ(windows.front().passIndex, 0u);
+  EXPECT_EQ(windows.front().windowBudgetMs, 25u);
+  size_t covered = 0;
+  for (auto const& window : windows)
+    covered += window.arrivingWaypointIndexes.size();
+  EXPECT_EQ(covered, scenario.route.size());
+  EXPECT_TRUE(worldGenerationStreamingPassWindows(scenario, 0).empty());
+}
+
+TEST(WorldGenerationStreamingScenarioTest, ObserveTranscriptClassifiesHarnessOrder) {
+  auto scenario = makeFixedScenario();
+  std::vector<WorldGenerationStreamingEvent> observed{
+      {0, 4, WorldGenerationStreamingSectorOrigin::NewTerrain},
+      {1, 8, WorldGenerationStreamingSectorOrigin::NewTerrain},
+      {1, 80, WorldGenerationStreamingSectorOrigin::HotRevisit},
+  };
+  auto transcript = worldGenerationStreamingObserveTranscript(scenario, observed);
+  ASSERT_EQ(transcript.events.size(), 3u);
+  EXPECT_EQ(transcript.events[0].origin, WorldGenerationStreamingSectorOrigin::NewTerrain);
+  EXPECT_EQ(transcript.events[1].origin, WorldGenerationStreamingSectorOrigin::NewTerrain);
+  EXPECT_EQ(transcript.events[2].origin, WorldGenerationStreamingSectorOrigin::HotRevisit);
+  EXPECT_EQ(transcript.hotRevisits, 1u);
+  EXPECT_EQ(transcript.newTerrain, 2u);
+
+  observed[2].tickMs = 1; // non-monotonic
+  EXPECT_TRUE(worldGenerationStreamingObserveTranscript(scenario, observed).events.empty());
+}
+
+TEST(WorldGenerationStreamingScenarioTest, MultiPassDriverMatchesOriginTallies) {
+  auto scenario = makeFixedScenario();
+  auto planned = worldGenerationStreamingPlanTranscript(scenario);
+  auto driven = worldGenerationStreamingRunMultiPass(scenario, /*budgetMilliseconds=*/12);
+  EXPECT_GE(driven.passesRun, 2u);
+  EXPECT_EQ(driven.hotRevisitsRecorded, planned.hotRevisits);
+  EXPECT_EQ(driven.transcript.hotRevisits, planned.hotRevisits);
+  EXPECT_EQ(driven.transcript.newTerrain, planned.newTerrain);
+  EXPECT_EQ(driven.transcript.savedCompletions, planned.savedCompletions);
+  EXPECT_EQ(driven.transcript.startupWarmups, planned.startupWarmups);
+  EXPECT_EQ(driven.harnessCompletions,
+      planned.newTerrain + planned.savedCompletions + planned.startupWarmups);
+  EXPECT_EQ(driven.transcript.scenarioFingerprint, planned.scenarioFingerprint);
 }
