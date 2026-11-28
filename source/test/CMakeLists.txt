@@ -158,6 +158,13 @@ ADD_EXECUTABLE(world_generation_contract_tests
   ../game/StarWorldRegionOwner.cpp
   ../game/StarWorldRegionAuthority.cpp
   ../game/StarWorldRegionAuthoritativeOps.cpp
+  ../game/StarWorldRegionBorder.cpp
+  ../game/StarWorldRegionLocalState.cpp
+  ../game/StarWorldRegionCheckpoint.cpp
+  ../game/StarWorldRegionThreadStub.cpp
+  ../game/StarWorldRegionLocalShadow.cpp
+  ../game/StarWorldRegionRuntime.cpp
+  ../game/StarWorldRegionOpsLocalShadow.cpp
   gtest/gtest-all.cc
   core_tests_main.cpp
   world_region_partition_test.cpp
@@ -174,6 +181,7 @@ ADD_EXECUTABLE(world_generation_contract_tests
   world_region_authoritative_ops_test.cpp
   world_region_local_shadow_test.cpp
   world_region_m75_test.cpp
+  world_region_ops_local_shadow_test.cpp
   world_generation_dependency_test.cpp
   world_generation_executive_shadow_test.cpp
   world_generation_executive_priority_test.cpp
@@ -346,6 +354,7 @@ FOREACH(world_region_test_suite
     WorldRegionEntityHandoffTest
     WorldRegionRecoveryTest
     WorldRegionAuthoritativeOpsTest
+    WorldRegionOpsLocalShadowTest
     WorldRegionObservationTest)
   ADD_TEST(NAME world_generation_contract_${world_region_test_suite}
     COMMAND $<TARGET_FILE:world_generation_contract_tests>

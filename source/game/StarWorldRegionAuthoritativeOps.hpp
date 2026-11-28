@@ -23,7 +23,12 @@ enum class WorldRegionAuthoritativeGateResult : uint8_t {
 class WorldRegionAuthoritativeOps {
 public:
   WorldRegionAuthoritativeOps(uint64_t worldEpoch, WorldRegionPartition partition,
-      WorldRegionOwnerRegistry& owners, WorldRegionAuthoritativeOwnerLedger& authority);
+      WorldRegionAuthoritativeOwnerLedger const& authority);
+
+  // Compatibility overload: owners are unused; authority is the gate source.
+  WorldRegionAuthoritativeOps(uint64_t worldEpoch, WorldRegionPartition partition,
+      WorldRegionOwnerRegistry& /*owners*/, WorldRegionAuthoritativeOwnerLedger& authority)
+    : WorldRegionAuthoritativeOps(worldEpoch, partition, authority) {}
 
   WorldRegionAuthoritativeOps(WorldRegionAuthoritativeOps const&) = delete;
   WorldRegionAuthoritativeOps& operator=(WorldRegionAuthoritativeOps const&) = delete;
@@ -46,7 +51,7 @@ public:
 private:
   bool isAuthoritative(Vec2U const& region) const;
 
-  WorldRegionAuthoritativeOwnerLedger& m_authority;
+  WorldRegionAuthoritativeOwnerLedger const& m_authority;
   WorldRegionCrossOpShadow m_crossOps;
   WorldRegionEntityHandoffShadow m_handoffs;
   WorldRegionRecoveryShadow m_recovery;

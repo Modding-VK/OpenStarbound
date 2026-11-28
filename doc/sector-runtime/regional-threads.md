@@ -92,14 +92,19 @@ Além da sombra: `WorldRegionAuthoritativeOps` exige
 Active sozinho é recusado. Ver
 [ops autoritativas](../sector-runtime-r2-authoritative-ops-2026-11-27.md).
 
+Marco 50% local (`WorldRegionOpsLocalShadow`): propose→reserve→commit só com
+workers LocalShadow Running e barreira de passo compartilhada (IO-03) antes do
+commit. Sem rede/multiplayer vivo. Ver
+[ops local-shadow](../sector-runtime-r2-ops-local-shadow-2026-11-28.md).
+
 Operações multirregião reservam footprint completo numa ordem estável, sem
 Lua segurando locks de outros donos e sem espera circular entre threads.
 Definir commit/rejeição, timeout e recuperação. Fios, líquidos e roteadores
 não são independentes só porque têm âncoras em regiões diferentes.
 
-Passos realmente independentes são uma entrega posterior, condicionada a
-protocolo de relógio, mensagens, clientes e checkpoint. Remover a barreira
-global antes disso cria leituras de futuros incompatíveis.
+Passos realmente independentes / mailbox viva entre processos são entrega 75%,
+condicionada a protocolo de relógio, mensagens, clientes e checkpoint. Remover
+a barreira global antes disso cria leituras de futuros incompatíveis.
 
 ## REG-04 — Transferência de entidades
 
@@ -115,6 +120,10 @@ idempotência por passo. Sem índice/rede vivos. Ver
 
 Além da sombra: prepare via `WorldRegionAuthoritativeOps` exige origem e
 destino Authoritative.
+
+Marco 50% local: handoff prepare→commit entre duas donas LocalShadow com
+índice de dono sombra apenas (sem peers/sockets). Ver
+[ops local-shadow](../sector-runtime-r2-ops-local-shadow-2026-11-28.md).
 
 Manter a autoridade atual de jogadores, entidades master do cliente,
 monstros, veículos e stagehands conforme o tipo. Projeções de leitura não
@@ -133,10 +142,16 @@ Sem métricas de custo de threads. Ver
 
 Além da sombra: `noteUnconfirmed` via gate exige região Authoritative.
 
+Marco 50% local: fail invalida unconfirmed; checkpoint consistente de peers;
+`WorldRegionOpsLocalCostSnapshot` cobre shadows/reservas/barrier waits sem
+save `.world` real. Ver
+[ops local-shadow](../sector-runtime-r2-ops-local-shadow-2026-11-28.md).
+
 Medir pilhas, memória por thread, criação/join, latência de acordar, threads
-simultaneamente prontas, custo da barreira, mensagens e regiões lentas. Threads
-sem trabalho aguardam condição. Muitas threads dedicadas não significam muitos
-núcleos disponíveis; orçamento dos jobs auxiliares considera a simulação.
+simultaneamente prontas, custo da barreira, mensagens e regiões lentas sob
+carga (75%). Threads sem trabalho aguardam condição. Muitas threads dedicadas
+não significam muitos núcleos disponíveis; orçamento dos jobs auxiliares
+considera a simulação.
 
 Se o custo das threads for inviável, manter o modo regional desligado naquele
 cenário até uma decisão documentada. Trocar por pool de simulação ou alterar

@@ -3,7 +3,7 @@
 namespace Star {
 
 WorldRegionAuthoritativeOps::WorldRegionAuthoritativeOps(uint64_t worldEpoch, WorldRegionPartition partition,
-    WorldRegionOwnerRegistry& /*owners*/, WorldRegionAuthoritativeOwnerLedger& authority)
+    WorldRegionAuthoritativeOwnerLedger const& authority)
   : m_authority(authority),
     m_crossOps(worldEpoch, partition),
     m_handoffs(worldEpoch, partition),
