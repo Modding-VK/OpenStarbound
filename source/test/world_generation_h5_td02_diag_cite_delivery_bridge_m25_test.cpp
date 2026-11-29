@@ -27,8 +27,8 @@ WorldGenerationDeliveryPipelineFixture makeL01DeliveryFixture() {
 
 WorldGenerationH5Td02DiagCiteDeliveryBridgeInputs makeReadyInputs() {
   WorldGenerationH5Td02DiagCiteDeliveryBridgeInputs inputs;
-  // Tip material SHA prefix filled after first material commit.
-  inputs.tipPrefix = 0xd02beef1u;
+  // Material tip SHA prefix 96367aed.
+  inputs.tipPrefix = 0x96367aedu;
   inputs.session.tipPrefix = inputs.tipPrefix;
   inputs.session.zoneSetFingerprint =
       WorldGenerationH5Td01L5TracyZoneCatalog::GoldenZoneSetFingerprint;

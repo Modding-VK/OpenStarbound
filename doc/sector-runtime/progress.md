@@ -16,8 +16,8 @@ H5 residual VAL-LIVE bridge m25: tip material NoAssets cites L01 (fora-painel;
 H5 residual TD-01 L5 Tracy diag zones cite: tip material `e2257e99` NoAssets
 (fora-painel; denominador 196 inalterado) — ver
 [TD-01](../sector-runtime-h5-td01-l5-tracy-zones-cite-2026-11-29.md).
-H5 residual TD-02 diag cite ↔ DeliveryMetrics L01 bridge: tip material NoAssets
-(fora-painel; denominador 196 inalterado) — ver
+H5 residual TD-02 diag cite ↔ DeliveryMetrics L01 bridge: tip material `96367aed`
+NoAssets (fora-painel; denominador 196 inalterado) — ver
 [TD-02](../sector-runtime-h5-td02-diag-cite-delivery-bridge-2026-11-29.md).
 Última H3: CLAIM 100% CPU-04…IO-05; H3 **100%**.
 Última R2: CLAIM 100% REG-03/04/05; R2 **100%**.

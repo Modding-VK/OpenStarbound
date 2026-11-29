@@ -2,6 +2,7 @@
 
 **Date:** 2026-11-29  
 **Branch tip:** `cursor/h5-td02-diag-cite-delivery-bridge-d428`  
+**Tip material:** `96367aed`  
 **Base INT:** `48670a39` / pin TD-01 `2a642589` / `cursor/integration-sector-runtime-7342`  
 **Scope:** NoAssets bridge correlating diagnostic session cite (zone-set / tipPrefix / cloud fixture capture hash) with DeliveryMetrics L01 coverage.  
 **OUT:** Tracy **normal-build** · Desktop **TD-05** captura · Build dispatch · DenseUint32 · sole proof VAL/L5 · tip-só-docs.
