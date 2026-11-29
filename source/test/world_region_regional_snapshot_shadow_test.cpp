@@ -62,8 +62,8 @@ TEST(WorldRegionRegionalSnapshotShadowTest, BR03C_CaptureRegionalSnapshotsFrame)
 
   ASSERT_EQ(storage.installSector({0, 0}), WorldRegionFakeStorageInstallResult::Installed);
   ASSERT_EQ(storage.installSector({2, 0}), WorldRegionFakeStorageInstallResult::Installed);
-  shadow.noteInstalled({0, 0});
-  shadow.noteInstalled({2, 0});
+  // Glue: installedSectors() discovers regions — noteInstalled not required.
+  EXPECT_EQ(2u, storage.installedSectors().size());
 
   auto frame = shadow.captureRegionalSnapshots(/*step*/ 3);
   ASSERT_TRUE(frame.isValid());
@@ -88,7 +88,6 @@ TEST(WorldRegionRegionalSnapshotShadowTest, BR03D_VersionedStoreConsumeByOwner) 
   WorldRegionFakeStorage storage;
   WorldRegionRegionalSnapshotShadow shadow(partition(), storage);
   ASSERT_EQ(storage.installSector({0, 0}), WorldRegionFakeStorageInstallResult::Installed);
-  shadow.noteInstalled({0, 0});
 
   auto snap = shadow.captureRegion({0, 0}, 5);
   ASSERT_TRUE(snap.isValid());
@@ -143,7 +142,6 @@ TEST(WorldRegionRegionalSnapshotShadowTest, BR03F_CoordinatorAcceptsShadowSnapsh
   WorldRegionFakeStorage storage;
   WorldRegionRegionalSnapshotShadow shadow(partition(), storage);
   ASSERT_EQ(storage.installSector({0, 0}), WorldRegionFakeStorageInstallResult::Installed);
-  shadow.noteInstalled({0, 0});
   auto snap = shadow.captureRegion({0, 0}, 1);
   ASSERT_TRUE(snap.isValid());
 
@@ -152,4 +150,22 @@ TEST(WorldRegionRegionalSnapshotShadowTest, BR03F_CoordinatorAcceptsShadowSnapsh
   ASSERT_EQ(1u, turns.size());
   EXPECT_EQ(turns[0]->snapshot.region, Vec2U(0, 0));
   EXPECT_EQ(coordinator.finish(turns[0], *snap), WorldRegionTurnOutcome::Accepted);
+}
+
+TEST(WorldRegionRegionalSnapshotShadowTest, BR03G_InstalledSectorsDiscoverWithoutNoteIndex) {
+  WorldRegionFakeStorage storage;
+  WorldRegionRegionalSnapshotShadow shadow(partition(), storage);
+  ASSERT_EQ(storage.installSector({4, 0}), WorldRegionFakeStorageInstallResult::Installed);
+  ASSERT_EQ(storage.installSector({5, 0}), WorldRegionFakeStorageInstallResult::Installed);
+  // Uninstall one — frame must drop that region occupancy path cleanly.
+  ASSERT_EQ(storage.uninstallSector({5, 0}), WorldRegionFakeStorageInstallResult::Uninstalled);
+  EXPECT_EQ(1u, storage.installedSectors().size());
+  EXPECT_EQ(Vec2U(4, 0), storage.installedSectors()[0]);
+
+  auto frame = shadow.captureRegionalSnapshots(11);
+  ASSERT_TRUE(frame.isValid());
+  ASSERT_EQ(1u, frame->size());
+  EXPECT_EQ(Vec2U(2, 0), (*frame)[0].region); // sector (4,0) → region (2,0) with 2x2
+  shadow.noteInstalled({4, 0}); // no-op compat
+  EXPECT_EQ(1u, shadow.noteInstalledFromStorage({{4, 0}, {5, 0}, {9, 9}}));
 }
