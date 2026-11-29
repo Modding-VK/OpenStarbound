@@ -1,7 +1,8 @@
 # H5 — VAL-LIVE bridge m25 (fora-painel, cloud-safe)
 
 **Date:** 2026-11-29 · Branch `cursor/h5-hardware-scale-9f77`  
-**Tip:** `fa163d8b` · **Critério:** `H5-VAL-LIVE-BRIDGE-M25` ACEITA · **Desktop:** cite L01 (fila BR-05) · **Build:** sem dispatch  
+**Tip:** `fa163d8b` · **Absorb INT:** `7c44409b` · **Critério:** `H5-VAL-LIVE-BRIDGE-M25` ACEITA  
+**Desktop:** cite L01 (fila BR-05) · **Build:** sem dispatch · tip-final após BR-05  
 
 ## OUT
 
@@ -29,4 +30,4 @@ pack m100; `readyForValLiveClaim` sem Tracy.
 ## Painel
 
 H5 cloud-safe **100%** / programa **196/196** inalterado. Residual fora-painel
-`claim_val_live_m25`.
+`claim_val_live_m25`. **STANDBY** tip-final pós BR-05.
