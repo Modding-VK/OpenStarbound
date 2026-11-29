@@ -174,9 +174,11 @@ ADD_EXECUTABLE(world_generation_contract_tests
   ../game/StarWorldRegionFakeStorage.cpp
   ../game/StarWorldRegionOpsM75.cpp
   ../game/StarWorldRegionOpsM100.cpp
+  ../game/StarWorldRegionPersistedConfig.cpp
   gtest/gtest-all.cc
   core_tests_main.cpp
   world_region_partition_test.cpp
+  world_region_persisted_config_test.cpp
   world_region_owner_test.cpp
   world_region_border_test.cpp
   world_region_runtime_test.cpp
@@ -191,6 +193,7 @@ ADD_EXECUTABLE(world_generation_contract_tests
   world_region_local_shadow_test.cpp
   world_region_m75_test.cpp
   world_region_m100_test.cpp
+  world_region_storage_load_shadow_test.cpp
   world_region_ops_local_shadow_test.cpp
   world_region_ops_m75_test.cpp
   world_region_ops_m100_test.cpp
@@ -242,6 +245,7 @@ ADD_EXECUTABLE(world_generation_contract_tests
   world_generation_scale_metrics_test.cpp
   world_generation_h2_m75_test.cpp
   world_generation_h2_m100_test.cpp
+  world_generation_h2_streaming_prefetch_test.cpp
   world_generation_base_tile_liquid_test.cpp
   world_generation_cave_liquid_plan_test.cpp
   world_generation_finalize_plan_test.cpp
@@ -309,6 +313,7 @@ FOREACH(world_region_test_suite
     WorldRegionLocalShadowTest
     WorldRegionM75Test
     WorldRegionM100Test
+    WorldRegionPersistedConfigTest
     WorldGenerationDependencyTest
     WorldGenerationExecutiveShadowTest
     WorldGenerationExecutivePriorityTest
@@ -349,11 +354,15 @@ FOREACH(world_region_test_suite
     WorldGenerationScaleEvidenceTest
     WorldGenerationWorldThreadScaleTest
     WorldGenerationAdoptionGatesTest
+    WorldGenerationH5M50ContractsTest
+    WorldGenerationH5M75ContractsTest
+    WorldGenerationH5M100ContractsTest
     WorldGenerationEquivalenceVersionTest
     WorldGenerationPlatformMatrixTest
     WorldGenerationScaleMetricsTest
     WorldGenerationH2M75Test
     WorldGenerationH2M100Test
+    WorldGenerationH2StreamingPrefetchTest
     WorldGenerationBaseTileLiquidTest
     WorldGenerationBaseTilesTest
     WorldGenerationBlockInfoTest

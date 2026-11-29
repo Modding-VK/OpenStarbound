@@ -6,6 +6,7 @@
 #include "StarWorldGenerationComputeBaseTilesMaterialize.hpp"
 #include "StarWorldGenerationComputePublish.hpp"
 #include "StarWorldGenerationComputeRendererShare.hpp"
+#include "StarWorldGenerationComputeLiveInstall.hpp"
 #include "StarWorldGenerationComputeSectorAdopt.hpp"
 #include "StarWorldGenerationComputeSelectionQuery.hpp"
 #include "StarWorldGenerationComputeServerTileMaterialize.hpp"
@@ -18,15 +19,12 @@ namespace Star {
 
 STAR_CLASS(WorldGenerationComputeRuntime);
 
-// GPU-02 WorldThread + publish-gate + preparation-admission (cloud-safe):
+// GPU WorldThread + publish-gate + preparation-admission + gated LiveInstall:
 // Adopt compute + GlDevice owners on the world thread and pump fences each update
-// without blocking. Preparation Terrain/Biome work may be admitted and staged for
-// review; live world apply always refuses. Default inactive.
-//
-// H4 m50 claimed. Real GL on this thread still needs Desktop validation
-// (hidden SDL context is separate from the renderer; share admission is gated
-// opt-in default-off). Exposes H4-owned selection query for H5 GPU-05 consumers.
-// Not H4 75%. DenseUint32 refused.
+// without blocking. Preparation Terrain/Biome may be admitted/staged; live install
+// is opt-in (liveInstallLimited, default off) and never runs on shadow Diverged.
+// DenseUint32 refused. Share stays opt-in default-off. H4 GPU-01…04 100% claimed;
+// this surface is the GPU-live m25 cloud wiring (no Desktop enable in m25 tip).
 class WorldGenerationComputeRuntime {
 public:
   struct Options {
@@ -47,6 +45,9 @@ public:
     bool baseTilesMaterializeLimited = false;
     // When true, allow private ServerTile Block+Env materialize (never live install).
     bool serverTileMaterializeLimited = false;
+    // GPU live m25: when true, allow LiveInstall via installLiveFromPublication.
+    // Default false — never enables Desktop product path by itself.
+    bool liveInstallLimited = false;
   };
 
   WorldGenerationComputeRuntime() = default;
@@ -64,6 +65,7 @@ public:
   //   sectorAdoptLimited (bool, default false)
   //   baseTilesMappingLimited (bool, default false)
   //   baseTilesMaterializeLimited (bool, default false)
+  //   liveInstallLimited (bool, default false)
   static Options optionsFromConfig(Json const& config) noexcept;
 
   // Must run on the WorldServerThread that will own compute/GL for this world.
@@ -145,6 +147,12 @@ public:
   WorldGenerationComputeServerTileMaterialize const* serverTileMaterialize() const noexcept {
     return m_active ? &m_serverTileMaterialize : nullptr;
   }
+  WorldGenerationComputeLiveInstall* liveInstall() noexcept {
+    return m_active ? &m_liveInstall : nullptr;
+  }
+  WorldGenerationComputeLiveInstall const* liveInstall() const noexcept {
+    return m_active ? &m_liveInstall : nullptr;
+  }
 
   // Admit Terrain/Biome preparation work (DenseUint32 refused). Empty when inactive.
   WorldGenerationComputeAdmissionRecord admitPreparation(
@@ -179,6 +187,19 @@ public:
   WorldGenerationComputeSelectionRecord queryBackendSelection(
       WorldGenerationComputeSelectionOffer offer) noexcept;
 
+  // GPU live m25: bridge BiomeIdBucket publication → BlockBiome LiveInstall.
+  // Requires liveInstallLimited. Never installs when shadowVerdict != Equal.
+  // DenseUint32 / wrong kernel refused. Default-off. No Desktop enable here.
+  WorldGenerationComputeLiveInstallRecord installLiveFromPublication(
+      WorldGenerationComputeLiveInstallHost* host,
+      WorldGenerationComputeLivePublication const& publication, Vec2I const& sector,
+      String const& backupPath, bool backupCopyVerified,
+      WorldGenerationComputeShadowVerdict shadowVerdict,
+      List<BiomeIndex> const* environmentBiomeChannel = nullptr);
+
+  WorldGenerationComputeLiveInstallRecord rollbackLiveInstall(
+      WorldGenerationComputeLiveInstallHost* host);
+
 private:
   bool m_active = false;
   bool m_shareHandoffOnly = false;
@@ -194,6 +215,7 @@ private:
   WorldGenerationComputeBaseTilesMapping m_baseTilesMapping;
   WorldGenerationComputeBaseTilesMaterialize m_baseTilesMaterialize;
   WorldGenerationComputeServerTileMaterialize m_serverTileMaterialize;
+  WorldGenerationComputeLiveInstall m_liveInstall;
 };
 
 }

@@ -1244,3 +1244,24 @@ integração: **nenhum**.
 - PRs base INT: #25 H3 m100 kernels, #27 R2 CLAIM100, #28 R1 m100 (CONFLICTING), #30 H3 CLAIM100 — veredito: **conteúdo absorvido**; pode fechar (não merge wholesale).
 - R2: tip ainda carrega `d11acd42` OpsM75 stale → **não merge** OpsM75.
 - Gates: tip-final Build `46199484228` **in_progress** @`77f97c80` (windows=true, 1× ciclo). Sem Actions disparadas nesta revisão.
+
+## Revisão 2026-11-28T23:30Z — front-review (painel 100%; tip-final m75+m100 in_progress)
+
+- INT tip `7a5baf20` — programa **100%** (196/196) painel cloud-safe. H0–H5/R1/R2 claim100.
+- Material H5 absorvido: m50 `be3521c0`→`77f97c80`, m75 `ddac6c68`→`39f6112d`, m100 `0aa45b03`→`ae52e22b`; ctest register H5M* `7a5baf20`.
+- Ahead vs INT (história tip; conteúdo source já in salvo drift CMake): H0=1; H1/H2/H3=3; H4/R1=4; H5=8; R2=3. **Sem lote material novo** — tip-a-tip proibido.
+- H3: `cursor/h3-kernels-publication-9f77` @ `528785b6` — sem tip novo.
+- R2: `d11acd42` OpsM75 stale → **não merge**.
+- PRs base INT abertos: **nenhum**.
+- Gates: tip-final m50 `46199484228` SUCCESS (OT-61 fechado); tip-final m75+m100 `46201244058` @`7a5baf20` **in_progress** (H5M75/H5M100 + OT-62/63). Sem Actions nesta revisão.
+
+## Revisão 2026-11-29T00:04Z — front-review (residual m25 absorvido; tip-final HOLD)
+
+- INT tip **`4cea165c`** — painel cloud-safe **196/196** intacto; eixo residual §2 em andamento.
+- Lote residual absorvido (cirúrgico, sem tip-final): H2 STR-D `cf0b38f1`→`0e0485ad`; H4 GPU live m25 `a2dd8634`→`503c1d96`; R2 persist-config `18ef692b`→`f74a6b31`; R1 BR-01 `265216a2`→`4cea165c`.
+- Ahead vs INT (história tip; conteúdo residual já in): H0=1 (sem STR-A/B/C ainda); H1=3; H2=4; H3=3; H4=5; H5=8; R1=4; R2=3. **Sem lote material novo** além do já absorvido.
+- H0: tip streaming-real STR-A/B/C **ainda esperado** → tip-final **HOLD**.
+- H3: `cursor/h3-kernels-publication-9f77` @ `528785b6` — sem tip novo.
+- R2 `*-9f77`: `d11acd42` OpsM75 stale → **não merge**; tip persist m25 já in INT via PR#36.
+- PRs base INT: #36/#37 **CLOSED** após absorb; #35 H2 base `main` CLOSED. Abertos base INT: **nenhum**.
+- Gates: tip-final cloud-safe `46201244058` SUCCESS; tip-final residual **HOLD** (sem Actions nesta revisão).
