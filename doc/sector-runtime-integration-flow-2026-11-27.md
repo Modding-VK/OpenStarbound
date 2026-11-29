@@ -1464,3 +1464,10 @@ integração: **nenhum**.
 - PR **#73** HEAD **`563d1644`** — Linux Tracy `46248856874` **IN_PROGRESS**; GL SUCCESS. Veredito **HOLD** → absorb sem tip-final Windows.
 - Ahead vs INT: H0=1; H1=3; H2=4; H3=3; H4=9; H5=22; R1=4; R2=3 (já absorvido/claim). ST-E **PENDING_PIN**; tipável=**none**.
 - Sem Build. R2 `d11acd42` stale → **não merge**. Sem Actions nesta revisão.
+
+## Revisão 2026-11-29T18:00Z — front-review / sync horário (#80 Tip C HOLD Tracy)
+
+- INT HEAD **`28dcffe0`** (P2; #77+#78+#79 in). Tip-final L5-WS `46286681716` SUCCESS · Desktop adopt OK · L5-WS A…E PASS · H4 residual claimed.
+- PR base INT **#80** Tip C `8f50dcf5` — Win `46289246053` **SUCCESS**; Linux Tracy `46289246047` **IN_PROGRESS** (step8 Configure/Build desde 17:23:19Z). Veredito **HOLD** → absorb → 1 tip-final `windows=true tracy=true` (TD-05 ciclo2).
+- Ahead vs INT: H0=1 (empty); H1/H2/H3/H4/R1/R2=0 (=INT); H5=22 docs/sync; Tip C=1 material (2 test files). Cross-edit progress/checklist: **none**.
+- Tipável residual: só #80 (HOLD CI). Sem tip só-docs. Sem tip-final até absorb. Sem Actions disparadas nesta revisão.
