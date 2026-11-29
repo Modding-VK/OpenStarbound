@@ -13,8 +13,8 @@ namespace Star {
 // Sectors must mark WorldStorage sector metadata (non-None loadLevel) —
 // captureRegionalSnapshots rejects loaded tiles without metadata
 // (Desktop FAIL @ e29d054f: ready=4 captured=0). Prefer loadHarnessSector over
-// loadSector: Desktop All-DevOnly @64a77b7b threw JsonException null→bool inside
-// loadSector (ready=0).
+// loadSector: @64a77b7b JsonException null→bool in loadSector; @af659805
+// 0xC0000409 when harness marked dirty/Loaded(=Entities) before unloadAll.
 
 namespace detail {
 
@@ -92,8 +92,7 @@ public:
     if (!tiles || !tiles->sectorValid(s))
       return false;
     try {
-      // loadHarnessSector: default tiles + metadata Loaded without loadSector's
-      // worldThreading/entityFactory path (Desktop FAIL JsonException bool-from-null).
+      // loadHarnessSector: default tiles + Tiles metadata (no dirty / Entities).
       if (m_storage->sectorLoadLevel(s) == SectorLoadLevel::None)
         m_storage->loadHarnessSector(s);
       return tiles->sectorLoaded(s)
