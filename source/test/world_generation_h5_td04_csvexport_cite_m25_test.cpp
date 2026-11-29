@@ -10,8 +10,8 @@ namespace {
 
 WorldGenerationH5Td04CsvExportCiteInputs makeReadyInputs() {
   WorldGenerationH5Td04CsvExportCiteInputs inputs;
-  // Material tip SHA prefix — updated by tipPrefix record commit.
-  inputs.tipPrefix = 0x1u;
+  // Material tip SHA prefix 8a051ee5.
+  inputs.tipPrefix = 0x8a051ee5u;
   inputs.requireNormalTracyRefused = true;
   inputs.forbidCsvExportBinary = true;
   inputs.forbidDesktopTd05 = true;

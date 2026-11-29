@@ -22,8 +22,8 @@ NoAssets (fora-painel; denominador 196 inalterado) — ver
 H5 residual TD-03 Linux Tracy diag CI: tip material `dad9ca7f` NoAssets +
 preset/workflow (fora-painel; denominador 196 inalterado) — ver
 [TD-03](../sector-runtime-h5-td03-linux-tracy-diag-ci-2026-11-29.md).
-H5 residual TD-04 tracy-csvexport cite (opção B): tip NoAssets pin+Z1–Z5
-(fora-painel; denominador 196 inalterado) — ver
+H5 residual TD-04 tracy-csvexport cite (opção B): tip material `8a051ee5`
+NoAssets pin+Z1–Z5 (fora-painel; denominador 196 inalterado) — ver
 [TD-04](../sector-runtime-h5-td04-csvexport-cite-2026-11-29.md).
 Última H3: CLAIM 100% CPU-04…IO-05; H3 **100%**.
 Última R2: CLAIM 100% REG-03/04/05; R2 **100%**.
