@@ -22,6 +22,9 @@ NoAssets (fora-painel; denominador 196 inalterado) — ver
 H5 residual TD-03 Linux Tracy diag CI: tip material `dad9ca7f` NoAssets +
 preset/workflow (fora-painel; denominador 196 inalterado) — ver
 [TD-03](../sector-runtime-h5-td03-linux-tracy-diag-ci-2026-11-29.md).
+H5 residual TD-04 tracy-csvexport cite (opção B): tip NoAssets pin+Z1–Z5
+(fora-painel; denominador 196 inalterado) — ver
+[TD-04](../sector-runtime-h5-td04-csvexport-cite-2026-11-29.md).
 Última H3: CLAIM 100% CPU-04…IO-05; H3 **100%**.
 Última R2: CLAIM 100% REG-03/04/05; R2 **100%**.
 Última R1: CLAIM 100% tip-final `46197314205` WorldRegionM100 PASS (R01B); claim100=true.
@@ -55,6 +58,7 @@ denominador 196; ver [claim](../sector-runtime-h0-streaming-real-m25-claim-2026-
 · [H5 TD-01 L5 Tracy zones cite](../sector-runtime-h5-td01-l5-tracy-zones-cite-2026-11-29.md)
 · [H5 TD-02 diag cite DeliveryMetrics bridge](../sector-runtime-h5-td02-diag-cite-delivery-bridge-2026-11-29.md)
 · [H5 TD-03 Linux Tracy diag CI](../sector-runtime-h5-td03-linux-tracy-diag-ci-2026-11-29.md)
+· [H5 TD-04 tracy-csvexport cite B](../sector-runtime-h5-td04-csvexport-cite-2026-11-29.md)
 · [H0 m75 DAG/RAM/MOD 50%](../sector-runtime-h0-m75-dag-ram-mod-50-2026-11-28.md)
 · [H0 m75 wall-clock harness](../sector-runtime-h0-m75-wallclock-harness-2026-11-28.md)
 · [H0 MOD-01 call sites](../sector-runtime-h0-mod01-call-sites-2026-11-28.md)
@@ -965,6 +969,7 @@ painel junto com roadmap, relatório e checklist. A regra também consta no
 | 29/11/2026 | H5 TD-01 L5 Tracy zones cite | Zonas diag + cite NoAssets; Tracy normal OUT; **sem** reopen 196 | 100% |
 | 29/11/2026 | H5 TD-02 diag cite↔DeliveryMetrics | Bridge NoAssets session cite↔L01; TD-05 HOLD; **sem** reopen 196 | 100% |
 | 29/11/2026 | H5 TD-03 Linux Tracy diag CI | Preset/workflow Linux STAR_ENABLE_TRACY=ON; Normal OFF; **sem** reopen 196 | 100% |
+| 29/11/2026 | H5 TD-04 tracy-csvexport cite B | NoAssets pin b8c2e25 + Z1–Z5 filters; sem binário/TD-05; **sem** reopen 196 | 100% |
 | 29/11/2026 | H4 GPU live m25 CLAIM | tip `998c8f5b` Desktop GL-C/F PASS + tip-final `8d12292d`; fora-painel; **sem** reopen 196 | 100% |
 | 29/11/2026 | R1-BRIDGE glue installedSectors | SnapshotShadow frame via FakeStorage::installedSectors; sem dual index | 100% |
 | 29/11/2026 | R1-BRIDGE P3 interest→LoadShadow | Harness auto-promote/demote SectorLoadLevel on note/release | 100% |
