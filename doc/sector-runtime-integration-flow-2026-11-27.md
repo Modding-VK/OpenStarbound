@@ -1310,3 +1310,13 @@ integração: **nenhum**.
 - R2: `d11acd42` OpsM75 stale → **não merge**.
 - PRs base INT abertos: **nenhum**.
 - Gates: tip-final **`46211175165`** **in_progress** @`73bb3b16`. Sem Actions disparadas nesta revisão.
+
+## Revisão 2026-11-29T02:00Z — front-review + tip-final SUCCESS
+
+- INT HEAD **`22017b7e`** (flow); tip-final material **`73bb3b16`**.
+- Tip-final Build **`46211175165` SUCCESS** @`73bb3b16` (L14 + BR-05 + G3/P3).
+- Ahead vs INT (história `*-9f77`; conteúdo já in): H0=1; H1=3; H2=4; H3=3; H4=7; H5=15; R1=4; R2=3. **Sem lote material novo**.
+- H3: `528785b6` — sem tip novo.
+- R2: `d11acd42` OpsM75 stale → **não merge**.
+- PRs base INT abertos: **nenhum**.
+- Gates: tip-final residual lote SUCCESS. Sem Actions disparadas nesta revisão. Sem retarget Programs / DenseUint32.
