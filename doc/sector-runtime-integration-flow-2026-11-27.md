@@ -1329,3 +1329,12 @@ integração: **nenhum**.
 - R2: `d11acd42` OpsM75 stale → **não merge**.
 - PRs base INT abertos: **nenhum**.
 - Gates: tip-final **`46215173342`** **in_progress** @`a0a2fd29` (Win Run CMake). Desktop L7-D sample HOLD até SUCCESS. Sem Actions disparadas nesta revisão.
+
+## Revisão 2026-11-29T03:30Z — front-review (lote H3/R2; tip-final + Desktop FAIL)
+
+- INT HEAD **`cc3e8619`** (#60 LiveDeferred sandbox + #61 V3 probe). Painel cloud-safe **196/196**.
+- Tip-final **`46221306988`** **in_progress** @`cc3e8619`. Tip-final anterior `46220070200` SUCCESS @`64a77b7b`.
+- Desktop BR-05 re-GO **FAIL** JsonException → R1 tip fix aguardado.
+- Ahead vs INT (história `*-9f77`): H0=1; H1=3; H2=4; H3=3; H4=8; H5=22; R1=4; R2=3. **Sem lote material novo** além fila R1 fix.
+- PRs base INT abertos: **nenhum**.
+- Sem Actions disparadas nesta revisão.
