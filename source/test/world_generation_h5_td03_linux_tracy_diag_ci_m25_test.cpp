@@ -67,8 +67,11 @@ TEST(WorldGenerationH5Td03LinuxTracyDiagCiM25Test, Td03_ZeroTipPrefixBlocks) {
 }
 
 TEST(WorldGenerationH5Td03LinuxTracyDiagCiM25Test, Td03_TracyMacroCompiles) {
-  // Must compile on both Normal (no-op) and Diagnostic (ZoneScopedN) CI.
+  // Must compile on both Normal (no-op) and Diagnostic (ZoneNamedN) CI.
+  // Two zones in the same function — catches ___tracy_scoped_zone redeclaration
+  // that ZoneScopedN would trigger (TD-01 L5 path / Linux Tracy CI).
   STAR_TRACE_ZONE("WG TD03 linux tracy diag ci");
+  STAR_TRACE_ZONE("WG TD03 sibling zone same scope");
 #ifdef STAR_ENABLE_TRACY
   SUCCEED() << "Diagnostic build: STAR_ENABLE_TRACY defined";
 #else
