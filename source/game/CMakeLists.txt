@@ -285,6 +285,7 @@ SET (star_game_HEADERS
     StarWorldRegionFakeJournal.hpp
     StarWorldRegionFakeStorage.hpp
     StarWorldRegionStorageLoadShadow.hpp
+    StarWorldRegionInterestStreamingHarness.hpp
     StarWorldRegionAdoption.hpp
     StarWorldRegionBorder.hpp
     StarWorldRegionLocalState.hpp
