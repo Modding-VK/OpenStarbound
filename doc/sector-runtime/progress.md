@@ -5,6 +5,9 @@ Atualizado em **29/11/2026**. Branch de integração:
 Tip INT: H5 VAL/MOD m100 `0aa45b03` absorvido; tip-final m50 `46199484228` @`77f97c80` intacto.
 programa **100%** (196/196). H0–H5/R1/R2 claim100; tip-final m75+m100 HOLD.
 Última H4: CLAIM 100% + CI-fix M75CloudChecklist `b5714cc3`.
+H4 residual L5 ServerTile→LiveInstall: tip material `e7be5b5b`
+(`cursor/h4-l5-servertile-liveinstall-026a`, fora-painel; denominador 196
+inalterado) — ver [L5](../sector-runtime-h4-l5-servertile-liveinstall-2026-11-29.md).
 Última H5: VAL-03/04/05+MOD-02/03/04 **100%** (`0aa45b03`); GPU-05 100%; H5 **100%**.
 H5 residual VAL←STR bridge m25: tip material NoAssets (fora-painel; painel
 196 inalterado) — ver [bridge](../sector-runtime-h5-val-str-bridge-m25-cloud-2026-11-29.md).
@@ -73,6 +76,7 @@ denominador 196; ver [claim](../sector-runtime-h0-streaming-real-m25-claim-2026-
 · [Claim H4 50%](../sector-runtime-h4-gpu-m50-fifty-pct-claim-2026-11-28.md)
 · [H4 CLAIM 100%](../sector-runtime-h4-gpu-m100-claim-2026-11-28.md)
 · [H4 GPU live m25 CLAIM](../sector-runtime-h4-gpu-live-m25-claim-2026-11-29.md)
+· [H4 L5 ServerTile→LiveInstall](../sector-runtime-h4-l5-servertile-liveinstall-2026-11-29.md)
 · [H4 CLAIM 75%](../sector-runtime-h4-gpu-m75-claim-2026-11-28.md)
 · [SelectionQuery H4→H5](../sector-runtime-h4-gpu-m50-selection-query-for-gpu05-2026-11-28.md)
 · [m75 criteria proposal H4](../sector-runtime-h4-gpu-m75-criteria-proposal-2026-11-28.md)
