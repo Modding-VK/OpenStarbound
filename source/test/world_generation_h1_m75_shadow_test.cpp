@@ -252,8 +252,9 @@ TEST(WorldGenerationH1M75ShadowTest, C01AAndCGatesAndStaleBlockHandoff) {
       ledger, selectorIdentity(8), baseTilesIdentity(8), 8, 2, 2);
   ASSERT_TRUE(wgHasValue(fresh));
   ASSERT_TRUE(fresh->handoffPrepared(store, productIdentity));
-  EXPECT_FALSE(wgHasValue(WorldGenerationPrivateComputeContext::tryOpen(
-      ledger, selectorIdentity(8), baseTilesIdentity(8), 9, 2, 2));
+  auto staleRevision = WorldGenerationPrivateComputeContext::tryOpen(
+      ledger, selectorIdentity(8), baseTilesIdentity(8), 9, 2, 2);
+  EXPECT_FALSE(wgHasValue(staleRevision));
 }
 
 TEST(WorldGenerationH1M75ShadowTest, C02AAndCTypedAndNotAuthorizedNeverJournal) {
