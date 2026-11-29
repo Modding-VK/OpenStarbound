@@ -9404,9 +9404,10 @@ TEST(WorldGenerationComputeTest, RendererShareAdmissionGatedNeverActivates) {
   EXPECT_NE(nullptr, strstr(blocks, "m100_bar_liberated_checklist_open"));
   EXPECT_NE(nullptr, strstr(blocks, "h4_m100_one_hundred_pct_claimed"));
   EXPECT_NE(nullptr, strstr(blocks, "gpu_live_m25_cloud_wiring"));
+  EXPECT_NE(nullptr, strstr(blocks, "gpu_live_m25_l14_feeder_pump"));
   EXPECT_NE(nullptr, strstr(blocks, "remote_client_gpu_not_authoritative"));
   EXPECT_NE(nullptr, strstr(blocks, "share_default_off_adopted"));
-  EXPECT_NE(nullptr, strstr(blocks, "next=gpu_live_m25_desktop_manifest_optional"));
+  EXPECT_NE(nullptr, strstr(blocks, "next=l7_gpu_equal_install_optional"));
   EXPECT_TRUE(GlShareDonorRegistry::hookImplemented());
   EXPECT_FALSE(WorldGenerationComputeGlDevice::rendererShareSupported());
   EXPECT_FALSE(WorldGenerationComputeGlDevice::claimPendingShareSibling());
@@ -10602,6 +10603,125 @@ TEST(WorldGenerationComputeTest, M25GpuLiveCloudWiringFakeHost) {
 
   runtime.stopOnWorldThread();
   EXPECT_FALSE(runtime.active());
+}
+
+TEST(WorldGenerationComputeTest, M25LiveFeederPumpStageSinkInstall) {
+  // L14 cloud-safe: pump auto stage→sink→install (all flags default-off).
+  // FakeHost only; DenseUint32 refused; never-on-diverge.
+  struct FakeHost : WorldGenerationComputeLiveInstallHost {
+    List<BiomeIndex> liveBlock;
+    List<BiomeIndex> liveEnv;
+    bool sectorReady(Vec2I const&) override {
+      if (liveBlock.empty()) {
+        size_t n = WorldGenerationComputeLiveInstall::sectorTileWordCount();
+        for (size_t i = 0; i < n; ++i) {
+          liveBlock.append((BiomeIndex)0);
+          liveEnv.append((BiomeIndex)9);
+        }
+      }
+      return true;
+    }
+    bool snapshotBlockBiomes(Vec2I const&, List<BiomeIndex>& out) override {
+      out = liveBlock;
+      return out.size() == WorldGenerationComputeLiveInstall::sectorTileWordCount();
+    }
+    bool applyBlockBiomes(Vec2I const&, List<BiomeIndex> const& channel) override {
+      liveBlock = channel;
+      return true;
+    }
+    bool restoreBlockBiomes(Vec2I const&, List<BiomeIndex> const& snapshot) override {
+      liveBlock = snapshot;
+      return true;
+    }
+    bool snapshotEnvironmentBiomes(Vec2I const&, List<BiomeIndex>& out) override {
+      out = liveEnv;
+      return true;
+    }
+    bool applyEnvironmentBiomes(Vec2I const&, List<BiomeIndex> const& channel) override {
+      liveEnv = channel;
+      return true;
+    }
+    bool restoreEnvironmentBiomes(Vec2I const&, List<BiomeIndex> const& snapshot) override {
+      liveEnv = snapshot;
+      return true;
+    }
+  };
+
+  auto cfg = WorldGenerationComputeRuntime::optionsFromConfig(JsonObject{
+      {"worldGenerationCompute", JsonObject{{"worldThreadPump", true}}}});
+  EXPECT_FALSE(cfg.autoFeedLivePublish);
+  EXPECT_FALSE(cfg.autoFeedLiveInstall);
+
+  size_t const n = WorldGenerationComputeLiveInstall::sectorTileWordCount();
+  List<uint32_t> input;
+  for (size_t i = 0; i < n; ++i)
+    input.append((uint32_t)((i % 17u) + 1u));
+
+  FakeHost host;
+  WorldGenerationComputeRuntime runtime;
+  WorldGenerationComputeRuntime::Options options;
+  options.enabled = true;
+  options.deferredCompletion = true;
+  options.autoStageReady = true;
+  options.livePublishLimited = true;
+  options.liveInstallLimited = true;
+  options.autoFeedLivePublish = true;
+  options.autoFeedLiveInstall = true;
+  runtime.startOnWorldThread(options);
+
+  WorldGenerationComputeRuntime::LiveInstallFeederContext feeder;
+  feeder.host = &host;
+  feeder.sector = Vec2I(0, 0);
+  feeder.backupPath = "M:/fake/backup";
+  feeder.backupCopyVerified = true;
+  feeder.shadowVerdict = WorldGenerationComputeShadowVerdict::Equal;
+  feeder.active = true;
+  runtime.setLiveInstallFeederContext(feeder);
+
+  WorldGenerationComputeAdmissionRequest req;
+  req.identity = makeIdentity(14001, WorldGenerationComputeKernel::BiomeIdBucket);
+  req.input = input;
+  req.parameter = 1u; // id = value → non-zero BlockBiome indexes
+  auto adm = runtime.admitPreparation(std::move(req));
+  EXPECT_EQ(WorldGenerationComputeAdmissionVerdict::Admitted, adm.verdict);
+
+  EXPECT_GE(runtime.pumpUpdate(), 1u);
+  EXPECT_GE(runtime.lastAutoStaged(), 1u);
+  EXPECT_GE(runtime.lastAutoFedSink(), 1u);
+  EXPECT_EQ(1u, runtime.lastAutoInstalled());
+  EXPECT_EQ(WorldGenerationComputeLiveInstallVerdict::InstalledLiveLimited,
+      runtime.lastAutoInstallVerdict());
+  ASSERT_TRUE(runtime.publishGate()->hasLivePublication());
+  auto const* sink = runtime.publishGate()->livePublication();
+  ASSERT_EQ(n, sink->values.size());
+  EXPECT_EQ((BiomeIndex)sink->values[0], host.liveBlock[0]);
+  EXPECT_EQ((BiomeIndex)1, host.liveBlock[0]);
+
+  // never-on-diverge via feeder context
+  host.liveBlock[0] = (BiomeIndex)0;
+  runtime.publishGate()->clearLivePublication();
+  feeder.shadowVerdict = WorldGenerationComputeShadowVerdict::Diverged;
+  runtime.setLiveInstallFeederContext(feeder);
+  WorldGenerationComputeAdmissionRequest req2;
+  req2.identity = makeIdentity(14002, WorldGenerationComputeKernel::BiomeIdBucket);
+  req2.input = input;
+  req2.parameter = 1u;
+  EXPECT_EQ(WorldGenerationComputeAdmissionVerdict::Admitted,
+      runtime.admitPreparation(std::move(req2)).verdict);
+  runtime.pumpUpdate();
+  EXPECT_EQ(0u, runtime.lastAutoInstalled());
+  EXPECT_EQ(WorldGenerationComputeLiveInstallVerdict::RefusedShadowDiverged,
+      runtime.lastAutoInstallVerdict());
+  EXPECT_EQ((BiomeIndex)0, host.liveBlock[0]);
+
+  // DenseUint32 still refused at admission
+  WorldGenerationComputeAdmissionRequest dense;
+  dense.identity = makeIdentity(14003, WorldGenerationComputeKernel::DenseUint32Xor);
+  dense.input = List<uint32_t>{1u, 2u};
+  EXPECT_EQ(WorldGenerationComputeAdmissionVerdict::RefusedKernel,
+      runtime.admitPreparation(std::move(dense)).verdict);
+
+  runtime.stopOnWorldThread();
 }
 
 TEST(WorldGenerationComputeTest, PreparationAdmissionStagesWithoutLiveApply) {
