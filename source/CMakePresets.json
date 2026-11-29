@@ -258,8 +258,18 @@
     },
     {
       "inherits": "base",
+      "name": "linux-release-clang",
+      "configurePreset": "linux-release-clang"
+    },
+    {
+      "inherits": "base",
       "name": "linux-arm-release",
       "configurePreset": "linux-arm-release"
+    },
+    {
+      "inherits": "base",
+      "name": "linux-arm-release-clang",
+      "configurePreset": "linux-arm-release-clang"
     },
     {
       "inherits": "base",

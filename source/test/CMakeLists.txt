@@ -242,6 +242,7 @@ ADD_EXECUTABLE(world_generation_contract_tests
   world_generation_h5_m100_contracts_test.cpp
   world_generation_equivalence_version_test.cpp
   world_generation_platform_matrix_test.cpp
+  world_generation_h3_clang_ci_m25_test.cpp
   world_generation_scale_metrics_test.cpp
   world_generation_h2_m75_test.cpp
   world_generation_h2_m100_test.cpp
@@ -359,6 +360,7 @@ FOREACH(world_region_test_suite
     WorldGenerationH5M100ContractsTest
     WorldGenerationEquivalenceVersionTest
     WorldGenerationPlatformMatrixTest
+    WorldGenerationH3ClangCiM25Test
     WorldGenerationScaleMetricsTest
     WorldGenerationH2M75Test
     WorldGenerationH2M100Test
