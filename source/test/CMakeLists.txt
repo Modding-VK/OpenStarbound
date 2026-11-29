@@ -218,6 +218,7 @@ ADD_EXECUTABLE(world_generation_contract_tests
   world_generation_live_publish_bridge_test.cpp
   world_generation_live_publish_fakestorage_test.cpp
   world_generation_live_publish_ws_install_test.cpp
+  world_generation_live_publish_runtime_wire_test.cpp
   world_generation_live_publish_decode_glue_test.cpp
   world_generation_private_compute_context_test.cpp
   world_generation_h1_m75_shadow_test.cpp

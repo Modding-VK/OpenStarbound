@@ -183,6 +183,7 @@ SET (star_game_HEADERS
     StarWorldGenerationFakeStorage.hpp
     StarWorldGenerationLivePublishFakeStorage.hpp
     StarWorldGenerationLivePublishWorldStorage.hpp
+    StarWorldGenerationLivePublishRuntimeWire.hpp
     StarWorldGenerationLivePublishOsStorage.hpp
     StarWorldGenerationLivePublishOsWorldStorageHost.hpp
     StarWorldGenerationDecodePromotion.hpp
@@ -234,6 +235,7 @@ SET (star_game_HEADERS
     StarWorldGenerationPreparedSector.hpp
     StarWorldGenerationLivePublishBridge.hpp
     StarWorldGenerationLivePublishWorldStorage.hpp
+    StarWorldGenerationLivePublishRuntimeWire.hpp
     StarWorldGenerationPublicationLiveShadow.hpp
     StarWorldGenerationShadowDb.hpp
     StarWorldGenerationShadowCheckpoint.hpp
