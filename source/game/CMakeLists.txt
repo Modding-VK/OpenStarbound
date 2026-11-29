@@ -290,6 +290,9 @@ SET (star_game_HEADERS
     StarWorldRegionInterestStreamingHarness.hpp
     StarWorldRegionRegionalSnapshotShadow.hpp
     StarWorldRegionFakeWorldServerThread.hpp
+    StarWorldRegionBr05VivoHarness.hpp
+    StarWorldRegionBr05VivoWorldStorageHost.hpp
+    StarWorldRegionBr05VivoWorldServerHost.hpp
     StarWorldRegionAdoption.hpp
     StarWorldRegionBorder.hpp
     StarWorldRegionLocalState.hpp
