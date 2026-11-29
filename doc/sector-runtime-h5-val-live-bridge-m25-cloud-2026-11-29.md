@@ -1,7 +1,7 @@
 # H5 — VAL-LIVE bridge m25 (fora-painel, cloud-safe)
 
 **Date:** 2026-11-29 · Branch `cursor/h5-hardware-scale-9f77`  
-**Critério:** `H5-VAL-LIVE-BRIDGE-M25` ACEITA · **Desktop:** cite L01 (fila BR-05) · **Build:** sem dispatch  
+**Tip:** `fa163d8b` · **Critério:** `H5-VAL-LIVE-BRIDGE-M25` ACEITA · **Desktop:** cite L01 (fila BR-05) · **Build:** sem dispatch  
 
 ## OUT
 
