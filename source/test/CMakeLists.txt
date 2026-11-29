@@ -277,6 +277,7 @@ ADD_EXECUTABLE(world_generation_contract_tests
   world_generation_publication_live_shadow_test.cpp
   world_generation_h3_m75_test.cpp
   world_generation_h3_m100_test.cpp
+  world_generation_h3_livedeferred_sandbox_test.cpp
   world_generation_shadow_db_test.cpp
   world_generation_shadow_checkpoint_test.cpp
   world_generation_shadow_unload_test.cpp
@@ -344,6 +345,7 @@ FOREACH(world_region_test_suite
     WorldGenerationPublicationLiveShadowTest
     WorldGenerationH3M75Test
     WorldGenerationH3M100Test
+    WorldGenerationH3LiveDeferredSandboxTest
     WorldGenerationPlacementQueueTest
     WorldGenerationCandidateSequenceTest
     WorldGenerationEffectBoundaryTest
