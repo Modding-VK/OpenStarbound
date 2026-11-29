@@ -1,6 +1,7 @@
 #include "StarFile.hpp"
 #include "StarJson.hpp"
 #include "StarRoot.hpp"
+#include "StarWorldRegionBr05VivoHarness.hpp"
 #include "StarWorldRegionBr05VivoWorldServerHost.hpp"
 #include "StarWorldRegionBr05VivoWorldStorageHost.hpp"
 
@@ -26,9 +27,9 @@ List<WorldRegionInterestRequest> tilesBatch(Vec2U origin, Vec2U size) {
 
 void usage(char const* argv0) {
   std::printf(
-      "usage: %s <assetDirectory> <storageDir> [--v1-only|--v2-only]\n"
-      "Desktop BR-05 vivo: V1 scratch .world capture+consume; V2 WST headless ticks.\n"
-      "V3 MP OUT. Zero mouse. Programs intocado. DenseUint32 off.\n"
+      "usage: %s <assetDirectory> <storageDir> [--v1-only|--v2-only|--v3-only]\n"
+      "Desktop BR-05 vivo: V1 scratch .world; V2 WST headless; V3 FakePeer in-process.\n"
+      "V3 = FakePeer FakeHost (no OS sockets / Steam). Zero mouse. DenseUint32 off.\n"
       "Sandbox only under storageDir (never storage-instalaveis / Programs).\n",
       argv0);
 }
@@ -36,6 +37,7 @@ void usage(char const* argv0) {
 }
 
 // Desktop: Root scans assetDirectories for packed.pak + opensb.pak.
+// V3 FakePeer runs in-process (no sockets) and does not need live .world.
 int main(int argc, char** argv) {
   std::printf("world_region_br05_vivo_probe\n");
   if (argc < 3) {
@@ -47,11 +49,14 @@ int main(int argc, char** argv) {
   String storageDir(argv[2]);
   bool v1Only = false;
   bool v2Only = false;
+  bool v3Only = false;
   for (int i = 3; i < argc; ++i) {
     if (!std::strcmp(argv[i], "--v1-only"))
       v1Only = true;
     else if (!std::strcmp(argv[i], "--v2-only"))
       v2Only = true;
+    else if (!std::strcmp(argv[i], "--v3-only"))
+      v3Only = true;
   }
 
   try {
@@ -71,10 +76,20 @@ int main(int argc, char** argv) {
 
     Root root(settings);
 
-    bool v1Pass = v2Only;
-    bool v2Pass = v1Only;
+    bool runV1 = !v2Only && !v3Only;
+    bool runV2 = !v1Only && !v3Only;
+    bool runV3 = !v1Only && !v2Only; // default + --v3-only
+    if (v3Only) {
+      runV1 = false;
+      runV2 = false;
+      runV3 = true;
+    }
 
-    if (!v2Only) {
+    bool v1Pass = !runV1;
+    bool v2Pass = !runV2;
+    bool v3Pass = !runV3;
+
+    if (runV1) {
       String scratchPath = File::relativeTo(storageDir, "scratch-br05-v1.world");
       WorldRegionLiveScratchWorldStorageHost liveHost;
       WorldRegionFakeScratchWorldHost consumeHost(42, partition(), true);
@@ -120,7 +135,7 @@ int main(int argc, char** argv) {
       std::printf("\n");
     }
 
-    if (!v1Only) {
+    if (runV2) {
       String scratchPath = File::relativeTo(storageDir, "scratch-br05-v2.world");
       // Floating-dungeon ctor (outpost) — blank WorldTemplate(size) throws on Desktop.
       WorldRegionLiveHeadlessWstHost host(42, partition(), WorldRegionLiveHeadlessWstHost::DefaultDungeonWorld,
@@ -150,9 +165,21 @@ int main(int argc, char** argv) {
           (unsigned long long)result.promoted, (unsigned long long)result.consumed, v2Pass ? 1 : 0);
     }
 
-    std::printf("br05_vivo: V3=OUT v1=%s v2=%s verdict=%s\n", v1Pass ? "PASS" : "FAIL",
-        v2Pass ? "PASS" : "FAIL", (v1Pass && v2Pass) ? "PASS" : "FAIL");
-    return (v1Pass && v2Pass) ? 0 : 1;
+    if (runV3) {
+      // Cloud-safe FakePeer FakeHost — no OS sockets / Desktop vivo / Steam.
+      WorldRegionFakePeerMpHost host(801, 802, WorldGeometry(256, 128));
+      auto result = WorldRegionBr05VivoV3Driver::run(host, WorldRegionBr05VivoV3Driver::defaultProbeRequest());
+      v3Pass = WorldRegionBr05VivoV3Driver::probePass(result);
+      std::printf(
+          "V3: peers=%zu config=%d cross=%d partition=%d sockets=%d pass=%d\n", result.peerCount,
+          result.configSyncOk ? 1 : 0, result.crossOpOk ? 1 : 0, result.partitionDropped ? 1 : 0,
+          result.socketsExposed ? 1 : 0, v3Pass ? 1 : 0);
+    }
+
+    std::printf("br05_vivo: V3=%s v1=%s v2=%s verdict=%s\n", v3Pass ? "PASS" : "FAIL",
+        v1Pass ? "PASS" : "FAIL", v2Pass ? "PASS" : "FAIL",
+        (v1Pass && v2Pass && v3Pass) ? "PASS" : "FAIL");
+    return (v1Pass && v2Pass && v3Pass) ? 0 : 1;
   } catch (std::exception const& e) {
     std::printf("FAIL exception: %s\n", e.what());
     return 1;

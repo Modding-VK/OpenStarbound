@@ -143,5 +143,15 @@ TEST(WorldRegionBr05VivoTest, V3_C4_CloudSafeFlags) {
   EXPECT_FALSE(WorldRegionPersistedConfigShadow::OpensSqlite);
   EXPECT_FALSE(WorldRegionBr05VivoFlags::DenseUint32);
   EXPECT_FALSE(WorldRegionBr05VivoFlags::OpensMultiplayer);
+  EXPECT_FALSE(WorldRegionBr05VivoFlags::V3MultiplayerOut);
   EXPECT_TRUE(WorldRegionBr05VivoFlags::V3FakePeerHarness);
+}
+
+TEST(WorldRegionBr05VivoTest, V3_ProbeContract_NoHardcodedOut) {
+  WorldRegionFakePeerMpHost host(721, 722, WorldGeometry(256, 128));
+  auto result = WorldRegionBr05VivoV3Driver::run(host, WorldRegionBr05VivoV3Driver::defaultProbeRequest());
+  EXPECT_TRUE(WorldRegionBr05VivoV3Driver::probePass(result));
+  EXPECT_FALSE(result.socketsExposed);
+  // Probe must report PASS/FAIL — never rely on hardcoded V3=OUT.
+  EXPECT_FALSE(WorldRegionBr05VivoFlags::V3MultiplayerOut);
 }
