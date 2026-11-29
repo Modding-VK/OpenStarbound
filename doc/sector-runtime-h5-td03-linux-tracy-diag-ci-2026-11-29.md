@@ -12,7 +12,7 @@
 | Piece | Default / behavior |
 | --- | --- |
 | Preset `linux-tracy-ci` | inherits `linux-release`, separate `build/linux-tracy`, `STAR_ENABLE_TRACY=true` |
-| Workflow `ci-linux-tracy-diag.yml` | Ubuntu 22.04 configure/build/test; asserts cache `STAR_ENABLE_TRACY:BOOL=ON` |
+| Workflow `ci-linux-tracy-diag.yml` | Ubuntu 22.04 configure/build/test; asserts cache `STAR_ENABLE_TRACY` BOOL ON\|TRUE\|1 |
 | `StarWorldGenerationH5Td03LinuxTracyDiagCiNoAssets.hpp` | Cite contract: Normal intact, no Build dispatch, no TD-05 |
 | gtest `WorldGenerationH5Td03LinuxTracyDiagCiM25Test` | 5 cases: catalog, cite ready, OUT flags, zero tipPrefix, macro compile |
 

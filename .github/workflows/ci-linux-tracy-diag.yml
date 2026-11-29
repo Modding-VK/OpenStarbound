@@ -97,10 +97,13 @@ jobs:
       - name: Assert STAR_ENABLE_TRACY on in diagnostic cache
         run: |
           set -euo pipefail
+          # Preset JSON true → CMakeCache BOOL=TRUE (not always ON).
           cache="${GITHUB_WORKSPACE}/build/linux-tracy/CMakeCache.txt"
           test -f "$cache"
-          grep -E '^STAR_ENABLE_TRACY:BOOL=ON$' "$cache"
-          echo "linux-tracy-ci: STAR_ENABLE_TRACY=ON confirmed"
+          line="$(grep -E '^STAR_ENABLE_TRACY:' "$cache" || true)"
+          echo "cache entry: ${line:-<missing>}"
+          echo "$line" | grep -Ei '^STAR_ENABLE_TRACY:(BOOL|UNINITIALIZED)=(ON|TRUE|1)$'
+          echo "linux-tracy-ci: STAR_ENABLE_TRACY on confirmed"
 
       - name: Run NoAssets Tests (linux-tracy-ci)
         uses: lukka/run-cmake@5d55ea7949e25f69f0ecb516d8d572297e03a956 # v10
