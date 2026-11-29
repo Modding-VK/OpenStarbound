@@ -157,6 +157,23 @@ TEST(WorldGenerationPreparedSectorTest, TerrainFieldsAndStepDeltaExposeTypedPayl
   EXPECT_FALSE(deltaHandoff.writesWorldStorage);
 }
 
+TEST(WorldGenerationPreparedSectorTest, TerrainSampleBodyMixesContentToken) {
+  WorldGenerationPreparedTerrainFieldsPayload payload;
+  payload.fieldRevision = 2;
+  payload.width = 8;
+  payload.height = 8;
+  payload.biomeToken = 1;
+  payload.terrainToken = 2;
+  payload.sampleBytes = 4;
+  auto tokenWithout = payload.contentToken();
+  payload.sampleBody = ByteArray("abcd", 4);
+  ASSERT_TRUE(payload.valid());
+  EXPECT_NE(tokenWithout, payload.contentToken());
+
+  payload.sampleBody = ByteArray("ab", 2);
+  EXPECT_FALSE(payload.valid());
+}
+
 TEST(WorldGenerationPreparedSectorTest, StageHandoffBeyondProbeWithoutWorldStorageWrite) {
   WorldGenerationPreparedSectorStore store;
   WorldGenerationPreparedProductIdentity identity{{6, 7}, 3, 4, 5};
