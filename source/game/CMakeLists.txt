@@ -182,6 +182,8 @@ SET (star_game_HEADERS
     StarWorldGenerationLivePublishBridge.hpp
     StarWorldGenerationFakeStorage.hpp
     StarWorldGenerationLivePublishFakeStorage.hpp
+    StarWorldGenerationDecodePromotion.hpp
+    StarWorldGenerationLivePublishDecodeGlue.hpp
     StarWorldGenerationPrivateComputeContext.hpp
     StarWorldGenerationH1ShadowAdoption.hpp
     StarWorldGenerationResourceGovernor.hpp
@@ -588,6 +590,7 @@ SET (star_game_SOURCES
     StarWorldGenerationPreparedSector.cpp
     StarWorldGenerationLivePublishBridge.cpp
     StarWorldGenerationLivePublishFakeStorage.cpp
+    StarWorldGenerationLivePublishDecodeGlue.cpp
     StarWorldGenerationPrivateComputeContext.cpp
     StarWorldGenerationH1ShadowAdoption.cpp
     StarWorldGenerationResourceGovernor.cpp
