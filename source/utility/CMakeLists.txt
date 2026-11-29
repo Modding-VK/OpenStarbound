@@ -113,6 +113,15 @@ IF(STAR_ENABLE_TRACY)
   TARGET_LINK_LIBRARIES (world_region_br05_vivo_probe PRIVATE Tracy::TracyClient)
 ENDIF()
 
+# Desktop Prefetch→WorldStorage vivo probe (queueSectorPrefetch → BaseTiles).
+ADD_EXECUTABLE (world_generation_prefetch_ws_vivo_probe
+  $<TARGET_OBJECTS:star_extern> $<TARGET_OBJECTS:star_core> $<TARGET_OBJECTS:star_base> $<TARGET_OBJECTS:star_game>
+  world_generation_prefetch_ws_vivo_probe.cpp)
+TARGET_LINK_LIBRARIES (world_generation_prefetch_ws_vivo_probe PRIVATE ${STAR_EXT_LIBS})
+IF(STAR_ENABLE_TRACY)
+  TARGET_LINK_LIBRARIES (world_generation_prefetch_ws_vivo_probe PRIVATE Tracy::TracyClient)
+ENDIF()
+
 # This benchmark is opt-in because it is a developer tool and requires game assets at runtime.
 ADD_EXECUTABLE (world_benchmark EXCLUDE_FROM_ALL
   $<TARGET_OBJECTS:star_extern> $<TARGET_OBJECTS:star_core> $<TARGET_OBJECTS:star_base> $<TARGET_OBJECTS:star_game>
