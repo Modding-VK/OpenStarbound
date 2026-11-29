@@ -937,6 +937,7 @@ painel junto com roadmap, relatório e checklist. A regra também consta no
 | 28/11/2026 | R1-BRIDGE BR-01 m25 | FakeStorage↔SectorLoadLevel shadow NoAssets; tip fresco da INT; **sem** reopen painel 196 | 100% |
 | 29/11/2026 | R1-BRIDGE BR-02 m25 | Interest batch→noteInterest/releaseInterest harness; H1 DemandBatch read-only; base INT `2c934623` | 100% |
 | 29/11/2026 | R1-BRIDGE BR-03 m25 | captureRegionalSnapshots shadow + versioned owner consume; base INT `490ba9e3` | 100% |
+| 29/11/2026 | R1-BRIDGE glue installedSectors | SnapshotShadow frame via FakeStorage::installedSectors; sem dual index | 100% |
 
 Compatibilidade com mods/saves/multiplayer e fallback CPU são gates essenciais.
 Externalização de NPCs permanece suspensa; Linux Clang continua adiado.

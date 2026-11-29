@@ -14,9 +14,10 @@
 
 namespace Star {
 
-// R1-BRIDGE BR-03 m25: captureRegionalSnapshots shadow — versioned
-// WorldRegionSnapshot without WorldStorage / SQLite / .world. Read-only
-// consume by WorldRegionOwnerIdentity (region + worldEpoch match).
+// R1-BRIDGE BR-03 + glue residual: captureRegionalSnapshots shadow —
+// versioned WorldRegionSnapshot without WorldStorage / SQLite / .world.
+// Read-only consume by WorldRegionOwnerIdentity. Frame discovery uses
+// FakeStorage::installedSectors() (no dual install index).
 struct WorldRegionVersionedSnapshot {
   uint64_t version = 0;
   uint64_t worldEpoch = 0;
@@ -86,18 +87,12 @@ public:
 
   // Mirror WorldStorage::captureRegionalSnapshots: regions touched by installed
   // sectors only; caps match coordinator/observation.
+  // Glue residual: enumerate via FakeStorage::installedSectors() (R2 m50) —
+  // no parallel noteInstalled index.
   Maybe<List<WorldRegionSnapshot>> captureRegionalSnapshots(uint64_t step) {
     m_observation.reset();
     HashMap<Vec2U, bool> regions;
-    // Enumerate installed via probe of known tracked load-shadow + storage installs
-    // by scanning demand from storage: FakeStorage has no iterator of keys only
-    // through installedCount — use load-shadow tracked + explicit install map via
-    // capture helpers. For m25, collect from a bounded scan of watched installs
-    // recorded in m_installedIndex maintained by noteInstalled.
-    for (auto const& entry : m_installedIndex) {
-      Vec2U const& sector = entry.first;
-      if (!m_storage.isInstalled(sector))
-        continue;
+    for (auto const& sector : m_storage.installedSectors()) {
       auto region = m_partition.regionForSector(sector);
       if (!region) {
         ++m_metrics.captureRejected;
@@ -138,28 +133,21 @@ public:
         ++m_metrics.captureRejected;
         return {};
       }
-      // captureRegion increments captures; frame path already counted per region —
-      // adjust: captureRegion always ++captures which is correct.
       snapshots.append(std::move(*snap));
     }
     ++m_metrics.captureFrames;
     return snapshots;
   }
 
-  // Track installs so captureRegionalSnapshots can discover regions without
-  // iterating FakeStorage's private map.
-  void noteInstalled(Vec2U sector) {
-    if (m_storage.isInstalled(sector))
-      m_installedIndex.set(sector, true);
-  }
+  // Compatibility no-ops: discovery uses installedSectors(); kept so older
+  // call sites compile without dual-index bookkeeping.
+  void noteInstalled(Vec2U sector) { (void)sector; }
 
   size_t noteInstalledFromStorage(List<Vec2U> const& sectors) {
     size_t n = 0;
     for (auto const& sector : sectors) {
-      if (m_storage.isInstalled(sector)) {
-        m_installedIndex.set(sector, true);
+      if (m_storage.isInstalled(sector))
         ++n;
-      }
     }
     return n;
   }
@@ -222,7 +210,6 @@ private:
   WorldRegionFakeStorage& m_storage;
   WorldRegionStorageLoadShadow* m_loadShadow = nullptr;
   WorldRegionObservation m_observation;
-  HashMap<Vec2U, bool> m_installedIndex;
   HashMap<uint64_t, WorldRegionVersionedSnapshot> m_versions;
   HashMap<Vec2U, uint64_t> m_latestByRegion;
   uint64_t m_nextVersion = 1;
