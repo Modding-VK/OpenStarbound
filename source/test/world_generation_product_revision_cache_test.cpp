@@ -1,4 +1,5 @@
 #include "StarWorldGenerationProductRevisionCache.hpp"
+#include "StarMaybeCompatTest.hpp"
 
 #include "gtest/gtest.h"
 
@@ -23,13 +24,13 @@ TEST(WorldGenerationProductRevisionCacheTest, HitRequiresExactProductAndRevision
   auto resident = key(WorldGenerationResidentProductKind::PrivateBaseTiles, {1, 0}, 7, 3, 2);
   ASSERT_TRUE(cache.insert(resident, 128));
   auto hit = cache.find(resident);
-  ASSERT_TRUE(hit.has_value());
+  ASSERT_TRUE(wgHasValue(hit));
   EXPECT_EQ(128u, hit->retainedBytes);
   EXPECT_EQ(1u, cache.hits());
 
-  EXPECT_FALSE(cache.find(key(WorldGenerationResidentProductKind::PrivateBaseTiles, {1, 0}, 8, 3, 2)).has_value());
-  EXPECT_FALSE(cache.find(key(WorldGenerationResidentProductKind::PureField, {1, 0}, 7, 3, 2)).has_value());
-  EXPECT_FALSE(cache.find(key(WorldGenerationResidentProductKind::PrivateBaseTiles, {0, 0}, 7, 3, 2)).has_value());
+  EXPECT_FALSE(wgHasValue(cache.find(key(WorldGenerationResidentProductKind::PrivateBaseTiles, {1, 0}, 8, 3, 2))));
+  EXPECT_FALSE(wgHasValue(cache.find(key(WorldGenerationResidentProductKind::PureField, {1, 0}, 7, 3, 2))));
+  EXPECT_FALSE(wgHasValue(cache.find(key(WorldGenerationResidentProductKind::PrivateBaseTiles, {0, 0}, 7, 3, 2))));
   EXPECT_EQ(3u, cache.misses());
   EXPECT_TRUE(cache.contains(resident));
 }
@@ -79,7 +80,7 @@ TEST(WorldGenerationProductRevisionCacheTest, ReplaceSameKeyUpdatesBytesWithoutE
   EXPECT_EQ(1u, cache.size());
   EXPECT_EQ(250u, cache.retainedBytes());
   auto hit = cache.find(resident);
-  ASSERT_TRUE(hit.has_value());
+  ASSERT_TRUE(wgHasValue(hit));
   EXPECT_EQ(250u, hit->retainedBytes);
 }
 
@@ -146,7 +147,7 @@ TEST(WorldGenerationProductRevisionCacheTest, OpaquePayloadRetainsBytesAndConten
   ByteArray payload(64, 'B');
   ASSERT_TRUE(cache.insertPayload(resident, ByteArray(payload)));
   auto stored = cache.payload(resident);
-  ASSERT_TRUE(stored.has_value());
+  ASSERT_TRUE(wgHasValue(stored));
   EXPECT_EQ(64u, stored->size());
   EXPECT_EQ(WorldGenerationProductRevisionCache::hashPayload(payload), cache.contentToken(resident));
   EXPECT_EQ(64u, cache.retainedBytes());

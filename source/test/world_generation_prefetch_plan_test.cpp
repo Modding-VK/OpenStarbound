@@ -1,5 +1,6 @@
 #include "StarWorldGenerationPrefetchPlan.hpp"
 #include "StarWorldGenerationProductRevisionCache.hpp"
+#include "StarMaybeCompatTest.hpp"
 
 #include "gtest/gtest.h"
 
@@ -63,6 +64,6 @@ TEST(WorldGenerationPrefetchPlanTest, RouteChangeDropsStaleAndSeedsPayloads) {
   }
   EXPECT_EQ(reverse.sectors.size(), seedPrefetchPayloads(reverse, cache, 1, 1, 7));
   auto first = cache.payload({WorldGenerationResidentProductKind::PrivateBaseTiles, reverse.sectors[0], 1, 1, 1, 7});
-  ASSERT_TRUE(first.has_value());
+  ASSERT_TRUE(wgHasValue(first));
   EXPECT_EQ(100u, first->size());
 }
