@@ -1359,3 +1359,13 @@ integração: **nenhum**.
 - PRs base INT abertos: **#64** H1 G-LIVE + **#65** H3 OS-WS — veredito **HOLD** (lote pós re-GO).
 - R2: `d11acd42` OpsM75 stale → **não merge**.
 - Sem Actions disparadas nesta revisão.
+
+## Revisão 2026-11-29T05:00Z — front-review (tip-final #66 SUCCESS; Desktop re-GO)
+
+- INT HEAD **`8087fd32`** (#63+#66 + flow). Painel cloud-safe **196/196**.
+- Tip-final **`46225765710` SUCCESS** @`8087fd32`. All-DevOnly **`15295509108`**. Desktop re-GO BR-05 **em curso**.
+- Ahead vs INT (história `*-9f77`; sem lote material novo nas canônicas): H0=1; H1=3; H2=4; H3=3; H4=8; H5=22; R1=4; R2=3.
+- PRs base INT: **#64** + **#65** — veredito **HOLD** até sample Desktop consumir artifact; depois lote → 1 tip-final.
+- H3: `528785b6` — sem tip novo na `*-9f77`; OS-WS via #65 HOLD.
+- R2: `d11acd42` stale → **não merge**.
+- Sem Actions disparadas nesta revisão.
