@@ -1265,3 +1265,13 @@ integração: **nenhum**.
 - R2 `*-9f77`: `d11acd42` OpsM75 stale → **não merge**; tip persist m25 já in INT via PR#36.
 - PRs base INT: #36/#37 **CLOSED** após absorb; #35 H2 base `main` CLOSED. Abertos base INT: **nenhum**.
 - Gates: tip-final cloud-safe `46201244058` SUCCESS; tip-final residual **HOLD** (sem Actions nesta revisão).
+
+## Revisão 2026-11-29T00:30Z — front-review (H0 STR + lote residual; tip-final in_progress)
+
+- INT HEAD **`67d0144b`**; tip-final base **`8d12292d`**. Painel cloud-safe **196/196** intacto.
+- Lote residual absorvido desde 00:04: H3 Clang `bf5740e9`→`9aaed5ec`; H5 MOD-02 `7a6dc982`→`a6c82775`; H1 FakeStorage `76fe87b0`→`4bb932c4`; R1 BR-02/03 `e5e3f451`/`d7dad6e8`→`490ba9e3`/`83e9b687`; **H0 STR-A/B/C** `f1eedef3`→`8d12292d`; R2 persist m50 `ec44050e`→`67d0144b` (pós tip-final HEAD).
+- Ahead vs INT (história `*-9f77`; conteúdo já in): H0=1; H1=3; H2=4; H3=3; H4=5; H5=10; R1=4; R2=3. **Sem lote material novo**.
+- H3: `cursor/h3-kernels-publication-9f77` @ `528785b6` — sem tip novo (Clang tip via branch dedicada, já in INT).
+- R2: `d11acd42` OpsM75 stale → **não merge**.
+- PRs base INT abertos: **nenhum** (#38–#43 fechados/absorvidos).
+- Gates: tip-final residual Build **`46205308556`** **in_progress** @`8d12292d` (windows=true). Sem Actions disparadas nesta revisão.
