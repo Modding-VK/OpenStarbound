@@ -2,6 +2,7 @@
 
 **Date:** 2026-11-29  
 **Branch tip:** `cursor/h5-td03-linux-tracy-diag-ci-d428`  
+**Tip material:** `dad9ca7f`  
 **Base INT:** `ab18ff09` (pin TD-02 `10bec7fa`) / `cursor/integration-sector-runtime-7342`  
 **Scope:** CMake preset `linux-tracy-ci` + workflow `ci-linux-tracy-diag.yml` (Linux gtest with `STAR_ENABLE_TRACY=ON`).  
 **OUT:** Tracy on Normal · `build.yml` / `build-tracy.yml` dispatch · Desktop TD-05 · DenseUint32 · tip-só-docs · reopen 196.

@@ -11,8 +11,8 @@ namespace {
 
 WorldGenerationH5Td03LinuxTracyDiagCiInputs makeReadyInputs() {
   WorldGenerationH5Td03LinuxTracyDiagCiInputs inputs;
-  // Tip material SHA prefix filled after first material commit.
-  inputs.tipPrefix = 0xd0300001u;
+  // Material tip SHA prefix dad9ca7f.
+  inputs.tipPrefix = 0xdad9ca7fu;
   inputs.requireNormalTracyRefused = true;
   return inputs;
 }

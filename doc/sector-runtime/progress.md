@@ -19,8 +19,8 @@ H5 residual TD-01 L5 Tracy diag zones cite: tip material `e2257e99` NoAssets
 H5 residual TD-02 diag cite ↔ DeliveryMetrics L01 bridge: tip material `96367aed`
 NoAssets (fora-painel; denominador 196 inalterado) — ver
 [TD-02](../sector-runtime-h5-td02-diag-cite-delivery-bridge-2026-11-29.md).
-H5 residual TD-03 Linux Tracy diag CI: tip material NoAssets + preset/workflow
-(fora-painel; denominador 196 inalterado) — ver
+H5 residual TD-03 Linux Tracy diag CI: tip material `dad9ca7f` NoAssets +
+preset/workflow (fora-painel; denominador 196 inalterado) — ver
 [TD-03](../sector-runtime-h5-td03-linux-tracy-diag-ci-2026-11-29.md).
 Última H3: CLAIM 100% CPU-04…IO-05; H3 **100%**.
 Última R2: CLAIM 100% REG-03/04/05; R2 **100%**.
