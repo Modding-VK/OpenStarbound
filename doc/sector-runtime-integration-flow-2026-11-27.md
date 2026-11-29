@@ -1406,3 +1406,11 @@ integração: **nenhum**.
 - PRs base INT abertos: **nenhum**.
 - Watch tips materiais; sem tip só-docs; sem Build sem lote. R2 `d11acd42` stale → **não merge**.
 - Sem Actions nesta revisão.
+
+## Revisão 2026-11-29T07:00Z — front-review (H4 L5 tip-final in_progress)
+
+- INT HEAD **`488fdc2d`** (#69 L5 ServerTileMaterialize→LiveInstall). Painel cloud-safe **196/196**.
+- Tip-final **`46235666098`** **in_progress** @`488fdc2d` (Run CMake). All-DevOnly pending.
+- Ahead vs INT (história; sem lote material novo): H0=1; H1=3; H2=4; H3=3; H4=9; H5=22; R1=4; R2=3.
+- PRs base INT abertos: **nenhum**.
+- Sem tip só-docs; sem 2º Build. R2 `d11acd42` stale → **não merge**. Sem Actions nesta revisão.
