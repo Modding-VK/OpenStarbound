@@ -2,9 +2,11 @@
 
 #include "StarFile.hpp"
 #include "StarWarping.hpp"
+#include "StarWorldParameters.hpp"
 #include "StarWorldRegionBr05VivoHarness.hpp"
 #include "StarWorldServer.hpp"
 #include "StarWorldServerThread.hpp"
+#include "StarWorldTemplate.hpp"
 
 namespace Star {
 
@@ -12,6 +14,11 @@ namespace Star {
 // WorldServer::update, plus FakeWST shadow interest/LoadShadow/consume path.
 // Does not start the OS thread loop (zero mouse / no GUI). Requires Root.
 // V3 MP sockets remain OUT.
+//
+// WorldServer(Vec2U, device) with a blank WorldTemplate(size) throws during
+// init/playerStart (Desktop FAIL @ e29d054f). Stable ctor uses the same
+// floating-dungeon WorldTemplate path as world_benchmark / dungeon_generation_benchmark
+// (default dungeonWorld = "outpost").
 
 class WorldRegionLiveHeadlessWstHost : public WorldRegionHeadlessWstHost {
 public:
@@ -21,10 +28,12 @@ public:
   static constexpr bool ConstructsWorldServerThread = true;
   static constexpr bool OpensMultiplayer = false;
   static constexpr bool RequiresGui = false;
+  static constexpr char const* DefaultDungeonWorld = "outpost";
 
   explicit WorldRegionLiveHeadlessWstHost(uint64_t worldEpoch, WorldRegionPartition partition,
-      Vec2U worldSize = Vec2U(64, 64), bool requireInstalledSectors = true)
-    : m_shadow(worldEpoch, std::move(partition), requireInstalledSectors), m_worldSize(worldSize) {}
+      String dungeonWorld = DefaultDungeonWorld, bool requireInstalledSectors = true)
+    : m_shadow(worldEpoch, std::move(partition), requireInstalledSectors),
+      m_dungeonWorld(std::move(dungeonWorld)) {}
 
   WorldRegionBr05VivoSurface surface() const override {
     return WorldRegionBr05VivoSurface::LiveWorldServerThread;
@@ -35,6 +44,7 @@ public:
       return false;
     closeScratch();
     m_path = path;
+    m_lastError = "";
     try {
       auto parent = File::dirName(path);
       if (!parent.empty() && !File::isDirectory(parent))
@@ -42,11 +52,20 @@ public:
       if (File::isFile(path))
         File::remove(path);
       auto device = File::open(path, IOMode::ReadWrite);
-      m_server = make_shared<WorldServer>(m_worldSize, device);
+      auto worldParameters = generateFloatingDungeonWorldParameters(m_dungeonWorld);
+      auto worldTemplate = make_shared<WorldTemplate>(worldParameters, SkyParameters(), /*seed*/ 42);
+      m_server = make_shared<WorldServer>(worldTemplate, device);
       m_thread = make_shared<WorldServerThread>(m_server, WorldId(CustomWorldId("br05-vivo-scratch")));
       m_open = true;
       return true;
+    } catch (std::exception const& e) {
+      m_lastError = String(e.what());
+      m_thread.reset();
+      m_server.reset();
+      m_open = false;
+      return false;
     } catch (...) {
+      m_lastError = "unknown openScratch WorldServer exception";
       m_thread.reset();
       m_server.reset();
       m_open = false;
@@ -79,6 +98,8 @@ public:
 
   bool scratchOpen() const { return m_open; }
   String scratchPath() const { return m_path; }
+  String lastError() const { return m_lastError; }
+  String dungeonWorld() const { return m_dungeonWorld; }
 
   WorldRegionFakeWstTickResult shadowTick(WorldRegionFakeWstTickRequest const& request) override {
     return m_shadow.shadowTick(request);
@@ -93,7 +114,11 @@ public:
           server->update(dt);
       });
       return m_thread->serverErrorOccurred() ? 0 : 1;
+    } catch (std::exception const& e) {
+      m_lastError = String(e.what());
+      return 0;
     } catch (...) {
+      m_lastError = "unknown liveUpdateOnce exception";
       return 0;
     }
   }
@@ -106,8 +131,9 @@ public:
 
 private:
   WorldRegionFakeHeadlessWstHost m_shadow;
-  Vec2U m_worldSize;
+  String m_dungeonWorld;
   String m_path;
+  String m_lastError;
   WorldServerPtr m_server;
   WorldServerThreadPtr m_thread;
   bool m_open = false;
