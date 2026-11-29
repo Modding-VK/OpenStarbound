@@ -1349,3 +1349,13 @@ integração: **nenhum**.
 - R2: `d11acd42` OpsM75 stale → **não merge**.
 - PRs base INT abertos: **nenhum** (#62 closed-after-int-absorb).
 - Gates: tip-final bool-null em curso → Desktop re-GO BR-05 no SUCCESS. Sem Actions disparadas nesta revisão.
+
+## Revisão 2026-11-29T04:30Z — front-review (#63/#66 in; tip-final #63 in flight)
+
+- INT HEAD **`8dd45fdb`** (#63 LuaRoot bool + #66 V1 harness crash). Painel cloud-safe **196/196**.
+- Tip-final **`46224389058`** **in_progress** @`2abe8fef` (#63). Pós-SUCCESS → 1 tip-final @`8dd45fdb` → Desktop re-GO.
+- Ahead vs INT (história `*-9f77`; sem lote material novo tipável nas frentes canônicas): H0=1; H1=3; H2=4; H3=3; H4=8; H5=22; R1=4; R2=3.
+- H3: tip `528785b6` — sem tip novo na `*-9f77`; PR #65 OS-WS **HOLD** (CI green) até pós Desktop re-GO @`8dd45fdb`.
+- PRs base INT abertos: **#64** H1 G-LIVE + **#65** H3 OS-WS — veredito **HOLD** (lote pós re-GO).
+- R2: `d11acd42` OpsM75 stale → **não merge**.
+- Sem Actions disparadas nesta revisão.
