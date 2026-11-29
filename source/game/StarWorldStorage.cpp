@@ -711,6 +711,33 @@ void WorldStorage::loadSector(Sector sector) {
   }
 }
 
+void WorldStorage::loadHarnessSector(Sector sector) {
+  if (!m_tileArray->sectorValid(sector))
+    return;
+
+  auto& metadata = m_sectorMetadata[sector];
+  if (metadata.loadLevel != SectorLoadLevel::None && m_tileArray->sectorLoaded(sector)) {
+    metadata.timeToLive = randomizedSectorTTL();
+    return;
+  }
+
+  if (!m_tileArray->sectorLoaded(sector))
+    m_tileArray->loadDefaultSector(sector);
+
+  // Mark dirty so a later sync persists defaults; do not touch worldThreading
+  // / async decode / entity factory paths that Desktop assets can null-bool.
+  m_tileArray->markSectorDirty(sector);
+  m_syncedTileRevisions.remove(sector);
+  metadata.loadLevel = SectorLoadLevel::Loaded;
+  metadata.generationLevel = SectorGenerationLevel::None;
+  metadata.timeToLive = randomizedSectorTTL();
+  if (m_regionObservation)
+    m_regionObservation->changed(Vec2U(sector));
+  if (m_sectorThreads)
+    m_sectorThreads->loaded(sector, m_tileArray->size());
+  m_generatorFacade->sectorLoadLevelChanged(this, sector, SectorLoadLevel::Loaded);
+}
+
 void WorldStorage::activateSector(Sector sector) {
   try {
     auto threading = Root::singleton().configuration()->get("worldThreading", JsonObject());

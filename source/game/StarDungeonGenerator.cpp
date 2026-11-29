@@ -1473,8 +1473,10 @@ DungeonDefinition::DungeonDefinition(JsonObject const& definition, String const&
   m_name = m_metadata.get("name").toString();
   m_displayName = m_metadata.contains("displayName") ? m_metadata.get("displayName").toString() : "";
   m_species = m_metadata.get("species").toString();
-  m_isProtected = m_metadata.contains("protected") ? m_metadata.get("protected").toBool() : false;
-  if (m_metadata.contains("rules"))
+  // contains()+toBool() throws JsonException on explicit null ("protected": null).
+  Json meta{m_metadata};
+  m_isProtected = meta.getBool("protected", false);
+  if (m_metadata.contains("rules") && m_metadata.get("rules"))
     m_rules = Dungeon::Rule::readRules(m_metadata.get("rules"));
 
   m_maxRadius = m_metadata.value("maxRadius", 100).toInt();
@@ -1515,11 +1517,10 @@ DungeonDefinition::DungeonDefinition(JsonObject const& definition, String const&
   if (timing)
     timing->partsSeconds = Time::monotonicTime() - phaseStarted;
 
-  if (m_metadata.contains("gravity"))
-    m_gravity = m_metadata.get("gravity").toFloat();
+  if (auto gravity = meta.optFloat("gravity"))
+    m_gravity = *gravity;
 
-  if (m_metadata.contains("breathable"))
-    m_breathable = m_metadata.get("breathable").toBool();
+  m_breathable = meta.optBool("breathable");
 }
 
 JsonObject DungeonDefinition::metadata() const {
