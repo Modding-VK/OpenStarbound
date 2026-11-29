@@ -254,6 +254,7 @@ ADD_EXECUTABLE(world_generation_contract_tests
   world_generation_h5_mod02_content_m25_test.cpp
   world_generation_h5_val_str_bridge_m25_test.cpp
   world_generation_h5_val_live_bridge_m25_test.cpp
+  world_generation_h5_td01_l5_tracy_zones_cite_m25_test.cpp
   world_generation_equivalence_version_test.cpp
   world_generation_platform_matrix_test.cpp
   world_generation_h3_clang_ci_m25_test.cpp
