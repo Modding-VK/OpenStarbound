@@ -1,12 +1,13 @@
 #pragma once
 
 #include "StarByteArray.hpp"
+#include "StarList.hpp"
 #include "StarMaybe.hpp"
 #include "StarWorldRegionRuntime.hpp"
 
 namespace Star {
 
-// Residual §2 m25 (barra ACEITA): sombra in-memory de knobs regionais.
+// Residual §2 persist-config: m25 knobs + m50 FakeStorage sector-set remount.
 // Round-trip ByteArray only — never WorldStorage / SQLite / .world.
 // Never renames performanceMode or activates regional from a mode string.
 
@@ -18,6 +19,7 @@ enum class WorldRegionPersistedConfigResult : uint8_t {
   RejectedUnstableFrontier,
   RejectedMidCommand,
   GeometryMismatch,
+  SealedCannotRemount,
   Invalid
 };
 
@@ -35,6 +37,7 @@ struct WorldRegionPersistedConfigSnapshot {
   uint64_t committedCheckpoint = 0;
   bool fakeStorageSealed = false;
   uint64_t fakeStorageInstalledCount = 0;
+  List<Vec2U> fakeStorageInstalledSectors;
 
   bool operator==(WorldRegionPersistedConfigSnapshot const& rhs) const;
   bool operator!=(WorldRegionPersistedConfigSnapshot const& rhs) const;
@@ -57,8 +60,9 @@ public:
   ByteArray serialize() const;
   WorldRegionPersistedConfigResult loadSerialized(ByteArray const& bytes);
 
-  // Restores knobs onto runtime. Re-enabling regionalMode requires
-  // checkpointBoundaryReady; Runtime still rejects unstable frontier / mid-command.
+  // Restores knobs + remounts FakeStorage sectors (before seal). Re-enabling
+  // regionalMode requires checkpointBoundaryReady; Runtime still rejects
+  // unstable frontier / mid-command.
   WorldRegionPersistedConfigResult restore(WorldRegionRuntimeCoordinator& runtime,
       WorldGeometry const& geometry, bool checkpointBoundaryReady);
 
