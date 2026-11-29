@@ -244,3 +244,100 @@ TEST(WorldRegionOpsM100Test, M25_C4_CloudSafeFlagsUnchanged) {
   EXPECT_FALSE(WorldRegionPersistedConfigShadow::RenamesPerformanceMode);
   EXPECT_FALSE(WorldRegionPersistedConfigShadow::ActivatesFromPerformanceModeString);
 }
+
+TEST(WorldRegionOpsM100Test, G3_M25_C1_ConnectPeersN3) {
+  WorldRegionFakePeerTransport transport;
+  transport.connectPeers({10, 20, 30});
+  EXPECT_EQ(3u, transport.peerCount());
+  EXPECT_TRUE(transport.hasPeer(10));
+  EXPECT_TRUE(transport.hasPeer(20));
+  EXPECT_TRUE(transport.hasPeer(30));
+  EXPECT_FALSE(transport.hasPeer(99));
+
+  // connect(a,b) still two-peer convenience
+  WorldRegionFakePeerTransport duplex;
+  duplex.connect(1, 2);
+  EXPECT_EQ(2u, duplex.peerCount());
+  EXPECT_TRUE(duplex.hasPeer(1));
+  EXPECT_TRUE(duplex.hasPeer(2));
+}
+
+TEST(WorldRegionOpsM100Test, G3_M25_C2_TriadCrossOpAndConfig) {
+  WorldGeometry geom(256, 128);
+  WorldRegionPartition part(geom);
+  WorldRegionRuntimeCoordinator runtimeA(401, part);
+  WorldRegionRuntimeCoordinator runtimeB(402, part);
+  WorldRegionRuntimeCoordinator runtimeC(403, part);
+  admitPromoteShadow(runtimeA, {0, 0});
+  admitPromoteShadow(runtimeA, {2, 0});
+  admitPromoteShadow(runtimeB, {0, 0});
+  admitPromoteShadow(runtimeB, {2, 0});
+  admitPromoteShadow(runtimeC, {0, 0});
+  admitPromoteShadow(runtimeC, {2, 0});
+
+  WorldRegionFakePeerTransport transport;
+  transport.connectPeers({1, 2, 3});
+  WorldRegionOpsM100Peer peerA(1, 401, part, runtimeA);
+  WorldRegionOpsM100Peer peerB(2, 402, part, runtimeB);
+  WorldRegionOpsM100Peer peerC(3, 403, part, runtimeC);
+
+  Maybe<WorldRegionCrossIntentId> idB;
+  EXPECT_EQ(peerA.publishCrossOpToPeer(transport, 2, 1, {0, 0}, {{1, 0}}, borderFootprint(),
+                WorldRegionCrossIntentKind::BorderPublish, token("a-to-b"), idB),
+      WorldRegionOpsM100Result::Ok);
+  ASSERT_TRUE(idB);
+  EXPECT_EQ(peerB.drainTransport(transport), WorldRegionOpsM100Result::Ok);
+
+  Maybe<WorldRegionCrossIntentId> idC;
+  EXPECT_EQ(peerA.publishCrossOpToPeer(transport, 3, 2, {0, 0}, {{1, 0}}, borderFootprint(),
+                WorldRegionCrossIntentKind::WireBridge, token("a-to-c"), idC),
+      WorldRegionOpsM100Result::Ok);
+  ASSERT_TRUE(idC);
+  EXPECT_EQ(peerC.drainTransport(transport), WorldRegionOpsM100Result::Ok);
+
+  WorldRegionPersistedConfigShadow local;
+  ASSERT_EQ(local.capture(runtimeB, geom), WorldRegionPersistedConfigResult::Ok);
+  auto bytes = local.serialize();
+  ASSERT_FALSE(bytes.empty());
+  EXPECT_EQ(peerB.publishPersistedConfigToPeer(transport, 3, 3, bytes), WorldRegionOpsM100Result::Ok);
+  EXPECT_EQ(peerC.drainTransport(transport), WorldRegionOpsM100Result::Ok);
+  ASSERT_FALSE(peerC.persistedConfig().empty());
+  EXPECT_EQ(*local.held(), *peerC.persistedConfig().held());
+}
+
+TEST(WorldRegionOpsM100Test, G3_M25_C3_UnknownPeerAndPartition) {
+  WorldRegionFakePeerTransport transport;
+  transport.connectPeers({1, 2, 3});
+  WorldRegionFakePeerEnvelope env;
+  env.fromPeer = 1;
+  env.toPeer = 99;
+  env.logicalStep = 1;
+  EXPECT_FALSE(transport.send(env));
+  EXPECT_EQ(0u, transport.droppedCount()); // unknown peer ≠ partition drop
+  EXPECT_FALSE(transport.hasPeer(99));
+
+  env.toPeer = 2;
+  transport.partition();
+  EXPECT_FALSE(transport.send(env));
+  EXPECT_GE(transport.droppedCount(), 1u);
+  EXPECT_EQ(0u, transport.pendingFor(2));
+  transport.heal();
+  EXPECT_TRUE(transport.send(env));
+  EXPECT_EQ(1u, transport.pendingFor(2));
+}
+
+TEST(WorldRegionOpsM100Test, G3_M25_C4_NoSocketsAndDuplexRegression) {
+  EXPECT_FALSE(WorldRegionFakePeerTransport::exposesOsSockets());
+  EXPECT_FALSE(WorldRegionOpsM100::exposesLiveNetworkApi());
+
+  WorldRegionRuntimeCoordinator runtimeA(501, partition());
+  WorldRegionRuntimeCoordinator runtimeB(502, partition());
+  prepPair(runtimeA, runtimeB);
+  WorldRegionOpsM100 pack(501, 502, partition(), runtimeA, runtimeB);
+  EXPECT_EQ(2u, pack.transport().peerCount());
+  Maybe<WorldRegionCrossIntentId> id;
+  EXPECT_EQ(pack.peerA().publishCrossOpToPeer(pack.transport(), 2, 1, {0, 0}, {{1, 0}}, borderFootprint(),
+                WorldRegionCrossIntentKind::Generic, {}, id),
+      WorldRegionOpsM100Result::Ok);
+  EXPECT_EQ(pack.peerB().drainTransport(pack.transport()), WorldRegionOpsM100Result::Ok);
+}
