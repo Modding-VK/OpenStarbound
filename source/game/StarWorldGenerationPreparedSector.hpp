@@ -144,6 +144,8 @@ struct WorldGenerationPreparedSectorProduct {
   // Fallback opaque token/bytes when typed payload is absent (legacy shadow).
   uint64_t opaqueContentToken = 0;
   size_t opaquePayloadBytes = 0;
+  // LiveDeferred sandbox authorize (any kind); never writes WorldStorage alone.
+  bool liveInstallAuthorized = false;
 
   bool matches(WorldGenerationPreparedProductIdentity const& expected) const;
   // Preparing never mutates a persisted world level in this shadow store.
@@ -174,6 +176,9 @@ public:
 
   // Beyond probe: authorize BaseTiles install flag without writing WorldStorage.
   bool authorizeBaseTilesInstall(WorldGenerationPreparedProductId id);
+  // Authorize LiveDeferred sandbox install for any staged product kind.
+  // BaseTiles also flips installAuthorized; never writes WorldStorage.
+  bool authorizeLiveInstall(WorldGenerationPreparedProductId id);
 
   // Stage a Ready handoff into the path ledger. Still never writes WorldStorage.
   WorldGenerationPreparedHandoff stageHandoff(uint64_t worldEpoch, WorldGenerationPreparedProductId id,
