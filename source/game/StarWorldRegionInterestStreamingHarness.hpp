@@ -3,14 +3,15 @@
 #include "StarList.hpp"
 #include "StarWorldGenerationRegionDemandBatch.hpp"
 #include "StarWorldRegionRuntime.hpp"
+#include "StarWorldRegionStorageLoadShadow.hpp"
 
 #include <cstdint>
 
 namespace Star {
 
-// R1-BRIDGE BR-02 m25: streaming interest harness — H1-style demand/interest
-// batches feed WorldRegionRuntimeCoordinator::noteInterest / releaseInterest.
-// Cloud-safe: no WorldServer, WorldStorage, SQLite, or live DAG wait loops.
+// R1-BRIDGE BR-02 + P3 glue: interest batches → noteInterest/releaseInterest,
+// optionally auto-promote/demote WorldRegionStorageLoadShadow tokens to mirror
+// MemberLevel (Tiles/Entities). Cloud-safe: no WorldServer / WorldStorage / SQLite.
 struct WorldRegionInterestRequest {
   Vec2U sector{};
   WorldRegionMemberLevel level = WorldRegionMemberLevel::Queued;
@@ -35,6 +36,9 @@ struct WorldRegionInterestStreamingMetrics {
   uint64_t installs = 0;
   uint64_t batchApplies = 0;
   uint64_t batchReleases = 0;
+  uint64_t loadPromotes = 0;
+  uint64_t loadDemotes = 0;
+  uint64_t loadPromoteSkipped = 0;
 };
 
 class WorldRegionInterestStreamingHarness {
@@ -44,7 +48,12 @@ public:
   static constexpr bool TouchesWorldServer = false;
   static constexpr bool RunsLiveStreaming = false;
 
-  explicit WorldRegionInterestStreamingHarness(WorldRegionRuntimeCoordinator& runtime) : m_runtime(runtime) {}
+  explicit WorldRegionInterestStreamingHarness(WorldRegionRuntimeCoordinator& runtime,
+      WorldRegionStorageLoadShadow* loadShadow = nullptr)
+    : m_runtime(runtime), m_loadShadow(loadShadow) {}
+
+  void setLoadShadow(WorldRegionStorageLoadShadow* loadShadow) { m_loadShadow = loadShadow; }
+  WorldRegionStorageLoadShadow* loadShadow() const { return m_loadShadow; }
 
   WorldRegionRuntimeCoordinator& runtime() { return m_runtime; }
   WorldRegionRuntimeCoordinator const& runtime() const { return m_runtime; }
@@ -72,8 +81,12 @@ public:
       bool installMissing = true) {
     if (installMissing)
       installForBatch(requests);
-    for (auto const& req : requests)
-      recordNote(m_runtime.noteInterest(req.sector, req.level));
+    for (auto const& req : requests) {
+      auto note = m_runtime.noteInterest(req.sector, req.level);
+      recordNote(note);
+      if (note == WorldRegionRuntimeInterestResult::Noted)
+        autoPromoteLoad(req.sector, req.level);
+    }
     ++m_metrics.batchApplies;
     return m_metrics;
   }
@@ -105,13 +118,57 @@ public:
   }
 
   WorldRegionInterestStreamingMetrics releaseBatch(List<Vec2U> const& sectors) {
-    for (auto const& sector : sectors)
-      recordRelease(m_runtime.releaseInterest(sector));
+    for (auto const& sector : sectors) {
+      auto released = m_runtime.releaseInterest(sector);
+      recordRelease(released);
+      if (released == WorldRegionOwnerReleaseResult::MemberRemoved
+          || released == WorldRegionOwnerReleaseResult::DrainStarted
+          || released == WorldRegionOwnerReleaseResult::OwnerRetired)
+        autoDemoteLoad(sector);
+    }
     ++m_metrics.batchReleases;
     return m_metrics;
   }
 
 private:
+  static Maybe<WorldRegionSectorLoadLevel> loadLevelForMember(WorldRegionMemberLevel level) {
+    switch (level) {
+      case WorldRegionMemberLevel::Tiles:
+        return WorldRegionSectorLoadLevel::Tiles;
+      case WorldRegionMemberLevel::Entities:
+        return WorldRegionSectorLoadLevel::Entities;
+      case WorldRegionMemberLevel::None:
+      case WorldRegionMemberLevel::Queued:
+        return {};
+    }
+    return {};
+  }
+
+  void autoPromoteLoad(Vec2U const& sector, WorldRegionMemberLevel level) {
+    if (!m_loadShadow) {
+      ++m_metrics.loadPromoteSkipped;
+      return;
+    }
+    auto target = loadLevelForMember(level);
+    if (!target) {
+      ++m_metrics.loadPromoteSkipped;
+      return;
+    }
+    auto result = m_loadShadow->promoteTo(sector, *target);
+    if (result == WorldRegionStorageLoadResult::Applied
+        || result == WorldRegionStorageLoadResult::AlreadyAtLevel)
+      ++m_metrics.loadPromotes;
+  }
+
+  void autoDemoteLoad(Vec2U const& sector) {
+    if (!m_loadShadow)
+      return;
+    auto result = m_loadShadow->demoteTo(sector, WorldRegionSectorLoadLevel::None);
+    if (result == WorldRegionStorageLoadResult::Applied
+        || result == WorldRegionStorageLoadResult::AlreadyAtLevel)
+      ++m_metrics.loadDemotes;
+  }
+
   void recordNote(WorldRegionRuntimeInterestResult result) {
     switch (result) {
       case WorldRegionRuntimeInterestResult::Noted:
@@ -158,6 +215,7 @@ private:
   }
 
   WorldRegionRuntimeCoordinator& m_runtime;
+  WorldRegionStorageLoadShadow* m_loadShadow = nullptr;
   WorldRegionInterestStreamingMetrics m_metrics;
 };
 

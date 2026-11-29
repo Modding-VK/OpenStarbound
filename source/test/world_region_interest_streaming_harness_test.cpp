@@ -121,3 +121,46 @@ TEST(WorldRegionInterestStreamingHarnessTest, BR02F_AdmittedOrReadyModeSkipsPlan
   EXPECT_EQ(0u, m.ignoredQueued);
   EXPECT_EQ(1u, runtime.ownerCount());
 }
+
+TEST(WorldRegionInterestStreamingHarnessTest, BR02G_NoteInterestAutoPromotesLoadShadow) {
+  WorldRegionRuntimeCoordinator runtime(31, partition(), true, true, true);
+  WorldRegionStorageLoadShadow loadShadow(runtime.fakeStorage());
+  WorldRegionInterestStreamingHarness harness(runtime, &loadShadow);
+
+  auto tiles = requestsFor({0, 0}, {1, 1}, WorldRegionMemberLevel::Tiles);
+  auto m = harness.applyBatch(tiles, /*installMissing*/ true);
+  EXPECT_EQ(1u, m.noted);
+  EXPECT_EQ(1u, m.installs);
+  EXPECT_EQ(1u, m.loadPromotes);
+  EXPECT_EQ(WorldRegionSectorLoadLevel::Tiles, loadShadow.loadLevel({0, 0}));
+
+  auto entities = requestsFor({0, 0}, {1, 1}, WorldRegionMemberLevel::Entities);
+  auto m2 = harness.applyBatch(entities, /*installMissing*/ false);
+  EXPECT_EQ(1u, m2.noted - m.noted);
+  EXPECT_EQ(WorldRegionSectorLoadLevel::Entities, loadShadow.loadLevel({0, 0}));
+  EXPECT_GE(m2.loadPromotes, 2u);
+
+  auto queued = requestsFor({0, 0}, {1, 1}, WorldRegionMemberLevel::Queued);
+  auto beforeSkip = harness.metrics().loadPromoteSkipped;
+  harness.applyBatch(queued, false);
+  // Queued notes are IgnoredQueued — no promote path from Noted.
+  EXPECT_EQ(beforeSkip, harness.metrics().loadPromoteSkipped);
+}
+
+TEST(WorldRegionInterestStreamingHarnessTest, BR02H_ReleaseDemotesLoadShadow) {
+  WorldRegionRuntimeCoordinator runtime(31, partition(), true, true, true);
+  WorldRegionStorageLoadShadow loadShadow(runtime.fakeStorage());
+  WorldRegionInterestStreamingHarness harness(runtime, &loadShadow);
+
+  auto tiles = requestsFor({0, 0}, {2, 2}, WorldRegionMemberLevel::Tiles);
+  ASSERT_EQ(4u, harness.applyBatch(tiles).noted);
+  EXPECT_EQ(WorldRegionSectorLoadLevel::Tiles, loadShadow.loadLevel({0, 0}));
+
+  List<Vec2U> sectors;
+  for (auto const& req : tiles)
+    sectors.append(req.sector);
+  auto m = harness.releaseBatch(sectors);
+  EXPECT_GE(m.loadDemotes, 1u);
+  EXPECT_EQ(WorldRegionSectorLoadLevel::None, loadShadow.loadLevel({0, 0}));
+  EXPECT_EQ(runtime.completeDrain({0, 0}), WorldRegionOwnerReleaseResult::OwnerRetired);
+}
