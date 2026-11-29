@@ -331,6 +331,70 @@ WorldGenerationComputeSelectionRecord WorldGenerationComputeRuntime::queryBacken
   return WorldGenerationComputeSelectionQuery::query(m_admission.transportCostModel(), offer);
 }
 
+WorldGenerationComputeLiveInstallRecord
+WorldGenerationComputeRuntime::materializeServerTileThenInstallLive(
+    WorldGenerationComputeLiveInstallHost* host, ServerTileLiveInstallOffer offer) {
+  WorldGenerationComputeLiveInstallRecord refused;
+  refused.sector = offer.sector;
+  refused.backupPath = offer.backupPath;
+  refused.verdict = WorldGenerationComputeLiveInstallVerdict::RefusedDisabled;
+  if (!m_active)
+    return refused;
+  if (!host) {
+    refused.verdict = WorldGenerationComputeLiveInstallVerdict::RefusedNoHost;
+    return refused;
+  }
+  // Both gates required: private ServerTile materialize + LiveInstall.
+  if (!m_serverTileMaterialize.enabled() || !m_liveInstall.enabled())
+    return refused;
+  // never-on-diverge before any mutation / materialize side-effect that feeds install.
+  if (offer.shadowVerdict != WorldGenerationComputeShadowVerdict::Equal) {
+    refused.verdict = WorldGenerationComputeLiveInstallVerdict::RefusedShadowDiverged;
+    return refused;
+  }
+  if (!offer.publication) {
+    refused.verdict = WorldGenerationComputeLiveInstallVerdict::RefusedBridge;
+    return refused;
+  }
+
+  WorldGenerationComputeServerTileMaterializeOffer matOffer;
+  matOffer.publication = offer.publication;
+  matOffer.baseMode = offer.baseMode;
+  matOffer.baseSector = offer.baseSector;
+  matOffer.requestInstallToLive = false;
+  matOffer.requestInventFromTerrainField = false;
+  auto mat = m_serverTileMaterialize.materialize(matOffer);
+  if (mat.verdict
+      != WorldGenerationComputeServerTileMaterializeVerdict::MaterializedPrivateServerTileSector
+      || !mat.semanticComplete || !m_serverTileMaterialize.privateSector()) {
+    if (mat.verdict == WorldGenerationComputeServerTileMaterializeVerdict::RefusedKernel)
+      refused.verdict = WorldGenerationComputeLiveInstallVerdict::RefusedKernel;
+    else if (mat.verdict
+        == WorldGenerationComputeServerTileMaterializeVerdict::RefusedShapeMismatch)
+      refused.verdict = WorldGenerationComputeLiveInstallVerdict::RefusedShapeMismatch;
+    else
+      refused.verdict = WorldGenerationComputeLiveInstallVerdict::RefusedBridge;
+    return refused;
+  }
+
+  List<BiomeIndex> blockChannel;
+  List<BiomeIndex> envChannel;
+  if (!WorldGenerationComputeServerTileMaterialize::bridgeChannelsForLiveInstall(
+          *m_serverTileMaterialize.privateSector(), blockChannel, envChannel)) {
+    refused.verdict = WorldGenerationComputeLiveInstallVerdict::RefusedBridge;
+    return refused;
+  }
+
+  WorldGenerationComputeLiveInstallOffer installOffer;
+  installOffer.blockBiomeChannel = &blockChannel;
+  installOffer.environmentBiomeChannel = &envChannel;
+  installOffer.publication = offer.publication;
+  installOffer.sector = offer.sector;
+  installOffer.backupPath = offer.backupPath;
+  installOffer.backupCopyVerified = offer.backupCopyVerified;
+  return m_liveInstall.install(host, installOffer);
+}
+
 WorldGenerationComputeLiveInstallRecord WorldGenerationComputeRuntime::installLiveFromPublication(
     WorldGenerationComputeLiveInstallHost* host,
     WorldGenerationComputeLivePublication const& publication, Vec2I const& sector,

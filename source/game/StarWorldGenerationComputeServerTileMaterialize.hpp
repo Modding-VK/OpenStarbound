@@ -82,6 +82,13 @@ public:
   static char const* verdictName(
       WorldGenerationComputeServerTileMaterializeVerdict verdict) noexcept;
 
+  // L5: extract BlockBiome + EnvBiome channels from a private ServerTile sector
+  // (row-major y,x matching materialize). Returns false on null/empty shape.
+  // Does not mutate the sector. Never invents materials/liquid.
+  static bool bridgeChannelsForLiveInstall(
+      ServerTileSectorArray::Array const& sector, List<BiomeIndex>& blockOut,
+      List<BiomeIndex>& envOut);
+
 private:
   bool m_enabled = false;
   std::unique_ptr<ServerTileSectorArray::Array> m_sector;
