@@ -174,9 +174,11 @@ ADD_EXECUTABLE(world_generation_contract_tests
   ../game/StarWorldRegionFakeStorage.cpp
   ../game/StarWorldRegionOpsM75.cpp
   ../game/StarWorldRegionOpsM100.cpp
+  ../game/StarWorldRegionPersistedConfig.cpp
   gtest/gtest-all.cc
   core_tests_main.cpp
   world_region_partition_test.cpp
+  world_region_persisted_config_test.cpp
   world_region_owner_test.cpp
   world_region_border_test.cpp
   world_region_runtime_test.cpp
@@ -309,6 +311,7 @@ FOREACH(world_region_test_suite
     WorldRegionLocalShadowTest
     WorldRegionM75Test
     WorldRegionM100Test
+    WorldRegionPersistedConfigTest
     WorldGenerationDependencyTest
     WorldGenerationExecutiveShadowTest
     WorldGenerationExecutivePriorityTest
