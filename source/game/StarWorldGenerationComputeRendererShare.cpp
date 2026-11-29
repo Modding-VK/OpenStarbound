@@ -183,9 +183,10 @@ char const* WorldGenerationComputeRendererShareGate::activationBlockReasons() no
          "m100_bar_liberated_checklist_open;"
          "h4_m100_one_hundred_pct_claimed;"
          "gpu_live_m25_cloud_wiring;"
+         "gpu_live_m25_l14_feeder_pump;"
          "remote_client_gpu_not_authoritative;"
          "share_default_off_adopted;"
-         "next=gpu_live_m25_desktop_manifest_optional";
+         "next=l7_gpu_equal_install_optional";
 }
 
 }

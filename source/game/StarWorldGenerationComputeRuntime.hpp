@@ -48,6 +48,23 @@ public:
     // GPU live m25: when true, allow LiveInstall via installLiveFromPublication.
     // Default false — never enables Desktop product path by itself.
     bool liveInstallLimited = false;
+    // L14 feeder: after auto-stage, apply staged Terrain/Biome into the in-memory
+    // live sink (requires livePublishLimited). Default false.
+    bool autoFeedLivePublish = false;
+    // L14 feeder: after sink feed, install from sink when feeder context is set
+    // (requires liveInstallLimited). Default false. Never-on-diverge still applies.
+    bool autoFeedLiveInstall = false;
+  };
+
+  // Non-owning host + backup gate for pump auto-install. Host must outlive feeder.
+  struct LiveInstallFeederContext {
+    WorldGenerationComputeLiveInstallHost* host = nullptr;
+    Vec2I sector{0, 0};
+    String backupPath;
+    bool backupCopyVerified = false;
+    WorldGenerationComputeShadowVerdict shadowVerdict =
+        WorldGenerationComputeShadowVerdict::Equal;
+    bool active = false;
   };
 
   WorldGenerationComputeRuntime() = default;
@@ -66,11 +83,14 @@ public:
   //   baseTilesMappingLimited (bool, default false)
   //   baseTilesMaterializeLimited (bool, default false)
   //   liveInstallLimited (bool, default false)
+  //   autoFeedLivePublish (bool, default false)
+  //   autoFeedLiveInstall (bool, default false)
   static Options optionsFromConfig(Json const& config) noexcept;
 
   // Must run on the WorldServerThread that will own compute/GL for this world.
   void startOnWorldThread(Options options);
-  // Non-blocking fence + deferred completion advance. Optionally auto-stages.
+  // Non-blocking fence + deferred completion advance. Optionally auto-stages
+  // and L14 feeder (sink / install) when flags + context allow.
   size_t pumpUpdate(size_t maxCompletions = 0);
   void stopOnWorldThread();
 
@@ -103,6 +123,11 @@ public:
   bool autoStageReady() const noexcept { return m_autoStageReady; }
   size_t lastPumpCompletions() const noexcept { return m_lastPumpCompletions; }
   size_t lastAutoStaged() const noexcept { return m_lastAutoStaged; }
+  size_t lastAutoFedSink() const noexcept { return m_lastAutoFedSink; }
+  size_t lastAutoInstalled() const noexcept { return m_lastAutoInstalled; }
+  WorldGenerationComputeLiveInstallVerdict lastAutoInstallVerdict() const noexcept {
+    return m_lastAutoInstallVerdict;
+  }
   WorldGenerationComputeService* service() noexcept { return m_service.get(); }
   WorldGenerationComputeService const* service() const noexcept { return m_service.get(); }
   WorldGenerationComputePublishGate* publishGate() noexcept {
@@ -200,13 +225,34 @@ public:
   WorldGenerationComputeLiveInstallRecord rollbackLiveInstall(
       WorldGenerationComputeLiveInstallHost* host);
 
+  // L14: apply staged live-publish kernels into the in-memory sink (Biomes preferred
+  // last-write-wins). Requires livePublishLimited. Returns sink publish count.
+  size_t feedStagedToLiveSink(size_t maxRecords = 0);
+
+  // L14: install from current sink publication (BiomeIdBucket). never-on-diverge.
+  WorldGenerationComputeLiveInstallRecord feedLiveInstallFromSink(
+      WorldGenerationComputeLiveInstallHost* host, Vec2I const& sector,
+      String const& backupPath, bool backupCopyVerified,
+      WorldGenerationComputeShadowVerdict shadowVerdict);
+
+  void setLiveInstallFeederContext(LiveInstallFeederContext context) noexcept;
+  void clearLiveInstallFeederContext() noexcept;
+  bool liveInstallFeederActive() const noexcept { return m_liveInstallFeeder.active; }
+
 private:
   bool m_active = false;
   bool m_shareHandoffOnly = false;
   bool m_rehearsal = false;
   bool m_autoStageReady = false;
+  bool m_autoFeedLivePublish = false;
+  bool m_autoFeedLiveInstall = false;
   size_t m_lastPumpCompletions = 0;
   size_t m_lastAutoStaged = 0;
+  size_t m_lastAutoFedSink = 0;
+  size_t m_lastAutoInstalled = 0;
+  WorldGenerationComputeLiveInstallVerdict m_lastAutoInstallVerdict =
+      WorldGenerationComputeLiveInstallVerdict::RefusedDisabled;
+  LiveInstallFeederContext m_liveInstallFeeder{};
   std::unique_ptr<WorldGenerationComputeService> m_service;
   WorldGenerationComputePublishGate m_publishGate;
   WorldGenerationComputeAdmission m_admission;

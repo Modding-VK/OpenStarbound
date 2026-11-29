@@ -49,13 +49,17 @@ struct WorldRegionFakePeerEnvelope {
   Maybe<ByteArray> configPayload;
 };
 
-// In-process duplex channel. No sockets, bind, or OS network.
+// In-process multi-peer channel (N≥2). No sockets, bind, or OS network.
+// Residual §2 G3 m25: Map peer→inbox; connect(a,b) remains 2-peer convenience.
 class WorldRegionFakePeerTransport {
 public:
   void connect(uint64_t peerA, uint64_t peerB);
+  void connectPeers(List<uint64_t> peerIds);
   void partition();
   void heal();
   bool partitioned() const;
+  size_t peerCount() const;
+  bool hasPeer(uint64_t peerId) const;
 
   bool send(WorldRegionFakePeerEnvelope envelope);
   Maybe<WorldRegionFakePeerEnvelope> recv(uint64_t peerId);
@@ -68,10 +72,7 @@ public:
 private:
   bool m_partitioned = false;
   bool m_connected = false;
-  uint64_t m_peerA = 0;
-  uint64_t m_peerB = 0;
-  List<WorldRegionFakePeerEnvelope> m_inboxA;
-  List<WorldRegionFakePeerEnvelope> m_inboxB;
+  Map<uint64_t, List<WorldRegionFakePeerEnvelope>> m_inboxes;
   size_t m_sent = 0;
   size_t m_dropped = 0;
 };

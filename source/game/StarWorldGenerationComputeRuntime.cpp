@@ -54,6 +54,8 @@ WorldGenerationComputeRuntime::Options WorldGenerationComputeRuntime::optionsFro
     options.baseTilesMaterializeLimited = block.getBool("baseTilesMaterializeLimited", false);
     options.serverTileMaterializeLimited = block.getBool("serverTileMaterializeLimited", false);
     options.liveInstallLimited = block.getBool("liveInstallLimited", false);
+    options.autoFeedLivePublish = block.getBool("autoFeedLivePublish", false);
+    options.autoFeedLiveInstall = block.getBool("autoFeedLiveInstall", false);
   } catch (...) {
     // Config parse failures leave the runtime inactive (safe default).
     options = {};
@@ -81,8 +83,14 @@ void WorldGenerationComputeRuntime::startOnWorldThread(Options options) {
   m_baseTilesMaterialize.setEnabled(options.baseTilesMaterializeLimited);
   m_serverTileMaterialize.setEnabled(options.serverTileMaterializeLimited);
   m_liveInstall.setEnabled(options.liveInstallLimited);
+  m_autoFeedLivePublish = options.autoFeedLivePublish;
+  m_autoFeedLiveInstall = options.autoFeedLiveInstall;
   m_lastPumpCompletions = 0;
   m_lastAutoStaged = 0;
+  m_lastAutoFedSink = 0;
+  m_lastAutoInstalled = 0;
+  m_lastAutoInstallVerdict = WorldGenerationComputeLiveInstallVerdict::RefusedDisabled;
+  m_liveInstallFeeder = {};
   m_active = true;
   m_shareHandoffOnly = false;
   if (WorldGenerationComputeGlDevice::shareSyncWired()) {
@@ -179,8 +187,20 @@ size_t WorldGenerationComputeRuntime::pumpUpdate(size_t maxCompletions) {
     return 0;
   m_lastPumpCompletions = m_service->pump(maxCompletions);
   m_lastAutoStaged = 0;
+  m_lastAutoFedSink = 0;
+  m_lastAutoInstalled = 0;
   if (m_autoStageReady)
     m_lastAutoStaged = m_admission.stageReadyOpen(*m_service, m_publishGate, maxCompletions);
+  if (m_autoFeedLivePublish)
+    m_lastAutoFedSink = feedStagedToLiveSink(maxCompletions);
+  if (m_autoFeedLiveInstall && m_liveInstallFeeder.active && m_liveInstallFeeder.host) {
+    auto installed = feedLiveInstallFromSink(m_liveInstallFeeder.host, m_liveInstallFeeder.sector,
+        m_liveInstallFeeder.backupPath, m_liveInstallFeeder.backupCopyVerified,
+        m_liveInstallFeeder.shadowVerdict);
+    m_lastAutoInstallVerdict = installed.verdict;
+    if (installed.verdict == WorldGenerationComputeLiveInstallVerdict::InstalledLiveLimited)
+      m_lastAutoInstalled = 1;
+  }
   return m_lastPumpCompletions;
 }
 
@@ -209,12 +229,18 @@ void WorldGenerationComputeRuntime::stopOnWorldThread() {
   m_liveInstall.clear();
   m_liveInstall.setEnabled(false);
   m_admission.clearPending();
+  m_liveInstallFeeder = {};
   m_active = false;
   m_shareHandoffOnly = false;
   m_rehearsal = false;
   m_autoStageReady = false;
+  m_autoFeedLivePublish = false;
+  m_autoFeedLiveInstall = false;
   m_lastPumpCompletions = 0;
   m_lastAutoStaged = 0;
+  m_lastAutoFedSink = 0;
+  m_lastAutoInstalled = 0;
+  m_lastAutoInstallVerdict = WorldGenerationComputeLiveInstallVerdict::RefusedDisabled;
 }
 
 WorldGenerationComputeAdmissionRecord WorldGenerationComputeRuntime::admitPreparation(
@@ -345,6 +371,50 @@ WorldGenerationComputeLiveInstallRecord WorldGenerationComputeRuntime::rollbackL
   if (!m_active)
     return refused;
   return m_liveInstall.rollback(host);
+}
+
+size_t WorldGenerationComputeRuntime::feedStagedToLiveSink(size_t maxRecords) {
+  if (!m_active || !m_publishGate.livePublishLimited())
+    return 0;
+  auto staged = m_publishGate.listStaged();
+  size_t fed = 0;
+  for (auto const& record : staged) {
+    if (maxRecords != 0 && fed >= maxRecords)
+      break;
+    if (!WorldGenerationComputePublishGate::isLivePublishKernel(record.identity.kernel))
+      continue;
+    if (m_publishGate.applyToLiveWorld(record)
+        == WorldGenerationComputePublishVerdict::PublishedLiveLimited)
+      ++fed;
+  }
+  return fed;
+}
+
+WorldGenerationComputeLiveInstallRecord WorldGenerationComputeRuntime::feedLiveInstallFromSink(
+    WorldGenerationComputeLiveInstallHost* host, Vec2I const& sector, String const& backupPath,
+    bool backupCopyVerified, WorldGenerationComputeShadowVerdict shadowVerdict) {
+  WorldGenerationComputeLiveInstallRecord refused;
+  refused.sector = sector;
+  refused.backupPath = backupPath;
+  refused.verdict = WorldGenerationComputeLiveInstallVerdict::RefusedDisabled;
+  if (!m_active)
+    return refused;
+  auto const* pub = m_publishGate.livePublication();
+  if (!pub) {
+    refused.verdict = WorldGenerationComputeLiveInstallVerdict::RefusedBridge;
+    return refused;
+  }
+  return installLiveFromPublication(
+      host, *pub, sector, backupPath, backupCopyVerified, shadowVerdict);
+}
+
+void WorldGenerationComputeRuntime::setLiveInstallFeederContext(
+    LiveInstallFeederContext context) noexcept {
+  m_liveInstallFeeder = std::move(context);
+}
+
+void WorldGenerationComputeRuntime::clearLiveInstallFeederContext() noexcept {
+  m_liveInstallFeeder = {};
 }
 
 }

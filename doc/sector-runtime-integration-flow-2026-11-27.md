@@ -1293,3 +1293,30 @@ integração: **nenhum**.
 - R2: `d11acd42` OpsM75 stale → **não merge**.
 - PRs base INT abertos: **nenhum**.
 - Gates: tip-final **`46208350888`** **in_progress** @`835a00a3`; re-tip-final @`5873fa51` **HOLD** até SUCCESS. Sem Actions disparadas nesta revisão.
+
+## Revisão 2026-11-29T01:10Z — re-tip-final Decode+clang claim
+
+- Tip-final **`46208350888` SUCCESS** @`835a00a3`.
+- INT HEAD **`4f9984f6`** (H1 DecodePromotion glue + H3 clang_ci_m25 claim docs).
+- Re-tip-final Build **`46209874328`** **queued** @`4f9984f6` (windows=true).
+- PRs base INT: #51 absorvido; abertos **nenhum**.
+
+## Revisão 2026-11-29T01:30Z — front-review (L14/BR-05 lote; tip-final in_progress)
+
+- INT HEAD **`73bb3b16`**. Painel cloud-safe **196/196**.
+- Lote pós-`4f9984f6` absorvido: R2 FakePeer N=3 · R1 interest→LoadShadow · BR-05-H FakeWST · H4 L14 feeder pump.
+- Ahead vs INT (história `*-9f77`; conteúdo já in): H0=1; H1=3; H2=4; H3=3; H4=7; H5=15; R1=4; R2=3. **Sem lote material novo**.
+- H3: `528785b6` — sem tip novo; claim clang_ci_m25 já in INT.
+- R2: `d11acd42` OpsM75 stale → **não merge**.
+- PRs base INT abertos: **nenhum**.
+- Gates: tip-final **`46211175165`** **in_progress** @`73bb3b16`. Sem Actions disparadas nesta revisão.
+
+## Revisão 2026-11-29T02:00Z — front-review + tip-final SUCCESS
+
+- INT HEAD **`22017b7e`** (flow); tip-final material **`73bb3b16`**.
+- Tip-final Build **`46211175165` SUCCESS** @`73bb3b16` (L14 + BR-05 + G3/P3).
+- Ahead vs INT (história `*-9f77`; conteúdo já in): H0=1; H1=3; H2=4; H3=3; H4=7; H5=15; R1=4; R2=3. **Sem lote material novo**.
+- H3: `528785b6` — sem tip novo.
+- R2: `d11acd42` OpsM75 stale → **não merge**.
+- PRs base INT abertos: **nenhum**.
+- Gates: tip-final residual lote SUCCESS. Sem Actions disparadas nesta revisão. Sem retarget Programs / DenseUint32.
