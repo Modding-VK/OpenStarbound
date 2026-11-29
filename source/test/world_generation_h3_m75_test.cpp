@@ -182,6 +182,7 @@ TEST(WorldGenerationH3M75Test, W04C_DiscardJournalForSectorAllowsReapply) {
       WorldGenerationPublicationLiveShadowStage::StructureCommandPlan, 1, 1, 1, 4);
   EXPECT_EQ(WorldGenerationPublicationLiveShadowStatus::Ok, second.status);
   EXPECT_EQ(first.intent.publishToken, second.intent.publishToken);
+  EXPECT_EQ(1u, harness.appliedCount());
   EXPECT_FALSE(second.writesWorldStorage);
 }
 
@@ -383,6 +384,7 @@ TEST(WorldGenerationH3M75Test, IOE_UnloadKeepAliveAndPartialHandoffBlocked) {
   ASSERT_EQ(WorldGenerationShadowUnloadStatus::Ok, unload.requestUnload({0, 0}));
   EXPECT_EQ(WorldGenerationShadowUnloadStatus::Ok, unload.drainDiscard(tiles));
   EXPECT_EQ(WorldGenerationShadowUnloadStatus::KeepAliveProtected, unload.drainDiscard(ents));
+  // KeepAlive remains partial — handoff to central stays blocked (IO-E).
   EXPECT_EQ(WorldGenerationShadowUnloadStatus::PartialBlocked,
       unload.tryHandoffPartialToCentral({0, 0}));
   EXPECT_EQ(WorldGenerationShadowLeaseState::KeepAlive, unload.lease(ents)->state);
