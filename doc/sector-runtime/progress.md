@@ -11,9 +11,10 @@ H5 residual VAL←STR bridge m25: tip material NoAssets (fora-painel; painel
 Última H3: CLAIM 100% CPU-04…IO-05; H3 **100%**.
 Última R2: CLAIM 100% REG-03/04/05; R2 **100%**.
 Última R1: CLAIM 100% tip-final `46197314205` WorldRegionM100 PASS (R01B); claim100=true.
-R1-BRIDGE ACEITO: BR-01/BR-02 absorvidos INT; tip m25 BR-03
-`WorldRegionRegionalSnapshotShadow` (branch `cursor/r1-bridge-regional-snapshot-b4a3`,
-base `490ba9e3`).
+R1-BRIDGE ACEITO: BR-01..03 absorvidos INT; tip m25 BR-05-H FakeWST shadow
+(`WorldRegionFakeWorldServerThread`, branch `cursor/br05-fakewst-shadow-harness-bbcc`,
+base `2059decd`); BR-05 vivo (.world/WST/MP) permanece Desktop residual.
+Denominador 196 intacto.
 Última H0: CLAIM 100% m100 adoção fundações (`3fd1d064`); H0 **100%**; claim100=true.
 H0 residual streaming-real m25: **claim_streaming_m25=true** (tip `f1eedef3` /
 INT `8d12292d` / tip-final `46205308556` / Desktop STR-E/F PASS) — fora do
@@ -945,6 +946,7 @@ painel junto com roadmap, relatório e checklist. A regra também consta no
 | 29/11/2026 | H4 GPU live m25 CLAIM | tip `998c8f5b` Desktop GL-C/F PASS + tip-final `8d12292d`; fora-painel; **sem** reopen 196 | 100% |
 | 29/11/2026 | R1-BRIDGE glue installedSectors | SnapshotShadow frame via FakeStorage::installedSectors; sem dual index | 100% |
 | 29/11/2026 | R1-BRIDGE P3 interest→LoadShadow | Harness auto-promote/demote SectorLoadLevel on note/release | 100% |
+| 29/11/2026 | R1-BRIDGE BR-05-H m25 | FakeWST tick shadow (interest→load→snapshot→consume); sem .world/WST/MP vivo; base `2059decd` | 100% |
 
 Compatibilidade com mods/saves/multiplayer e fallback CPU são gates essenciais.
 Externalização de NPCs permanece suspensa; Linux Clang continua adiado.
