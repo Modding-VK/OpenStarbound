@@ -5,24 +5,27 @@
 #include "StarString.hpp"
 #include "StarWorldRegionFakeWorldServerThread.hpp"
 #include "StarWorldRegionInterestStreamingHarness.hpp"
+#include "StarWorldRegionOpsM100.hpp"
 #include "StarWorldRegionRegionalSnapshotShadow.hpp"
 #include "StarWorldRegionRuntime.hpp"
 #include "StarWorldRegionStorageLoadShadow.hpp"
 
 #include <cstdint>
+#include <cstring>
 
 namespace Star {
 
-// R1-BRIDGE BR-05 vivo m25 harness (V1 + V2; V3 OUT).
+// R1-BRIDGE BR-05 vivo harness (V1 + V2 + V3 FakePeer FakeHost).
 // Cloud-safe FakeHost path: scratch lifecycle + capture/store/consume +
-// headless tick protocol without Root / live .world / WorldServerThread.
+// headless tick protocol + in-process FakePeer MP (no OS sockets).
 // Desktop hosts (WorldStorage / WorldServer) live in sibling headers and are
-// exercised by world_region_br05_vivo_probe after tip-final.
+// exercised by world_region_br05_vivo_probe after tip-final. V3 Desktop vivo OUT.
 
 enum class WorldRegionBr05VivoSurface : uint8_t {
   FakeHost = 0,
   LiveWorldStorage = 1,
-  LiveWorldServerThread = 2
+  LiveWorldServerThread = 2,
+  FakePeer = 3
 };
 
 struct WorldRegionBr05VivoV1Request {
@@ -101,9 +104,11 @@ public:
 
 class WorldRegionBr05VivoFlags {
 public:
-  static constexpr bool V3MultiplayerOut = true;
+  // ACEITA V3 FakePeer FakeHost cloud-safe. Desktop vivo / sockets remain OUT.
+  static constexpr bool V3MultiplayerOut = false;
+  static constexpr bool V3FakePeerHarness = true;
   static constexpr bool RequiresGui = false;
-  static constexpr bool OpensMultiplayer = false;
+  static constexpr bool OpensMultiplayer = false; // not Steam / OS MP
   static constexpr bool DenseUint32 = false;
 };
 
@@ -301,6 +306,169 @@ public:
     }
 
     result.ownersAfter = host.runtime().ownerCount();
+    return result;
+  }
+};
+
+// ---------------------------------------------------------------------------
+// V3 FakeHost — in-process FakePeer MP (N=2) + PersistedConfig sync
+// Desktop vivo / sockets OS remain OUT of this harness tip.
+// ---------------------------------------------------------------------------
+enum class WorldRegionBr05VivoV3Mode : uint8_t {
+  ConfigSync = 0,
+  CrossOp = 1,
+  Both = 2
+};
+
+struct WorldRegionBr05VivoV3Request {
+  List<Vec2U> seedSectors;
+  uint64_t logicalStep = 1;
+  WorldRegionBr05VivoV3Mode mode = WorldRegionBr05VivoV3Mode::Both;
+  bool exercisePartition = false;
+};
+
+struct WorldRegionBr05VivoV3Result {
+  bool ran = false;
+  bool configSyncOk = false;
+  bool crossOpOk = false;
+  bool heldEquivalent = false;
+  bool socketsExposed = false;
+  bool partitionDropped = false;
+  bool opensMultiplayer = false;
+  size_t peerCount = 0;
+  uint64_t installedCountA = 0;
+  WorldRegionBr05VivoSurface surface = WorldRegionBr05VivoSurface::FakePeer;
+};
+
+class WorldRegionFakePeerMpHost {
+public:
+  static constexpr bool WritesWorldStorage = false;
+  static constexpr bool OpensSqlite = false;
+  static constexpr bool TouchesWorldServer = false;
+  static constexpr bool ConstructsWorldServerThread = false;
+  static constexpr bool ExposesOsSockets = false;
+
+  WorldRegionFakePeerMpHost(uint64_t epochA, uint64_t epochB, WorldGeometry geometry)
+    : m_geometry(geometry),
+      m_partition(geometry),
+      m_runtimeA(epochA, m_partition, /*creationAllowed*/ true, /*regionalMode*/ true,
+          /*requireInstalledSectors*/ true),
+      m_runtimeB(epochB, m_partition, true, true, true),
+      m_peerA(1, epochA, m_partition, m_runtimeA),
+      m_peerB(2, epochB, m_partition, m_runtimeB) {
+    m_transport.connectPeers({1, 2});
+  }
+
+  WorldRegionBr05VivoSurface surface() const { return WorldRegionBr05VivoSurface::FakePeer; }
+  WorldGeometry const& geometry() const { return m_geometry; }
+  WorldRegionPartition const& partition() const { return m_partition; }
+  WorldRegionFakePeerTransport& transport() { return m_transport; }
+  WorldRegionOpsM100Peer& peerA() { return m_peerA; }
+  WorldRegionOpsM100Peer& peerB() { return m_peerB; }
+  WorldRegionRuntimeCoordinator& runtimeA() { return m_runtimeA; }
+  WorldRegionRuntimeCoordinator& runtimeB() { return m_runtimeB; }
+
+  bool seedAuthority(Vec2U sector, WorldRegionRuntimeCoordinator& runtime) {
+    if (runtime.noteInterest(sector, WorldRegionMemberLevel::Entities) != WorldRegionRuntimeInterestResult::Noted)
+      return false;
+    auto region = m_partition.regionForSector(sector);
+    if (!region)
+      return false;
+    if (runtime.promoteAuthoritative(*region) != WorldRegionAuthorityPromoteResult::Promoted)
+      return false;
+    if (runtime.startAuthoritativeLocalShadow(*region) != WorldRegionLocalShadowStartResult::Started)
+      return false;
+    auto install = runtime.fakeStorage().installSector(sector);
+    return install == WorldRegionFakeStorageInstallResult::Installed
+        || install == WorldRegionFakeStorageInstallResult::AlreadyInstalled;
+  }
+
+private:
+  WorldGeometry m_geometry;
+  WorldRegionPartition m_partition;
+  WorldRegionRuntimeCoordinator m_runtimeA;
+  WorldRegionRuntimeCoordinator m_runtimeB;
+  WorldRegionFakePeerTransport m_transport;
+  WorldRegionOpsM100Peer m_peerA;
+  WorldRegionOpsM100Peer m_peerB;
+};
+
+class WorldRegionBr05VivoV3Driver {
+public:
+  static WorldRegionBr05VivoV3Result run(WorldRegionFakePeerMpHost& host,
+      WorldRegionBr05VivoV3Request const& request) {
+    WorldRegionBr05VivoV3Result result;
+    result.surface = host.surface();
+    result.socketsExposed = WorldRegionFakePeerTransport::exposesOsSockets()
+        || WorldRegionFakePeerMpHost::ExposesOsSockets;
+    result.opensMultiplayer = WorldRegionBr05VivoFlags::OpensMultiplayer;
+    result.peerCount = host.transport().peerCount();
+    result.ran = true;
+
+    List<Vec2U> sectors = request.seedSectors;
+    if (sectors.empty())
+      sectors = {{0, 0}, {2, 0}};
+
+    for (auto const& sector : sectors) {
+      if (!host.seedAuthority(sector, host.runtimeA()) || !host.seedAuthority(sector, host.runtimeB()))
+        return result;
+    }
+    result.installedCountA = host.runtimeA().fakeStorage().installedSectors().size();
+
+    bool wantConfig = request.mode == WorldRegionBr05VivoV3Mode::ConfigSync
+        || request.mode == WorldRegionBr05VivoV3Mode::Both;
+    bool wantCross = request.mode == WorldRegionBr05VivoV3Mode::CrossOp
+        || request.mode == WorldRegionBr05VivoV3Mode::Both;
+
+    if (request.exercisePartition) {
+      host.transport().partition();
+      WorldRegionPersistedConfigShadow local;
+      if (local.capture(host.runtimeA(), host.geometry()) != WorldRegionPersistedConfigResult::Ok)
+        return result;
+      auto bytes = local.serialize();
+      auto dropped = host.peerA().publishPersistedConfigToPeer(host.transport(), 2, request.logicalStep, bytes);
+      result.partitionDropped = dropped == WorldRegionOpsM100Result::PeerPartitioned
+          && host.transport().pendingFor(2) == 0;
+      host.transport().heal();
+      // Heal must not invent a held snapshot on B.
+      if (!host.peerB().persistedConfig().empty())
+        result.partitionDropped = false;
+    }
+
+    if (wantConfig) {
+      WorldRegionPersistedConfigShadow local;
+      if (local.capture(host.runtimeA(), host.geometry()) != WorldRegionPersistedConfigResult::Ok)
+        return result;
+      auto bytes = local.serialize();
+      if (bytes.empty())
+        return result;
+      if (host.peerA().publishPersistedConfigToPeer(host.transport(), 2, request.logicalStep + 1, bytes)
+          != WorldRegionOpsM100Result::Ok)
+        return result;
+      if (host.peerB().drainTransport(host.transport()) != WorldRegionOpsM100Result::Ok)
+        return result;
+      auto heldA = local.held();
+      auto heldB = host.peerB().persistedConfig().held();
+      result.configSyncOk = heldA && heldB && *heldA == *heldB;
+      result.heldEquivalent = result.configSyncOk;
+    }
+
+    if (wantCross) {
+      Maybe<WorldRegionCrossIntentId> id;
+      List<Vec2U> footprint = {{1, 0}, {2, 0}};
+      ByteArray token("br05-v3-cross", strlen("br05-v3-cross"));
+      if (host.peerA().publishCrossOpToPeer(host.transport(), 2, request.logicalStep + 2, {0, 0}, {{1, 0}},
+              footprint, WorldRegionCrossIntentKind::BorderPublish, token, id)
+          != WorldRegionOpsM100Result::Ok)
+        return result;
+      if (!id)
+        return result;
+      if (host.peerB().drainTransport(host.transport()) != WorldRegionOpsM100Result::Ok)
+        return result;
+      auto intent = host.peerA().ops().localOps().ops().crossOps().intent(*id);
+      result.crossOpOk = intent && intent->state == WorldRegionCrossIntentState::Committed;
+    }
+
     return result;
   }
 };

@@ -21,11 +21,14 @@ List<WorldRegionInterestRequest> tilesBatch(Vec2U origin, Vec2U size) {
 
 }
 
-TEST(WorldRegionBr05VivoTest, Flags_V3Out_NoGui_NoDense) {
-  EXPECT_TRUE(WorldRegionBr05VivoFlags::V3MultiplayerOut);
+TEST(WorldRegionBr05VivoTest, Flags_V3Harness_NoGui_NoDense_NoSockets) {
+  EXPECT_FALSE(WorldRegionBr05VivoFlags::V3MultiplayerOut);
+  EXPECT_TRUE(WorldRegionBr05VivoFlags::V3FakePeerHarness);
   EXPECT_FALSE(WorldRegionBr05VivoFlags::RequiresGui);
   EXPECT_FALSE(WorldRegionBr05VivoFlags::OpensMultiplayer);
   EXPECT_FALSE(WorldRegionBr05VivoFlags::DenseUint32);
+  EXPECT_FALSE(WorldRegionFakePeerTransport::exposesOsSockets());
+  EXPECT_FALSE(WorldRegionFakePeerMpHost::ExposesOsSockets);
   EXPECT_FALSE(WorldRegionFakeScratchWorldHost::WritesWorldStorage);
   EXPECT_FALSE(WorldRegionFakeScratchWorldHost::OpensSqlite);
   EXPECT_FALSE(WorldRegionFakeHeadlessWstHost::ConstructsWorldServerThread);
@@ -93,4 +96,52 @@ TEST(WorldRegionBr05VivoTest, V2_FakeHeadlessTicksInterestLoadShadow) {
 TEST(WorldRegionBr05VivoTest, V2_LiveUpdateHookDefaultsZeroOnFake) {
   WorldRegionFakeHeadlessWstHost host(91, partition(), true);
   EXPECT_EQ(0u, host.liveUpdateOnce(1.f / 60.f));
+}
+
+TEST(WorldRegionBr05VivoTest, V3_C1_C2_FakePeerConfigAndCrossOp) {
+  WorldRegionFakePeerMpHost host(701, 702, WorldGeometry(256, 128));
+  EXPECT_EQ(WorldRegionBr05VivoSurface::FakePeer, host.surface());
+  EXPECT_EQ(2u, host.transport().peerCount());
+
+  WorldRegionBr05VivoV3Request req;
+  req.seedSectors = {{0, 0}, {2, 0}};
+  req.logicalStep = 1;
+  req.mode = WorldRegionBr05VivoV3Mode::Both;
+  req.exercisePartition = false;
+
+  auto result = WorldRegionBr05VivoV3Driver::run(host, req);
+  EXPECT_TRUE(result.ran);
+  EXPECT_EQ(WorldRegionBr05VivoSurface::FakePeer, result.surface);
+  EXPECT_EQ(2u, result.peerCount);
+  EXPECT_FALSE(result.socketsExposed);
+  EXPECT_FALSE(result.opensMultiplayer);
+  EXPECT_TRUE(result.configSyncOk);
+  EXPECT_TRUE(result.heldEquivalent);
+  EXPECT_TRUE(result.crossOpOk);
+  EXPECT_GE(result.installedCountA, 2u);
+}
+
+TEST(WorldRegionBr05VivoTest, V3_C3_PartitionDropsConfigHealDoesNotInvent) {
+  WorldRegionFakePeerMpHost host(711, 712, WorldGeometry(256, 128));
+
+  WorldRegionBr05VivoV3Request req;
+  req.seedSectors = {{0, 0}, {2, 0}};
+  req.mode = WorldRegionBr05VivoV3Mode::ConfigSync;
+  req.exercisePartition = true;
+
+  auto result = WorldRegionBr05VivoV3Driver::run(host, req);
+  EXPECT_TRUE(result.ran);
+  EXPECT_TRUE(result.partitionDropped);
+  EXPECT_TRUE(result.configSyncOk);
+  EXPECT_TRUE(result.heldEquivalent);
+}
+
+TEST(WorldRegionBr05VivoTest, V3_C4_CloudSafeFlags) {
+  EXPECT_FALSE(WorldRegionFakePeerTransport::exposesOsSockets());
+  EXPECT_FALSE(WorldRegionOpsM100::exposesLiveNetworkApi());
+  EXPECT_FALSE(WorldRegionPersistedConfigShadow::WritesWorldStorage);
+  EXPECT_FALSE(WorldRegionPersistedConfigShadow::OpensSqlite);
+  EXPECT_FALSE(WorldRegionBr05VivoFlags::DenseUint32);
+  EXPECT_FALSE(WorldRegionBr05VivoFlags::OpensMultiplayer);
+  EXPECT_TRUE(WorldRegionBr05VivoFlags::V3FakePeerHarness);
 }
