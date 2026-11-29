@@ -178,8 +178,12 @@ TEST(WorldGenerationEffectBoundaryTest, StreamingPassIsNotRealBenchmark) {
   ASSERT_TRUE(streamingBridge);
   EXPECT_EQ(streamingBridge->kind, WorldGenerationEffectKind::PreparedDependency);
   EXPECT_TRUE(streamingBridge->requiresOwnerThread);
+  auto prefetchWsVivo = worldGenerationEffectBoundaryFind("prefetch-ws-vivo-install");
+  ASSERT_TRUE(prefetchWsVivo);
+  EXPECT_EQ(prefetchWsVivo->kind, WorldGenerationEffectKind::PreparedDependency);
+  EXPECT_TRUE(prefetchWsVivo->requiresOwnerThread);
   EXPECT_FALSE(wallclock->mutatesLiveWorld);
-  EXPECT_GE(worldGenerationEffectBoundaryCountForSurface("VAL-01"), 4u);
+  EXPECT_GE(worldGenerationEffectBoundaryCountForSurface("VAL-01"), 5u);
   auto apply = worldGenerationEffectBoundaryFind("microdungeon-plan-apply");
   ASSERT_TRUE(apply);
   EXPECT_EQ(apply->kind, WorldGenerationEffectKind::AuthoritativeCallback);
