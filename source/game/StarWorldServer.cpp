@@ -3547,13 +3547,14 @@ void WorldServer::readMetadata() {
   auto metadata = versioningDatabase->loadVersionedJson(m_worldStorage->worldMetadata(), "WorldMetadata");
 
   m_playerStart = jsonToVec2F(metadata.get("playerStart"));
-  m_respawnInWorld = metadata.getBool("respawnInWorld");
-  m_adjustPlayerStart = metadata.getBool("adjustPlayerStart");
+  // Null-safe defaults: explicit null must not throw Improper conversion to bool.
+  m_respawnInWorld = metadata.getBool("respawnInWorld", false);
+  m_adjustPlayerStart = metadata.getBool("adjustPlayerStart", true);
   m_worldTemplate = make_shared<WorldTemplate>(metadata.get("worldTemplate"));
   m_centralStructure = WorldStructure(metadata.get("centralStructure"));
   m_protectedDungeonIds = jsonToSet<StableHashSet<DungeonId>>(metadata.get("protectedDungeonIds"), mem_fn(&Json::toUInt));
   m_worldProperties = metadata.getObject("worldProperties");
-  m_spawner.setActive(metadata.getBool("spawningEnabled"));
+  m_spawner.setActive(metadata.getBool("spawningEnabled", true));
 
   m_dungeonIdGravity = transform<HashMap<DungeonId, float>>(metadata.getArray("dungeonIdGravity"), [](Json const& p) {
       return make_pair(p.getInt(0), p.getFloat(1));

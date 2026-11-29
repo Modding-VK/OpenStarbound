@@ -10,9 +10,11 @@ namespace Star {
 // WorldStorage::captureRegionalSnapshots. Requires Root (assets) like other
 // Desktop probes. Cloud gtests use FakeScratchWorldHost instead.
 //
-// Sectors must be loaded through WorldStorage::loadSector so m_sectorMetadata
-// gets a non-None loadLevel — captureRegionalSnapshots rejects loaded tiles
-// without metadata (Desktop FAIL @ e29d054f: ready=4 captured=0).
+// Sectors must mark WorldStorage sector metadata (non-None loadLevel) —
+// captureRegionalSnapshots rejects loaded tiles without metadata
+// (Desktop FAIL @ e29d054f: ready=4 captured=0). Prefer loadHarnessSector over
+// loadSector: Desktop All-DevOnly @64a77b7b threw JsonException null→bool inside
+// loadSector (ready=0).
 
 namespace detail {
 
@@ -90,10 +92,10 @@ public:
     if (!tiles || !tiles->sectorValid(s))
       return false;
     try {
-      // Must go through WorldStorage::loadSector (not tileArray loadDefaultSector)
-      // so sector metadata loadLevel is Tiles/Entities for captureRegionalSnapshots.
+      // loadHarnessSector: default tiles + metadata Loaded without loadSector's
+      // worldThreading/entityFactory path (Desktop FAIL JsonException bool-from-null).
       if (m_storage->sectorLoadLevel(s) == SectorLoadLevel::None)
-        m_storage->loadSector(s);
+        m_storage->loadHarnessSector(s);
       return tiles->sectorLoaded(s)
           && m_storage->sectorLoadLevel(s) != SectorLoadLevel::None;
     } catch (std::exception const& e) {

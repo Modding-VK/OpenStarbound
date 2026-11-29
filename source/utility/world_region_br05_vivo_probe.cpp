@@ -69,7 +69,11 @@ int main(int argc, char** argv) {
     settings.assetsSettings.workerPoolSize = 0;
     settings.assetDirectories = {assetDirectory};
     settings.storageDirectory = storageDir;
-    settings.defaultConfiguration = JsonObject{{"configurationVersion", 1}};
+    // Explicit empty worldThreading avoids Desktop assets merging null bool
+    // flags into loadSector/WorldServer init (JsonException bool-from-null).
+    settings.defaultConfiguration = JsonObject{
+        {"configurationVersion", 1},
+        {"worldThreading", JsonObject{}}};
     settings.logLevel = LogLevel::Error;
     settings.quiet = true;
     settings.includeUGC = false;

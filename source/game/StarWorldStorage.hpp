@@ -224,6 +224,10 @@ public:
   // Fully load the given sector and reset its TTL without triggering any
   // generation.
   void loadSector(Sector sector);
+  // Harness/vivo: install default tiles and mark metadata Loaded without the
+  // full loadSector DB/config path (avoids JsonException on null bools in
+  // Desktop All-DevOnly assets while still satisfying captureRegionalSnapshots).
+  void loadHarnessSector(Sector sector);
   // Fully load, reset the TTL, and if necessary, fully generate the given
   // sector. `initialRegionAsyncPreview` may use private worker calculations,
   // but this method still returns only after owner-thread publication.

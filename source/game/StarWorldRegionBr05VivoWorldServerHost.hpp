@@ -19,6 +19,8 @@ namespace Star {
 // init/playerStart (Desktop FAIL @ e29d054f). Stable ctor uses the same
 // floating-dungeon WorldTemplate path as world_benchmark / dungeon_generation_benchmark
 // (default dungeonWorld = "outpost").
+// Desktop FAIL @64a77b7b: JsonException null→bool while loading dungeon metadata
+// (contains+toBool). Engine now null-safe on protected/breathable/connector.
 
 class WorldRegionLiveHeadlessWstHost : public WorldRegionHeadlessWstHost {
 public:

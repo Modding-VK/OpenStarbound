@@ -121,7 +121,8 @@ inline WorldGenerationTmxStaticObject worldGenerationTmxDecodeObject(Json const&
   JsonObject props;
   if (objectJson.contains("properties"))
     props = worldGenerationTmxNormalizeProperties(objectJson.get("properties"));
-  if (props.contains("connector") && props.get("connector").toBool()) {
+  Json propsJson{props};
+  if (propsJson.getBool("connector", false)) {
     out.connector = true;
     out.connectorDirection = props.contains("direction") ? props.get("direction").toString() : String();
   } else if (props.contains("direction")) {
