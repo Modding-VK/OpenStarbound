@@ -24,6 +24,7 @@ $filter = @(
   "WorldGenerationH5M100ContractsTest.*",
   "WorldGenerationH5Mod02ContentM25Test.*",
   "WorldGenerationH5ValStrBridgeM25Test.*",
+  "WorldGenerationH5ValLiveBridgeM25Test.*",
   "WorldGenerationEquivalenceVersionTest.*",
   "WorldGenerationPlatformMatrixTest.*",
   "WorldGenerationResourceGovernorTest.*",
