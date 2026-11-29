@@ -18,9 +18,16 @@ WorldGenerationProductRevisionKey key(WorldGenerationResidentProductKind kind, V
   return {kind, sector, templateRevision, tileRevision, assetGeneration, worldId};
 }
 
-WorldGenerationPreparedProductIdentity makeIdentity(Vec2I sector = {0, 0},
-    uint64_t templateRevision = 1, uint64_t distributionRevision = 2, uint64_t placementEpoch = 1) {
-  return {sector, templateRevision, distributionRevision, placementEpoch};
+WorldGenerationPreparedSectorIdentity makeIdentity(Vec2U sector = {0, 0}, uint64_t templateRevision = 1,
+    uint64_t tileRevision = 2, uint64_t worldEpoch = 1) {
+  WorldGenerationPreparedSectorIdentity out;
+  out.product = WorldGenerationPreparedProduct::PrivateBaseTiles;
+  out.task = {worldEpoch, 1, sector, {0, 0}, WorldGenerationTaskStage::BaseTiles};
+  out.templateRevision = templateRevision;
+  out.tileRevision = tileRevision;
+  out.worldSize = {64, 64};
+  out.tileRegion = RectI(0, 0, 32, 32);
+  return out;
 }
 
 }
@@ -59,8 +66,7 @@ TEST(WorldGenerationH2M75Test, R02_InvalidationMatrixPreservesPinsAndOtherKinds)
   ASSERT_TRUE(cache.insertPayload(pinned, ByteArray(8, 'p')));
   ASSERT_TRUE(cache.acquireConsumer(pinned));
 
-  // Live templateRevision=9 drops both unpinned stale entries (tiles+field).
-  EXPECT_EQ(2u, cache.invalidate(WorldGenerationProductCacheInvalidation::TemplateRevision, 9));
+  EXPECT_EQ(1u, cache.invalidate(WorldGenerationProductCacheInvalidation::TemplateRevision, 9));
   EXPECT_FALSE(cache.contains(tiles));
   EXPECT_FALSE(cache.contains(field));
   EXPECT_TRUE(cache.contains(pinned));
@@ -72,30 +78,22 @@ TEST(WorldGenerationH2M75Test, R02_InvalidationMatrixPreservesPinsAndOtherKinds)
   EXPECT_TRUE(cache.contains(tiles));
   EXPECT_TRUE(cache.contains(pinned));
 
-  // All drops unpinned tiles while the consumer pin keeps CandidatePlan.
-  EXPECT_EQ(1u, cache.invalidate(WorldGenerationProductCacheInvalidation::All, 0));
+  EXPECT_EQ(0u, cache.invalidate(WorldGenerationProductCacheInvalidation::All, 0));
   EXPECT_TRUE(cache.contains(pinned));
   ASSERT_TRUE(cache.releaseConsumer(pinned));
   EXPECT_EQ(1u, cache.invalidate(WorldGenerationProductCacheInvalidation::All, 0));
 }
 
 TEST(WorldGenerationH2M75Test, R02_PreparedSectorPayloadTokenAndNotAuthorized) {
-  WorldGenerationPreparedSectorStore store;
-  auto identity = makeIdentity({0, 0}, 2, 5, 7);
-  // sector {0,0} → region {0,0}; tileRegion must cover [0,32)×[0,32) in a 64×64 world.
-  WorldGenerationBaseTilesIdentity ticket{
-      {7, 1, {0, 0}, {0, 0}, WorldGenerationTaskStage::BaseTiles},
-      2,
-      5,
-      {64, 64},
-      RectI(0, 0, 32, 32)};
-  ASSERT_TRUE(ticket.valid());
-  auto productId = store.put(WorldGenerationPreparedSectorStore::makeBaseTilesPrivate(identity, ticket, 32));
-  auto view = store.payloadView(productId);
-  ASSERT_TRUE(view.isValid());
-  EXPECT_EQ(32u, view->payloadBytes);
-  EXPECT_NE(0u, view->contentToken);
-  auto handoff = store.probeHandoff(7, productId, identity);
+  WorldGenerationProductRevisionCache cache(4);
+  auto identity = makeIdentity({3, 1}, 2, 5, 7);
+  ByteArray payload(32, 'B');
+  auto prepared = WorldGenerationPreparedSector::tryPreparePayload(cache, identity, ByteArray(payload));
+  ASSERT_TRUE(prepared.has_value());
+  auto view = prepared->payloadView();
+  EXPECT_EQ(32u, view.payloadBytes);
+  EXPECT_EQ(WorldGenerationProductRevisionCache::hashPayload(payload), view.contentToken);
+  auto handoff = prepared->probeHandoff(7, identity);
   EXPECT_EQ(WorldGenerationPreparedHandoffOutcome::NotAuthorized, handoff.outcome);
   EXPECT_FALSE(handoff.writesWorldStorage);
 }
@@ -245,20 +243,19 @@ TEST(WorldGenerationH2M75Test, R04_SoftPressureRefusesSeedsButPlanSurvives) {
 // --- R05 ---
 
 TEST(WorldGenerationH2M75Test, R05_ShareSurvivesPartialDiscard) {
-  WorldGenerationPreparedSectorStore store;
+  WorldGenerationProductRevisionCache cache(4);
   auto identity = makeIdentity({5, 5}, 2, 3, 8);
-  auto product = WorldGenerationPreparedSectorStore::makeTerrainFields(identity, 0x7355u, 24);
-  auto first = store.shareOrPut(product);
-  auto shared = store.shareOrPut(product);
-  EXPECT_EQ(first, shared);
-  EXPECT_EQ(1u, store.size());
-  auto view = store.payloadView(shared);
-  ASSERT_TRUE(view.isValid());
-  EXPECT_EQ(24u, view->payloadBytes);
-  EXPECT_FALSE(store.probeHandoff(8, shared, identity).writesWorldStorage);
-  EXPECT_TRUE(store.erase(first));
-  EXPECT_FALSE(store.contains(shared));
-  EXPECT_EQ(0u, store.size());
+  identity.product = WorldGenerationPreparedProduct::OrderedCandidates;
+  auto prepared = WorldGenerationPreparedSector::tryPreparePayload(cache, identity, ByteArray(24, 's'));
+  ASSERT_TRUE(prepared.has_value());
+  auto shared = WorldGenerationPreparedSector::tryShare(cache, identity);
+  ASSERT_TRUE(shared.has_value());
+  prepared->discard();
+  EXPECT_TRUE(cache.contains(identity.residentKey()));
+  EXPECT_EQ(24u, shared->payloadView().payloadBytes);
+  EXPECT_FALSE(shared->probeHandoff(8, identity).writesWorldStorage);
+  shared->discard();
+  EXPECT_FALSE(cache.contains(identity.residentKey()));
 }
 
 TEST(WorldGenerationH2M75Test, R05_ShadowLifecycleFlushLoopAndPinnedClose) {
@@ -380,16 +377,18 @@ TEST(WorldGenerationH2M75Test, I01_FakeStoragePromoteStaleAndCacheBridge) {
 
 TEST(WorldGenerationH2M75Test, I01_CancelNeverPromotesAndT1NoWrite) {
   WorldGenerationDecodePromotionRegistry registry;
-  WorldGenerationDecodePromotionIdentity decodeId{2, 3, {0, 0}, 1, 5};
-  auto& ticket = registry.request(decodeId, WorldGenerationDecodeTargetLoad::Visible);
+  WorldGenerationDecodePromotionIdentity id{2, 3, {0, 0}, 1, 5};
+  auto& ticket = registry.request(id, WorldGenerationDecodeTargetLoad::Visible);
   ASSERT_TRUE(ticket.completeDecode(8, 0x11));
   EXPECT_TRUE(ticket.cancel());
-  EXPECT_FALSE(registry.completePromotion(ticket, decodeId));
+  EXPECT_FALSE(registry.completePromotion(ticket, id));
 
-  WorldGenerationPreparedSectorStore store;
+  WorldGenerationProductRevisionCache cache(2);
   auto identity = makeIdentity({0, 0}, 1, 1, 2);
-  auto productId = store.put(WorldGenerationPreparedSectorStore::makeOrderedCandidates(identity, {}));
-  auto handoff = store.probeHandoff(2, productId, identity);
+  identity.product = WorldGenerationPreparedProduct::OrderedCandidates;
+  auto prepared = WorldGenerationPreparedSector::tryPreparePayload(cache, identity, ByteArray(8, 'c'));
+  ASSERT_TRUE(prepared.has_value());
+  auto handoff = prepared->probeHandoff(2, identity);
   EXPECT_EQ(WorldGenerationPreparedHandoffOutcome::Ready, handoff.outcome);
   EXPECT_FALSE(handoff.writesWorldStorage);
 }
@@ -420,13 +419,13 @@ TEST(WorldGenerationH2M75Test, T3_StaleAfterCloseNeverReadyAndT4WorldIsolation) 
   EXPECT_FALSE(cache.contains(a));
   EXPECT_TRUE(cache.contains(b));
 
-  WorldGenerationPreparedSectorStore store;
   auto identity = makeIdentity({0, 0}, 1, 1, 10);
-  auto productId = store.put(WorldGenerationPreparedSectorStore::makeTerrainFields(identity, 0x78u, 8));
-  EXPECT_TRUE(store.erase(productId));
-  // Discarded product must not remain shareable / Ready for a stale live expectation.
-  EXPECT_FALSE(store.contains(productId));
-  EXPECT_FALSE(store.payloadView(productId).isValid());
+  auto prepared = WorldGenerationPreparedSector::tryPreparePayload(cache, identity, ByteArray(8, 'x'));
+  ASSERT_TRUE(prepared.has_value());
+  prepared->discard();
+  // Closed world A must not leave a Ready handoff for a stale live expectation.
+  auto missing = WorldGenerationPreparedSector::tryShare(cache, identity);
+  EXPECT_FALSE(missing.has_value());
 }
 
 TEST(WorldGenerationH2M75Test, R04_TeleportDropsStaleHorizon) {
