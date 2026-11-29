@@ -44,6 +44,8 @@ constexpr WorldGenerationEffectBoundary kCatalog[] = {
         "Route-shadow plan equality for streaming A/B; no live publish"},
     {"streaming-wallclock-ab", "VAL-01", WorldGenerationEffectKind::PreparedDependency, false, false, true, false,
         "Wall-clock A/B sample via liveWork; Desktop/Root assets; empty work never claims"},
+    {"streaming-noassets-basetiles-livework", "VAL-01", WorldGenerationEffectKind::PreparedDependency, false, false, true,
+        false, "Streaming-real m25 STR-A: liveWork→SectorShadow BaseTiles 32x32 NoAssets digest; no publish"},
     {"perlin-sample-initialized", "Perlin", WorldGenerationEffectKind::PureKernel, false, false, false, false,
         "Initialized Perlin tables are const for sampling; no mutable cache"},
     {"perlin-uninitialized-copy", "Perlin", WorldGenerationEffectKind::PreparedDependency, false, false, false, true,
