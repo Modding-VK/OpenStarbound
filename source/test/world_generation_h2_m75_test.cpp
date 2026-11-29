@@ -180,7 +180,9 @@ TEST(WorldGenerationH2M75Test, R02_InvalidationMatrixPreservesPinsAndOtherKinds)
   ASSERT_TRUE(cache.insertPayload(pinned, ByteArray(8, 'p')));
   ASSERT_TRUE(cache.acquireConsumer(pinned));
 
-  EXPECT_EQ(1u, cache.invalidate(WorldGenerationProductCacheInvalidation::TemplateRevision, 9));
+  // TemplateRevision live=9 drops every unpinned entry whose templateRevision != 9
+  // (tiles + field here); pinned consumers are preserved.
+  EXPECT_EQ(2u, cache.invalidate(WorldGenerationProductCacheInvalidation::TemplateRevision, 9));
   EXPECT_FALSE(cache.contains(tiles));
   EXPECT_FALSE(cache.contains(field));
   EXPECT_TRUE(cache.contains(pinned));
@@ -192,7 +194,9 @@ TEST(WorldGenerationH2M75Test, R02_InvalidationMatrixPreservesPinsAndOtherKinds)
   EXPECT_TRUE(cache.contains(tiles));
   EXPECT_TRUE(cache.contains(pinned));
 
-  EXPECT_EQ(0u, cache.invalidate(WorldGenerationProductCacheInvalidation::All, 0));
+  // All still respects pins: unpinned tiles drop, pinned CandidatePlan stays.
+  EXPECT_EQ(1u, cache.invalidate(WorldGenerationProductCacheInvalidation::All, 0));
+  EXPECT_FALSE(cache.contains(tiles));
   EXPECT_TRUE(cache.contains(pinned));
   ASSERT_TRUE(cache.releaseConsumer(pinned));
   EXPECT_EQ(1u, cache.invalidate(WorldGenerationProductCacheInvalidation::All, 0));
