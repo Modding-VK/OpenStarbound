@@ -2,7 +2,7 @@
 
 **Date:** 2026-11-29  
 **Branch tip:** `cursor/h5-td01-l5-tracy-zones-cite-d428`  
-**Tip material:** `a407c906`  
+**Tip material:** `e2257e99`  
 **Base INT:** `92962210` / `cursor/integration-sector-runtime-7342`  
 **Scope:** L5 path `STAR_TRACE_ZONE` + NoAssets zone-set cite.  
 **OUT:** Tracy **normal-build** · DenseUint32 · Build dispatch · Desktop TD-05 captura · sole proof VAL/L5.

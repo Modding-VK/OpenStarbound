@@ -13,7 +13,7 @@ H5 residual VAL←STR bridge m25: tip material NoAssets (fora-painel; painel
 196 inalterado) — ver [bridge](../sector-runtime-h5-val-str-bridge-m25-cloud-2026-11-29.md).
 H5 residual VAL-LIVE bridge m25: tip material NoAssets cites L01 (fora-painel;
 `claim_val_live_m25`) — ver [live bridge](../sector-runtime-h5-val-live-bridge-m25-cloud-2026-11-29.md).
-H5 residual TD-01 L5 Tracy diag zones cite: tip material `a407c906` NoAssets
+H5 residual TD-01 L5 Tracy diag zones cite: tip material `e2257e99` NoAssets
 (fora-painel; denominador 196 inalterado) — ver
 [TD-01](../sector-runtime-h5-td01-l5-tracy-zones-cite-2026-11-29.md).
 Última H3: CLAIM 100% CPU-04…IO-05; H3 **100%**.
