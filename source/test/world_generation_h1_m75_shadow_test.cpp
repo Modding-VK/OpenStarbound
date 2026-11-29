@@ -1,5 +1,7 @@
 #include "gtest/gtest.h"
 
+#include "StarMaybeCompatTest.hpp"
+
 #include "StarWorldGenerationDependency.hpp"
 #include "StarWorldGenerationExecutiveMailbox.hpp"
 #include "StarWorldGenerationExecutivePriority.hpp"
@@ -70,7 +72,7 @@ TEST(WorldGenerationH1M75ShadowTest, T1PipelineNeverWritesWorldStorage) {
 
   auto context = WorldGenerationPrivateComputeContext::tryOpen(
       ledger, selectorIdentity(11), baseTilesIdentity(11), 11, 1, 1);
-  ASSERT_TRUE(context.has_value());
+  ASSERT_TRUE(wgHasValue(context));
   EXPECT_FALSE(context->reachesLiveWorldStorage());
 
   WorldGenerationPreparedProductIdentity productIdentity{{0, 0}, 11, 0, 0};
@@ -192,8 +194,8 @@ TEST(WorldGenerationH1M75ShadowTest, C01TwoEpochsDoNotShareShadowAdmission) {
       ledger, selectorIdentity(4, 1), baseTilesIdentity(4, 1), 4, 1, 1);
   auto b = WorldGenerationPrivateComputeContext::tryOpen(
       ledger, selectorIdentity(4, 2), baseTilesIdentity(4, 2), 4, 1, 1);
-  ASSERT_TRUE(a.has_value());
-  ASSERT_TRUE(b.has_value());
+  ASSERT_TRUE(wgHasValue(a));
+  ASSERT_TRUE(wgHasValue(b));
   EXPECT_TRUE(a->active());
   EXPECT_TRUE(b->active());
   EXPECT_FALSE(a->canReuse(2, 4, 1));
@@ -238,7 +240,7 @@ TEST(WorldGenerationH1M75ShadowTest, C01AAndCGatesAndStaleBlockHandoff) {
   WorldGenerationPreparedSectorStore store;
   auto context = WorldGenerationPrivateComputeContext::tryOpen(
       ledger, selectorIdentity(8), baseTilesIdentity(8), 8, 2, 2);
-  ASSERT_TRUE(context.has_value());
+  ASSERT_TRUE(wgHasValue(context));
   EXPECT_FALSE(context->reachesLiveTemplate());
   EXPECT_EQ(WorldGenerationPrivateComputeOutcome::Ready, context->revalidate(8, 2));
   EXPECT_EQ(WorldGenerationPrivateComputeOutcome::StaleRevision, context->revalidate(9, 2));
@@ -248,11 +250,10 @@ TEST(WorldGenerationH1M75ShadowTest, C01AAndCGatesAndStaleBlockHandoff) {
   // Stale gates leave context not Ready for reuse; reopen for handoff check.
   auto fresh = WorldGenerationPrivateComputeContext::tryOpen(
       ledger, selectorIdentity(8), baseTilesIdentity(8), 8, 2, 2);
-  ASSERT_TRUE(fresh.has_value());
+  ASSERT_TRUE(wgHasValue(fresh));
   ASSERT_TRUE(fresh->handoffPrepared(store, productIdentity));
-  EXPECT_FALSE(WorldGenerationPrivateComputeContext::tryOpen(
-      ledger, selectorIdentity(8), baseTilesIdentity(8), 9, 2, 2)
-                   .has_value());
+  EXPECT_FALSE(wgHasValue(WorldGenerationPrivateComputeContext::tryOpen(
+      ledger, selectorIdentity(8), baseTilesIdentity(8), 9, 2, 2));
 }
 
 TEST(WorldGenerationH1M75ShadowTest, C02AAndCTypedAndNotAuthorizedNeverJournal) {
