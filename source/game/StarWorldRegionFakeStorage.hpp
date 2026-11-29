@@ -1,5 +1,6 @@
 #pragma once
 
+#include "StarList.hpp"
 #include "StarMap.hpp"
 #include "StarMaybe.hpp"
 #include "StarVector.hpp"
@@ -27,6 +28,8 @@ public:
   WorldRegionFakeStorageInstallResult uninstallSector(Vec2U const& sector);
   bool isInstalled(Vec2U const& sector) const;
   size_t installedCount() const;
+  // Active installs only (value true). Deterministic order: x then y.
+  List<Vec2U> installedSectors() const;
   void seal();
   bool sealed() const;
   WorldRegionFakeStorageMetrics metrics() const;

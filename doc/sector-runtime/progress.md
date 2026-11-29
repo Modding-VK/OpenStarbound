@@ -9,8 +9,13 @@ programa **100%** (196/196). H0–H5/R1/R2 claim100; tip-final m75+m100 HOLD.
 Última H3: CLAIM 100% CPU-04…IO-05; H3 **100%**.
 Última R2: CLAIM 100% REG-03/04/05; R2 **100%**.
 Última R1: CLAIM 100% tip-final `46197314205` WorldRegionM100 PASS (R01B); claim100=true.
-R1-BRIDGE ACEITO: tip m25 BR-01 `WorldRegionStorageLoadShadow` (branch `cursor/r1-bridge-load-shadow-b4a3`).
+R1-BRIDGE ACEITO: BR-01/BR-02 absorvidos INT; tip m25 BR-03
+`WorldRegionRegionalSnapshotShadow` (branch `cursor/r1-bridge-regional-snapshot-b4a3`,
+base `490ba9e3`).
 Última H0: CLAIM 100% m100 adoção fundações (`3fd1d064`); H0 **100%**; claim100=true.
+H0 residual streaming-real m25: **claim_streaming_m25=true** (tip `f1eedef3` /
+INT `8d12292d` / tip-final `46205308556` / Desktop STR-E/F PASS) — fora do
+denominador 196; ver [claim](../sector-runtime-h0-streaming-real-m25-claim-2026-11-29.md).
 Última H1: CLAIM 100% (`ed85473b`); H1 **100%**.
 Última H2: CLAIM 100% (`50fd2de8`); H2 **100%**.
 
@@ -930,6 +935,8 @@ painel junto com roadmap, relatório e checklist. A regra também consta no
 | 28/11/2026 | H5 VAL/MOD m75 | tip `ddac6c68`; 6 contratos 50→75%; H5 22/28; tip-final m50 intacto | 96,9% |
 | 28/11/2026 | H5 VAL/MOD m100 | tip `0aa45b03`; 6 contratos 75→100%; H5 28/28; programa 196/196; tip-final m50 intacto | 100% |
 | 28/11/2026 | R1-BRIDGE BR-01 m25 | FakeStorage↔SectorLoadLevel shadow NoAssets; tip fresco da INT; **sem** reopen painel 196 | 100% |
+| 29/11/2026 | R1-BRIDGE BR-02 m25 | Interest batch→noteInterest/releaseInterest harness; H1 DemandBatch read-only; base INT `2c934623` | 100% |
+| 29/11/2026 | R1-BRIDGE BR-03 m25 | captureRegionalSnapshots shadow + versioned owner consume; base INT `490ba9e3` | 100% |
 
 Compatibilidade com mods/saves/multiplayer e fallback CPU são gates essenciais.
 Externalização de NPCs permanece suspensa; Linux Clang continua adiado.

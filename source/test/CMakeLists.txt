@@ -118,6 +118,7 @@ ADD_EXECUTABLE(world_generation_contract_tests
   ../game/StarWorldGenerationExecutiveScheduler.cpp
   ../game/StarWorldGenerationPreparedSector.cpp
   ../game/StarWorldGenerationLivePublishBridge.cpp
+  ../game/StarWorldGenerationLivePublishFakeStorage.cpp
   ../game/StarWorldGenerationPrivateComputeContext.cpp
   ../game/StarWorldGenerationH1ShadowAdoption.cpp
   ../game/StarWorldGenerationResourceGovernor.cpp
@@ -194,6 +195,8 @@ ADD_EXECUTABLE(world_generation_contract_tests
   world_region_m75_test.cpp
   world_region_m100_test.cpp
   world_region_storage_load_shadow_test.cpp
+  world_region_interest_streaming_harness_test.cpp
+  world_region_regional_snapshot_shadow_test.cpp
   world_region_ops_local_shadow_test.cpp
   world_region_ops_m75_test.cpp
   world_region_ops_m100_test.cpp
@@ -204,6 +207,7 @@ ADD_EXECUTABLE(world_generation_contract_tests
   world_generation_executive_scheduler_test.cpp
   world_generation_prepared_sector_test.cpp
   world_generation_live_publish_bridge_test.cpp
+  world_generation_live_publish_fakestorage_test.cpp
   world_generation_private_compute_context_test.cpp
   world_generation_h1_m75_shadow_test.cpp
   world_generation_h1_m100_shadow_test.cpp
@@ -243,6 +247,7 @@ ADD_EXECUTABLE(world_generation_contract_tests
   world_generation_h5_mod02_content_m25_test.cpp
   world_generation_equivalence_version_test.cpp
   world_generation_platform_matrix_test.cpp
+  world_generation_h3_clang_ci_m25_test.cpp
   world_generation_scale_metrics_test.cpp
   world_generation_h2_m75_test.cpp
   world_generation_h2_m100_test.cpp
@@ -322,6 +327,7 @@ FOREACH(world_region_test_suite
     WorldGenerationExecutiveSchedulerTest
     WorldGenerationPreparedSectorTest
     WorldGenerationLivePublishBridgeTest
+    WorldGenerationLivePublishFakeStorageTest
     WorldGenerationPrivateComputeContextTest
     WorldGenerationH1M75ShadowTest
     WorldGenerationH1M100ShadowTest
@@ -361,6 +367,7 @@ FOREACH(world_region_test_suite
     WorldGenerationH5Mod02ContentM25Test
     WorldGenerationEquivalenceVersionTest
     WorldGenerationPlatformMatrixTest
+    WorldGenerationH3ClangCiM25Test
     WorldGenerationScaleMetricsTest
     WorldGenerationH2M75Test
     WorldGenerationH2M100Test

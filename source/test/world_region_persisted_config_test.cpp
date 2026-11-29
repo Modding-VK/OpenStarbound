@@ -44,14 +44,21 @@ TEST(WorldRegionPersistedConfigTest, C1_C5_CaptureFromRuntime) {
   EXPECT_EQ(0u, held->committedCheckpoint);
   EXPECT_FALSE(held->fakeStorageSealed);
   EXPECT_EQ(1u, held->fakeStorageInstalledCount);
+  ASSERT_EQ(1u, held->fakeStorageInstalledSectors.size());
+  EXPECT_EQ(Vec2U(0, 0), held->fakeStorageInstalledSectors[0]);
 }
 
 TEST(WorldRegionPersistedConfigTest, C2_SerializeClearLoadRoundTrip) {
   WorldRegionRuntimeCoordinator runtime(88, partition(), true, false, true);
+  ASSERT_EQ(runtime.fakeStorage().installSector({2, 0}), WorldRegionFakeStorageInstallResult::Installed);
+  ASSERT_EQ(runtime.fakeStorage().installSector({0, 0}), WorldRegionFakeStorageInstallResult::Installed);
   runtime.fakeStorage().seal();
   WorldRegionPersistedConfigShadow shadow;
   ASSERT_EQ(shadow.capture(runtime, geometry()), WorldRegionPersistedConfigResult::Ok);
   auto original = *shadow.held();
+  EXPECT_EQ(2u, original.fakeStorageInstalledCount);
+  EXPECT_EQ(Vec2U(0, 0), original.fakeStorageInstalledSectors[0]); // sorted
+  EXPECT_EQ(Vec2U(2, 0), original.fakeStorageInstalledSectors[1]);
   auto bytes = shadow.serialize();
   EXPECT_FALSE(bytes.empty());
 
@@ -109,11 +116,54 @@ TEST(WorldRegionPersistedConfigTest, C2_C5_RestoreAppliesKnobsWhenStable) {
   EXPECT_TRUE(target.requireInstalledSectors());
   EXPECT_TRUE(target.adoptionRecord().decided);
   EXPECT_TRUE(target.adoptionRecord().regionalEnabled);
+  EXPECT_TRUE(target.fakeStorage().isInstalled({1, 0}));
+  EXPECT_EQ(1u, target.fakeStorage().installedCount());
+}
+
+TEST(WorldRegionPersistedConfigTest, M50_C1_InstalledSectorsEnumeration) {
+  WorldRegionFakeStorage storage;
+  ASSERT_EQ(storage.installSector({3, 1}), WorldRegionFakeStorageInstallResult::Installed);
+  ASSERT_EQ(storage.installSector({1, 0}), WorldRegionFakeStorageInstallResult::Installed);
+  ASSERT_EQ(storage.uninstallSector({3, 1}), WorldRegionFakeStorageInstallResult::Uninstalled);
+  auto sectors = storage.installedSectors();
+  ASSERT_EQ(1u, sectors.size());
+  EXPECT_EQ(Vec2U(1, 0), sectors[0]);
+  EXPECT_EQ(1u, storage.installedCount());
+}
+
+TEST(WorldRegionPersistedConfigTest, M50_C3_RestoreRemountsSectorsBeforeSeal) {
+  WorldRegionRuntimeCoordinator source(94, partition(), true, false, true);
+  ASSERT_EQ(source.fakeStorage().installSector({0, 0}), WorldRegionFakeStorageInstallResult::Installed);
+  ASSERT_EQ(source.fakeStorage().installSector({4, 0}), WorldRegionFakeStorageInstallResult::Installed);
+  source.fakeStorage().seal();
+  WorldRegionPersistedConfigShadow shadow;
+  ASSERT_EQ(shadow.capture(source, geometry()), WorldRegionPersistedConfigResult::Ok);
+  EXPECT_TRUE(shadow.held()->fakeStorageSealed);
+  EXPECT_EQ(2u, shadow.held()->fakeStorageInstalledCount);
+
+  WorldRegionRuntimeCoordinator target(94, partition(), true, false, false);
+  EXPECT_EQ(0u, target.fakeStorage().installedCount());
+  EXPECT_EQ(shadow.restore(target, geometry(), true), WorldRegionPersistedConfigResult::Ok);
+  EXPECT_TRUE(target.fakeStorage().isInstalled({0, 0}));
+  EXPECT_TRUE(target.fakeStorage().isInstalled({4, 0}));
+  EXPECT_TRUE(target.fakeStorage().sealed());
+  EXPECT_EQ(2u, target.fakeStorage().installedCount());
+}
+
+TEST(WorldRegionPersistedConfigTest, M50_C3_SealedTargetCannotRemount) {
+  WorldRegionRuntimeCoordinator source(95, partition(), true, false, false);
+  ASSERT_EQ(source.fakeStorage().installSector({0, 0}), WorldRegionFakeStorageInstallResult::Installed);
+  WorldRegionPersistedConfigShadow shadow;
+  ASSERT_EQ(shadow.capture(source, geometry()), WorldRegionPersistedConfigResult::Ok);
+
+  WorldRegionRuntimeCoordinator target(95, partition(), true, false, false);
+  target.fakeStorage().seal();
+  EXPECT_EQ(shadow.restore(target, geometry(), true),
+      WorldRegionPersistedConfigResult::SealedCannotRemount);
+  EXPECT_FALSE(target.fakeStorage().isInstalled({0, 0}));
 }
 
 TEST(WorldRegionPersistedConfigTest, C6_NoOpsM75IncludeSurface) {
-  // Compile-time / link surface: this TU includes only PersistedConfig + Runtime.
-  // OpsM75 must not be required for m25 residual tip.
   WorldRegionPersistedConfigShadow shadow;
   EXPECT_TRUE(shadow.empty());
   EXPECT_EQ(shadow.loadSerialized({}), WorldRegionPersistedConfigResult::Empty);

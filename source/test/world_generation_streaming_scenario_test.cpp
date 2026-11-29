@@ -378,3 +378,53 @@ TEST(WorldGenerationStreamingScenarioTest, WallClockABComparesTwoLiveSamples) {
   EXPECT_EQ(ab.a.liveSectorsGenerated, ab.b.liveSectorsGenerated);
   EXPECT_GT(ab.sectorsPerSecondRatio(), 0.0);
 }
+
+TEST(WorldGenerationStreamingScenarioTest, StreamingRealStrANoAssetsBaseTilesDigest) {
+  WorldGenerationMemoryLedger ledger;
+  WorldGenerationStreamingNoAssetsBaseTilesAdapter adapter(ledger, 0x5f23a1ULL);
+  ASSERT_TRUE(adapter.bind()(0, WorldGenerationStreamingSectorOrigin::NewTerrain));
+  ASSERT_EQ(adapter.records().size(), 1u);
+  EXPECT_NE(adapter.records().front().digest, 0u);
+  EXPECT_EQ(adapter.liveCalls(), 1u);
+  auto identity = worldGenerationStreamingNoAssetsBaseTilesIdentity(0);
+  EXPECT_TRUE(identity.valid());
+}
+
+TEST(WorldGenerationStreamingScenarioTest, StreamingRealStrBWallClockWithNoAssetsAdapter) {
+  auto scenario = makeFixedScenario();
+  WorldGenerationMemoryLedger ledgerA;
+  WorldGenerationMemoryLedger ledgerB;
+  WorldGenerationStreamingNoAssetsBaseTilesAdapter adapterA(ledgerA, scenario.seed);
+  WorldGenerationStreamingNoAssetsBaseTilesAdapter adapterB(ledgerB, scenario.seed);
+  auto sampleA = worldGenerationStreamingWallClockSample(scenario, 40, 4, &ledgerA, adapterA.bind());
+  auto sampleB = worldGenerationStreamingWallClockSample(scenario, 40, 4, &ledgerB, adapterB.bind());
+  ASSERT_TRUE(sampleA.valid);
+  ASSERT_TRUE(sampleB.valid);
+  EXPECT_GT(sampleA.liveSectorsGenerated, 0u);
+  EXPECT_EQ(sampleA.liveSectorsGenerated, adapterA.liveCalls());
+  EXPECT_EQ(adapterA.records().size(), sampleA.liveSectorsGenerated);
+  for (auto const& record : adapterA.records())
+    EXPECT_NE(record.digest, 0u);
+  auto ab = compareWorldGenerationStreamingWallClockAB(sampleA, sampleB);
+  ASSERT_TRUE(ab.bothLive());
+  EXPECT_EQ(adapterA.digestsFingerprint(), adapterB.digestsFingerprint());
+}
+
+TEST(WorldGenerationStreamingScenarioTest, StreamingRealStrCOriginsSkipLiveWork) {
+  auto scenario = makeFixedScenario();
+  WorldGenerationMemoryLedger ledger;
+  WorldGenerationStreamingNoAssetsBaseTilesAdapter adapter(ledger, scenario.seed);
+  auto sample = worldGenerationStreamingWallClockSample(scenario, 40, 4, &ledger, adapter.bind());
+  ASSERT_TRUE(sample.valid);
+  EXPECT_EQ(adapter.liveCalls(), 7u);
+  EXPECT_EQ(adapter.callsFor(WorldGenerationStreamingSectorOrigin::NewTerrain), 6u);
+  EXPECT_EQ(adapter.callsFor(WorldGenerationStreamingSectorOrigin::StartupWarmup), 1u);
+  EXPECT_EQ(adapter.callsFor(WorldGenerationStreamingSectorOrigin::SavedCompletion), 0u);
+  EXPECT_EQ(adapter.callsFor(WorldGenerationStreamingSectorOrigin::HotRevisit), 0u);
+
+  auto planned = worldGenerationStreamingPlanTranscript(scenario);
+  EXPECT_EQ(planned.savedCompletions, 1u);
+  EXPECT_EQ(planned.hotRevisits, 1u);
+  EXPECT_EQ(planned.newTerrain, 6u);
+  EXPECT_EQ(planned.startupWarmups, 1u);
+}

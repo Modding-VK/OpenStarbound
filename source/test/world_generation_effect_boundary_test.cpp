@@ -170,6 +170,10 @@ TEST(WorldGenerationEffectBoundaryTest, StreamingPassIsNotRealBenchmark) {
   ASSERT_TRUE(wallclock);
   EXPECT_EQ(wallclock->kind, WorldGenerationEffectKind::PreparedDependency);
   EXPECT_TRUE(wallclock->requiresOwnerThread);
+  auto streamingNoAssets = worldGenerationEffectBoundaryFind("streaming-noassets-basetiles-livework");
+  ASSERT_TRUE(streamingNoAssets);
+  EXPECT_EQ(streamingNoAssets->kind, WorldGenerationEffectKind::PreparedDependency);
+  EXPECT_TRUE(streamingNoAssets->requiresOwnerThread);
   EXPECT_FALSE(wallclock->mutatesLiveWorld);
   EXPECT_GE(worldGenerationEffectBoundaryCountForSurface("VAL-01"), 4u);
   auto apply = worldGenerationEffectBoundaryFind("microdungeon-plan-apply");

@@ -6,7 +6,17 @@ namespace Star {
 
 namespace {
 constexpr uint32_t kMagic = 0x52504331u; // "RPC1"
-constexpr uint16_t kVersion = 1;
+constexpr uint16_t kVersion = 2;
+
+bool sectorsEqual(List<Vec2U> const& a, List<Vec2U> const& b) {
+  if (a.size() != b.size())
+    return false;
+  for (size_t i = 0; i < a.size(); ++i) {
+    if (a[i] != b[i])
+      return false;
+  }
+  return true;
+}
 }
 
 bool WorldRegionPersistedConfigSnapshot::operator==(WorldRegionPersistedConfigSnapshot const& rhs) const {
@@ -17,7 +27,8 @@ bool WorldRegionPersistedConfigSnapshot::operator==(WorldRegionPersistedConfigSn
       && adoptionDecisionCount == rhs.adoptionDecisionCount
       && adoptionLastDecisionClock == rhs.adoptionLastDecisionClock
       && committedCheckpoint == rhs.committedCheckpoint && fakeStorageSealed == rhs.fakeStorageSealed
-      && fakeStorageInstalledCount == rhs.fakeStorageInstalledCount;
+      && fakeStorageInstalledCount == rhs.fakeStorageInstalledCount
+      && sectorsEqual(fakeStorageInstalledSectors, rhs.fakeStorageInstalledSectors);
 }
 
 bool WorldRegionPersistedConfigSnapshot::operator!=(WorldRegionPersistedConfigSnapshot const& rhs) const {
@@ -63,8 +74,10 @@ WorldRegionPersistedConfigResult WorldRegionPersistedConfigShadow::capture(
   snap.adoptionLastDecisionClock = adoption.lastDecisionClock;
   snap.committedCheckpoint = runtime.committedCheckpoint();
   snap.fakeStorageSealed = runtime.fakeStorage().sealed();
-  snap.fakeStorageInstalledCount = runtime.fakeStorage().installedCount();
-  // Touch fingerprint helper so geometry identity is part of the contract surface.
+  snap.fakeStorageInstalledSectors = runtime.fakeStorage().installedSectors();
+  snap.fakeStorageInstalledCount = snap.fakeStorageInstalledSectors.size();
+  if (snap.fakeStorageInstalledCount != runtime.fakeStorage().installedCount())
+    return WorldRegionPersistedConfigResult::Invalid;
   (void)fingerprint(snap.partitionWidth, snap.partitionHeight, snap.sectorsPerRegion);
   m_held = snap;
   return WorldRegionPersistedConfigResult::Ok;
@@ -87,6 +100,11 @@ ByteArray WorldRegionPersistedConfigShadow::encode(WorldRegionPersistedConfigSna
   ds << snap.committedCheckpoint;
   ds << snap.fakeStorageSealed;
   ds << snap.fakeStorageInstalledCount;
+  ds << (uint32_t)snap.fakeStorageInstalledSectors.size();
+  for (auto const& sector : snap.fakeStorageInstalledSectors) {
+    ds << (uint32_t)sector[0];
+    ds << (uint32_t)sector[1];
+  }
   ds << fingerprint(snap.partitionWidth, snap.partitionHeight, snap.sectorsPerRegion);
   return ds.takeData();
 }
@@ -100,7 +118,7 @@ Maybe<WorldRegionPersistedConfigSnapshot> WorldRegionPersistedConfigShadow::deco
     uint16_t version = 0;
     ds >> magic;
     ds >> version;
-    if (magic != kMagic || version != kVersion)
+    if (magic != kMagic || (version != 1 && version != 2))
       return {};
     WorldRegionPersistedConfigSnapshot snap;
     uint32_t width = 0;
@@ -122,6 +140,22 @@ Maybe<WorldRegionPersistedConfigSnapshot> WorldRegionPersistedConfigShadow::deco
     ds >> snap.committedCheckpoint;
     ds >> snap.fakeStorageSealed;
     ds >> snap.fakeStorageInstalledCount;
+    if (version >= 2) {
+      uint32_t sectorCount = 0;
+      ds >> sectorCount;
+      if (sectorCount != snap.fakeStorageInstalledCount)
+        return {};
+      for (uint32_t i = 0; i < sectorCount; ++i) {
+        uint32_t x = 0;
+        uint32_t y = 0;
+        ds >> x;
+        ds >> y;
+        snap.fakeStorageInstalledSectors.append(Vec2U(x, y));
+      }
+    } else if (snap.fakeStorageInstalledCount != 0) {
+      // v1 without sector list cannot remount a non-empty set.
+      return {};
+    }
     uint64_t storedFp = 0;
     ds >> storedFp;
     if (storedFp != fingerprint(snap.partitionWidth, snap.partitionHeight, snap.sectorsPerRegion))
@@ -159,12 +193,26 @@ WorldRegionPersistedConfigResult WorldRegionPersistedConfigShadow::restore(
     return WorldRegionPersistedConfigResult::GeometryMismatch;
   if (runtime.worldEpoch() != snap.worldEpoch)
     return WorldRegionPersistedConfigResult::Invalid;
+  if (snap.fakeStorageInstalledCount != snap.fakeStorageInstalledSectors.size())
+    return WorldRegionPersistedConfigResult::Corrupt;
 
   // Re-enabling regional owners always needs an explicit checkpoint/reload boundary.
   if (snap.regionalMode && !checkpointBoundaryReady)
     return WorldRegionPersistedConfigResult::CheckpointReloadRequired;
 
   runtime.setRequireInstalledSectors(snap.requireInstalledSectors);
+
+  // Remount sector set before seal. Sealed storage cannot gain installs.
+  for (auto const& sector : snap.fakeStorageInstalledSectors) {
+    if (runtime.fakeStorage().isInstalled(sector))
+      continue;
+    if (runtime.fakeStorage().sealed())
+      return WorldRegionPersistedConfigResult::SealedCannotRemount;
+    auto installed = runtime.fakeStorage().installSector(sector);
+    if (installed != WorldRegionFakeStorageInstallResult::Installed
+        && installed != WorldRegionFakeStorageInstallResult::AlreadyInstalled)
+      return WorldRegionPersistedConfigResult::Invalid;
+  }
 
   if (snap.fakeStorageSealed && !runtime.fakeStorage().sealed())
     runtime.fakeStorage().seal();
