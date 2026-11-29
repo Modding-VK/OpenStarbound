@@ -136,8 +136,7 @@ ordem de trabalho. Não é uma estimativa da conclusão de todo o OpenStarbound.
 | Progresso de maturidade do programa | **100%** — 196 marcos verificados de 196 |
 | Contratos com avanço registrado | **49 de 49**; 34 em 100% (H1×10 + H2×6 + H3×10 + H4×4 + GPU-05 + R2×3) |
 | Contratos integralmente aceitos | **34 de 49 (69,4%)** no novo programa |
-| Última evidência de testes | tip-final `46196273661` FAIL R01B; lote R01B+H0 no HEAD;
-|                            | tip-final Build novo; R1/H0 claim false até CI |
+| Última evidência de testes | L7-D Equal→stage→install (`installLiveAfterShadowEqual`); tip-final `46211175165` @`73bb3b16`; Desktop testbed PASS |
 | Ganho de setores/s da nova arquitetura | Ainda não demonstrado por benchmark integrado equivalente |
 | Smoke / instalador local | Pendente base local do usuário; sem smoke até lá |
 
@@ -946,6 +945,7 @@ painel junto com roadmap, relatório e checklist. A regra também consta no
 | 29/11/2026 | H4 GPU live m25 CLAIM | tip `998c8f5b` Desktop GL-C/F PASS + tip-final `8d12292d`; fora-painel; **sem** reopen 196 | 100% |
 | 29/11/2026 | R1-BRIDGE glue installedSectors | SnapshotShadow frame via FakeStorage::installedSectors; sem dual index | 100% |
 | 29/11/2026 | R1-BRIDGE P3 interest→LoadShadow | Harness auto-promote/demote SectorLoadLevel on note/release | 100% |
+| 29/11/2026 | H4 L7-D tip Equal→install | `installLiveAfterShadowEqual` + gtest; A/B/C ACEITA; tip absorb→Desktop; % inalterado | 100% |
 | 29/11/2026 | R1-BRIDGE BR-05-H m25 | FakeWST tick shadow (interest→load→snapshot→consume); sem .world/WST/MP vivo; base `2059decd` | 100% |
 
 Compatibilidade com mods/saves/multiplayer e fallback CPU são gates essenciais.

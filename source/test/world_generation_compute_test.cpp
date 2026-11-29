@@ -10724,6 +10724,125 @@ TEST(WorldGenerationComputeTest, M25LiveFeederPumpStageSinkInstall) {
   runtime.stopOnWorldThread();
 }
 
+TEST(WorldGenerationComputeTest, L7ShadowEqualStageLiveInstall) {
+  // L7 cloud-safe: Equal→admit→stage→sink→LiveInstall FakeHost.
+  // Cpu vs Cpu Equal; Cpu vs Gpu without live GPU → RefusedShadowDiverged.
+  // DenseUint32 refused; never-on-diverge; product flags remain caller-owned.
+  struct FakeHost : WorldGenerationComputeLiveInstallHost {
+    List<BiomeIndex> liveBlock;
+    List<BiomeIndex> liveEnv;
+    bool sectorReady(Vec2I const&) override {
+      if (liveBlock.empty()) {
+        size_t n = WorldGenerationComputeLiveInstall::sectorTileWordCount();
+        for (size_t i = 0; i < n; ++i) {
+          liveBlock.append((BiomeIndex)0);
+          liveEnv.append((BiomeIndex)9);
+        }
+      }
+      return true;
+    }
+    bool snapshotBlockBiomes(Vec2I const&, List<BiomeIndex>& out) override {
+      out = liveBlock;
+      return out.size() == WorldGenerationComputeLiveInstall::sectorTileWordCount();
+    }
+    bool applyBlockBiomes(Vec2I const&, List<BiomeIndex> const& channel) override {
+      liveBlock = channel;
+      return true;
+    }
+    bool restoreBlockBiomes(Vec2I const&, List<BiomeIndex> const& snapshot) override {
+      liveBlock = snapshot;
+      return true;
+    }
+    bool snapshotEnvironmentBiomes(Vec2I const&, List<BiomeIndex>& out) override {
+      out = liveEnv;
+      return true;
+    }
+    bool applyEnvironmentBiomes(Vec2I const&, List<BiomeIndex> const& channel) override {
+      liveEnv = channel;
+      return true;
+    }
+    bool restoreEnvironmentBiomes(Vec2I const&, List<BiomeIndex> const& snapshot) override {
+      liveEnv = snapshot;
+      return true;
+    }
+  };
+
+  size_t const n = WorldGenerationComputeLiveInstall::sectorTileWordCount();
+  List<uint32_t> input;
+  for (size_t i = 0; i < n; ++i)
+    input.append((uint32_t)((i % 17u) + 1u));
+
+  FakeHost host;
+  WorldGenerationComputeRuntime runtime;
+  WorldGenerationComputeRuntime::Options options;
+  options.enabled = true;
+  options.deferredCompletion = true;
+  options.livePublishLimited = true;
+  options.liveInstallLimited = true;
+  // L7 API stages manually — auto feed flags stay default-off.
+  EXPECT_FALSE(options.autoStageReady);
+  EXPECT_FALSE(options.autoFeedLivePublish);
+  EXPECT_FALSE(options.autoFeedLiveInstall);
+  runtime.startOnWorldThread(options);
+
+  WorldGenerationComputeRuntime::ShadowEqualLiveInstallOffer offer;
+  offer.input = input;
+  offer.identity = makeIdentity(70001, WorldGenerationComputeKernel::BiomeIdBucket);
+  offer.parameter = 1u;
+  offer.sector = Vec2I(0, 0);
+  offer.backupPath = "M:/fake/backup-l7";
+  offer.backupCopyVerified = true;
+  offer.primaryBackend = WorldGenerationComputeBackend::CpuReference;
+  offer.shadowBackend = WorldGenerationComputeBackend::CpuReference;
+
+  auto ok = runtime.installLiveAfterShadowEqual(&host, offer);
+  EXPECT_EQ(WorldGenerationComputeLiveInstallVerdict::InstalledLiveLimited, ok.verdict);
+  EXPECT_TRUE(ok.installedToLive);
+  EXPECT_EQ(n, ok.tilesMutated);
+  EXPECT_EQ(WorldGenerationComputeShadowVerdict::Equal,
+      runtime.lastShadowEqualReport().verdict);
+  EXPECT_EQ((BiomeIndex)1, host.liveBlock[0]);
+  EXPECT_TRUE(runtime.publishGate()->hasLivePublication());
+
+  auto rb = runtime.rollbackLiveInstall(&host);
+  EXPECT_EQ(WorldGenerationComputeLiveInstallVerdict::RolledBack, rb.verdict);
+  EXPECT_EQ((BiomeIndex)0, host.liveBlock[0]);
+
+  // Gpu shadow: Equal → install; otherwise never-on-diverge (cloud stub → refuse).
+  {
+    host.liveBlock[0] = (BiomeIndex)0;
+    runtime.publishGate()->clearLivePublication();
+    offer.identity = makeIdentity(70002, WorldGenerationComputeKernel::BiomeIdBucket);
+    offer.shadowBackend = WorldGenerationComputeBackend::GpuOpenGlCompute;
+    auto gpuPath = runtime.installLiveAfterShadowEqual(&host, offer);
+    if (runtime.lastShadowEqualReport().verdict
+        == WorldGenerationComputeShadowVerdict::Equal) {
+      EXPECT_EQ(WorldGenerationComputeLiveInstallVerdict::InstalledLiveLimited,
+          gpuPath.verdict);
+      EXPECT_EQ((BiomeIndex)1, host.liveBlock[0]);
+      EXPECT_EQ(WorldGenerationComputeLiveInstallVerdict::RolledBack,
+          runtime.rollbackLiveInstall(&host).verdict);
+    } else {
+      EXPECT_EQ(WorldGenerationComputeLiveInstallVerdict::RefusedShadowDiverged,
+          gpuPath.verdict);
+      EXPECT_EQ((BiomeIndex)0, host.liveBlock[0]);
+    }
+  }
+
+  // DenseUint32 refused before shadow
+  offer.identity = makeIdentity(70003, WorldGenerationComputeKernel::DenseUint32Xor);
+  offer.shadowBackend = WorldGenerationComputeBackend::CpuReference;
+  EXPECT_EQ(WorldGenerationComputeLiveInstallVerdict::RefusedKernel,
+      runtime.installLiveAfterShadowEqual(&host, offer).verdict);
+
+  // nullptr host
+  offer.identity = makeIdentity(70004, WorldGenerationComputeKernel::BiomeIdBucket);
+  EXPECT_EQ(WorldGenerationComputeLiveInstallVerdict::RefusedNoHost,
+      runtime.installLiveAfterShadowEqual(nullptr, offer).verdict);
+
+  runtime.stopOnWorldThread();
+}
+
 TEST(WorldGenerationComputeTest, PreparationAdmissionStagesWithoutLiveApply) {
   // m50 admission→staged vertical: Terrain/Biome only; DenseUint32 refused;
   // stageReadyOpen never writes the live world.
