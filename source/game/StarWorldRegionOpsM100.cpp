@@ -154,6 +154,22 @@ WorldRegionOpsM100Result WorldRegionOpsM100Peer::publishHandoffToPeer(WorldRegio
   return WorldRegionOpsM100Result::Ok;
 }
 
+WorldRegionOpsM100Result WorldRegionOpsM100Peer::publishPersistedConfigToPeer(
+    WorldRegionFakePeerTransport& transport, uint64_t remotePeer, uint64_t logicalStep, ByteArray configBytes) {
+  if (configBytes.empty())
+    return WorldRegionOpsM100Result::Invalid;
+  WorldRegionFakePeerEnvelope envelope;
+  envelope.fromPeer = m_peerId;
+  envelope.toPeer = remotePeer;
+  envelope.logicalStep = logicalStep;
+  envelope.isConfigSync = true;
+  envelope.configPayload = std::move(configBytes);
+  if (!transport.send(std::move(envelope)))
+    return transport.partitioned() ? WorldRegionOpsM100Result::PeerPartitioned : WorldRegionOpsM100Result::Invalid;
+  tickClock();
+  return WorldRegionOpsM100Result::Ok;
+}
+
 WorldRegionOpsM100Result WorldRegionOpsM100Peer::drainTransport(WorldRegionFakePeerTransport& transport) {
   size_t handled = 0;
   while (auto envelope = transport.recv(m_peerId)) {
@@ -169,6 +185,14 @@ WorldRegionOpsM100Result WorldRegionOpsM100Peer::drainTransport(WorldRegionFakeP
       ack.isAck = true;
       if (!transport.send(std::move(ack)) && transport.partitioned())
         return WorldRegionOpsM100Result::PeerPartitioned;
+      continue;
+    }
+    if (envelope->isConfigSync) {
+      if (!envelope->configPayload || envelope->configPayload->empty())
+        return WorldRegionOpsM100Result::Invalid;
+      auto loaded = m_persistedConfig.loadSerialized(*envelope->configPayload);
+      if (loaded != WorldRegionPersistedConfigResult::Ok)
+        return WorldRegionOpsM100Result::Invalid;
       continue;
     }
     if (envelope->isHandoff) {
@@ -195,6 +219,14 @@ WorldRegionOpsM100Result WorldRegionOpsM100Peer::drainTransport(WorldRegionFakeP
 
 Maybe<WorldRegionEntityOwner> WorldRegionOpsM100Peer::remoteOwner(WorldRegionEntityId const& entity) const {
   return m_remoteIndex.maybe(entity);
+}
+
+WorldRegionPersistedConfigShadow& WorldRegionOpsM100Peer::persistedConfig() {
+  return m_persistedConfig;
+}
+
+WorldRegionPersistedConfigShadow const& WorldRegionOpsM100Peer::persistedConfig() const {
+  return m_persistedConfig;
 }
 
 WorldRegionOpsM100Result WorldRegionOpsM100Peer::syncBarrier(WorldRegionFakePeerTransport& transport,

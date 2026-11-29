@@ -1,11 +1,13 @@
 #pragma once
 
 #include "StarWorldRegionOpsM75.hpp"
+#include "StarWorldRegionPersistedConfig.hpp"
 
 namespace Star {
 
 // R2 m100 (barra ACEITA): aceitação cloud-safe via FakePeerTransport.
 // In-process duplex between two peers — not OS sockets / live multiplayer.
+// Residual §2 peer-sync: PersistedConfig ByteArray via FakePeer (no sockets).
 // Auto-claim 100% when checklist green. Sem WorldStorage / mouse.
 
 enum class WorldRegionOpsM100Result : uint8_t {
@@ -43,6 +45,8 @@ struct WorldRegionFakePeerEnvelope {
   bool isBarrierSync = false;
   bool isAck = false;
   bool isFail = false;
+  bool isConfigSync = false;
+  Maybe<ByteArray> configPayload;
 };
 
 // In-process duplex channel. No sockets, bind, or OS network.
@@ -91,16 +95,24 @@ public:
       uint64_t logicalStep, WorldRegionEntityId const& entity, Vec2U const& destinationRegion,
       WorldRegionShadowEntityType type, Maybe<WorldRegionEntityHandoffId>& outId);
 
+  // Residual §2 G2: ship PersistedConfig serialize() bytes peer→peer.
+  // Empty payload → Invalid. Partition drops (same as other envelopes).
+  WorldRegionOpsM100Result publishPersistedConfigToPeer(WorldRegionFakePeerTransport& transport, uint64_t remotePeer,
+      uint64_t logicalStep, ByteArray configBytes);
+
   WorldRegionOpsM100Result drainTransport(WorldRegionFakePeerTransport& transport);
   WorldRegionOpsM100Result syncBarrier(WorldRegionFakePeerTransport& transport, uint64_t remotePeer, uint64_t step);
 
   Maybe<WorldRegionEntityOwner> remoteOwner(WorldRegionEntityId const& entity) const;
+  WorldRegionPersistedConfigShadow& persistedConfig();
+  WorldRegionPersistedConfigShadow const& persistedConfig() const;
 
 private:
   uint64_t m_peerId = 0;
   uint64_t m_localClock = 0;
   WorldRegionOpsM75 m_ops;
   Map<WorldRegionEntityId, WorldRegionEntityOwner> m_remoteIndex;
+  WorldRegionPersistedConfigShadow m_persistedConfig;
 };
 
 class WorldRegionOpsM100 {
