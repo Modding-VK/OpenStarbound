@@ -1389,3 +1389,11 @@ integração: **nenhum**.
 - H1 T3 G-LIVE CLI: tip em curso — **HOLD absorb** até tip-final SUCCESS; depois lote → 1 tip-final.
 - PRs base INT abertos: **nenhum**.
 - R2 `d11acd42` stale → **não merge**. Sem Actions nesta revisão.
+
+## Revisão 2026-11-29T06:00Z — front-review (G2 FAIL; #68 OOB fix HOLD CI)
+
+- INT HEAD **`82d3b3e7`** (#67 G-LIVE T3 probe). Tip-final `46230119746` SUCCESS · All-DevOnly `15297594045`.
+- Desktop G2 **FAIL** `RefusedApplyFailed` (sector OOB `{2,3}` vs scratch 64×64). RCA store H1.
+- PR base INT **#68** `afe0c9e0` — veredito **HOLD** até CI green → absorb → 1 tip-final → Desktop G2 re-sample.
+- Ahead vs INT (história): H0=1; H1=3; H2=4; H3=3; H4=9; H5=22; R1=4; R2=3. Sem outro lote material.
+- R2 `d11acd42` stale → **não merge**. Sem Actions nesta revisão.
