@@ -1,4 +1,4 @@
-# H5 Windows contract probe - pure model suites (53 tests).
+# H5 Windows contract probe - pure model suites (58 tests with VAL-STR bridge).
 # Does not enable STAR_ENABLE_WORLDGEN_GL_COMPUTE or claim GPU compute.
 param(
   [Parameter(Mandatory = $false)]
@@ -23,6 +23,7 @@ $filter = @(
   "WorldGenerationH5M75ContractsTest.*",
   "WorldGenerationH5M100ContractsTest.*",
   "WorldGenerationH5Mod02ContentM25Test.*",
+  "WorldGenerationH5ValStrBridgeM25Test.*",
   "WorldGenerationEquivalenceVersionTest.*",
   "WorldGenerationPlatformMatrixTest.*",
   "WorldGenerationResourceGovernorTest.*",
