@@ -1421,3 +1421,10 @@ integração: **nenhum**.
 - PRs base INT: **#70** H0 ST-B/C `ac08e0cb` (CI SUCCESS) + **#71** H5 TD-01 `3f55120f` (CI IN_PROGRESS) — veredito **HOLD lote** até #71 green → absorb → 1 tip-final.
 - Ahead vs INT (história): H0=1; H1=3; H2=4; H3=3; H4=9; H5=22; R1=4; R2=3.
 - Sem Build intermediário. R2 `d11acd42` stale → **não merge**. Sem Actions nesta revisão.
+
+## Revisão 2026-11-29T08:00Z — front-review (lote #70+#71 tip-final SUCCESS; idle)
+
+- INT HEAD **`2a642589`** (#70 H0 ST-B/C + #71 H5 TD-01). Tip-final **`46239317279`** SUCCESS · All-DevOnly **`15301358466`** · Installer `15301932101` · Desktop GO Instalaveis-`2a642589`.
+- PRs #70/#71 **closed-after-int-absorb**. PRs base INT abertos: **nenhum**.
+- Ahead vs INT (história `*-9f77`; conteúdo tipável já absorvido / claim-docs): H0=1; H1=3; H2=4; H3=`h3-kernels-publication-9f77` tip `528785b6` ahead=3 (claims/CI-fix); H4=9; H5=22; R1=4; R2=3.
+- Sem lote material novo. Sem tip só-docs; sem Build. R2 `d11acd42` stale → **não merge**. Sem Actions nesta revisão.
