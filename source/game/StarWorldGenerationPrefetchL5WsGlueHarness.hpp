@@ -127,7 +127,7 @@ public:
       List<WorldGenerationPrefetchWsVivoStep> const& steps,
       WorldGenerationComputeLivePublication const& publication,
       WorldGenerationComputeShadowVerdict shadowVerdict =
-          WorldGenerationComputeShadowVerdict::equal) {
+          WorldGenerationComputeShadowVerdict::Equal) {
     WorldGenerationPrefetchL5WsGlueResult result;
     result.denseUint32 = WorldGenerationPrefetchL5WsGlueFlags::DenseUint32;
     result.writesWorldStorage = WorldGenerationPrefetchL5WsGlueFlags::WritesWorldStorage;
@@ -196,7 +196,7 @@ public:
       List<WorldGenerationPrefetchWsVivoStep> const& steps,
       WorldGenerationComputeLivePublication const& publication,
       WorldGenerationComputeShadowVerdict shadowVerdict =
-          WorldGenerationComputeShadowVerdict::equal) {
+          WorldGenerationComputeShadowVerdict::Equal) {
     return runWsShaped(runtime, host, steps, publication, shadowVerdict);
   }
 };
