@@ -1,6 +1,8 @@
 #pragma once
 
+#include "StarWorldGenerationFakeStorage.hpp"
 #include "StarWorldGenerationLivePublishBridge.hpp"
+#include "StarWorldGenerationLivePublishFakeStorage.hpp"
 #include "StarWorldGenerationPublicationPass.hpp"
 #include "StarWorldGenerationShadowIntegration.hpp"
 
@@ -9,9 +11,10 @@
 
 namespace Star {
 
-// H3 consumer of H1 `live-publish-shadow`: confirmed PublicationPass frontiers
-// and kernel/MD StepDeltas flow through LivePublishBridge commit-prep in Shadow
-// mode only. LiveDeferred is refused. writesWorldStorage is always false.
+// H3 consumer of H1 live-publish: Shadow path unchanged. LiveDeferred without
+// authorize stays LiveRefused. Authorized LiveDeferred → AuthorizedSandbox
+// intent (writesWorldStorage=true) applied via FakeStorage only (physical
+// FakeStorage::WritesWorldStorage remains false — no OS WorldStorage).
 enum class WorldGenerationPublicationLiveShadowStatus : uint8_t {
   Ok = 0,
   FrontierNotConfirmed = 1,
@@ -21,7 +24,8 @@ enum class WorldGenerationPublicationLiveShadowStatus : uint8_t {
   WroteWorldStorage = 5,
   Busy = 6,
   IntegrationFailed = 7,
-  Error = 8
+  Error = 8,
+  AuthorizedSandboxApplied = 9
 };
 
 enum class WorldGenerationPublicationLiveShadowStage : uint8_t {
@@ -42,7 +46,9 @@ struct WorldGenerationPublicationLiveShadowResult {
       WorldGenerationPublicationLiveShadowStatus::Error;
   WorldGenerationLivePublishIntent intent;
   WorldGenerationPreparedProductId productId = 0;
+  // Physical OS WorldStorage write — always false on cloud-safe paths.
   bool writesWorldStorage = false;
+  WorldGenerationLivePublishFakeStorageRecord fakeRecord;
 };
 
 class WorldGenerationPublicationLiveShadowHarness {
@@ -54,6 +60,8 @@ public:
   WorldGenerationPreparedSectorStore const& store() const { return m_store; }
   WorldGenerationLivePublishBridge& bridge() { return m_bridge; }
   WorldGenerationLivePublishBridge const& bridge() const { return m_bridge; }
+  WorldGenerationFakeStorage& fakeStorage() { return m_fake; }
+  WorldGenerationFakeStorage const& fakeStorage() const { return m_fake; }
   WorldGenerationShadowIntegrationHarness& integration() { return m_integration; }
   WorldGenerationShadowIntegrationHarness const& integration() const {
     return m_integration;
@@ -115,7 +123,7 @@ public:
         (size_t)pass.stats().deferredDirtyCells * 8u + 32u);
   }
 
-  // LiveDeferred must never write; always LiveRefused on this cloud-safe path.
+  // Unauthorized LiveDeferred → LiveRefused (intent writes false).
   WorldGenerationPublicationLiveShadowResult refuseLiveDeferred(
       uint64_t worldEpoch,
       WorldGenerationPreparedProductIdentity identity,
@@ -146,6 +154,134 @@ public:
       return result;
     }
     result.status = WorldGenerationPublicationLiveShadowStatus::LiveRefused;
+    return result;
+  }
+
+  // Authorized LiveDeferred → AuthorizedSandbox intent + FakeStorage apply.
+  // Intent.writesWorldStorage=true; physical OS write stays false.
+  WorldGenerationPublicationLiveShadowResult publishAuthorizedLiveDeferred(
+      uint64_t worldEpoch,
+      WorldGenerationPreparedProductIdentity identity,
+      uint64_t contentToken,
+      size_t payloadBytes) {
+    auto product = WorldGenerationPreparedSectorStore::makeTerrainFields(
+        identity, contentToken, payloadBytes);
+    auto id = m_store.put(std::move(product));
+    WorldGenerationPublicationLiveShadowResult result;
+    result.productId = id;
+    result.writesWorldStorage = false;
+    if (!m_store.authorizeLiveInstall(id)) {
+      result.status = WorldGenerationPublicationLiveShadowStatus::PrepareFailed;
+      return result;
+    }
+    auto staged = m_store.stageHandoff(worldEpoch, id, identity);
+    if (staged.outcome != WorldGenerationPreparedHandoffOutcome::Ready) {
+      result.status = WorldGenerationPublicationLiveShadowStatus::PrepareFailed;
+      result.intent.path = staged.path;
+      result.intent.payload = staged.payload;
+      result.intent.mode = WorldGenerationLivePublishMode::LiveDeferred;
+      return result;
+    }
+    result.intent = m_bridge.prepareFromStaged(
+        m_store, staged.path, identity, WorldGenerationLivePublishMode::LiveDeferred);
+    if (result.intent.outcome != WorldGenerationLivePublishOutcome::AuthorizedSandbox
+        || !result.intent.writesWorldStorage || !result.intent.payload.installAuthorized) {
+      result.status = WorldGenerationPublicationLiveShadowStatus::PrepareFailed;
+      return result;
+    }
+    result.fakeRecord = WorldGenerationLivePublishFakeStorageBridge::applyAuthorizedSandbox(
+        m_bridge, m_fake, result.intent, &m_store);
+    if (result.fakeRecord.outcome != WorldGenerationLivePublishFakeStorageOutcome::Committed
+        || result.fakeRecord.writesWorldStorage) {
+      result.status = result.fakeRecord.writesWorldStorage
+          ? WorldGenerationPublicationLiveShadowStatus::WroteWorldStorage
+          : WorldGenerationPublicationLiveShadowStatus::ApplyFailed;
+      return result;
+    }
+    auto entry = m_bridge.journalEntry(result.intent.path);
+    if (!entry || !entry->appliedAuthorizedSandbox
+        || entry->intent.outcome != WorldGenerationLivePublishOutcome::AppliedAuthorizedSandbox
+        || !entry->intent.writesWorldStorage) {
+      result.status = WorldGenerationPublicationLiveShadowStatus::ApplyFailed;
+      return result;
+    }
+    result.intent = entry->intent;
+    // Physical OS WorldStorage remains false; intent flag stays true.
+    result.writesWorldStorage = false;
+    result.status = WorldGenerationPublicationLiveShadowStatus::AuthorizedSandboxApplied;
+    return result;
+  }
+
+  // Confirmed pass → authorize StepDelta → LiveDeferred FakeStorage sandbox.
+  WorldGenerationPublicationLiveShadowResult publishConfirmedPassAuthorizedSandbox(
+      WorldGenerationPublicationPass const& pass,
+      uint64_t worldEpoch,
+      WorldGenerationPreparedProductIdentity identity,
+      uint64_t structureEpoch,
+      uint64_t bindingSeed) {
+    WorldGenerationPublicationLiveShadowResult result;
+    result.writesWorldStorage = false;
+    if (!pass.frontierConfirmed() || !pass.staging().committed()) {
+      result.status = WorldGenerationPublicationLiveShadowStatus::FrontierNotConfirmed;
+      return result;
+    }
+
+    uint64_t writeSetToken = 14695981039346656037ull;
+    auto mix = [&](uint64_t v) {
+      writeSetToken ^= v;
+      writeSetToken *= 1099511628211ull;
+    };
+    mix(structureEpoch);
+    mix(bindingSeed);
+    mix(pass.stats().batchesApplied);
+    mix(pass.stats().commandsApplied);
+    mix(pass.stats().deferredDirtyCells);
+
+    WorldGenerationPreparedStepDeltaPayload payload;
+    payload.stageCode = (uint8_t)WorldGenerationPublicationLiveShadowStage::PublicationPass;
+    payload.readSetToken = structureEpoch;
+    payload.writeSetToken = writeSetToken ? writeSetToken : 1;
+    payload.semanticVersion = bindingSeed;
+    payload.deltaBytes = (size_t)pass.stats().deferredDirtyCells * 8u + 32u;
+
+    auto product = WorldGenerationPreparedSectorStore::makeStepDelta(identity, payload);
+    auto id = m_store.put(std::move(product));
+    result.productId = id;
+    if (!m_store.authorizeLiveInstall(id)) {
+      result.status = WorldGenerationPublicationLiveShadowStatus::PrepareFailed;
+      return result;
+    }
+    auto staged = m_store.stageHandoff(worldEpoch, id, identity);
+    if (staged.outcome != WorldGenerationPreparedHandoffOutcome::Ready) {
+      result.status = WorldGenerationPublicationLiveShadowStatus::PrepareFailed;
+      result.intent.path = staged.path;
+      result.intent.payload = staged.payload;
+      return result;
+    }
+    result.intent = m_bridge.prepareFromStaged(
+        m_store, staged.path, identity, WorldGenerationLivePublishMode::LiveDeferred);
+    if (result.intent.outcome != WorldGenerationLivePublishOutcome::AuthorizedSandbox
+        || !result.intent.writesWorldStorage) {
+      result.status = WorldGenerationPublicationLiveShadowStatus::PrepareFailed;
+      return result;
+    }
+    result.fakeRecord = WorldGenerationLivePublishFakeStorageBridge::applyAuthorizedSandbox(
+        m_bridge, m_fake, result.intent, &m_store);
+    if (result.fakeRecord.outcome != WorldGenerationLivePublishFakeStorageOutcome::Committed
+        || result.fakeRecord.writesWorldStorage) {
+      result.status = result.fakeRecord.writesWorldStorage
+          ? WorldGenerationPublicationLiveShadowStatus::WroteWorldStorage
+          : WorldGenerationPublicationLiveShadowStatus::ApplyFailed;
+      return result;
+    }
+    auto entry = m_bridge.journalEntry(result.intent.path);
+    if (!entry || !entry->appliedAuthorizedSandbox) {
+      result.status = WorldGenerationPublicationLiveShadowStatus::ApplyFailed;
+      return result;
+    }
+    result.intent = entry->intent;
+    result.writesWorldStorage = false;
+    result.status = WorldGenerationPublicationLiveShadowStatus::AuthorizedSandboxApplied;
     return result;
   }
 
@@ -209,6 +345,7 @@ private:
 
   WorldGenerationPreparedSectorStore m_store;
   WorldGenerationLivePublishBridge m_bridge;
+  WorldGenerationFakeStorage m_fake;
   WorldGenerationShadowIntegrationHarness m_integration;
 };
 
