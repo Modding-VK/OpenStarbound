@@ -1275,3 +1275,11 @@ integração: **nenhum**.
 - R2: `d11acd42` OpsM75 stale → **não merge**.
 - PRs base INT abertos: **nenhum** (#38–#43 fechados/absorvidos).
 - Gates: tip-final residual Build **`46205308556`** **in_progress** @`8d12292d` (windows=true). Sem Actions disparadas nesta revisão.
+
+## Revisão 2026-11-29T00:45Z — tip-final R2 m50 SUCCESS; Clang in_progress
+
+- INT HEAD **`2059decd`** (claim H0 streaming-real m25 docs `44430724`); tip-final material base **`76749573`**.
+- Tip-final Build **`46206868117`** → **SUCCESS** @`76749573` (cobre R2 persist-config m50 `67d0144b` + flow).
+- Tip-final anterior residual STR **`46205308556`** SUCCESS @`8d12292d`.
+- CI Linux Clang **`46207046143`** @`76749573` — **in_progress** (opt-in; não tip-final).
+- PRs base INT: claim #45 absorvido; abertos **nenhum**. Sem Actions novas nesta revisão.

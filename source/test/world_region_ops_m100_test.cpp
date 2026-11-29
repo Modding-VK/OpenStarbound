@@ -178,3 +178,69 @@ TEST(WorldRegionOpsM100Test, R05_100_B_C_AdoptionDecision) {
   EXPECT_EQ(WorldRegionOpsAdoptionVerdict::Refuse, refuse.verdict);
   EXPECT_TRUE(refuse.reason && refuse.reason[0] != '\0');
 }
+
+TEST(WorldRegionOpsM100Test, M25_C1_C2_PersistedConfigPeerSyncRoundTrip) {
+  WorldGeometry geom(256, 128);
+  WorldRegionRuntimeCoordinator runtimeA(201, WorldRegionPartition(geom));
+  WorldRegionRuntimeCoordinator runtimeB(202, WorldRegionPartition(geom));
+  prepPair(runtimeA, runtimeB);
+  ASSERT_EQ(runtimeA.fakeStorage().installSector({0, 0}), WorldRegionFakeStorageInstallResult::Installed);
+  ASSERT_EQ(runtimeA.fakeStorage().installSector({1, 0}), WorldRegionFakeStorageInstallResult::Installed);
+
+  WorldRegionOpsM100 pack(201, 202, WorldRegionPartition(geom), runtimeA, runtimeB);
+
+  WorldRegionPersistedConfigShadow local;
+  ASSERT_EQ(local.capture(runtimeA, geom), WorldRegionPersistedConfigResult::Ok);
+  auto bytes = local.serialize();
+  ASSERT_FALSE(bytes.empty());
+
+  // C1: envelope carries config payload via publish path
+  EXPECT_EQ(pack.peerA().publishPersistedConfigToPeer(pack.transport(), 2, 1, bytes),
+      WorldRegionOpsM100Result::Ok);
+  EXPECT_EQ(1u, pack.transport().pendingFor(2));
+
+  // C2: Peer B drain → loadSerialized; held() equivalent
+  EXPECT_EQ(pack.peerB().drainTransport(pack.transport()), WorldRegionOpsM100Result::Ok);
+  ASSERT_FALSE(pack.peerB().persistedConfig().empty());
+  auto heldA = local.held();
+  auto heldB = pack.peerB().persistedConfig().held();
+  ASSERT_TRUE(heldA);
+  ASSERT_TRUE(heldB);
+  EXPECT_EQ(*heldA, *heldB);
+  EXPECT_EQ(2u, heldB->fakeStorageInstalledCount);
+}
+
+TEST(WorldRegionOpsM100Test, M25_C3_PartitionDropsConfigHealDoesNotInvent) {
+  WorldGeometry geom(256, 128);
+  WorldRegionRuntimeCoordinator runtimeA(301, WorldRegionPartition(geom));
+  WorldRegionRuntimeCoordinator runtimeB(302, WorldRegionPartition(geom));
+  prepPair(runtimeA, runtimeB);
+  WorldRegionOpsM100 pack(301, 302, WorldRegionPartition(geom), runtimeA, runtimeB);
+
+  WorldRegionPersistedConfigShadow local;
+  ASSERT_EQ(local.capture(runtimeA, geom), WorldRegionPersistedConfigResult::Ok);
+  auto bytes = local.serialize();
+  ASSERT_FALSE(bytes.empty());
+
+  auto droppedBefore = pack.transport().droppedCount();
+  pack.transport().partition();
+  EXPECT_EQ(pack.peerA().publishPersistedConfigToPeer(pack.transport(), 2, 1, bytes),
+      WorldRegionOpsM100Result::PeerPartitioned);
+  EXPECT_GT(pack.transport().droppedCount(), droppedBefore);
+  EXPECT_EQ(0u, pack.transport().pendingFor(2));
+  EXPECT_TRUE(pack.peerB().persistedConfig().empty());
+
+  // Heal does not invent a snapshot
+  pack.transport().heal();
+  EXPECT_EQ(pack.peerB().drainTransport(pack.transport()), WorldRegionOpsM100Result::Ok);
+  EXPECT_TRUE(pack.peerB().persistedConfig().empty());
+}
+
+TEST(WorldRegionOpsM100Test, M25_C4_CloudSafeFlagsUnchanged) {
+  EXPECT_FALSE(WorldRegionFakePeerTransport::exposesOsSockets());
+  EXPECT_FALSE(WorldRegionOpsM100::exposesLiveNetworkApi());
+  EXPECT_FALSE(WorldRegionPersistedConfigShadow::WritesWorldStorage);
+  EXPECT_FALSE(WorldRegionPersistedConfigShadow::OpensSqlite);
+  EXPECT_FALSE(WorldRegionPersistedConfigShadow::RenamesPerformanceMode);
+  EXPECT_FALSE(WorldRegionPersistedConfigShadow::ActivatesFromPerformanceModeString);
+}
