@@ -40,6 +40,7 @@ void usage(char const* argv0) {
 // V3 FakePeer runs in-process (no sockets) and does not need live .world.
 int main(int argc, char** argv) {
   std::printf("world_region_br05_vivo_probe\n");
+  std::fflush(stdout);
   if (argc < 3) {
     usage(argv[0]);
     return 2;
@@ -101,6 +102,7 @@ int main(int argc, char** argv) {
       // Live capture via WorldStorage; consume/dona via R1 shadow+runtime.
       if (!liveHost.openScratch(scratchPath)) {
         std::printf("FAIL V1: openScratch\n");
+        std::fflush(stdout);
         return 1;
       }
       List<Vec2U> sectors{{0, 0}, {1, 0}, {0, 1}, {1, 1}};
@@ -137,6 +139,7 @@ int main(int argc, char** argv) {
       if (!liveHost.lastError().empty())
         std::printf(" err=%s", liveHost.lastError().utf8Ptr());
       std::printf("\n");
+      std::fflush(stdout);
     }
 
     if (runV2) {
@@ -146,6 +149,7 @@ int main(int argc, char** argv) {
           true);
       if (!host.openScratch(scratchPath)) {
         std::printf("FAIL V2: openScratch WorldServer err=%s\n", host.lastError().utf8Ptr());
+        std::fflush(stdout);
         return 1;
       }
 
@@ -167,6 +171,7 @@ int main(int argc, char** argv) {
           "V2: ticks=%u liveUpdates=%llu noted=%llu promoted=%llu consumed=%llu pass=%d\n",
           result.ticksRan, (unsigned long long)result.liveUpdates, (unsigned long long)result.noted,
           (unsigned long long)result.promoted, (unsigned long long)result.consumed, v2Pass ? 1 : 0);
+      std::fflush(stdout);
     }
 
     if (runV3) {
@@ -183,9 +188,11 @@ int main(int argc, char** argv) {
     std::printf("br05_vivo: V3=%s v1=%s v2=%s verdict=%s\n", v3Pass ? "PASS" : "FAIL",
         v1Pass ? "PASS" : "FAIL", v2Pass ? "PASS" : "FAIL",
         (v1Pass && v2Pass && v3Pass) ? "PASS" : "FAIL");
+    std::fflush(stdout);
     return (v1Pass && v2Pass && v3Pass) ? 0 : 1;
   } catch (std::exception const& e) {
     std::printf("FAIL exception: %s\n", e.what());
+    std::fflush(stdout);
     return 1;
   }
 }

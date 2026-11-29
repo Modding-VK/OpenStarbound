@@ -724,18 +724,14 @@ void WorldStorage::loadHarnessSector(Sector sector) {
   if (!m_tileArray->sectorLoaded(sector))
     m_tileArray->loadDefaultSector(sector);
 
-  // Mark dirty so a later sync persists defaults; do not touch worldThreading
-  // / async decode / entity factory paths that Desktop assets can null-bool.
-  m_tileArray->markSectorDirty(sector);
-  m_syncedTileRevisions.remove(sector);
-  metadata.loadLevel = SectorLoadLevel::Loaded;
+  // Ephemeral harness tiles only: Tiles metadata satisfies
+  // captureRegionalSnapshots (loadLevel != None). Do not mark dirty, bump
+  // sectorThreads, or raise Loaded(=Entities) — Desktop FAIL @af659805
+  // aborted 0xC0000409 on closeScratch unloadAll after those extras, while
+  // oldbin loadDefaultSector-without-metadata reached ready=4 cleanly.
+  metadata.loadLevel = SectorLoadLevel::Tiles;
   metadata.generationLevel = SectorGenerationLevel::None;
   metadata.timeToLive = randomizedSectorTTL();
-  if (m_regionObservation)
-    m_regionObservation->changed(Vec2U(sector));
-  if (m_sectorThreads)
-    m_sectorThreads->loaded(sector, m_tileArray->size());
-  m_generatorFacade->sectorLoadLevelChanged(this, sector, SectorLoadLevel::Loaded);
 }
 
 void WorldStorage::activateSector(Sector sector) {
