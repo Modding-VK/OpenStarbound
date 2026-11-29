@@ -1254,3 +1254,14 @@ integração: **nenhum**.
 - R2: `d11acd42` OpsM75 stale → **não merge**.
 - PRs base INT abertos: **nenhum**.
 - Gates: tip-final m50 `46199484228` SUCCESS (OT-61 fechado); tip-final m75+m100 `46201244058` @`7a5baf20` **in_progress** (H5M75/H5M100 + OT-62/63). Sem Actions nesta revisão.
+
+## Revisão 2026-11-29T00:04Z — front-review (residual m25 absorvido; tip-final HOLD)
+
+- INT tip **`4cea165c`** — painel cloud-safe **196/196** intacto; eixo residual §2 em andamento.
+- Lote residual absorvido (cirúrgico, sem tip-final): H2 STR-D `cf0b38f1`→`0e0485ad`; H4 GPU live m25 `a2dd8634`→`503c1d96`; R2 persist-config `18ef692b`→`f74a6b31`; R1 BR-01 `265216a2`→`4cea165c`.
+- Ahead vs INT (história tip; conteúdo residual já in): H0=1 (sem STR-A/B/C ainda); H1=3; H2=4; H3=3; H4=5; H5=8; R1=4; R2=3. **Sem lote material novo** além do já absorvido.
+- H0: tip streaming-real STR-A/B/C **ainda esperado** → tip-final **HOLD**.
+- H3: `cursor/h3-kernels-publication-9f77` @ `528785b6` — sem tip novo.
+- R2 `*-9f77`: `d11acd42` OpsM75 stale → **não merge**; tip persist m25 já in INT via PR#36.
+- PRs base INT: #36/#37 **CLOSED** após absorb; #35 H2 base `main` CLOSED. Abertos base INT: **nenhum**.
+- Gates: tip-final cloud-safe `46201244058` SUCCESS; tip-final residual **HOLD** (sem Actions nesta revisão).
