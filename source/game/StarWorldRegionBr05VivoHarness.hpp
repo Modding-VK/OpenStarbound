@@ -400,6 +400,24 @@ private:
 
 class WorldRegionBr05VivoV3Driver {
 public:
+  // Shared probe/gtest verdict: FakePeer PASS without sockets / Steam.
+  static bool probePass(WorldRegionBr05VivoV3Result const& result) {
+    return result.ran && result.configSyncOk && result.crossOpOk && result.heldEquivalent
+        && result.partitionDropped && !result.socketsExposed && !result.opensMultiplayer
+        && WorldRegionBr05VivoFlags::V3FakePeerHarness
+        && !WorldRegionBr05VivoFlags::V3MultiplayerOut
+        && !WorldRegionBr05VivoFlags::DenseUint32;
+  }
+
+  static WorldRegionBr05VivoV3Request defaultProbeRequest() {
+    WorldRegionBr05VivoV3Request req;
+    req.seedSectors = {{0, 0}, {2, 0}};
+    req.logicalStep = 1;
+    req.mode = WorldRegionBr05VivoV3Mode::Both;
+    req.exercisePartition = true;
+    return req;
+  }
+
   static WorldRegionBr05VivoV3Result run(WorldRegionFakePeerMpHost& host,
       WorldRegionBr05VivoV3Request const& request) {
     WorldRegionBr05VivoV3Result result;

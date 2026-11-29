@@ -104,7 +104,7 @@ IF(STAR_ENABLE_TRACY)
   TARGET_LINK_LIBRARIES (world_generation_live_install_probe PRIVATE Tracy::TracyClient)
 ENDIF()
 
-# Desktop BR-05 vivo probe (V1 scratch .world + V2 WST headless; V3 OUT).
+# Desktop BR-05 vivo probe (V1 scratch .world + V2 WST headless + V3 FakePeer in-process).
 ADD_EXECUTABLE (world_region_br05_vivo_probe
   $<TARGET_OBJECTS:star_extern> $<TARGET_OBJECTS:star_core> $<TARGET_OBJECTS:star_base> $<TARGET_OBJECTS:star_game>
   world_region_br05_vivo_probe.cpp)
