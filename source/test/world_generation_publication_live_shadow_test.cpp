@@ -4,6 +4,8 @@
 
 #include "gtest/gtest.h"
 
+#include "StarMaybeCompatTest.hpp"
+
 using namespace Star;
 
 namespace {
@@ -31,13 +33,13 @@ PlanBundle makePlan(List<WorldGenerationStructureCommandDraft> drafts) {
   layer.gids = {1u};
   blueprint.layers = {layer};
   auto staticProduct = WorldGenerationTmxStaticProduct::tryBuild(std::move(blueprint));
-  EXPECT_TRUE(staticProduct.has_value());
+  EXPECT_TRUE(wgHasValue(staticProduct));
 
   WorldGenerationTmxBindingPlanIdentity bindingId;
   bindingId.staticIdentity = staticProduct->identity();
   bindingId.bindingSeed = 99;
   auto binding = WorldGenerationTmxBindingPlan::tryPlan(bindingId, *staticProduct, {});
-  EXPECT_TRUE(binding.has_value());
+  EXPECT_TRUE(wgHasValue(binding));
 
   WorldGenerationStructureCommandPlanIdentity identity;
   identity.bindingIdentity = binding->identity();
@@ -50,7 +52,7 @@ PlanBundle makePlan(List<WorldGenerationStructureCommandDraft> drafts) {
   }
   auto plan = WorldGenerationStructureCommandPlan::tryPlan(
       identity, *binding, drafts, {128, 128}, partition(), revisions);
-  EXPECT_TRUE(plan.has_value());
+  EXPECT_TRUE(wgHasValue(plan));
   return {std::move(*plan), std::move(revisions)};
 }
 
@@ -92,9 +94,9 @@ TEST(WorldGenerationPublicationLiveShadowTest, ConfirmedPassThenIoShadowUnit) {
       {WorldGenerationStructureCommandKind::PlaceObject, {2, 1}, {}, {}, {{2, 1}}, 1, 0, "obj"}};
   auto bundle = makePlan(drafts);
   auto staging = WorldGenerationStructureBatchStaging::tryOpen(bundle.plan, 2);
-  ASSERT_TRUE(staging.has_value());
+  ASSERT_TRUE(wgHasValue(staging));
   auto pass = WorldGenerationPublicationPass::tryOpen(std::move(*staging), {4, 64});
-  ASSERT_TRUE(pass.has_value());
+  ASSERT_TRUE(wgHasValue(pass));
   ASSERT_EQ(WorldGenerationPublicationPassExit::Complete,
       pass->run(bundle.plan.identity(), bundle.revisions, bundle.plan));
   ASSERT_TRUE(pass->frontierConfirmed());
@@ -121,9 +123,9 @@ TEST(WorldGenerationPublicationLiveShadowTest, UnconfirmedPassRejected) {
       {WorldGenerationStructureCommandKind::SetForegroundMaterial, {2, 1}, {}, {}, {}, 2, 0, "b"}};
   auto bundle = makePlan(drafts);
   auto staging = WorldGenerationStructureBatchStaging::tryOpen(bundle.plan, 1);
-  ASSERT_TRUE(staging.has_value());
+  ASSERT_TRUE(wgHasValue(staging));
   auto pass = WorldGenerationPublicationPass::tryOpen(std::move(*staging), {1, 8});
-  ASSERT_TRUE(pass.has_value());
+  ASSERT_TRUE(wgHasValue(pass));
   EXPECT_EQ(WorldGenerationPublicationPassExit::BudgetExhausted,
       pass->run(bundle.plan.identity(), bundle.revisions, bundle.plan));
   EXPECT_FALSE(pass->frontierConfirmed());
