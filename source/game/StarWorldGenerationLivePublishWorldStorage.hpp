@@ -9,9 +9,10 @@
 
 namespace Star {
 
-// H1 G-LIVE T1+T2: AuthorizedSandbox intent → host WorldStorage marker apply
+// H1 G-LIVE T1+T2+T3: AuthorizedSandbox intent → host WorldStorage marker apply
 // with mandatory backup gate + rollback snapshot. FakeHost is cloud-safe;
-// Desktop WorldStorage host comes later (sample after BR-05 PASS). Never
+// Desktop uses WorldGenerationLivePublishWsOsHost +
+// world_generation_live_publish_ws_install_probe (All-DevOnly). Never
 // DenseUint32. FakeStorage path remains separate (physical writes=false).
 
 enum class WorldGenerationLivePublishWsVerdict : uint8_t {
@@ -47,7 +48,7 @@ struct WorldGenerationLivePublishWsRecord {
       WorldGenerationLivePublishWsVerdict::RefusedUnauthorized;
 };
 
-// Narrow host: FakeHost in gtests; real WorldStorage adapter on Desktop sample.
+// Narrow host: FakeHost in gtests; WsOsHost (scratch .world) on Desktop T3 probe.
 class WorldGenerationLivePublishWsHost {
 public:
   virtual ~WorldGenerationLivePublishWsHost() = default;
