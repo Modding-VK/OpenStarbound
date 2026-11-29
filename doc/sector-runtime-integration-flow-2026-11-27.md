@@ -1338,3 +1338,14 @@ integração: **nenhum**.
 - Ahead vs INT (história `*-9f77`): H0=1; H1=3; H2=4; H3=3; H4=8; H5=22; R1=4; R2=3. **Sem lote material novo** além fila R1 fix.
 - PRs base INT abertos: **nenhum**.
 - Sem Actions disparadas nesta revisão.
+
+## Revisão 2026-11-29T04:00Z — front-review (bool-null absorb; tip-final in_progress)
+
+- INT HEAD **`af659805`** (R1 #62 BR-05 bool-from-null). Painel cloud-safe **196/196**.
+- Tip-final anterior `46221306988` SUCCESS @`cc3e8619`. Tip-final corrente **`46222722982`** **in_progress** @`af659805`.
+- Ahead vs INT (história `*-9f77`; conteúdo tipável já in): H0=1; H1=3; H2=4; H3=`h3-kernels-publication-9f77`=3; H4=8; H5=22; R1=4; R2=3. **Sem lote material novo**.
+- H3: tip `528785b6` — sem tip novo (claims históricos).
+- H5: tip `7a941d4e` — sync INT standby docs; sem tip material novo.
+- R2: `d11acd42` OpsM75 stale → **não merge**.
+- PRs base INT abertos: **nenhum** (#62 closed-after-int-absorb).
+- Gates: tip-final bool-null em curso → Desktop re-GO BR-05 no SUCCESS. Sem Actions disparadas nesta revisão.
