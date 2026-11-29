@@ -1457,3 +1457,10 @@ integração: **nenhum**.
 - Veredito **HOLD** → absorb sem tip-final Windows quando Tracy verde.
 - Ahead vs INT: H0=1; H1=3; H2=4; H3=3; H4=9; H5=22; R1=4; R2=3 (já absorvido/claim).
 - Sem Build. R2 `d11acd42` stale → **não merge**. Sem Actions nesta revisão.
+
+## Revisão 2026-11-29T10:00Z — front-review (#73 Tracy HOLD; tipável=none)
+
+- INT HEAD **`8f897b37`**. Material tip-final @`10bec7fa` SUCCESS · Desktop expand OK.
+- PR **#73** HEAD **`563d1644`** — Linux Tracy `46248856874` **IN_PROGRESS**; GL SUCCESS. Veredito **HOLD** → absorb sem tip-final Windows.
+- Ahead vs INT: H0=1; H1=3; H2=4; H3=3; H4=9; H5=22; R1=4; R2=3 (já absorvido/claim). ST-E **PENDING_PIN**; tipável=**none**.
+- Sem Build. R2 `d11acd42` stale → **não merge**. Sem Actions nesta revisão.
