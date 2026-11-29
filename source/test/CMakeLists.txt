@@ -191,6 +191,7 @@ ADD_EXECUTABLE(world_generation_contract_tests
   world_region_local_shadow_test.cpp
   world_region_m75_test.cpp
   world_region_m100_test.cpp
+  world_region_storage_load_shadow_test.cpp
   world_region_ops_local_shadow_test.cpp
   world_region_ops_m75_test.cpp
   world_region_ops_m100_test.cpp
