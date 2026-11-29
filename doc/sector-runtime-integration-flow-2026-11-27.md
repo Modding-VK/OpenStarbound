@@ -1414,3 +1414,10 @@ integração: **nenhum**.
 - Ahead vs INT (história; sem lote material novo): H0=1; H1=3; H2=4; H3=3; H4=9; H5=22; R1=4; R2=3.
 - PRs base INT abertos: **nenhum**.
 - Sem tip só-docs; sem 2º Build. R2 `d11acd42` stale → **não merge**. Sem Actions nesta revisão.
+
+## Revisão 2026-11-29T07:30Z — front-review (L5 tip-final SUCCESS; lote #70+#71 HOLD)
+
+- INT HEAD **`92962210`** (flow); tip-final material L5 **`488fdc2d`** / run `46235666098` SUCCESS · All-DevOnly `15300507022` · Desktop GO L5.
+- PRs base INT: **#70** H0 ST-B/C `ac08e0cb` (CI SUCCESS) + **#71** H5 TD-01 `3f55120f` (CI IN_PROGRESS) — veredito **HOLD lote** até #71 green → absorb → 1 tip-final.
+- Ahead vs INT (história): H0=1; H1=3; H2=4; H3=3; H4=9; H5=22; R1=4; R2=3.
+- Sem Build intermediário. R2 `d11acd42` stale → **não merge**. Sem Actions nesta revisão.
