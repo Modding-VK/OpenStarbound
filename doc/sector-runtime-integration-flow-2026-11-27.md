@@ -1369,3 +1369,13 @@ integração: **nenhum**.
 - H3: `528785b6` — sem tip novo na `*-9f77`; OS-WS via #65 HOLD.
 - R2: `d11acd42` stale → **não merge**.
 - Sem Actions disparadas nesta revisão.
+
+## Revisão 2026-11-29T05:05Z — sync (lote #64/#65 tip-final; H4 M50-D HOLD)
+
+- INT HEAD **`542d4e2f`** (#64 G-LIVE + #65 OS-WS). Painel cloud-safe **196/196**.
+- Tip-final **`46227375973`** **in_progress** @`542d4e2f` (Run CMake).
+- H4 tip **`a7075092`** M50-D H5-A — **HOLD** até tip-final SUCCESS → absorb → 1 tip-final.
+- Ahead vs INT: H0=1; H1=3; H2=4; H3=3; H4=9 (`a7075092`); H5=22; R1=4; R2=3. Sem outro lote material tipável além H4 HOLD.
+- Conflitos wholesale `*-9f77`→INT irrelevantes (INT cherry-pick). H5/H0 clean.
+- PRs base INT abertos: **nenhum** (#64/#65 closed-after-int-absorb).
+- Sem Actions nesta revisão.
