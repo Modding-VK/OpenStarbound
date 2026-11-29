@@ -2,6 +2,7 @@
 
 #include "StarWorldGenerationMemory.hpp"
 #include "StarWorldGenerationSectorShadow.hpp"
+#include "StarWorldGenerationStreamingPrefetch.hpp"
 #include "StarWorldRegionPartition.hpp"
 
 #include <array>
@@ -273,6 +274,49 @@ private:
   std::vector<WorldGenerationStreamingNoAssetsBaseTilesRecord> m_records;
   uint64_t m_digestsFingerprint = 0;
 };
+
+// STR-D2: StreamingScenario / RouteShadow → H2 StreamingPrefetch bridge (NoAssets).
+// plan-only; zero WorldStorage install. Origins map 1:1 to StreamSectorKind.
+inline WorldGenerationStreamSectorKind worldGenerationStreamingOriginToStreamKind(
+    WorldGenerationStreamingSectorOrigin origin) {
+  return static_cast<WorldGenerationStreamSectorKind>(static_cast<uint8_t>(origin));
+}
+
+inline Vec2U worldGenerationStreamingSectorKeyVec(unsigned sectorKey) {
+  return Vec2U{sectorKey, 0u};
+}
+
+// Full route as H2 steps (Saved/Hot preserved for skip/consume semantics).
+List<WorldGenerationStreamPrefetchStep> worldGenerationStreamingScenarioPrefetchSteps(
+    WorldGenerationStreamingScenario const& scenario);
+
+// PrefetchPlan sectors = RouteShadow NewTerrain/StartupWarmup admissions only.
+WorldGenerationPrefetchPlan worldGenerationStreamingScenarioNewTerrainPrefetchPlan(
+    WorldGenerationStreamingScenario const& scenario, size_t maxConcurrentShadows,
+    size_t speculativeBudgetBytes, size_t estimatedBytesPerSector = 1);
+
+struct WorldGenerationStreamingScenarioPrefetchBridge {
+  static constexpr unsigned ModelVersion = 1;
+  bool valid = false;
+  List<WorldGenerationStreamPrefetchStep> steps;
+  WorldGenerationPrefetchPlan newTerrainPlan{};
+  WorldGenerationStreamPrefetchMetrics metrics{};
+  unsigned seedableStepCount = 0;
+  unsigned routeShadowNewTerrainAdmissions = 0;
+
+  // STR-D acceptance: plan size == NewTerrain(+StartupWarmup) route-shadow admissions
+  // and every seedable step seeded (no soft-pressure refusal).
+  bool planSizeMatchesNewTerrainAdmissions() const {
+    return newTerrainPlan.sectors.size() == routeShadowNewTerrainAdmissions
+        && seedableStepCount == routeShadowNewTerrainAdmissions
+        && metrics.seeded == seedableStepCount && metrics.refusedSeeds == 0;
+  }
+};
+
+WorldGenerationStreamingScenarioPrefetchBridge worldGenerationStreamingApplyScenarioPrefetchBridge(
+    WorldGenerationStreamingScenario const& scenario, WorldGenerationProductRevisionCache& cache,
+    ByteArray const& seedPayload, size_t maxConcurrentShadows = 4, uint64_t templateRevision = 1,
+    uint64_t tileRevision = 1, uint64_t worldId = 0, uint64_t assetGeneration = 1);
 
 // Diagnostic identity token for a route sector key. Not a live BaseTiles
 // product ticket — only enough to charge a private shadow reservation and

@@ -174,6 +174,10 @@ TEST(WorldGenerationEffectBoundaryTest, StreamingPassIsNotRealBenchmark) {
   ASSERT_TRUE(streamingNoAssets);
   EXPECT_EQ(streamingNoAssets->kind, WorldGenerationEffectKind::PreparedDependency);
   EXPECT_TRUE(streamingNoAssets->requiresOwnerThread);
+  auto streamingBridge = worldGenerationEffectBoundaryFind("streaming-scenario-prefetch-bridge");
+  ASSERT_TRUE(streamingBridge);
+  EXPECT_EQ(streamingBridge->kind, WorldGenerationEffectKind::PreparedDependency);
+  EXPECT_TRUE(streamingBridge->requiresOwnerThread);
   EXPECT_FALSE(wallclock->mutatesLiveWorld);
   EXPECT_GE(worldGenerationEffectBoundaryCountForSurface("VAL-01"), 4u);
   auto apply = worldGenerationEffectBoundaryFind("microdungeon-plan-apply");
