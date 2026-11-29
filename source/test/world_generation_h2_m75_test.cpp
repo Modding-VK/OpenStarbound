@@ -162,10 +162,10 @@ TEST(WorldGenerationH2M75Test, R02_AllKindsPayloadAndContentToken) {
     ByteArray payload(16 + i, (char)('A' + i));
     ASSERT_TRUE(cache.insertPayload(k, ByteArray(payload)));
     auto stored = cache.payload(k);
-    ASSERT_TRUE(stored.has_value());
+    ASSERT_TRUE((bool)stored);
     EXPECT_EQ(payload.size(), stored->size());
     EXPECT_EQ(WorldGenerationProductRevisionCache::hashPayload(payload), cache.contentToken(k));
-    EXPECT_FALSE(cache.find(key(kinds[i], {i, 0}, 2, 1, 1, 0)).has_value());
+    EXPECT_FALSE((bool)cache.find(key(kinds[i], {i, 0}, 2, 1, 1, 0)));
   }
   EXPECT_EQ(6u, cache.size());
 }
@@ -203,7 +203,7 @@ TEST(WorldGenerationH2M75Test, R02_PreparedSectorPayloadTokenAndNotAuthorized) {
   auto identity = makeIdentity({3, 1}, 2, 5, 7);
   ByteArray payload(32, 'B');
   auto prepared = WorldGenerationPreparedSector::tryPreparePayload(cache, identity, ByteArray(payload));
-  ASSERT_TRUE(prepared.has_value());
+  ASSERT_TRUE((bool)prepared);
   auto view = prepared->payloadView();
   EXPECT_EQ(32u, view.payloadBytes);
   EXPECT_EQ(WorldGenerationProductRevisionCache::hashPayload(payload), view.contentToken);
@@ -220,7 +220,7 @@ TEST(WorldGenerationH2M75Test, R02_SameKeySameTokenDifferentRevisionMiss) {
   uint64_t token = cache.contentToken(a);
   ASSERT_TRUE(cache.insertPayload(a, ByteArray(payload)));
   EXPECT_EQ(token, cache.contentToken(a));
-  EXPECT_FALSE(cache.find(key(WorldGenerationResidentProductKind::DecodeStaging, {0, 0}, 1, 2, 1)).has_value());
+  EXPECT_FALSE((bool)cache.find(key(WorldGenerationResidentProductKind::DecodeStaging, {0, 0}, 1, 2, 1)));
 }
 
 TEST(WorldGenerationH2M75Test, R02_FakeStorageEpochInvalidatesDecodeStaging) {
@@ -234,7 +234,7 @@ TEST(WorldGenerationH2M75Test, R02_FakeStorageEpochInvalidatesDecodeStaging) {
   storage.bumpStorageEpoch();
   EXPECT_EQ(1u, cache.invalidate(WorldGenerationProductCacheInvalidation::TileRevision, storage.storageEpoch()));
   EXPECT_FALSE(cache.contains(staging));
-  EXPECT_FALSE(storage.get(1, {0, 0}).has_value());
+  EXPECT_FALSE((bool)storage.get(1, {0, 0}));
   EXPECT_GT(storage.misses(), 0u);
 }
 
@@ -337,7 +337,7 @@ TEST(WorldGenerationH2M75Test, R04_DepsBeforeBaseAndRouteMetrics) {
   ASSERT_TRUE(consumePrefetchHit(cache, reverse.sectors[0], 1, 1, 3, consumed));
   EXPECT_EQ(1u, consumed.consumedHits);
   auto after = cache.find(key(WorldGenerationResidentProductKind::PrivateBaseTiles, reverse.sectors[0], 1, 1, 1, 3));
-  ASSERT_TRUE(after.has_value());
+  ASSERT_TRUE((bool)after);
   EXPECT_EQ(WorldGenerationMemoryDemand::Visible, after->demand);
 }
 
@@ -361,9 +361,9 @@ TEST(WorldGenerationH2M75Test, R05_ShareSurvivesPartialDiscard) {
   auto identity = makeIdentity({5, 5}, 2, 3, 8);
   identity.product = WorldGenerationPreparedProduct::OrderedCandidates;
   auto prepared = WorldGenerationPreparedSector::tryPreparePayload(cache, identity, ByteArray(24, 's'));
-  ASSERT_TRUE(prepared.has_value());
+  ASSERT_TRUE((bool)prepared);
   auto shared = WorldGenerationPreparedSector::tryShare(cache, identity);
-  ASSERT_TRUE(shared.has_value());
+  ASSERT_TRUE((bool)shared);
   prepared->discard();
   EXPECT_TRUE(cache.contains(identity.residentKey()));
   EXPECT_EQ(24u, shared->payloadView().payloadBytes);
@@ -461,7 +461,7 @@ TEST(WorldGenerationH2M75Test, I01_FakeStoragePromoteStaleAndCacheBridge) {
   ByteArray bytes(20, 'S');
   ASSERT_TRUE(storage.put(1, {1, 2}, ByteArray(bytes)));
   auto loaded = storage.get(1, {1, 2});
-  ASSERT_TRUE(loaded.has_value());
+  ASSERT_TRUE((bool)loaded);
 
   WorldGenerationDecodePromotionIdentity id{1, storage.storageEpoch(), {1, 2}, 9, 1};
   auto& ticket = registry.request(id, WorldGenerationDecodeTargetLoad::Prefetch);
@@ -501,7 +501,7 @@ TEST(WorldGenerationH2M75Test, I01_CancelNeverPromotesAndT1NoWrite) {
   auto identity = makeIdentity({0, 0}, 1, 1, 2);
   identity.product = WorldGenerationPreparedProduct::OrderedCandidates;
   auto prepared = WorldGenerationPreparedSector::tryPreparePayload(cache, identity, ByteArray(8, 'c'));
-  ASSERT_TRUE(prepared.has_value());
+  ASSERT_TRUE((bool)prepared);
   auto handoff = prepared->probeHandoff(2, identity);
   EXPECT_EQ(WorldGenerationPreparedHandoffOutcome::Ready, handoff.outcome);
   EXPECT_FALSE(handoff.writesWorldStorage);
@@ -515,11 +515,11 @@ TEST(WorldGenerationH2M75Test, T2_FakeStorageSurfaceNeverLoadsWorldStorage) {
   EXPECT_FALSE(WorldGenerationFakeStorage::OpensSqlite);
   EXPECT_FALSE(WorldGenerationFakeStorage::LoadsWorldStorageTiles);
   WorldGenerationFakeStorage storage;
-  EXPECT_FALSE(storage.get(1, {0, 0}).has_value());
+  EXPECT_FALSE((bool)storage.get(1, {0, 0}));
   EXPECT_EQ(0u, storage.writes());
   ASSERT_TRUE(storage.put(1, {0, 0}, ByteArray(4, 'q')));
   EXPECT_EQ(1u, storage.writes());
-  EXPECT_TRUE(storage.get(1, {0, 0}).has_value());
+  EXPECT_TRUE((bool)storage.get(1, {0, 0}));
 }
 
 TEST(WorldGenerationH2M75Test, T3_StaleAfterCloseNeverReadyAndT4WorldIsolation) {
@@ -535,11 +535,11 @@ TEST(WorldGenerationH2M75Test, T3_StaleAfterCloseNeverReadyAndT4WorldIsolation) 
 
   auto identity = makeIdentity({0, 0}, 1, 1, 10);
   auto prepared = WorldGenerationPreparedSector::tryPreparePayload(cache, identity, ByteArray(8, 'x'));
-  ASSERT_TRUE(prepared.has_value());
+  ASSERT_TRUE((bool)prepared);
   prepared->discard();
   // Closed world A must not leave a Ready handoff for a stale live expectation.
   auto missing = WorldGenerationPreparedSector::tryShare(cache, identity);
-  EXPECT_FALSE(missing.has_value());
+  EXPECT_FALSE((bool)missing);
 }
 
 TEST(WorldGenerationH2M75Test, R04_TeleportDropsStaleHorizon) {
@@ -559,7 +559,7 @@ TEST(WorldGenerationH2M75Test, I01_UnloadErasesBytesAndBlocksReuse) {
   WorldGenerationFakeStorage storage;
   ASSERT_TRUE(storage.put(3, {4, 4}, ByteArray(6, 'u')));
   EXPECT_EQ(1u, storage.eraseWorld(3));
-  EXPECT_FALSE(storage.get(3, {4, 4}).has_value());
+  EXPECT_FALSE((bool)storage.get(3, {4, 4}));
   WorldGenerationDecodePromotionRegistry registry;
   WorldGenerationDecodePromotionIdentity id{3, storage.storageEpoch(), {4, 4}, 1, 7};
   auto& ticket = registry.request(id, WorldGenerationDecodeTargetLoad::Prefetch);
