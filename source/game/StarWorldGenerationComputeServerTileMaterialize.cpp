@@ -7,6 +7,24 @@ size_t WorldGenerationComputeServerTileMaterialize::sectorTileCount() noexcept {
   return WorldSectorSize * WorldSectorSize;
 }
 
+bool WorldGenerationComputeServerTileMaterialize::bridgeChannelsForLiveInstall(
+    ServerTileSectorArray::Array const& sector, List<BiomeIndex>& blockOut,
+    List<BiomeIndex>& envOut) {
+  blockOut.clear();
+  envOut.clear();
+  size_t const need = sectorTileCount();
+  blockOut.reserve(need);
+  envOut.reserve(need);
+  for (size_t y = 0; y < WorldSectorSize; ++y) {
+    for (size_t x = 0; x < WorldSectorSize; ++x) {
+      auto const& tile = sector(x, y);
+      blockOut.append(tile.blockBiomeIndex);
+      envOut.append(tile.environmentBiomeIndex);
+    }
+  }
+  return blockOut.size() == need && envOut.size() == need;
+}
+
 WorldGenerationComputeServerTileMaterializeRecord
 WorldGenerationComputeServerTileMaterialize::materialize(
     WorldGenerationComputeServerTileMaterializeOffer const& offer) {

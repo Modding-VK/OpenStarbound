@@ -9884,6 +9884,140 @@ TEST(WorldGenerationComputeTest, RuntimeServerTileMaterializePrivateWiring) {
   EXPECT_EQ(nullptr, runtime.serverTileMaterialize());
 }
 
+TEST(WorldGenerationComputeTest, L5ServerTileMaterializeThenLiveInstall) {
+  // L5: private ServerTile semanticComplete → bridge Block+Env → LiveInstall.
+  // Materialize still refuses requestInstallToLive; Runtime bridge is gated.
+  // DenseUint32 refused; never-on-diverge; FakeHost only (cloud-safe).
+  struct FakeHost : WorldGenerationComputeLiveInstallHost {
+    List<BiomeIndex> liveBlock;
+    List<BiomeIndex> liveEnv;
+    bool sectorReady(Vec2I const&) override {
+      if (liveBlock.empty()) {
+        size_t n = WorldGenerationComputeLiveInstall::sectorTileWordCount();
+        for (size_t i = 0; i < n; ++i) {
+          liveBlock.append((BiomeIndex)0);
+          liveEnv.append((BiomeIndex)9);
+        }
+      }
+      return true;
+    }
+    bool snapshotBlockBiomes(Vec2I const&, List<BiomeIndex>& out) override {
+      out = liveBlock;
+      return out.size() == WorldGenerationComputeLiveInstall::sectorTileWordCount();
+    }
+    bool applyBlockBiomes(Vec2I const&, List<BiomeIndex> const& channel) override {
+      liveBlock = channel;
+      return true;
+    }
+    bool restoreBlockBiomes(Vec2I const&, List<BiomeIndex> const& snapshot) override {
+      liveBlock = snapshot;
+      return true;
+    }
+    bool snapshotEnvironmentBiomes(Vec2I const&, List<BiomeIndex>& out) override {
+      out = liveEnv;
+      return out.size() == WorldGenerationComputeLiveInstall::sectorTileWordCount();
+    }
+    bool applyEnvironmentBiomes(Vec2I const&, List<BiomeIndex> const& channel) override {
+      liveEnv = channel;
+      return true;
+    }
+    bool restoreEnvironmentBiomes(Vec2I const&, List<BiomeIndex> const& snapshot) override {
+      liveEnv = snapshot;
+      return true;
+    }
+  };
+
+  size_t const n = WorldGenerationComputeLiveInstall::sectorTileWordCount();
+  WorldGenerationComputeLivePublication pub;
+  pub.identity = makeIdentity(5005, WorldGenerationComputeKernel::BiomeIdBucket);
+  pub.backend = WorldGenerationComputeBackend::CpuReference;
+  for (size_t i = 0; i < n; ++i)
+    pub.values.append((uint32_t)((i % 17u) + 1u));
+  pub.outputFingerprint = WorldGenerationComputeService::fingerprintInput(pub.values);
+
+  WorldGenerationComputeRuntime::ServerTileLiveInstallOffer offer;
+  offer.publication = &pub;
+  offer.sector = Vec2I{0, 0};
+  offer.backupPath = "M:/fake/backup-l5";
+  offer.backupCopyVerified = true;
+  offer.shadowVerdict = WorldGenerationComputeShadowVerdict::Equal;
+
+  // Both gates default-off → RefusedDisabled
+  WorldGenerationComputeRuntime runtime;
+  WorldGenerationComputeRuntime::Options options;
+  options.enabled = true;
+  options.liveInstallLimited = false;
+  options.serverTileMaterializeLimited = false;
+  runtime.startOnWorldThread(options);
+  FakeHost host;
+  EXPECT_EQ(WorldGenerationComputeLiveInstallVerdict::RefusedDisabled,
+      runtime.materializeServerTileThenInstallLive(&host, offer).verdict);
+  runtime.stopOnWorldThread();
+
+  // Only one gate on → still disabled
+  options.serverTileMaterializeLimited = true;
+  options.liveInstallLimited = false;
+  runtime.startOnWorldThread(options);
+  EXPECT_EQ(WorldGenerationComputeLiveInstallVerdict::RefusedDisabled,
+      runtime.materializeServerTileThenInstallLive(&host, offer).verdict);
+  runtime.stopOnWorldThread();
+
+  options.serverTileMaterializeLimited = true;
+  options.liveInstallLimited = true;
+  runtime.startOnWorldThread(options);
+  ASSERT_TRUE(runtime.serverTileMaterialize()->enabled());
+  ASSERT_TRUE(runtime.liveInstall()->enabled());
+
+  // never-on-diverge: no host mutation
+  EXPECT_TRUE(host.sectorReady(offer.sector));
+  BiomeIndex const beforeBlock = host.liveBlock[0];
+  BiomeIndex const beforeEnv = host.liveEnv[0];
+  offer.shadowVerdict = WorldGenerationComputeShadowVerdict::Diverged;
+  EXPECT_EQ(WorldGenerationComputeLiveInstallVerdict::RefusedShadowDiverged,
+      runtime.materializeServerTileThenInstallLive(&host, offer).verdict);
+  EXPECT_EQ(beforeBlock, host.liveBlock[0]);
+  EXPECT_EQ(beforeEnv, host.liveEnv[0]);
+  offer.shadowVerdict = WorldGenerationComputeShadowVerdict::Equal;
+
+  // DenseUint32 refused (maps to RefusedKernel)
+  WorldGenerationComputeLivePublication dense = pub;
+  dense.identity.kernel = WorldGenerationComputeKernel::DenseUint32Xor;
+  auto denseOffer = offer;
+  denseOffer.publication = &dense;
+  EXPECT_EQ(WorldGenerationComputeLiveInstallVerdict::RefusedKernel,
+      runtime.materializeServerTileThenInstallLive(&host, denseOffer).verdict);
+
+  // Materialize still refuses install-to-live on its own offer
+  WorldGenerationComputeServerTileMaterializeOffer badMat;
+  badMat.publication = &pub;
+  badMat.requestInstallToLive = true;
+  EXPECT_EQ(WorldGenerationComputeServerTileMaterializeVerdict::RefusedInstallToLive,
+      runtime.materializeServerTilePrivate(badMat).verdict);
+
+  // PASS: materialize private → bridge Block+Env → install + rollback
+  auto ok = runtime.materializeServerTileThenInstallLive(&host, offer);
+  EXPECT_EQ(WorldGenerationComputeLiveInstallVerdict::InstalledLiveLimited, ok.verdict);
+  EXPECT_TRUE(ok.installedToLive);
+  EXPECT_EQ(n, ok.tilesMutated);
+  EXPECT_EQ((BiomeIndex)1, host.liveBlock[0]);
+  EXPECT_EQ((BiomeIndex)1, host.liveEnv[0]); // both channels from ServerTile
+  EXPECT_NE((BiomeIndex)9, host.liveEnv[0]); // env was mutated (was 9)
+  EXPECT_TRUE(runtime.serverTileMaterialize()->lastRecord().semanticComplete);
+  EXPECT_FALSE(runtime.serverTileMaterialize()->lastRecord().installedToLive);
+
+  auto rb = runtime.rollbackLiveInstall(&host);
+  EXPECT_EQ(WorldGenerationComputeLiveInstallVerdict::RolledBack, rb.verdict);
+  EXPECT_EQ((BiomeIndex)0, host.liveBlock[0]);
+  EXPECT_EQ((BiomeIndex)9, host.liveEnv[0]);
+
+  // NoHost
+  EXPECT_EQ(WorldGenerationComputeLiveInstallVerdict::RefusedNoHost,
+      runtime.materializeServerTileThenInstallLive(nullptr, offer).verdict);
+
+  runtime.stopOnWorldThread();
+  EXPECT_FALSE(runtime.active());
+}
+
 TEST(WorldGenerationComputeTest, SectorThroughputProductionShapedMeasuresSetoresPerS) {
   WorldGenerationComputeSectorThroughput meter;
   WorldGenerationComputeSectorThroughputOffer offer;

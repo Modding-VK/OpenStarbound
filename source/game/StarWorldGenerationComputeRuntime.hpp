@@ -204,6 +204,8 @@ public:
 
   // Private ServerTile Block+Env materialize while active. Never live install.
   // semanticComplete=true for Block+Env biome-index contract only (not H4 50%).
+  // Live install uses materializeServerTileThenInstallLive (L5 bridge), not
+  // requestInstallToLive on the materialize offer (always RefusedInstallToLive).
   WorldGenerationComputeServerTileMaterializeRecord materializeServerTilePrivate(
       WorldGenerationComputeServerTileMaterializeOffer const& offer);
 
@@ -211,6 +213,25 @@ public:
   // Never activates product share. Not GPU-05 acceptance.
   WorldGenerationComputeSelectionRecord queryBackendSelection(
       WorldGenerationComputeSelectionOffer offer) noexcept;
+
+  // L5: materialize private ServerTile (BiomeIdBucket Block+Env) then LiveInstall
+  // both channels. Requires serverTileMaterializeLimited + liveInstallLimited.
+  // never-on-diverge. DenseUint32 refused. Materialize still refuses install-to-live
+  // on its own offer; this Runtime bridge is the only gated path.
+  struct ServerTileLiveInstallOffer {
+    WorldGenerationComputeLivePublication const* publication = nullptr;
+    Vec2I sector{0, 0};
+    String backupPath;
+    bool backupCopyVerified = false;
+    WorldGenerationComputeShadowVerdict shadowVerdict =
+        WorldGenerationComputeShadowVerdict::Equal;
+    WorldGenerationComputeServerTileBaseMode baseMode =
+        WorldGenerationComputeServerTileBaseMode::DefaultConstruct;
+    ServerTileSectorArray::Array const* baseSector = nullptr;
+  };
+
+  WorldGenerationComputeLiveInstallRecord materializeServerTileThenInstallLive(
+      WorldGenerationComputeLiveInstallHost* host, ServerTileLiveInstallOffer offer);
 
   // GPU live m25: bridge BiomeIdBucket publication → BlockBiome LiveInstall.
   // Requires liveInstallLimited. Never installs when shadowVerdict != Equal.
