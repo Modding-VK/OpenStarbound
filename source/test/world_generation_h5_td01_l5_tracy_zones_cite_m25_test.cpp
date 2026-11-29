@@ -9,8 +9,8 @@ namespace {
 
 WorldGenerationH5Td01L5TracyZonesInputs makeReadyInputs() {
   WorldGenerationH5Td01L5TracyZonesInputs inputs;
-  // Material tip SHA prefix a407c906.
-  inputs.tipPrefix = 0xa407c906u;
+  // Material tip SHA prefix e2257e99.
+  inputs.tipPrefix = 0xe2257e99u;
   inputs.requireNormalTracyRefused = true;
   return inputs;
 }
