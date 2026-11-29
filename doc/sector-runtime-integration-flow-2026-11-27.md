@@ -1485,3 +1485,12 @@ integração: **nenhum**.
 - PR **#81** H0 G1 `@4eef84e8` — Win Sector **SUCCESS**; Linux Tracy **IN_PROGRESS**. Veredito **pre-arm absorb** no Tracy green → depois **GO H1 push G2**. Sem tip-final auto.
 - H5 ahead=22 docs-only IGNORAR. Cross-edit progress: none tipável. Tracy Client packaging gap probes anotado (próximo tip-final tracy).
 - Sem Actions disparadas nesta revisão.
+
+## Revisão 2026-11-29T23:00Z — front-review (Tip D COMPLETE; tip-final 1× in flight)
+
+- INT HEAD **`0fa8714f`** (Tip D2 absorb; P_final tip-final). Tip D lote D0#85+D1#86+D2#87 **COMPLETE**.
+- Tip-final **`46320575918`** **in_progress** @`0fa8714f` (`windows=true tracy=true`) — step 8 `Run CMake with Tracy`. **Sem 2º Build.**
+- PRs base INT abertos: **nenhum**.
+- Ahead vs INT (`*-9f77`): H0=1 empty/orphan; H1=0 behind15; H2/R1/R2=**synced** `0fa8714f`; H3 behind3; H4 behind6; H5=22 docs-claim **IGNORAR**. Tipável material src: **none**.
+- Conflitos merge-tree vs INT: **todos 0**. Sem tip só-docs absorb. R2 `d11acd42` stale → **não merge**. Sem Actions disparadas nesta revisão.
+- Pós-green tip-final → GO Desktop adopt + V1–V7.
