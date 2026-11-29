@@ -56,6 +56,7 @@ TEST(WorldRegionFakeWorldServerThreadTest, BR05H_B_TickNotesInterestPromotesAndC
   EXPECT_TRUE(fakeWst.runtime().fakeStorage().isInstalled({0, 0}));
   EXPECT_EQ(fakeWst.loadShadow().loadLevel({0, 0}), WorldRegionSectorLoadLevel::Tiles);
   EXPECT_TRUE(fakeWst.runtime().activeOwner({0, 0}).isValid());
+  EXPECT_GE(fakeWst.interest().metrics().loadPromotes, 4u);
 }
 
 TEST(WorldRegionFakeWorldServerThreadTest, BR05H_C_SecondTickIdempotentPromote) {
@@ -84,4 +85,18 @@ TEST(WorldRegionFakeWorldServerThreadTest, BR05H_D_EmptyTickStillAdvancesStep) {
   EXPECT_EQ(0u, tick.snapshotsCaptured);
   EXPECT_EQ(0u, tick.ownersAfter);
   EXPECT_EQ(1u, fakeWst.step());
+}
+
+TEST(WorldRegionFakeWorldServerThreadTest, BR05H_E_InterestWiredToLoadShadow) {
+  WorldRegionFakeWorldServerThread fakeWst(77, partition(), true);
+  EXPECT_EQ(fakeWst.interest().loadShadow(), &fakeWst.loadShadow());
+
+  WorldRegionFakeWstTickRequest req;
+  req.interest = tilesBatch({0, 0}, {2, 2});
+  req.promoteInstalled = false;
+  req.captureSnapshots = false;
+  auto tick = fakeWst.tickOnce(req);
+  EXPECT_EQ(4u, tick.noted);
+  EXPECT_GE(fakeWst.interest().metrics().loadPromotes, 4u);
+  EXPECT_EQ(fakeWst.loadShadow().loadLevel({0, 0}), WorldRegionSectorLoadLevel::Tiles);
 }

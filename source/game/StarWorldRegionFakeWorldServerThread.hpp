@@ -64,8 +64,8 @@ public:
       bool requireInstalledSectors = true)
     : m_runtime(worldEpoch, std::move(partition), /*creationAllowed*/ true, /*regionalMode*/ true,
           requireInstalledSectors),
-      m_interest(m_runtime),
       m_loadShadow(m_runtime.fakeStorage()),
+      m_interest(m_runtime, &m_loadShadow),
       m_snapshots(m_runtime.owners().partition(), m_runtime.fakeStorage(), &m_loadShadow) {}
 
   WorldRegionRuntimeCoordinator& runtime() { return m_runtime; }
@@ -148,8 +148,8 @@ public:
 
 private:
   WorldRegionRuntimeCoordinator m_runtime;
-  WorldRegionInterestStreamingHarness m_interest;
   WorldRegionStorageLoadShadow m_loadShadow;
+  WorldRegionInterestStreamingHarness m_interest;
   WorldRegionRegionalSnapshotShadow m_snapshots;
   WorldRegionFakeWstMetrics m_metrics;
   uint64_t m_step = 0;
