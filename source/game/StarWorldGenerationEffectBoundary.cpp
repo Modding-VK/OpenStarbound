@@ -48,6 +48,8 @@ constexpr WorldGenerationEffectBoundary kCatalog[] = {
         false, "Streaming-real m25 STR-A: liveWork→SectorShadow BaseTiles 32x32 NoAssets digest; no publish"},
     {"streaming-scenario-prefetch-bridge", "VAL-01", WorldGenerationEffectKind::PreparedDependency, false, false, true,
         false, "STR-D2: StreamingScenario/RouteShadow→H2 applyStreamPrefetchRoute; plan-only no install"},
+    {"prefetch-ws-vivo-install", "VAL-01", WorldGenerationEffectKind::PreparedDependency, false, false, true,
+        false, "PrefetchPlan/Scenario→queueSectorPrefetch→generateQueue→BaseTiles; Live WS Desktop-only"},
     {"perlin-sample-initialized", "Perlin", WorldGenerationEffectKind::PureKernel, false, false, false, false,
         "Initialized Perlin tables are const for sampling; no mutable cache"},
     {"perlin-uninitialized-copy", "Perlin", WorldGenerationEffectKind::PreparedDependency, false, false, false, true,

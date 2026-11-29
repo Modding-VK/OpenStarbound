@@ -293,6 +293,8 @@ SET (star_game_HEADERS
     StarWorldRegionBr05VivoHarness.hpp
     StarWorldRegionBr05VivoWorldStorageHost.hpp
     StarWorldRegionBr05VivoWorldServerHost.hpp
+    StarWorldGenerationPrefetchWsVivoHarness.hpp
+    StarWorldGenerationPrefetchWsVivoWorldStorageHost.hpp
     StarWorldRegionAdoption.hpp
     StarWorldRegionBorder.hpp
     StarWorldRegionLocalState.hpp
