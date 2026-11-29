@@ -1283,3 +1283,13 @@ integração: **nenhum**.
 - Tip-final anterior residual STR **`46205308556`** SUCCESS @`8d12292d`.
 - CI Linux Clang **`46207046143`** @`76749573` — **in_progress** (opt-in; não tip-final).
 - PRs base INT: claim #45 absorvido; abertos **nenhum**. Sem Actions novas nesta revisão.
+
+## Revisão 2026-11-29T01:00Z — front-review (lote Decode/STR-D2; tip-final + Clang)
+
+- INT HEAD **`5873fa51`** (H1 DecodePromotion glue). Painel cloud-safe **196/196**.
+- Lote pós-`76749573` absorvido: R2 peer-sync · H5 VAL-STR · R1 Snapshot↔installedSectors · H4 GPU live claim docs · H1 Terrain · H0 STR-D2 `835a00a3` · H1 Decode glue `5873fa51`.
+- Ahead vs INT (história `*-9f77`; conteúdo já in): H0=1; H1=3; H2=4; H3=3; H4=6; H5=14; R1=4; R2=3. **Sem lote material novo**.
+- H3: `cursor/h3-kernels-publication-9f77` @ `528785b6` — sem tip novo; CI Clang C6 **`46207046143` SUCCESS**; claim `clang_ci_m25` **aguardar tip**.
+- R2: `d11acd42` OpsM75 stale → **não merge**.
+- PRs base INT abertos: **nenhum**.
+- Gates: tip-final **`46208350888`** **in_progress** @`835a00a3`; re-tip-final @`5873fa51` **HOLD** até SUCCESS. Sem Actions disparadas nesta revisão.
