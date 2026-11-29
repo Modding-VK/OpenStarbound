@@ -1442,3 +1442,10 @@ integração: **nenhum**.
 - **GO H5 TD-03** (Linux Tracy diag CI). Quando PR material chegar: absorb em lote conforme política.
 - Tip-final Windows (`build.yml` windows=true) **somente** se o delta mudar instalador/artefato Windows; se o tip for só workflow/Linux CI → absorb **sem** tip-final Windows.
 - PRs base INT: nenhum. Idle até tip TD-03. Sem Actions nesta nota.
+
+## Revisão 2026-11-29T09:00Z — front-review (#73 TD-03 HOLD CI)
+
+- INT HEAD **`a2b0bf50`** (nota política TD-03). Tip-final material anterior `46241895712` @`10bec7fa` SUCCESS · Desktop expand OK.
+- PR base INT **#73** H5 TD-03 `bfea6606` (tip `dad9ca7f`) — veredito **HOLD** até Linux Tracy verde (GL-compute já SUCCESS). Depois absorb **sem** tip-final Windows.
+- Ahead vs INT (história): H0=1; H1=3; H2=4; H3=3; H4=9; H5=22; R1=4; R2=3.
+- Sem tip só-docs; sem Build. R2 `d11acd42` stale → **não merge**. Sem Actions nesta revisão.
