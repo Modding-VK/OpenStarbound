@@ -1449,3 +1449,11 @@ integração: **nenhum**.
 - PR base INT **#73** H5 TD-03 `bfea6606` (tip `dad9ca7f`) — veredito **HOLD** até Linux Tracy verde (GL-compute já SUCCESS). Depois absorb **sem** tip-final Windows.
 - Ahead vs INT (história): H0=1; H1=3; H2=4; H3=3; H4=9; H5=22; R1=4; R2=3.
 - Sem tip só-docs; sem Build. R2 `d11acd42` stale → **não merge**. Sem Actions nesta revisão.
+
+## Revisão 2026-11-29T09:30Z — front-review (#73 TD-03 fix HOLD CI)
+
+- INT HEAD **`7c924a73`**. Material tip-final anterior @`10bec7fa` SUCCESS.
+- PR **#73** HEAD **`6642bb37`** (fix ZoneNamedN/`__LINE__` pós FAIL ScopedZone). Linux Tracy `46245997416` **IN_PROGRESS**; Sector `46245997429` + GL-compute **SUCCESS**.
+- Veredito **HOLD** → absorb sem tip-final Windows quando Tracy verde.
+- Ahead vs INT: H0=1; H1=3; H2=4; H3=3; H4=9; H5=22; R1=4; R2=3 (já absorvido/claim).
+- Sem Build. R2 `d11acd42` stale → **não merge**. Sem Actions nesta revisão.
