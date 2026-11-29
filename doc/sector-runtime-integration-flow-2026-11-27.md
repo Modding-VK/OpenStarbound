@@ -1397,3 +1397,12 @@ integração: **nenhum**.
 - PR base INT **#68** `afe0c9e0` — veredito **HOLD** até CI green → absorb → 1 tip-final → Desktop G2 re-sample.
 - Ahead vs INT (história): H0=1; H1=3; H2=4; H3=3; H4=9; H5=22; R1=4; R2=3. Sem outro lote material.
 - R2 `d11acd42` stale → **não merge**. Sem Actions nesta revisão.
+
+## Revisão 2026-11-29T06:30Z — front-review (G2 PASS; H1 G-LIVE claimed; idle)
+
+- INT HEAD **`b9fe89fd`** (#68 OOB apply bounds). Tip-final `46232141872` SUCCESS · All-DevOnly `15298352929`.
+- Desktop G2 **PASS pleno**. H1 G-LIVE **claimed**. Ciclo Build **fechado**.
+- Ahead vs INT (história `*-9f77`; sem lote material novo tipável): H0=1; H1=3; H2=4; H3=3; H4=9; H5=22; R1=4; R2=3.
+- PRs base INT abertos: **nenhum**.
+- Watch tips materiais; sem tip só-docs; sem Build sem lote. R2 `d11acd42` stale → **não merge**.
+- Sem Actions nesta revisão.
