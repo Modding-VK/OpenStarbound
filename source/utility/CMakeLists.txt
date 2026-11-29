@@ -131,6 +131,15 @@ IF(STAR_ENABLE_TRACY)
   TARGET_LINK_LIBRARIES (world_generation_h3_os_ws_vivo_probe PRIVATE Tracy::TracyClient)
 ENDIF()
 
+# Desktop H1 G-LIVE T3 probe (PreparedSector→WS real + backup/rollback). Lands in dist/ All-DevOnly.
+ADD_EXECUTABLE (world_generation_live_publish_ws_install_probe
+  $<TARGET_OBJECTS:star_extern> $<TARGET_OBJECTS:star_core> $<TARGET_OBJECTS:star_base> $<TARGET_OBJECTS:star_game>
+  world_generation_live_publish_ws_install_probe.cpp)
+TARGET_LINK_LIBRARIES (world_generation_live_publish_ws_install_probe PRIVATE ${STAR_EXT_LIBS})
+IF(STAR_ENABLE_TRACY)
+  TARGET_LINK_LIBRARIES (world_generation_live_publish_ws_install_probe PRIVATE Tracy::TracyClient)
+ENDIF()
+
 # This benchmark is opt-in because it is a developer tool and requires game assets at runtime.
 ADD_EXECUTABLE (world_benchmark EXCLUDE_FROM_ALL
   $<TARGET_OBJECTS:star_extern> $<TARGET_OBJECTS:star_core> $<TARGET_OBJECTS:star_base> $<TARGET_OBJECTS:star_game>
