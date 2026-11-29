@@ -1435,3 +1435,10 @@ integração: **nenhum**.
 - PR #72 **closed-after-int-absorb**. PRs base INT abertos: **nenhum**.
 - Ahead vs INT (história; tipável já absorvido / claim-docs): H0=1; H1=3; H2=4; H3=`528785b6` ahead=3; H4=9; H5=22; R1=4; R2=3.
 - Sem lote material novo. Sem tip só-docs; sem Build. R2 `d11acd42` stale → **não merge**. Sem Actions nesta revisão.
+
+## Nota 2026-11-29T08:37Z — ciclo TD-02 fechado; política H5 TD-03
+
+- Tip-final **`46241895712`** @`10bec7fa` SUCCESS · All-DevOnly `15302771107` · Desktop expand **OK**. Ciclo **fechado** — sem Build extra.
+- **GO H5 TD-03** (Linux Tracy diag CI). Quando PR material chegar: absorb em lote conforme política.
+- Tip-final Windows (`build.yml` windows=true) **somente** se o delta mudar instalador/artefato Windows; se o tip for só workflow/Linux CI → absorb **sem** tip-final Windows.
+- PRs base INT: nenhum. Idle até tip TD-03. Sem Actions nesta nota.
