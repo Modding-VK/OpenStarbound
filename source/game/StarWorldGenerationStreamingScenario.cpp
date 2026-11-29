@@ -358,6 +358,86 @@ WorldGenerationStreamingWallClockAB compareWorldGenerationStreamingWallClockAB(
   return result;
 }
 
+WorldGenerationBaseTilesIdentity worldGenerationStreamingNoAssetsBaseTilesIdentity(
+    unsigned sectorKey, uint64_t templateRevision, Vec2U worldSize) {
+  WorldGenerationBaseTilesIdentity identity;
+  Vec2U sector{sectorKey, 0};
+  identity.task.worldEpoch = 1;
+  identity.task.sequence = sectorKey + 1;
+  identity.task.sector = sector;
+  identity.task.region = {sector[0] / WorldRegionPartition::SectorsPerRegion,
+      sector[1] / WorldRegionPartition::SectorsPerRegion};
+  identity.task.stage = WorldGenerationTaskStage::BaseTiles;
+  identity.tileRevision = 1;
+  identity.templateRevision = templateRevision;
+  identity.worldSize = worldSize;
+  uint64_t const x = uint64_t(sector[0]) * WorldSectorSize;
+  uint64_t const y = uint64_t(sector[1]) * WorldSectorSize;
+  identity.tileRegion = RectI(int(x), int(y),
+      int(std::min<uint64_t>(x + WorldSectorSize, worldSize[0])),
+      int(std::min<uint64_t>(y + WorldSectorSize, worldSize[1])));
+  return identity;
+}
+
+uint64_t worldGenerationStreamingNoAssetsBaseTilesDigest(
+    ServerTileSectorArray::Array const& tiles, unsigned sectorKey, uint64_t seed) {
+  uint64_t hash = mix(0, WorldGenerationStreamingNoAssetsBaseTilesRecord::ModelVersion);
+  hash = mix(hash, seed);
+  hash = mix(hash, sectorKey);
+  for (unsigned y = 0; y < WorldSectorSize; ++y) {
+    for (unsigned x = 0; x < WorldSectorSize; ++x) {
+      auto const& tile = tiles(x, y);
+      hash = mix(hash, static_cast<uint64_t>(tile.foreground));
+      hash = mix(hash, static_cast<uint64_t>(tile.background));
+      hash = mix(hash, static_cast<uint64_t>(x) | (static_cast<uint64_t>(y) << 32));
+    }
+  }
+  return hash == 0 ? 1u : hash;
+}
+
+bool WorldGenerationStreamingNoAssetsBaseTilesAdapter::produce(
+    unsigned sectorKey, WorldGenerationStreamingSectorOrigin origin) {
+  if (!m_ledger)
+    return false;
+  ++m_liveCalls;
+  ++m_callsByOrigin[static_cast<unsigned>(origin)];
+
+  auto identity = worldGenerationStreamingNoAssetsBaseTilesIdentity(sectorKey, m_templateRevision);
+  if (!identity.valid())
+    return false;
+  auto shadow = WorldGenerationSectorShadow::tryAdmit(*m_ledger, identity);
+  if (!shadow)
+    return false;
+
+  for (unsigned y = 0; y < WorldSectorSize; ++y) {
+    for (unsigned x = 0; x < WorldSectorSize; ++x) {
+      auto& tile = shadow->tiles()(x, y);
+      uint64_t pattern = m_seed ^ (uint64_t(sectorKey) * 0x9e3779b97f4a7c15ULL) ^ (uint64_t(x) << 8) ^ y;
+      tile.foreground = MaterialId(1 + static_cast<MaterialId>(pattern % 200));
+      tile.background = MaterialId(1 + static_cast<MaterialId>((pattern >> 8) % 200));
+    }
+  }
+
+  WorldGenerationStreamingNoAssetsBaseTilesRecord record;
+  record.sectorKey = sectorKey;
+  record.origin = origin;
+  record.digest = worldGenerationStreamingNoAssetsBaseTilesDigest(shadow->tiles(), sectorKey, m_seed);
+  if (record.digest == 0)
+    return false;
+
+  m_digestsFingerprint = mix(m_digestsFingerprint == 0
+          ? mix(0, WorldGenerationStreamingNoAssetsBaseTilesRecord::ModelVersion)
+          : m_digestsFingerprint,
+      record.sectorKey);
+  m_digestsFingerprint = mix(m_digestsFingerprint, static_cast<uint64_t>(record.origin));
+  m_digestsFingerprint = mix(m_digestsFingerprint, record.digest);
+  m_records.push_back(record);
+
+  // Private shadow discarded at end of produce — never published.
+  shadow->discard();
+  return true;
+}
+
 WorldGenerationRouteShadowIdentity worldGenerationStreamingSectorIdentity(
     unsigned sectorKey, uint64_t templateRevision) {
   WorldGenerationRouteShadowIdentity identity;

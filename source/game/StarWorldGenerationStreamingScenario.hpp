@@ -1,7 +1,10 @@
 #pragma once
 
 #include "StarWorldGenerationMemory.hpp"
+#include "StarWorldGenerationSectorShadow.hpp"
+#include "StarWorldRegionPartition.hpp"
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -214,6 +217,62 @@ struct WorldGenerationStreamingWallClockAB {
 WorldGenerationStreamingWallClockAB compareWorldGenerationStreamingWallClockAB(
     WorldGenerationStreamingWallClockSample const& a,
     WorldGenerationStreamingWallClockSample const& b);
+
+// Streaming-real m25 STR-A: liveWork → private BaseTiles SectorShadow NoAssets
+// (32×32 digest). Not Root/Steam, not WorldStorage publish. STR-D prefetch is H2.
+struct WorldGenerationStreamingNoAssetsBaseTilesRecord {
+  static constexpr unsigned ModelVersion = 1;
+  unsigned sectorKey = 0;
+  WorldGenerationStreamingSectorOrigin origin = WorldGenerationStreamingSectorOrigin::NewTerrain;
+  uint64_t digest = 0;
+};
+
+// Canonical BaseTiles identity for a route sectorKey on a NoAssets world strip.
+// Default world fits sector keys 0..7 on row y=0 (256×32 tiles).
+WorldGenerationBaseTilesIdentity worldGenerationStreamingNoAssetsBaseTilesIdentity(
+    unsigned sectorKey, uint64_t templateRevision = 1, Vec2U worldSize = Vec2U{256, 32});
+
+// Deterministic 32×32 content digest of an admitted private shadow array.
+uint64_t worldGenerationStreamingNoAssetsBaseTilesDigest(
+    ServerTileSectorArray::Array const& tiles, unsigned sectorKey, uint64_t seed);
+
+// Adapter bound as wall-clock liveWork: admit SectorShadow, fill NoAssets
+// pattern, record digest≠0. HotRevisit/SavedCompletion are never invoked by
+// worldGenerationStreamingWallClockSample (STR-C).
+class WorldGenerationStreamingNoAssetsBaseTilesAdapter {
+public:
+  static constexpr unsigned ModelVersion = 1;
+
+  explicit WorldGenerationStreamingNoAssetsBaseTilesAdapter(WorldGenerationMemoryLedger& ledger,
+      uint64_t seed = 0, uint64_t templateRevision = 1)
+    : m_ledger(&ledger), m_seed(seed), m_templateRevision(templateRevision) {
+    m_callsByOrigin.fill(0);
+  }
+
+  WorldGenerationStreamingLiveSectorWork bind() {
+    return [this](unsigned sectorKey, WorldGenerationStreamingSectorOrigin origin) {
+      return produce(sectorKey, origin);
+    };
+  }
+
+  std::vector<WorldGenerationStreamingNoAssetsBaseTilesRecord> const& records() const { return m_records; }
+  unsigned liveCalls() const { return m_liveCalls; }
+  unsigned callsFor(WorldGenerationStreamingSectorOrigin origin) const {
+    return m_callsByOrigin[static_cast<unsigned>(origin)];
+  }
+  uint64_t digestsFingerprint() const { return m_digestsFingerprint; }
+
+private:
+  bool produce(unsigned sectorKey, WorldGenerationStreamingSectorOrigin origin);
+
+  WorldGenerationMemoryLedger* m_ledger = nullptr;
+  uint64_t m_seed = 0;
+  uint64_t m_templateRevision = 1;
+  unsigned m_liveCalls = 0;
+  std::array<unsigned, 4> m_callsByOrigin{};
+  std::vector<WorldGenerationStreamingNoAssetsBaseTilesRecord> m_records;
+  uint64_t m_digestsFingerprint = 0;
+};
 
 // Diagnostic identity token for a route sector key. Not a live BaseTiles
 // product ticket — only enough to charge a private shadow reservation and
