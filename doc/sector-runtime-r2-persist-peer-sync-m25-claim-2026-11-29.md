@@ -13,7 +13,7 @@ Não reabre notas REG-03/04/05 (já 100%).
 
 | Item | Estado |
 | --- | --- |
-| Tip SHA | (ver PR / ready note) |
+| Tip SHA | `8b0d31dc` (PR #46) |
 | Filtro | `WorldRegionOpsM100Test.M25_*` |
-| Base INT | fresco `2059decd`+ |
+| Base INT | fresco `2059decd` (m50 + tip-final SUCCESS) |
 | Sockets / WorldStorage | fora |
