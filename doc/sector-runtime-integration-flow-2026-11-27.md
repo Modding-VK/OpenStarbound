@@ -1478,3 +1478,10 @@ integração: **nenhum**.
 - PRs base INT abertos: **nenhum** (#80 MERGED). Tipável residual: **none** (H5 docs-only IGNORAR).
 - Ahead: H0=1 empty; H1/H4/R1 behind 3 (=pré tip-final docs/absorb); H2/H3/R2/TipC=`a044b02d`; H5=22 docs.
 - Sem tip só-docs; sem 2º Build; sem Actions disparadas nesta revisão. SUCCESS tip-final → GO Desktop Tracy adopt.
+
+## Revisão 2026-11-29T19:00Z — front-review (#81 G1 Win green; Tracy in flight)
+
+- INT HEAD **`6eb676bd`** (docs); material pin tip-final **`a044b02d`**. Tip-final Tracy `46293164751` SUCCESS · Desktop adopt+sample technical PASS (Z1=0 boot-only).
+- PR **#81** H0 G1 `@4eef84e8` — Win Sector **SUCCESS**; Linux Tracy **IN_PROGRESS**. Veredito **pre-arm absorb** no Tracy green → depois **GO H1 push G2**. Sem tip-final auto.
+- H5 ahead=22 docs-only IGNORAR. Cross-edit progress: none tipável. Tracy Client packaging gap probes anotado (próximo tip-final tracy).
+- Sem Actions disparadas nesta revisão.
