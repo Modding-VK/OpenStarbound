@@ -1293,3 +1293,10 @@ integração: **nenhum**.
 - R2: `d11acd42` OpsM75 stale → **não merge**.
 - PRs base INT abertos: **nenhum**.
 - Gates: tip-final **`46208350888`** **in_progress** @`835a00a3`; re-tip-final @`5873fa51` **HOLD** até SUCCESS. Sem Actions disparadas nesta revisão.
+
+## Revisão 2026-11-29T01:10Z — re-tip-final Decode+clang claim
+
+- Tip-final **`46208350888` SUCCESS** @`835a00a3`.
+- INT HEAD **`4f9984f6`** (H1 DecodePromotion glue + H3 clang_ci_m25 claim docs).
+- Re-tip-final Build **`46209874328`** **queued** @`4f9984f6` (windows=true).
+- PRs base INT: #51 absorvido; abertos **nenhum**.
