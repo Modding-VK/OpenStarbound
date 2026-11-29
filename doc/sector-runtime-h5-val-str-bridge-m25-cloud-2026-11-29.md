@@ -1,7 +1,7 @@
 # H5 — VAL←STR bridge m25 (fora-painel, cloud-safe)
 
 **Date:** 2026-11-29 · Branch `cursor/h5-hardware-scale-9f77`  
-**Base INT:** merge `8d12292d`+ / claim HEAD `2059decd`+  
+**Tip:** `b1eb3e61` · **Base INT:** merge `8d12292d`+ / claim HEAD `2059decd`+  
 **Critério:** `H5-VAL-STR-BRIDGE-M25` ACEITA · **Desktop:** cite only · **Build:** sem dispatch  
 
 ## OUT
