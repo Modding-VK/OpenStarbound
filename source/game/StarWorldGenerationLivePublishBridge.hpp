@@ -10,8 +10,9 @@
 namespace Star {
 
 // H1 cloud-safe bridge: PreparedSector staged path → install/publish commit-prep.
-// Shadow mode never mutates WorldStorage. LiveDeferred is reserved and refused
-// until a Desktop/live install path is authorized (not this slice).
+// Shadow never mutates WorldStorage. LiveDeferred without authorize stays
+// LiveRefused. Authorized LiveDeferred → AuthorizedSandbox with
+// writesWorldStorage=true (sandbox intent; apply via FakeStorage helper).
 
 enum class WorldGenerationLivePublishMode : uint8_t {
   Shadow = 0,
@@ -25,7 +26,9 @@ enum class WorldGenerationLivePublishOutcome : uint8_t {
   StaleIdentity,
   NotAuthorized,
   EmptyPayload,
-  LiveRefused
+  LiveRefused,
+  AuthorizedSandbox,
+  AppliedAuthorizedSandbox
 };
 
 struct WorldGenerationLivePublishIntent {
@@ -34,28 +37,29 @@ struct WorldGenerationLivePublishIntent {
   WorldGenerationLivePublishMode mode = WorldGenerationLivePublishMode::Shadow;
   WorldGenerationLivePublishOutcome outcome = WorldGenerationLivePublishOutcome::MissingStaged;
   uint64_t publishToken = 0;
-  // Always false for Shadow / LiveRefused in this slice.
+  // true only for AuthorizedSandbox / AppliedAuthorizedSandbox (sandbox intent).
   bool writesWorldStorage = false;
 };
 
 struct WorldGenerationLivePublishJournalEntry {
   WorldGenerationLivePublishIntent intent;
   bool appliedShadow = false;
+  bool appliedAuthorizedSandbox = false;
 };
 
-// Commit-prep ledger over staged PreparedSector products. H3 PublicationPass
-// can later consume Prepared intents; this bridge does not edit H3 types.
 class WorldGenerationLivePublishBridge {
 public:
-  // Build commit-prep from a staged path. Shadow always succeeds without write.
-  // LiveDeferred returns LiveRefused and never writes.
+  // Shadow: commit-prep without write. LiveDeferred: LiveRefused unless the
+  // staged product is live-install authorized → AuthorizedSandbox.
   WorldGenerationLivePublishIntent prepareFromStaged(WorldGenerationPreparedSectorStore const& store,
       WorldGenerationPreparedWorldStoragePath const& path,
       WorldGenerationPreparedProductIdentity const& liveIdentity,
       WorldGenerationLivePublishMode mode = WorldGenerationLivePublishMode::Shadow);
 
-  // Record a Prepared Shadow intent as applied in the shadow journal only.
   bool applyShadow(WorldGenerationLivePublishIntent intent);
+
+  // Journal an AuthorizedSandbox intent after FakeStorage sandbox apply.
+  bool recordAuthorizedSandbox(WorldGenerationLivePublishIntent intent);
 
   Maybe<WorldGenerationLivePublishJournalEntry> journalEntry(
       WorldGenerationPreparedWorldStoragePath const& path) const;
@@ -63,7 +67,6 @@ public:
   size_t discardJournalForSector(Vec2I const& sector);
   bool discardJournal(WorldGenerationPreparedWorldStoragePath const& path);
 
-  // Convenience: stage (via store) then prepare Shadow intent in one call.
   WorldGenerationLivePublishIntent stageAndPrepare(WorldGenerationPreparedSectorStore& store,
       uint64_t worldEpoch, WorldGenerationPreparedProductId id,
       WorldGenerationPreparedProductIdentity const& liveIdentity);

@@ -78,6 +78,13 @@ public:
       WorldGenerationLivePublishIntent intent,
       WorldGenerationPreparedSectorStore const* store = nullptr);
 
+  // LiveDeferred AuthorizedSandbox → FakeStorage put + journal.
+  // Intent.writesWorldStorage may be true; FakeStorage never writes live WS.
+  static WorldGenerationLivePublishFakeStorageRecord applyAuthorizedSandbox(
+      WorldGenerationLivePublishBridge& bridge, WorldGenerationFakeStorage& storage,
+      WorldGenerationLivePublishIntent intent,
+      WorldGenerationPreparedSectorStore const* store = nullptr);
+
   // get + decode; verify contentToken / optional sampleBody when provided.
   static WorldGenerationLivePublishFakeStorageRecord loadAndVerify(
       WorldGenerationFakeStorage const& storage, uint64_t worldEpoch, Vec2I sector,

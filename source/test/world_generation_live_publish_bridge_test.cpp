@@ -63,6 +63,29 @@ TEST(WorldGenerationLivePublishBridgeTest, LiveDeferredIsRefusedWithoutWrite) {
   EXPECT_EQ(0u, bridge.journalCount());
 }
 
+TEST(WorldGenerationLivePublishBridgeTest, LiveDeferredAuthorizedSandboxIntent) {
+  WorldGenerationPreparedSectorStore store;
+  WorldGenerationLivePublishBridge bridge;
+  auto identity = sampleIdentity();
+  auto id = store.put(WorldGenerationPreparedSectorStore::makeTerrainFields(identity, sampleTerrain()));
+  ASSERT_TRUE(store.authorizeLiveInstall(id));
+  auto staged = store.stageHandoff(7, id, identity);
+  ASSERT_EQ(WorldGenerationPreparedHandoffOutcome::Ready, staged.outcome);
+
+  auto intent = bridge.prepareFromStaged(
+      store, staged.path, identity, WorldGenerationLivePublishMode::LiveDeferred);
+  EXPECT_EQ(WorldGenerationLivePublishOutcome::AuthorizedSandbox, intent.outcome);
+  EXPECT_TRUE(intent.writesWorldStorage);
+  EXPECT_TRUE(intent.payload.installAuthorized);
+  EXPECT_FALSE(bridge.applyShadow(intent));
+  EXPECT_TRUE(bridge.recordAuthorizedSandbox(intent));
+  auto entry = bridge.journalEntry(intent.path);
+  ASSERT_TRUE(entry);
+  EXPECT_TRUE(entry->appliedAuthorizedSandbox);
+  EXPECT_EQ(WorldGenerationLivePublishOutcome::AppliedAuthorizedSandbox, entry->intent.outcome);
+  EXPECT_TRUE(entry->intent.writesWorldStorage);
+}
+
 TEST(WorldGenerationLivePublishBridgeTest, BaseTilesRequiresAuthorizeBeforePrepare) {
   WorldGenerationPreparedSectorStore store;
   WorldGenerationLivePublishBridge bridge;

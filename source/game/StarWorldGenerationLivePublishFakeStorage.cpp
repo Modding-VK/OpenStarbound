@@ -204,6 +204,57 @@ WorldGenerationLivePublishFakeStorageBridge::applyAndCommit(
 }
 
 WorldGenerationLivePublishFakeStorageRecord
+WorldGenerationLivePublishFakeStorageBridge::applyAuthorizedSandbox(
+    WorldGenerationLivePublishBridge& bridge, WorldGenerationFakeStorage& storage,
+    WorldGenerationLivePublishIntent intent, WorldGenerationPreparedSectorStore const* store) {
+  WorldGenerationLivePublishFakeStorageRecord record;
+  record.writesWorldStorage = false;
+
+  if (WorldGenerationFakeStorage::WritesWorldStorage) {
+    record.outcome = WorldGenerationLivePublishFakeStorageOutcome::RefusedLiveWrite;
+    return record;
+  }
+  if (intent.mode != WorldGenerationLivePublishMode::LiveDeferred
+      || intent.outcome != WorldGenerationLivePublishOutcome::AuthorizedSandbox) {
+    record.outcome = WorldGenerationLivePublishFakeStorageOutcome::RefusedLiveWrite;
+    return record;
+  }
+  if (!intent.payload.installAuthorized || !intent.writesWorldStorage) {
+    record.outcome = WorldGenerationLivePublishFakeStorageOutcome::RefusedLiveWrite;
+    return record;
+  }
+
+  auto body = lookupTerrainSampleBody(store, intent.payload.productId);
+  if (!body.empty() && intent.payload.payloadBytes != 0
+      && body.size() != intent.payload.payloadBytes) {
+    record.outcome = WorldGenerationLivePublishFakeStorageOutcome::BodyMismatch;
+    return record;
+  }
+  auto bytes = encodeTypedTokenBytes(intent, body);
+  if (bytes.empty()) {
+    record.outcome = WorldGenerationLivePublishFakeStorageOutcome::EmptyPayload;
+    return record;
+  }
+  if (!storage.put(intent.path.worldEpoch, sectorKey(intent.path.sector), bytes)) {
+    record.outcome = WorldGenerationLivePublishFakeStorageOutcome::PutFailed;
+    return record;
+  }
+  if (!bridge.recordAuthorizedSandbox(intent)) {
+    record.outcome = WorldGenerationLivePublishFakeStorageOutcome::RefusedLiveWrite;
+    return record;
+  }
+
+  record.outcome = WorldGenerationLivePublishFakeStorageOutcome::Committed;
+  record.contentToken = intent.payload.contentToken;
+  record.publishToken = intent.publishToken;
+  record.storedBytes = bytes.size();
+  record.bodyBytes = body.size();
+  // Physical FakeStorage write only; live WorldStorage untouched.
+  record.writesWorldStorage = false;
+  return record;
+}
+
+WorldGenerationLivePublishFakeStorageRecord
 WorldGenerationLivePublishFakeStorageBridge::loadAndVerify(
     WorldGenerationFakeStorage const& storage, uint64_t worldEpoch, Vec2I sector,
     uint64_t expectedContentToken, ByteArray const* expectedBody) {

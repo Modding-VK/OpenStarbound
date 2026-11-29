@@ -117,6 +117,35 @@ TEST(WorldGenerationLivePublishFakeStorageTest, EpochBumpMissAndTokenMismatch) {
   EXPECT_FALSE(mismatch.writesWorldStorage);
 }
 
+TEST(WorldGenerationLivePublishFakeStorageTest, LiveDeferredAuthorizedSandboxToFakeStorage) {
+  EXPECT_FALSE(WorldGenerationFakeStorage::WritesWorldStorage);
+
+  WorldGenerationPreparedSectorStore store;
+  WorldGenerationLivePublishBridge bridge;
+  WorldGenerationFakeStorage fake;
+  auto identity = sampleIdentity();
+  auto terrain = sampleTerrain();
+  terrain.sampleBody = ByteArray("terra-sample-bytes-32pad!!!!!", 32);
+  terrain.sampleBytes = 32;
+  auto id = store.put(WorldGenerationPreparedSectorStore::makeTerrainFields(identity, terrain));
+  ASSERT_TRUE(store.authorizeLiveInstall(id));
+  auto staged = store.stageHandoff(8, id, identity);
+  ASSERT_EQ(WorldGenerationPreparedHandoffOutcome::Ready, staged.outcome);
+
+  auto intent = bridge.prepareFromStaged(
+      store, staged.path, identity, WorldGenerationLivePublishMode::LiveDeferred);
+  ASSERT_EQ(WorldGenerationLivePublishOutcome::AuthorizedSandbox, intent.outcome);
+  EXPECT_TRUE(intent.writesWorldStorage);
+
+  auto committed = WorldGenerationLivePublishFakeStorageBridge::applyAuthorizedSandbox(
+      bridge, fake, intent, &store);
+  EXPECT_EQ(WorldGenerationLivePublishFakeStorageOutcome::Committed, committed.outcome);
+  EXPECT_FALSE(committed.writesWorldStorage);
+  EXPECT_EQ(1u, fake.writes());
+  EXPECT_EQ(WorldGenerationLivePublishOutcome::AppliedAuthorizedSandbox,
+      bridge.journalEntry(intent.path)->intent.outcome);
+}
+
 TEST(WorldGenerationLivePublishFakeStorageTest, TerrainSampleBodyRoundTripFakeStorage) {
   WorldGenerationPreparedSectorStore store;
   WorldGenerationLivePublishBridge bridge;

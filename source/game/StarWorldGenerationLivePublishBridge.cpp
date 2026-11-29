@@ -31,20 +31,44 @@ WorldGenerationLivePublishIntent WorldGenerationLivePublishBridge::prepareFromSt
   intent.mode = mode;
   intent.writesWorldStorage = false;
 
-  if (mode == WorldGenerationLivePublishMode::LiveDeferred) {
-    intent.outcome = WorldGenerationLivePublishOutcome::LiveRefused;
-    auto staged = store.staged(path);
-    if (staged)
-      intent.payload = staged->payload;
-    return intent;
-  }
-
   auto staged = store.staged(path);
   if (!staged) {
     intent.outcome = WorldGenerationLivePublishOutcome::MissingStaged;
+    if (mode == WorldGenerationLivePublishMode::LiveDeferred)
+      intent.outcome = WorldGenerationLivePublishOutcome::LiveRefused;
     return intent;
   }
   intent.payload = staged->payload;
+
+  if (mode == WorldGenerationLivePublishMode::LiveDeferred) {
+    auto handoff = store.probeHandoff(path.worldEpoch, staged->productId, liveIdentity);
+    if (handoff.outcome == WorldGenerationPreparedHandoffOutcome::StaleIdentity) {
+      intent.outcome = WorldGenerationLivePublishOutcome::StaleIdentity;
+      return intent;
+    }
+    if (handoff.outcome == WorldGenerationPreparedHandoffOutcome::EmptyPayload) {
+      intent.outcome = WorldGenerationLivePublishOutcome::EmptyPayload;
+      return intent;
+    }
+    if (handoff.outcome == WorldGenerationPreparedHandoffOutcome::MissingProduct) {
+      intent.outcome = WorldGenerationLivePublishOutcome::LiveRefused;
+      return intent;
+    }
+    if (handoff.outcome == WorldGenerationPreparedHandoffOutcome::NotAuthorized
+        || !handoff.payload.installAuthorized) {
+      // Unauthorized LiveDeferred remains refused (Desktop HOLD / BR-05).
+      intent.outcome = WorldGenerationLivePublishOutcome::LiveRefused;
+      intent.payload = handoff.payload.productId ? handoff.payload : intent.payload;
+      return intent;
+    }
+
+    intent.payload = handoff.payload;
+    intent.publishToken = nextToken(path, intent.payload);
+    intent.outcome = WorldGenerationLivePublishOutcome::AuthorizedSandbox;
+    // Authorized sandbox intent: flag true; physical write is FakeStorage only.
+    intent.writesWorldStorage = true;
+    return intent;
+  }
 
   auto handoff = store.probeHandoff(path.worldEpoch, staged->productId, liveIdentity);
   if (handoff.outcome == WorldGenerationPreparedHandoffOutcome::StaleIdentity) {
@@ -85,6 +109,26 @@ bool WorldGenerationLivePublishBridge::applyShadow(WorldGenerationLivePublishInt
   WorldGenerationLivePublishJournalEntry entry;
   entry.intent = std::move(intent);
   entry.appliedShadow = true;
+  entry.appliedAuthorizedSandbox = false;
+  m_journal[entry.intent.path] = entry;
+  return true;
+}
+
+bool WorldGenerationLivePublishBridge::recordAuthorizedSandbox(WorldGenerationLivePublishIntent intent) {
+  if (intent.mode != WorldGenerationLivePublishMode::LiveDeferred)
+    return false;
+  if (intent.outcome != WorldGenerationLivePublishOutcome::AuthorizedSandbox
+      && intent.outcome != WorldGenerationLivePublishOutcome::AppliedAuthorizedSandbox)
+    return false;
+  if (!intent.writesWorldStorage || !intent.payload.installAuthorized)
+    return false;
+
+  intent.outcome = WorldGenerationLivePublishOutcome::AppliedAuthorizedSandbox;
+  intent.writesWorldStorage = true;
+  WorldGenerationLivePublishJournalEntry entry;
+  entry.intent = std::move(intent);
+  entry.appliedShadow = false;
+  entry.appliedAuthorizedSandbox = true;
   m_journal[entry.intent.path] = entry;
   return true;
 }

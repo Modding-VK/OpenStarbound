@@ -99,7 +99,7 @@ WorldGenerationPreparedPayloadView WorldGenerationPreparedSectorStore::buildPayl
   view.productId = id;
   view.kind = product.kind;
   view.identity = product.identity;
-  view.installAuthorized = product.canInstall();
+  view.installAuthorized = product.canInstall() || product.liveInstallAuthorized;
   switch (product.kind) {
     case WorldGenerationPreparedProductKind::Empty:
       view.payloadBytes = 0;
@@ -114,7 +114,8 @@ WorldGenerationPreparedPayloadView WorldGenerationPreparedSectorStore::buildPayl
         view.payloadBytes = product.baseTiles->retainedBytes;
         view.contentToken = hashIdentity(product.identity) ^ product.baseTiles->ticket.tileRevision
             ^ (product.baseTiles->ticket.templateRevision << 1);
-        view.installAuthorized = product.baseTiles->installAuthorized;
+        view.installAuthorized =
+            product.baseTiles->installAuthorized || product.liveInstallAuthorized;
       }
       break;
     case WorldGenerationPreparedProductKind::TerrainFields:
@@ -394,6 +395,19 @@ bool WorldGenerationPreparedSectorStore::authorizeBaseTilesInstall(WorldGenerati
   if (!it->second.baseTiles || !it->second.baseTiles->ticket.valid())
     return false;
   it->second.baseTiles->installAuthorized = true;
+  it->second.liveInstallAuthorized = true;
+  return true;
+}
+
+bool WorldGenerationPreparedSectorStore::authorizeLiveInstall(WorldGenerationPreparedProductId id) {
+  auto it = m_products.find(id);
+  if (it == m_products.end())
+    return false;
+  if (it->second.kind == WorldGenerationPreparedProductKind::Empty)
+    return false;
+  if (it->second.kind == WorldGenerationPreparedProductKind::BaseTilesPrivate)
+    return authorizeBaseTilesInstall(id);
+  it->second.liveInstallAuthorized = true;
   return true;
 }
 

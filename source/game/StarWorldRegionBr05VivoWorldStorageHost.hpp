@@ -9,6 +9,10 @@ namespace Star {
 // Desktop V1 host: real scratch .world (SQLite via WorldStorage) +
 // WorldStorage::captureRegionalSnapshots. Requires Root (assets) like other
 // Desktop probes. Cloud gtests use FakeScratchWorldHost instead.
+//
+// Sectors must be loaded through WorldStorage::loadSector so m_sectorMetadata
+// gets a non-None loadLevel — captureRegionalSnapshots rejects loaded tiles
+// without metadata (Desktop FAIL @ e29d054f: ready=4 captured=0).
 
 namespace detail {
 
@@ -49,6 +53,7 @@ public:
       return false;
     closeScratch();
     m_path = path;
+    m_lastError = "";
     try {
       auto parent = File::dirName(path);
       if (!parent.empty() && !File::isDirectory(parent))
@@ -60,7 +65,15 @@ public:
       m_storage = make_unique<WorldStorage>(m_worldSize, m_device, m_facade);
       m_open = true;
       return true;
+    } catch (std::exception const& e) {
+      m_lastError = String(e.what());
+      m_storage.reset();
+      m_device.reset();
+      m_facade.reset();
+      m_open = false;
+      return false;
     } catch (...) {
+      m_lastError = "unknown openScratch exception";
       m_storage.reset();
       m_device.reset();
       m_facade.reset();
@@ -76,9 +89,17 @@ public:
     auto tiles = m_storage->tileArray();
     if (!tiles || !tiles->sectorValid(s))
       return false;
-    if (!tiles->sectorLoaded(s))
-      tiles->loadDefaultSector(s);
-    return tiles->sectorLoaded(s);
+    try {
+      // Must go through WorldStorage::loadSector (not tileArray loadDefaultSector)
+      // so sector metadata loadLevel is Tiles/Entities for captureRegionalSnapshots.
+      if (m_storage->sectorLoadLevel(s) == SectorLoadLevel::None)
+        m_storage->loadSector(s);
+      return tiles->sectorLoaded(s)
+          && m_storage->sectorLoadLevel(s) != SectorLoadLevel::None;
+    } catch (std::exception const& e) {
+      m_lastError = String(e.what());
+      return false;
+    }
   }
 
   Maybe<List<WorldRegionSnapshot>> captureRegionalSnapshots(uint64_t step) override {
@@ -112,11 +133,13 @@ public:
 
   bool scratchOpen() const override { return m_open; }
   String scratchPath() const override { return m_path; }
+  String lastError() const { return m_lastError; }
   WorldStorage* storage() { return m_storage.get(); }
 
 private:
   Vec2U m_worldSize;
   String m_path;
+  String m_lastError;
   IODevicePtr m_device;
   WorldGeneratorFacadePtr m_facade;
   unique_ptr<WorldStorage> m_storage;
