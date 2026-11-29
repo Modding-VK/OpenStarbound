@@ -2,6 +2,7 @@
 
 **Date:** 2026-11-29  
 **Branch tip:** `cursor/h5-td04-csvexport-cite-b-d428`  
+**Tip material:** `8a051ee5`  
 **Base INT:** `71dc9447` / `cursor/integration-sector-runtime-7342`  
 **Scope:** NoAssets cite — Tracy pin `b8c2e25c3d02009059e09f623072921677dd6bb4` (0.11.2) + Z1–Z5 `-f` filter catalog + fingerprints.  
 **OUT:** csvexport binary · Desktop TD-05 captura · tip A/C · `build.yml` / tip-final Windows · Tracy on Normal · DenseUint32 · reopen 196.
