@@ -13,7 +13,7 @@ Não reabre REG-03/04/05 (já 100%).
 
 | Item | Estado |
 | --- | --- |
-| Tip SHA | (PR / ready note) |
+| Tip SHA | `e7318432` |
 | Filtro | `WorldRegionOpsM100Test.G3_M25_*` |
-| Base INT | fresco |
+| Base INT | `4f9984f6`+ |
 | Sockets / Desktop | fora |
