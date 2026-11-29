@@ -43,7 +43,10 @@ void copyTree(String const& src, String const& dst) {
 }
 
 WorldGenerationPreparedProductIdentity sampleIdentity() {
-  return WorldGenerationPreparedProductIdentity{{2, 3}, 11, 12, 13};
+  // Sector must be in-bounds for scratch worldSize 64x64 (WorldSectorSize=32
+  // → valid sectors [0,1]×[0,1]). {2,3} caused Desktop G2 RefusedApplyFailed
+  // with empty err @82d3b3e7; H3 vivo uses {1,1} and PASSes.
+  return WorldGenerationPreparedProductIdentity{{1, 1}, 11, 12, 13};
 }
 
 }

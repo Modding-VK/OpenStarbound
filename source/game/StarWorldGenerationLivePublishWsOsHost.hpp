@@ -1,6 +1,8 @@
 #pragma once
 
 #include "StarFile.hpp"
+#include "StarFormat.hpp"
+#include "StarGameTypes.hpp"
 #include "StarWorldGenerationLivePublishWorldStorage.hpp"
 #include "StarWorldStorage.hpp"
 
@@ -77,17 +79,33 @@ public:
   }
 
   bool sectorReady(Vec2I const& sector) override {
-    if (!m_open || !m_storage || sector[0] < 0 || sector[1] < 0)
+    if (!m_open || !m_storage) {
+      m_lastError = "sectorReady: scratch not open";
       return false;
+    }
+    if (sector[0] < 0 || sector[1] < 0) {
+      m_lastError = strf("sectorReady: negative sector ({}, {})", sector[0], sector[1]);
+      return false;
+    }
     WorldStorage::Sector s{(size_t)sector[0], (size_t)sector[1]};
     auto tiles = m_storage->tileArray();
-    if (!tiles || !tiles->sectorValid(s))
+    if (!tiles || !tiles->sectorValid(s)) {
+      m_lastError = strf(
+          "sectorReady: sector ({}, {}) out of bounds for worldSize ({}, {}) "
+          "(WorldSectorSize={})",
+          sector[0], sector[1], m_worldSize[0], m_worldSize[1], WorldSectorSize);
       return false;
+    }
     try {
       if (m_storage->sectorLoadLevel(s) == SectorLoadLevel::None)
         m_storage->loadHarnessSector(s);
-      return tiles->sectorLoaded(s)
-          && m_storage->sectorLoadLevel(s) != SectorLoadLevel::None;
+      if (!(tiles->sectorLoaded(s) && m_storage->sectorLoadLevel(s) != SectorLoadLevel::None)) {
+        m_lastError = strf("sectorReady: loadHarnessSector left sector ({}, {}) unloaded",
+            sector[0], sector[1]);
+        return false;
+      }
+      m_lastError = "";
+      return true;
     } catch (std::exception const& e) {
       m_lastError = String(e.what());
       return false;
@@ -112,6 +130,7 @@ public:
       return false;
     try {
       writeMarker(sector, marker);
+      m_lastError = "";
       return true;
     } catch (std::exception const& e) {
       m_lastError = String(e.what());
