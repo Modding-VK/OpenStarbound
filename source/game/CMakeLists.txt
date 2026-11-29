@@ -182,6 +182,8 @@ SET (star_game_HEADERS
     StarWorldGenerationLivePublishBridge.hpp
     StarWorldGenerationFakeStorage.hpp
     StarWorldGenerationLivePublishFakeStorage.hpp
+    StarWorldGenerationLivePublishOsStorage.hpp
+    StarWorldGenerationLivePublishOsWorldStorageHost.hpp
     StarWorldGenerationDecodePromotion.hpp
     StarWorldGenerationLivePublishDecodeGlue.hpp
     StarWorldGenerationPrivateComputeContext.hpp
