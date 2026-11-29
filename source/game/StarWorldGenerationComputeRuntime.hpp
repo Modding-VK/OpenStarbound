@@ -218,6 +218,7 @@ public:
   // both channels. Requires serverTileMaterializeLimited + liveInstallLimited.
   // never-on-diverge. DenseUint32 refused. Materialize still refuses install-to-live
   // on its own offer; this Runtime bridge is the only gated path.
+  // Diagnostic zones: STAR_TRACE_ZONE("WG L5 …") — no-op unless STAR_ENABLE_TRACY.
   struct ServerTileLiveInstallOffer {
     WorldGenerationComputeLivePublication const* publication = nullptr;
     Vec2I sector{0, 0};

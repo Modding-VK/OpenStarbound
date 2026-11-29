@@ -2,6 +2,7 @@
 #include "StarWorldGenerationComputeGl.hpp"
 #include "StarGlShareDonor.hpp"
 #include "StarLogging.hpp"
+#include "StarTrace.hpp"
 
 #include <cstring>
 #include <mutex>
@@ -334,6 +335,7 @@ WorldGenerationComputeSelectionRecord WorldGenerationComputeRuntime::queryBacken
 WorldGenerationComputeLiveInstallRecord
 WorldGenerationComputeRuntime::materializeServerTileThenInstallLive(
     WorldGenerationComputeLiveInstallHost* host, ServerTileLiveInstallOffer offer) {
+  STAR_TRACE_ZONE("WG L5 materializeServerTileThenInstallLive");
   WorldGenerationComputeLiveInstallRecord refused;
   refused.sector = offer.sector;
   refused.backupPath = offer.backupPath;
@@ -363,6 +365,7 @@ WorldGenerationComputeRuntime::materializeServerTileThenInstallLive(
   matOffer.baseSector = offer.baseSector;
   matOffer.requestInstallToLive = false;
   matOffer.requestInventFromTerrainField = false;
+  STAR_TRACE_ZONE("WG L5 serverTileMaterialize private");
   auto mat = m_serverTileMaterialize.materialize(matOffer);
   if (mat.verdict
       != WorldGenerationComputeServerTileMaterializeVerdict::MaterializedPrivateServerTileSector
@@ -379,6 +382,7 @@ WorldGenerationComputeRuntime::materializeServerTileThenInstallLive(
 
   List<BiomeIndex> blockChannel;
   List<BiomeIndex> envChannel;
+  STAR_TRACE_ZONE("WG L5 bridgeChannelsForLiveInstall");
   if (!WorldGenerationComputeServerTileMaterialize::bridgeChannelsForLiveInstall(
           *m_serverTileMaterialize.privateSector(), blockChannel, envChannel)) {
     refused.verdict = WorldGenerationComputeLiveInstallVerdict::RefusedBridge;
@@ -392,6 +396,7 @@ WorldGenerationComputeRuntime::materializeServerTileThenInstallLive(
   installOffer.sector = offer.sector;
   installOffer.backupPath = offer.backupPath;
   installOffer.backupCopyVerified = offer.backupCopyVerified;
+  STAR_TRACE_ZONE("WG L5 liveInstall install");
   return m_liveInstall.install(host, installOffer);
 }
 
@@ -430,6 +435,7 @@ WorldGenerationComputeLiveInstallRecord WorldGenerationComputeRuntime::installLi
 
 WorldGenerationComputeLiveInstallRecord WorldGenerationComputeRuntime::rollbackLiveInstall(
     WorldGenerationComputeLiveInstallHost* host) {
+  STAR_TRACE_ZONE("WG L5 liveInstall rollback");
   WorldGenerationComputeLiveInstallRecord refused;
   refused.verdict = WorldGenerationComputeLiveInstallVerdict::RefusedDisabled;
   if (!m_active)
