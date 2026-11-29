@@ -8,9 +8,124 @@
 
 #include "gtest/gtest.h"
 
+#include <map>
+
 using namespace Star;
 
 namespace {
+
+// Compatibility shim for older PreparedSector test vocabulary.
+enum class WorldGenerationPreparedProduct : uint8_t {
+  PrivateBaseTiles,
+  OrderedCandidates
+};
+
+struct WorldGenerationPreparedSectorIdentity {
+  WorldGenerationPreparedProduct product = WorldGenerationPreparedProduct::PrivateBaseTiles;
+  Vec2U sector = {0, 0};
+  uint64_t templateRevision = 0;
+  uint64_t tileRevision = 0;
+  uint64_t worldEpoch = 0;
+
+  WorldGenerationProductRevisionKey residentKey() const {
+    auto kind = product == WorldGenerationPreparedProduct::PrivateBaseTiles
+        ? WorldGenerationResidentProductKind::PrivateBaseTiles
+        : WorldGenerationResidentProductKind::CandidatePlan;
+    return {kind, sector, templateRevision, tileRevision, 1, worldEpoch};
+  }
+};
+
+struct WorldGenerationPreparedSectorPayloadView {
+  size_t payloadBytes = 0;
+  uint64_t contentToken = 0;
+};
+
+class WorldGenerationPreparedSector {
+public:
+  static Maybe<WorldGenerationPreparedSector> tryPreparePayload(WorldGenerationProductRevisionCache& cache,
+      WorldGenerationPreparedSectorIdentity const& identity, ByteArray payload) {
+    auto key = identity.residentKey();
+    if (!cache.insertPayload(key, ByteArray(payload)))
+      return {};
+
+    auto refKey = referenceKey(key);
+    s_referenceCount[refKey] += 1;
+    return WorldGenerationPreparedSector(cache, identity, payload.size(),
+        WorldGenerationProductRevisionCache::hashPayload(payload));
+  }
+
+  static Maybe<WorldGenerationPreparedSector> tryShare(WorldGenerationProductRevisionCache& cache,
+      WorldGenerationPreparedSectorIdentity const& identity) {
+    auto key = identity.residentKey();
+    auto payload = cache.payload(key);
+    if (!payload)
+      return {};
+
+    auto refKey = referenceKey(key);
+    s_referenceCount[refKey] += 1;
+    return WorldGenerationPreparedSector(cache, identity, payload->size(),
+        WorldGenerationProductRevisionCache::hashPayload(*payload));
+  }
+
+  WorldGenerationPreparedSectorPayloadView payloadView() const {
+    return {m_payloadBytes, m_contentToken};
+  }
+
+  WorldGenerationPreparedHandoff probeHandoff(uint64_t worldEpoch,
+      WorldGenerationPreparedSectorIdentity const& identity) const {
+    WorldGenerationPreparedHandoff handoff;
+    handoff.path.worldEpoch = worldEpoch;
+    handoff.path.sector = Vec2I((int)identity.sector[0], (int)identity.sector[1]);
+    handoff.payload.payloadBytes = m_payloadBytes;
+    handoff.payload.contentToken = m_contentToken;
+    if (!m_cache.contains(identity.residentKey()))
+      handoff.outcome = WorldGenerationPreparedHandoffOutcome::MissingProduct;
+    else if (identity.product == WorldGenerationPreparedProduct::PrivateBaseTiles)
+      handoff.outcome = WorldGenerationPreparedHandoffOutcome::NotAuthorized;
+    else
+      handoff.outcome = WorldGenerationPreparedHandoffOutcome::Ready;
+    handoff.writesWorldStorage = false;
+    return handoff;
+  }
+
+  void discard() {
+    if (m_discarded)
+      return;
+    m_discarded = true;
+
+    auto refKey = referenceKey(m_identity.residentKey());
+    auto it = s_referenceCount.find(refKey);
+    if (it == s_referenceCount.end())
+      return;
+
+    if (it->second > 1) {
+      it->second -= 1;
+      return;
+    }
+
+    s_referenceCount.erase(it);
+    m_cache.erase(m_identity.residentKey());
+  }
+
+private:
+  WorldGenerationPreparedSector(WorldGenerationProductRevisionCache& cache,
+      WorldGenerationPreparedSectorIdentity identity, size_t payloadBytes, uint64_t contentToken) :
+    m_cache(cache), m_identity(identity), m_payloadBytes(payloadBytes), m_contentToken(contentToken) {}
+
+  static size_t referenceKey(WorldGenerationProductRevisionKey const& key) {
+    return hash<WorldGenerationProductRevisionKey>()(key);
+  }
+
+  WorldGenerationProductRevisionCache& m_cache;
+  WorldGenerationPreparedSectorIdentity m_identity;
+  size_t m_payloadBytes = 0;
+  uint64_t m_contentToken = 0;
+  bool m_discarded = false;
+
+  static std::map<size_t, size_t> s_referenceCount;
+};
+
+std::map<size_t, size_t> WorldGenerationPreparedSector::s_referenceCount;
 
 WorldGenerationProductRevisionKey key(WorldGenerationResidentProductKind kind, Vec2U sector,
     uint64_t templateRevision, uint64_t tileRevision = 1, uint64_t assetGeneration = 1,
@@ -22,11 +137,10 @@ WorldGenerationPreparedSectorIdentity makeIdentity(Vec2U sector = {0, 0}, uint64
     uint64_t tileRevision = 2, uint64_t worldEpoch = 1) {
   WorldGenerationPreparedSectorIdentity out;
   out.product = WorldGenerationPreparedProduct::PrivateBaseTiles;
-  out.task = {worldEpoch, 1, sector, {0, 0}, WorldGenerationTaskStage::BaseTiles};
+  out.sector = sector;
   out.templateRevision = templateRevision;
   out.tileRevision = tileRevision;
-  out.worldSize = {64, 64};
-  out.tileRegion = RectI(0, 0, 32, 32);
+  out.worldEpoch = worldEpoch;
   return out;
 }
 
