@@ -301,6 +301,7 @@ SET (star_game_HEADERS
     StarWorldGenerationPrefetchWsVivoWorldStorageHost.hpp
     StarWorldGenerationPrefetchServerTileHarness.hpp
     StarWorldGenerationPrefetchL5LiveInstallHarness.hpp
+    StarWorldGenerationPrefetchL5WsGlueHarness.hpp
     StarWorldRegionAdoption.hpp
     StarWorldRegionBorder.hpp
     StarWorldRegionLocalState.hpp
