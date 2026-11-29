@@ -181,9 +181,11 @@ char const* WorldGenerationComputeRendererShareGate::activationBlockReasons() no
          "h4_m75_seventy_five_pct_claimed;"
          "gpu05_h4_selection_query_surface;"
          "m100_bar_liberated_checklist_open;"
+         "h4_m100_one_hundred_pct_claimed;"
+         "gpu_live_m25_cloud_wiring;"
          "remote_client_gpu_not_authoritative;"
          "share_default_off_adopted;"
-         "next=m100_cloud_auto_claim_on_green";
+         "next=gpu_live_m25_desktop_manifest_optional";
 }
 
 }

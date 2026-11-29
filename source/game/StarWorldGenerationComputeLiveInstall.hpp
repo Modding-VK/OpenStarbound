@@ -27,7 +27,11 @@ enum class WorldGenerationComputeLiveInstallVerdict : uint8_t {
   RefusedKernel = 7,
   RefusedShapeMismatch = 8,
   RefusedApplyFailed = 9,
-  RefusedRollbackFailed = 10
+  RefusedRollbackFailed = 10,
+  // GPU live m25: never install when shadow compare diverged.
+  RefusedShadowDiverged = 11,
+  // Publication values cannot bridge to a BlockBiome channel (empty/shape).
+  RefusedBridge = 12
 };
 
 struct WorldGenerationComputeLiveInstallOffer {
@@ -91,6 +95,12 @@ public:
   static char const* liveInstallVerdictName(
       WorldGenerationComputeLiveInstallVerdict verdict) noexcept;
   static size_t sectorTileWordCount() noexcept;
+
+  // BiomeIdBucket publication values → BlockBiome channel (32²). DenseUint32 refused
+  // by caller via publication.identity.kernel before install. Returns false on
+  // empty/shape mismatch (caller maps to RefusedBridge).
+  static bool bridgeBlockBiomeChannelFromPublication(
+      WorldGenerationComputeLivePublication const& publication, List<BiomeIndex>& out);
 
 private:
   bool m_enabled = false;

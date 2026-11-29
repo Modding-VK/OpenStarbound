@@ -53,6 +53,7 @@ WorldGenerationComputeRuntime::Options WorldGenerationComputeRuntime::optionsFro
     options.baseTilesMappingLimited = block.getBool("baseTilesMappingLimited", false);
     options.baseTilesMaterializeLimited = block.getBool("baseTilesMaterializeLimited", false);
     options.serverTileMaterializeLimited = block.getBool("serverTileMaterializeLimited", false);
+    options.liveInstallLimited = block.getBool("liveInstallLimited", false);
   } catch (...) {
     // Config parse failures leave the runtime inactive (safe default).
     options = {};
@@ -79,6 +80,7 @@ void WorldGenerationComputeRuntime::startOnWorldThread(Options options) {
   m_baseTilesMapping.setEnabled(options.baseTilesMappingLimited);
   m_baseTilesMaterialize.setEnabled(options.baseTilesMaterializeLimited);
   m_serverTileMaterialize.setEnabled(options.serverTileMaterializeLimited);
+  m_liveInstall.setEnabled(options.liveInstallLimited);
   m_lastPumpCompletions = 0;
   m_lastAutoStaged = 0;
   m_active = true;
@@ -204,6 +206,8 @@ void WorldGenerationComputeRuntime::stopOnWorldThread() {
   m_baseTilesMaterialize.setEnabled(false);
   m_serverTileMaterialize.clear();
   m_serverTileMaterialize.setEnabled(false);
+  m_liveInstall.clear();
+  m_liveInstall.setEnabled(false);
   m_admission.clearPending();
   m_active = false;
   m_shareHandoffOnly = false;
@@ -299,6 +303,48 @@ WorldGenerationComputeSelectionRecord WorldGenerationComputeRuntime::queryBacken
   if (!offer.capabilities.cpuReference && !offer.capabilities.gpuOpenGlCompute)
     offer.capabilities = m_service->capabilities();
   return WorldGenerationComputeSelectionQuery::query(m_admission.transportCostModel(), offer);
+}
+
+WorldGenerationComputeLiveInstallRecord WorldGenerationComputeRuntime::installLiveFromPublication(
+    WorldGenerationComputeLiveInstallHost* host,
+    WorldGenerationComputeLivePublication const& publication, Vec2I const& sector,
+    String const& backupPath, bool backupCopyVerified,
+    WorldGenerationComputeShadowVerdict shadowVerdict,
+    List<BiomeIndex> const* environmentBiomeChannel) {
+  WorldGenerationComputeLiveInstallRecord refused;
+  refused.sector = sector;
+  refused.backupPath = backupPath;
+  refused.verdict = WorldGenerationComputeLiveInstallVerdict::RefusedDisabled;
+  if (!m_active)
+    return refused;
+  // never-on-diverge: shadow Equal required before any live mutation.
+  if (shadowVerdict != WorldGenerationComputeShadowVerdict::Equal) {
+    refused.verdict = WorldGenerationComputeLiveInstallVerdict::RefusedShadowDiverged;
+    return refused;
+  }
+  List<BiomeIndex> blockChannel;
+  if (!WorldGenerationComputeLiveInstall::bridgeBlockBiomeChannelFromPublication(
+          publication, blockChannel)) {
+    refused.verdict = WorldGenerationComputeLiveInstallVerdict::RefusedBridge;
+    return refused;
+  }
+  WorldGenerationComputeLiveInstallOffer offer;
+  offer.blockBiomeChannel = &blockChannel;
+  offer.environmentBiomeChannel = environmentBiomeChannel;
+  offer.publication = &publication;
+  offer.sector = sector;
+  offer.backupPath = backupPath;
+  offer.backupCopyVerified = backupCopyVerified;
+  return m_liveInstall.install(host, offer);
+}
+
+WorldGenerationComputeLiveInstallRecord WorldGenerationComputeRuntime::rollbackLiveInstall(
+    WorldGenerationComputeLiveInstallHost* host) {
+  WorldGenerationComputeLiveInstallRecord refused;
+  refused.verdict = WorldGenerationComputeLiveInstallVerdict::RefusedDisabled;
+  if (!m_active)
+    return refused;
+  return m_liveInstall.rollback(host);
 }
 
 }

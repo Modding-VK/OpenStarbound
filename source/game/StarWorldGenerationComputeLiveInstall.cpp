@@ -157,6 +157,18 @@ size_t WorldGenerationComputeLiveInstall::clear() noexcept {
   return n;
 }
 
+bool WorldGenerationComputeLiveInstall::bridgeBlockBiomeChannelFromPublication(
+    WorldGenerationComputeLivePublication const& publication, List<BiomeIndex>& out) {
+  out.clear();
+  size_t const need = sectorTileWordCount();
+  if (publication.values.empty() || publication.values.size() != need)
+    return false;
+  out.reserve(need);
+  for (uint32_t word : publication.values)
+    out.append((BiomeIndex)word);
+  return out.size() == need;
+}
+
 char const* WorldGenerationComputeLiveInstall::liveInstallVerdictName(
     WorldGenerationComputeLiveInstallVerdict verdict) noexcept {
   switch (verdict) {
@@ -177,6 +189,9 @@ char const* WorldGenerationComputeLiveInstall::liveInstallVerdictName(
       return "RefusedApplyFailed";
     case WorldGenerationComputeLiveInstallVerdict::RefusedRollbackFailed:
       return "RefusedRollbackFailed";
+    case WorldGenerationComputeLiveInstallVerdict::RefusedShadowDiverged:
+      return "RefusedShadowDiverged";
+    case WorldGenerationComputeLiveInstallVerdict::RefusedBridge: return "RefusedBridge";
   }
   return nullptr;
 }

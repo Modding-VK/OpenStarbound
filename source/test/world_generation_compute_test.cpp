@@ -9402,9 +9402,11 @@ TEST(WorldGenerationComputeTest, RendererShareAdmissionGatedNeverActivates) {
   EXPECT_NE(nullptr, strstr(blocks, "h4_m75_seventy_five_pct_claimed"));
   EXPECT_NE(nullptr, strstr(blocks, "gpu05_h4_selection_query_surface"));
   EXPECT_NE(nullptr, strstr(blocks, "m100_bar_liberated_checklist_open"));
+  EXPECT_NE(nullptr, strstr(blocks, "h4_m100_one_hundred_pct_claimed"));
+  EXPECT_NE(nullptr, strstr(blocks, "gpu_live_m25_cloud_wiring"));
   EXPECT_NE(nullptr, strstr(blocks, "remote_client_gpu_not_authoritative"));
   EXPECT_NE(nullptr, strstr(blocks, "share_default_off_adopted"));
-  EXPECT_NE(nullptr, strstr(blocks, "next=m100_cloud_auto_claim_on_green"));
+  EXPECT_NE(nullptr, strstr(blocks, "next=gpu_live_m25_desktop_manifest_optional"));
   EXPECT_TRUE(GlShareDonorRegistry::hookImplemented());
   EXPECT_FALSE(WorldGenerationComputeGlDevice::rendererShareSupported());
   EXPECT_FALSE(WorldGenerationComputeGlDevice::claimPendingShareSibling());
@@ -10470,6 +10472,133 @@ TEST(WorldGenerationComputeTest, M100CloudChecklistAdoptionAndRegression) {
   // --- H5 handoff surface present (not GPU-05 claim) ---
   EXPECT_NE(nullptr, WorldGenerationComputeSelectionQuery::contractMarker());
   EXPECT_FALSE(runtime.rendererShareSupported());
+
+  runtime.stopOnWorldThread();
+  EXPECT_FALSE(runtime.active());
+}
+
+TEST(WorldGenerationComputeTest, M25GpuLiveCloudWiringFakeHost) {
+  // GPU live m25 cloud-only: Runtime owns LiveInstall; liveInstallLimited
+  // default-off; bridge Biome→BlockBiome; never-on-diverge; DenseUint32 refused.
+  // No Desktop enable in this tip.
+
+  struct FakeHost : WorldGenerationComputeLiveInstallHost {
+    List<BiomeIndex> liveBlock;
+    List<BiomeIndex> liveEnv;
+    bool sectorReady(Vec2I const&) override {
+      if (liveBlock.empty()) {
+        size_t n = WorldGenerationComputeLiveInstall::sectorTileWordCount();
+        liveBlock.reserve(n);
+        liveEnv.reserve(n);
+        for (size_t i = 0; i < n; ++i) {
+          liveBlock.append((BiomeIndex)0);
+          liveEnv.append((BiomeIndex)9);
+        }
+      }
+      return true;
+    }
+    bool snapshotBlockBiomes(Vec2I const&, List<BiomeIndex>& out) override {
+      out = liveBlock;
+      return out.size() == WorldGenerationComputeLiveInstall::sectorTileWordCount();
+    }
+    bool applyBlockBiomes(Vec2I const&, List<BiomeIndex> const& channel) override {
+      liveBlock = channel;
+      return true;
+    }
+    bool restoreBlockBiomes(Vec2I const&, List<BiomeIndex> const& snapshot) override {
+      liveBlock = snapshot;
+      return true;
+    }
+    bool snapshotEnvironmentBiomes(Vec2I const&, List<BiomeIndex>& out) override {
+      out = liveEnv;
+      return out.size() == WorldGenerationComputeLiveInstall::sectorTileWordCount();
+    }
+    bool applyEnvironmentBiomes(Vec2I const&, List<BiomeIndex> const& channel) override {
+      liveEnv = channel;
+      return true;
+    }
+    bool restoreEnvironmentBiomes(Vec2I const&, List<BiomeIndex> const& snapshot) override {
+      liveEnv = snapshot;
+      return true;
+    }
+  };
+
+  size_t const n = WorldGenerationComputeLiveInstall::sectorTileWordCount();
+  WorldGenerationComputeLivePublication pub;
+  pub.identity = makeIdentity(25001, WorldGenerationComputeKernel::BiomeIdBucket);
+  pub.backend = WorldGenerationComputeBackend::CpuReference;
+  for (size_t i = 0; i < n; ++i)
+    pub.values.append((uint32_t)((i % 17u) + 1u));
+  pub.outputFingerprint = WorldGenerationComputeService::fingerprintInput(pub.values);
+
+  // GL-A: config default liveInstallLimited=false
+  auto cfgOff = WorldGenerationComputeRuntime::optionsFromConfig(JsonObject{
+      {"worldGenerationCompute", JsonObject{{"worldThreadPump", true}}}});
+  EXPECT_FALSE(cfgOff.liveInstallLimited);
+
+  WorldGenerationComputeRuntime runtime;
+  WorldGenerationComputeRuntime::Options options;
+  options.enabled = true;
+  options.liveInstallLimited = false;
+  runtime.startOnWorldThread(options);
+  ASSERT_TRUE(runtime.active());
+  ASSERT_NE(nullptr, runtime.liveInstall());
+  EXPECT_FALSE(runtime.liveInstall()->enabled());
+
+  FakeHost host;
+  Vec2I sector{0, 0};
+  // Default-off → RefusedDisabled even with Equal shadow
+  EXPECT_EQ(WorldGenerationComputeLiveInstallVerdict::RefusedDisabled,
+      runtime
+          .installLiveFromPublication(&host, pub, sector, "M:/fake/backup", true,
+              WorldGenerationComputeShadowVerdict::Equal)
+          .verdict);
+
+  runtime.stopOnWorldThread();
+  options.liveInstallLimited = true;
+  runtime.startOnWorldThread(options);
+  ASSERT_TRUE(runtime.liveInstall()->enabled());
+
+  // GL-D: never-on-diverge (no host mutation)
+  EXPECT_TRUE(host.sectorReady(sector));
+  BiomeIndex const before = host.liveBlock[0];
+  EXPECT_EQ(WorldGenerationComputeLiveInstallVerdict::RefusedShadowDiverged,
+      runtime
+          .installLiveFromPublication(&host, pub, sector, "M:/fake/backup", true,
+              WorldGenerationComputeShadowVerdict::Diverged)
+          .verdict);
+  EXPECT_EQ(before, host.liveBlock[0]);
+
+  // GL-B: bridge shape refuse
+  WorldGenerationComputeLivePublication tiny = pub;
+  tiny.values = List<uint32_t>{1u, 2u};
+  EXPECT_EQ(WorldGenerationComputeLiveInstallVerdict::RefusedBridge,
+      runtime
+          .installLiveFromPublication(&host, tiny, sector, "M:/fake/backup", true,
+              WorldGenerationComputeShadowVerdict::Equal)
+          .verdict);
+
+  // DenseUint32 refused
+  WorldGenerationComputeLivePublication dense = pub;
+  dense.identity.kernel = WorldGenerationComputeKernel::DenseUint32Xor;
+  EXPECT_EQ(WorldGenerationComputeLiveInstallVerdict::RefusedKernel,
+      runtime
+          .installLiveFromPublication(&host, dense, sector, "M:/fake/backup", true,
+              WorldGenerationComputeShadowVerdict::Equal)
+          .verdict);
+
+  // GL-C (FakeHost): Equal + backup → install + rollback
+  auto ok = runtime.installLiveFromPublication(&host, pub, sector, "M:/fake/backup", true,
+      WorldGenerationComputeShadowVerdict::Equal);
+  EXPECT_EQ(WorldGenerationComputeLiveInstallVerdict::InstalledLiveLimited, ok.verdict);
+  EXPECT_TRUE(ok.installedToLive);
+  EXPECT_EQ(n, ok.tilesMutated);
+  EXPECT_EQ((BiomeIndex)1, host.liveBlock[0]);
+  EXPECT_EQ((BiomeIndex)9, host.liveEnv[0]);
+
+  auto rb = runtime.rollbackLiveInstall(&host);
+  EXPECT_EQ(WorldGenerationComputeLiveInstallVerdict::RolledBack, rb.verdict);
+  EXPECT_EQ((BiomeIndex)0, host.liveBlock[0]);
 
   runtime.stopOnWorldThread();
   EXPECT_FALSE(runtime.active());
