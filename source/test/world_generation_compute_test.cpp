@@ -16,6 +16,7 @@
 #include "gtest/gtest.h"
 
 #include <atomic>
+#include <cstdio>
 #include <cstring>
 #include <thread>
 
@@ -10803,6 +10804,16 @@ TEST(WorldGenerationComputeTest, L7ShadowEqualStageLiveInstall) {
       runtime.lastShadowEqualReport().verdict);
   EXPECT_EQ((BiomeIndex)1, host.liveBlock[0]);
   EXPECT_TRUE(runtime.publishGate()->hasLivePublication());
+  // M50-D H5: greppable Equal+backend lines (Desktop Tee-Object / Select-String).
+  {
+    auto const& rep = runtime.lastShadowEqualReport();
+    std::printf(
+        "L7_M50D shadowBackend=%s verdict=%s comparedValues=%zu\n",
+        WorldGenerationComputeService::backendName(rep.shadowBackend),
+        WorldGenerationComputeService::shadowVerdictName(rep.verdict),
+        rep.comparedValues);
+    std::fflush(stdout);
+  }
 
   auto rb = runtime.rollbackLiveInstall(&host);
   EXPECT_EQ(WorldGenerationComputeLiveInstallVerdict::RolledBack, rb.verdict);
@@ -10815,6 +10826,16 @@ TEST(WorldGenerationComputeTest, L7ShadowEqualStageLiveInstall) {
     offer.identity = makeIdentity(70002, WorldGenerationComputeKernel::BiomeIdBucket);
     offer.shadowBackend = WorldGenerationComputeBackend::GpuOpenGlCompute;
     auto gpuPath = runtime.installLiveAfterShadowEqual(&host, offer);
+    {
+      auto const& rep = runtime.lastShadowEqualReport();
+      std::printf(
+          "L7_M50D shadowBackend=%s verdict=%s comparedValues=%zu installVerdict=%s\n",
+          WorldGenerationComputeService::backendName(rep.shadowBackend),
+          WorldGenerationComputeService::shadowVerdictName(rep.verdict),
+          rep.comparedValues,
+          WorldGenerationComputeLiveInstall::liveInstallVerdictName(gpuPath.verdict));
+      std::fflush(stdout);
+    }
     if (runtime.lastShadowEqualReport().verdict
         == WorldGenerationComputeShadowVerdict::Equal) {
       EXPECT_EQ(WorldGenerationComputeLiveInstallVerdict::InstalledLiveLimited,
