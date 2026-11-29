@@ -13,6 +13,9 @@ R1-BRIDGE ACEITO: BR-01/BR-02 absorvidos INT; tip m25 BR-03
 `WorldRegionRegionalSnapshotShadow` (branch `cursor/r1-bridge-regional-snapshot-b4a3`,
 base `490ba9e3`).
 Última H0: CLAIM 100% m100 adoção fundações (`3fd1d064`); H0 **100%**; claim100=true.
+H0 residual streaming-real m25: **claim_streaming_m25=true** (tip `f1eedef3` /
+INT `8d12292d` / tip-final `46205308556` / Desktop STR-E/F PASS) — fora do
+denominador 196; ver [claim](../sector-runtime-h0-streaming-real-m25-claim-2026-11-29.md).
 Última H1: CLAIM 100% (`ed85473b`); H1 **100%**.
 Última H2: CLAIM 100% (`50fd2de8`); H2 **100%**.
 
