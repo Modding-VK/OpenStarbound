@@ -388,7 +388,9 @@ float Json::getFloat(size_t index, float def) const {
 }
 
 bool Json::getBool(size_t index, bool def) const {
-  if (auto p = ptr(index))
+  // Match key-form getBool: explicit null must not throw.
+  auto p = ptr(index);
+  if (p && *p)
     return p->toBool();
   return def;
 }
