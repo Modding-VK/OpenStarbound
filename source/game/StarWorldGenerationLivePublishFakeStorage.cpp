@@ -42,6 +42,16 @@ bool readI32(ByteArray const& in, size_t& offset, int32_t& v) {
   return readBytes(in, offset, &v, sizeof(v));
 }
 
+ByteArray lookupTerrainSampleBody(WorldGenerationPreparedSectorStore const* store,
+    WorldGenerationPreparedProductId productId) {
+  if (!store)
+    return {};
+  auto product = store->get(productId);
+  if (!product || !product->terrainFields)
+    return {};
+  return product->terrainFields->sampleBody;
+}
+
 }
 
 Vec2U WorldGenerationLivePublishFakeStorageBridge::sectorKey(Vec2I sector) {
@@ -49,7 +59,7 @@ Vec2U WorldGenerationLivePublishFakeStorageBridge::sectorKey(Vec2I sector) {
 }
 
 ByteArray WorldGenerationLivePublishFakeStorageBridge::encodeTypedTokenBytes(
-    WorldGenerationLivePublishIntent const& intent) {
+    WorldGenerationLivePublishIntent const& intent, ByteArray const& sampleBody) {
   ByteArray out;
   appendBytes(out, Magic, 8);
   appendU8(out, EnvelopeVersion);
@@ -68,6 +78,8 @@ ByteArray WorldGenerationLivePublishFakeStorageBridge::encodeTypedTokenBytes(
   appendU64(out, intent.payload.identity.placementEpoch);
   appendI32(out, intent.payload.identity.sector[0]);
   appendI32(out, intent.payload.identity.sector[1]);
+  if (!sampleBody.empty())
+    out.append(sampleBody);
   return out;
 }
 
@@ -107,12 +119,20 @@ WorldGenerationLivePublishFakeStorageBridge::decodeTypedTokenBytes(ByteArray con
   env.payloadBytes = payloadBytes;
   env.sector = Vec2I(sx, sy);
   env.identity.sector = Vec2I(isx, isy);
+
+  if (offset < bytes.size()) {
+    size_t bodyLen = bytes.size() - offset;
+    env.sampleBody = ByteArray(bytes.ptr() + offset, bodyLen);
+    if (payloadBytes != 0 && bodyLen != payloadBytes)
+      return {};
+  }
   return env;
 }
 
 WorldGenerationLivePublishFakeStorageRecord
 WorldGenerationLivePublishFakeStorageBridge::commitJournalEntry(
-    WorldGenerationFakeStorage& storage, WorldGenerationLivePublishJournalEntry const& entry) {
+    WorldGenerationFakeStorage& storage, WorldGenerationLivePublishJournalEntry const& entry,
+    WorldGenerationPreparedSectorStore const* store) {
   WorldGenerationLivePublishFakeStorageRecord record;
   record.writesWorldStorage = false;
 
@@ -134,7 +154,14 @@ WorldGenerationLivePublishFakeStorageBridge::commitJournalEntry(
     return record;
   }
 
-  auto bytes = encodeTypedTokenBytes(entry.intent);
+  auto body = lookupTerrainSampleBody(store, entry.intent.payload.productId);
+  if (!body.empty() && entry.intent.payload.payloadBytes != 0
+      && body.size() != entry.intent.payload.payloadBytes) {
+    record.outcome = WorldGenerationLivePublishFakeStorageOutcome::BodyMismatch;
+    return record;
+  }
+
+  auto bytes = encodeTypedTokenBytes(entry.intent, body);
   if (bytes.empty()) {
     record.outcome = WorldGenerationLivePublishFakeStorageOutcome::EmptyPayload;
     return record;
@@ -148,6 +175,7 @@ WorldGenerationLivePublishFakeStorageBridge::commitJournalEntry(
   record.contentToken = entry.intent.payload.contentToken;
   record.publishToken = entry.intent.publishToken;
   record.storedBytes = bytes.size();
+  record.bodyBytes = body.size();
   record.writesWorldStorage = false;
   return record;
 }
@@ -155,7 +183,7 @@ WorldGenerationLivePublishFakeStorageBridge::commitJournalEntry(
 WorldGenerationLivePublishFakeStorageRecord
 WorldGenerationLivePublishFakeStorageBridge::applyAndCommit(
     WorldGenerationLivePublishBridge& bridge, WorldGenerationFakeStorage& storage,
-    WorldGenerationLivePublishIntent intent) {
+    WorldGenerationLivePublishIntent intent, WorldGenerationPreparedSectorStore const* store) {
   WorldGenerationLivePublishFakeStorageRecord record;
   record.writesWorldStorage = false;
 
@@ -172,13 +200,13 @@ WorldGenerationLivePublishFakeStorageBridge::applyAndCommit(
     record.outcome = WorldGenerationLivePublishFakeStorageOutcome::MissingJournal;
     return record;
   }
-  return commitJournalEntry(storage, *entry);
+  return commitJournalEntry(storage, *entry, store);
 }
 
 WorldGenerationLivePublishFakeStorageRecord
 WorldGenerationLivePublishFakeStorageBridge::loadAndVerify(
     WorldGenerationFakeStorage const& storage, uint64_t worldEpoch, Vec2I sector,
-    uint64_t expectedContentToken) {
+    uint64_t expectedContentToken, ByteArray const* expectedBody) {
   WorldGenerationLivePublishFakeStorageRecord record;
   record.writesWorldStorage = false;
 
@@ -195,9 +223,17 @@ WorldGenerationLivePublishFakeStorageBridge::loadAndVerify(
   record.contentToken = env->contentToken;
   record.publishToken = env->publishToken;
   record.storedBytes = bytes->size();
+  record.bodyBytes = env->sampleBody.size();
   if (expectedContentToken != 0 && env->contentToken != expectedContentToken) {
     record.outcome = WorldGenerationLivePublishFakeStorageOutcome::TokenMismatch;
     return record;
+  }
+  if (expectedBody) {
+    if (env->sampleBody.size() != expectedBody->size()
+        || env->sampleBody.compare(*expectedBody) != 0) {
+      record.outcome = WorldGenerationLivePublishFakeStorageOutcome::BodyMismatch;
+      return record;
+    }
   }
   record.outcome = WorldGenerationLivePublishFakeStorageOutcome::Verified;
   return record;

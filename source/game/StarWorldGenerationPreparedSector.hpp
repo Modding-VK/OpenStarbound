@@ -2,6 +2,7 @@
 
 #include <cstdint>
 
+#include "StarByteArray.hpp"
 #include "StarList.hpp"
 #include "StarMap.hpp"
 #include "StarMaybe.hpp"
@@ -50,6 +51,8 @@ struct WorldGenerationPreparedBaseTilesRef {
 };
 
 // Typed TerrainFields payload: fingerprint + dimensions, not live tiles.
+// Optional sampleBody is cloud-safe synthetic/opaque bytes for FakeStorage
+// round-trip; never a live WorldStorage tile buffer.
 struct WorldGenerationPreparedTerrainFieldsPayload {
   uint64_t fieldRevision = 0;
   uint32_t width = 0;
@@ -57,6 +60,7 @@ struct WorldGenerationPreparedTerrainFieldsPayload {
   uint64_t biomeToken = 0;
   uint64_t terrainToken = 0;
   size_t sampleBytes = 0;
+  ByteArray sampleBody;
 
   bool valid() const;
   uint64_t contentToken() const;
