@@ -27,6 +27,8 @@
 
 - Cloud Normal CI: unchanged (`ci-integration.yml` / `ci-sector-runtime.yml`).  
 - Diagnostic gate: filter / suite includes `WorldGenerationH5Td03*` under Tracy ON.  
+- `STAR_TRACE_ZONE` uses `ZoneNamedN`+`__LINE__` so multiple zones in one function
+  compile under Tracy ON (avoids `ZoneScopedN` `___tracy_scoped_zone` redeclaration).  
 - **Do not** open Desktop TD-05.
 
 ## Next
