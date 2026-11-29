@@ -3561,7 +3561,7 @@ void WorldServer::readMetadata() {
     });
 
   m_dungeonIdBreathable = transform<HashMap<DungeonId, bool>>(metadata.getArray("dungeonIdBreathable"), [](Json const& p) {
-      return make_pair(p.getInt(0), p.getBool(1));
+      return make_pair(p.getInt(0), p.getBool(1, false));
     });
   
   m_scriptStorage = metadata.getObject("scriptStorage",{});
