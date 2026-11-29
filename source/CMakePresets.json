@@ -143,6 +143,15 @@
       }
     },
     {
+      "inherits": "linux-release",
+      "name": "linux-tracy-ci",
+      "displayName": "Linux x64 Tracy diagnostics (CI)",
+      "binaryDir": "${sourceParentDir}/build/linux-tracy",
+      "cacheVariables": {
+        "STAR_ENABLE_TRACY": true
+      }
+    },
+    {
       "inherits": "base",
       "name": "macos-release",
       "displayName": "macOS x64",
@@ -206,6 +215,10 @@
       "configurePreset": "linux-release"
     },
     {
+      "name": "linux-tracy-ci",
+      "configurePreset": "linux-tracy-ci"
+    },
+    {
       "name": "linux-arm-release",
       "configurePreset": "linux-arm-release"
     },
@@ -255,6 +268,11 @@
       "inherits": "base",
       "name": "linux-release",
       "configurePreset": "linux-release"
+    },
+    {
+      "inherits": "base",
+      "name": "linux-tracy-ci",
+      "configurePreset": "linux-tracy-ci"
     },
     {
       "inherits": "base",
