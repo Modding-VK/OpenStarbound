@@ -12,7 +12,11 @@ bool WorldGenerationPreparedProductIdentity::operator==(
 }
 
 bool WorldGenerationPreparedTerrainFieldsPayload::valid() const {
-  return fieldRevision != 0 && width != 0 && height != 0 && sampleBytes != 0;
+  if (fieldRevision == 0 || width == 0 || height == 0 || sampleBytes == 0)
+    return false;
+  if (!sampleBody.empty() && sampleBody.size() != sampleBytes)
+    return false;
+  return true;
 }
 
 uint64_t WorldGenerationPreparedTerrainFieldsPayload::contentToken() const {
@@ -21,6 +25,11 @@ uint64_t WorldGenerationPreparedTerrainFieldsPayload::contentToken() const {
   h ^= terrainToken + 0x9e3779b97f4a7c15ull + (h << 6) + (h >> 2);
   h ^= ((uint64_t)width << 32) | height;
   h ^= sampleBytes;
+  if (!sampleBody.empty()) {
+    char const* p = sampleBody.ptr();
+    for (size_t i = 0; i < sampleBody.size(); ++i)
+      h ^= (uint64_t)(uint8_t)p[i] + 0x9e3779b97f4a7c15ull + (h << 6) + (h >> 2);
+  }
   return h ? h : 1;
 }
 

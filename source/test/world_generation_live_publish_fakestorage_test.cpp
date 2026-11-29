@@ -117,6 +117,43 @@ TEST(WorldGenerationLivePublishFakeStorageTest, EpochBumpMissAndTokenMismatch) {
   EXPECT_FALSE(mismatch.writesWorldStorage);
 }
 
+TEST(WorldGenerationLivePublishFakeStorageTest, TerrainSampleBodyRoundTripFakeStorage) {
+  WorldGenerationPreparedSectorStore store;
+  WorldGenerationLivePublishBridge bridge;
+  WorldGenerationFakeStorage fake;
+
+  auto identity = sampleIdentity();
+  auto terrain = sampleTerrain();
+  terrain.sampleBody = ByteArray("terra-sample-bytes-32pad!!!!!", 32);
+  terrain.sampleBytes = 32;
+  ASSERT_TRUE(terrain.valid());
+  auto id = store.put(WorldGenerationPreparedSectorStore::makeTerrainFields(identity, terrain));
+
+  auto intent = bridge.stageAndPrepare(store, 11, id, identity);
+  ASSERT_EQ(WorldGenerationLivePublishOutcome::Prepared, intent.outcome);
+  EXPECT_EQ(terrain.contentToken(), intent.payload.contentToken);
+  EXPECT_EQ(32u, intent.payload.payloadBytes);
+
+  auto committed = WorldGenerationLivePublishFakeStorageBridge::applyAndCommit(
+      bridge, fake, intent, &store);
+  EXPECT_EQ(WorldGenerationLivePublishFakeStorageOutcome::Committed, committed.outcome);
+  EXPECT_FALSE(committed.writesWorldStorage);
+  EXPECT_EQ(32u, committed.bodyBytes);
+  EXPECT_GT(committed.storedBytes, 32u);
+
+  auto verified = WorldGenerationLivePublishFakeStorageBridge::loadAndVerify(
+      fake, 11, identity.sector, intent.payload.contentToken, &terrain.sampleBody);
+  EXPECT_EQ(WorldGenerationLivePublishFakeStorageOutcome::Verified, verified.outcome);
+  EXPECT_EQ(32u, verified.bodyBytes);
+  EXPECT_FALSE(verified.writesWorldStorage);
+
+  ByteArray wrong("xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx", 32);
+  auto mismatch = WorldGenerationLivePublishFakeStorageBridge::loadAndVerify(
+      fake, 11, identity.sector, intent.payload.contentToken, &wrong);
+  EXPECT_EQ(WorldGenerationLivePublishFakeStorageOutcome::BodyMismatch, mismatch.outcome);
+  EXPECT_FALSE(mismatch.writesWorldStorage);
+}
+
 TEST(WorldGenerationLivePublishFakeStorageTest, DualSectorIsolation) {
   WorldGenerationPreparedSectorStore store;
   WorldGenerationLivePublishBridge bridge;

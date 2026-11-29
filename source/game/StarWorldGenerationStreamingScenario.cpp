@@ -438,6 +438,90 @@ bool WorldGenerationStreamingNoAssetsBaseTilesAdapter::produce(
   return true;
 }
 
+List<WorldGenerationStreamPrefetchStep> worldGenerationStreamingScenarioPrefetchSteps(
+    WorldGenerationStreamingScenario const& scenario) {
+  List<WorldGenerationStreamPrefetchStep> steps;
+  if (!scenario.valid())
+    return steps;
+  std::vector<unsigned> completedOnce;
+  completedOnce.reserve(scenario.route.size());
+  for (auto const& waypoint : scenario.route) {
+    bool const alreadyDone =
+        std::find(completedOnce.begin(), completedOnce.end(), waypoint.sectorKey) != completedOnce.end();
+    auto const origin = alreadyDone
+        ? WorldGenerationStreamingSectorOrigin::HotRevisit
+        : worldGenerationStreamingClassify(scenario, waypoint.sectorKey, false);
+    steps.append({worldGenerationStreamingSectorKeyVec(waypoint.sectorKey),
+        worldGenerationStreamingOriginToStreamKind(origin)});
+    if (!alreadyDone)
+      completedOnce.push_back(waypoint.sectorKey);
+  }
+  return steps;
+}
+
+WorldGenerationPrefetchPlan worldGenerationStreamingScenarioNewTerrainPrefetchPlan(
+    WorldGenerationStreamingScenario const& scenario, size_t maxConcurrentShadows,
+    size_t speculativeBudgetBytes, size_t estimatedBytesPerSector) {
+  WorldGenerationPrefetchPlan plan;
+  plan.speculativeBudgetBytes = speculativeBudgetBytes;
+  plan.estimatedBytesPerSector = estimatedBytesPerSector ? estimatedBytesPerSector : 1;
+  if (!scenario.valid() || maxConcurrentShadows == 0 || speculativeBudgetBytes == 0)
+    return plan;
+
+  auto const shadowPlan = worldGenerationRouteShadowPlan(scenario, maxConcurrentShadows);
+  size_t const maxSectors = speculativeBudgetBytes / plan.estimatedBytesPerSector;
+  for (auto const& admission : shadowPlan.admissions) {
+    if (!admission.admitted)
+      continue;
+    if (plan.sectors.size() >= maxSectors)
+      break;
+    plan.sectors.append(worldGenerationStreamingSectorKeyVec(admission.sectorKey));
+  }
+  return plan;
+}
+
+WorldGenerationStreamingScenarioPrefetchBridge worldGenerationStreamingApplyScenarioPrefetchBridge(
+    WorldGenerationStreamingScenario const& scenario, WorldGenerationProductRevisionCache& cache,
+    ByteArray const& seedPayload, size_t maxConcurrentShadows, uint64_t templateRevision,
+    uint64_t tileRevision, uint64_t worldId, uint64_t assetGeneration) {
+  WorldGenerationStreamingScenarioPrefetchBridge bridge;
+  if (!scenario.valid() || maxConcurrentShadows == 0 || seedPayload.empty())
+    return bridge;
+
+  bridge.steps = worldGenerationStreamingScenarioPrefetchSteps(scenario);
+  for (auto const& step : bridge.steps) {
+    if (step.kind == WorldGenerationStreamSectorKind::NewTerrain
+        || step.kind == WorldGenerationStreamSectorKind::StartupWarmup)
+      ++bridge.seedableStepCount;
+  }
+
+  auto const shadowPlan = worldGenerationRouteShadowPlan(scenario, maxConcurrentShadows);
+  bridge.routeShadowNewTerrainAdmissions = shadowPlan.admittedCount;
+  size_t const budget = std::max<size_t>(1, bridge.routeShadowNewTerrainAdmissions)
+      * std::max<size_t>(1, seedPayload.size());
+  bridge.newTerrainPlan = worldGenerationStreamingScenarioNewTerrainPrefetchPlan(
+      scenario, maxConcurrentShadows, budget, seedPayload.size());
+
+  // Apply only admitted NewTerrain/StartupWarmup steps (+ Saved/Hot from full route
+  // for skip/consume), truncating seedable steps to route-shadow admissions order.
+  List<WorldGenerationStreamPrefetchStep> applySteps;
+  unsigned seedableKept = 0;
+  for (auto const& step : bridge.steps) {
+    if (step.kind == WorldGenerationStreamSectorKind::NewTerrain
+        || step.kind == WorldGenerationStreamSectorKind::StartupWarmup) {
+      if (seedableKept >= bridge.routeShadowNewTerrainAdmissions)
+        continue;
+      ++seedableKept;
+    }
+    applySteps.append(step);
+  }
+  bridge.seedableStepCount = seedableKept;
+  bridge.metrics = applyStreamPrefetchRoute(
+      cache, applySteps, seedPayload, templateRevision, tileRevision, worldId, assetGeneration);
+  bridge.valid = bridge.planSizeMatchesNewTerrainAdmissions();
+  return bridge;
+}
+
 WorldGenerationRouteShadowIdentity worldGenerationStreamingSectorIdentity(
     unsigned sectorKey, uint64_t templateRevision) {
   WorldGenerationRouteShadowIdentity identity;

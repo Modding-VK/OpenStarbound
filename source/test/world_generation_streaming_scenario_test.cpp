@@ -428,3 +428,27 @@ TEST(WorldGenerationStreamingScenarioTest, StreamingRealStrCOriginsSkipLiveWork)
   EXPECT_EQ(planned.newTerrain, 6u);
   EXPECT_EQ(planned.startupWarmups, 1u);
 }
+
+TEST(WorldGenerationStreamingScenarioTest, StreamingRealStrD2ScenarioPrefetchBridge) {
+  auto scenario = makeFixedScenario();
+  auto steps = worldGenerationStreamingScenarioPrefetchSteps(scenario);
+  ASSERT_EQ(steps.size(), scenario.route.size());
+  EXPECT_EQ(steps[0].kind, WorldGenerationStreamSectorKind::NewTerrain);
+  EXPECT_EQ(steps[2].kind, WorldGenerationStreamSectorKind::SavedCompletion);
+  EXPECT_EQ(steps[3].kind, WorldGenerationStreamSectorKind::StartupWarmup);
+  EXPECT_EQ(steps[8].kind, WorldGenerationStreamSectorKind::HotRevisit);
+  EXPECT_EQ(steps[0].sector, (Vec2U{0, 0}));
+
+  auto shadowPlan = worldGenerationRouteShadowPlan(scenario, 4);
+  EXPECT_GT(shadowPlan.admittedCount, 0u);
+
+  WorldGenerationProductRevisionCache cache(64);
+  ByteArray payload(16, 'D');
+  auto bridge = worldGenerationStreamingApplyScenarioPrefetchBridge(scenario, cache, payload, 4, 1, 1, 7);
+  ASSERT_TRUE(bridge.valid);
+  EXPECT_TRUE(bridge.planSizeMatchesNewTerrainAdmissions());
+  EXPECT_EQ(bridge.newTerrainPlan.sectors.size(), shadowPlan.admittedCount);
+  EXPECT_EQ(bridge.metrics.seeded, bridge.routeShadowNewTerrainAdmissions);
+  EXPECT_EQ(bridge.metrics.skippedSaved, 1u);
+  EXPECT_EQ(0u, bridge.metrics.refusedSeeds);
+}

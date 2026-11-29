@@ -36,8 +36,15 @@ Bar: `doc/sector-runtime-h4-gpu-m100-criteria-proposal-2026-11-28.md` (Project-l
 | Share default-on? | **No** / out |
 | Ask user “liberado”? | **No** — auto on checklist |
 
+## GPU live m25 (eixo paralelo) — AUTO-CLAIM 2026-11-29
+
+Bar: Desktop manifesto GL-C/F + cloud `a2dd8634`.  
+Evidence: tip-final `46205308556` @ `8d12292d`; Desktop result PASS `@8d12292d`.  
+Claim: [live m25 claim](sector-runtime-h4-gpu-live-m25-claim-2026-11-29.md).  
+Does **not** change GPU-01…04 100%.
+
 ## Next
 
-1. Integrator absorb material tip (+ tip-final Build cycle per Integrator policy)  
-2. GPU-05 / H5 remains separate phase  
-**H4 100% claimed.** **No mouse.** **No DenseUint32.**
+1. Integrator absorb docs claim tip (no Build)  
+2. Optional L7 GPU Equal→install E2E / EnvBiome m50 live — só com GO  
+**H4 100% claimed.** **Live m25 claimed.** **No mouse.** **No DenseUint32.**
