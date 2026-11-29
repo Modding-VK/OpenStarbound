@@ -109,6 +109,8 @@ jobs:
 
       - name: Assemble Files
         working-directory: ${{ github.workspace }}
+        env:
+          STAR_DIAGNOSTIC_TRACY: ${{ inputs.tracy && '1' || '0' }}
         run: |
           scripts/ci/windows/assemble.bat --skip-archives
 
