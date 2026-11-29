@@ -420,6 +420,7 @@ FOREACH(world_region_test_suite
     WorldRegionOpsLocalShadowTest
     WorldRegionOpsM75Test
     WorldRegionOpsM100Test
+    WorldRegionBr05VivoTest
     WorldRegionObservationTest)
   ADD_TEST(NAME world_generation_contract_${world_region_test_suite}
     COMMAND $<TARGET_FILE:world_generation_contract_tests>
