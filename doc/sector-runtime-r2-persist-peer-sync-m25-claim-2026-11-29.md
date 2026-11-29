@@ -13,7 +13,7 @@ Não reabre notas REG-03/04/05 (já 100%).
 
 | Item | Estado |
 | --- | --- |
-| Tip SHA | `8b0d31dc` (PR #46) |
+| Tip SHA | HEAD `145b8e08` / material `8b0d31dc` (PR #46) |
 | Filtro | `WorldRegionOpsM100Test.M25_*` |
 | Base INT | fresco `2059decd` (m50 + tip-final SUCCESS) |
 | Sockets / WorldStorage | fora |
