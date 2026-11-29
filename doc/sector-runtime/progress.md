@@ -68,6 +68,7 @@ denominador 196; ver [claim](../sector-runtime-h0-streaming-real-m25-claim-2026-
 · [ServerTile Block+Env semanticComplete H4](../sector-runtime-h4-gpu-m50-servertile-block-env-semantic-complete-2026-11-28.md)
 · [Claim H4 50%](../sector-runtime-h4-gpu-m50-fifty-pct-claim-2026-11-28.md)
 · [H4 CLAIM 100%](../sector-runtime-h4-gpu-m100-claim-2026-11-28.md)
+· [H4 GPU live m25 CLAIM](../sector-runtime-h4-gpu-live-m25-claim-2026-11-29.md)
 · [H4 CLAIM 75%](../sector-runtime-h4-gpu-m75-claim-2026-11-28.md)
 · [SelectionQuery H4→H5](../sector-runtime-h4-gpu-m50-selection-query-for-gpu05-2026-11-28.md)
 · [m75 criteria proposal H4](../sector-runtime-h4-gpu-m75-criteria-proposal-2026-11-28.md)
@@ -941,6 +942,7 @@ painel junto com roadmap, relatório e checklist. A regra também consta no
 | 29/11/2026 | R1-BRIDGE BR-02 m25 | Interest batch→noteInterest/releaseInterest harness; H1 DemandBatch read-only; base INT `2c934623` | 100% |
 | 29/11/2026 | R1-BRIDGE BR-03 m25 | captureRegionalSnapshots shadow + versioned owner consume; base INT `490ba9e3` | 100% |
 | 29/11/2026 | H5 VAL←STR bridge m25 | NoAssets STR A/B + cite Desktop STR-E/F; fora-painel; **sem** reopen 196 | 100% |
+| 29/11/2026 | H4 GPU live m25 CLAIM | tip `998c8f5b` Desktop GL-C/F PASS + tip-final `8d12292d`; fora-painel; **sem** reopen 196 | 100% |
 | 29/11/2026 | R1-BRIDGE glue installedSectors | SnapshotShadow frame via FakeStorage::installedSectors; sem dual index | 100% |
 
 Compatibilidade com mods/saves/multiplayer e fallback CPU são gates essenciais.
