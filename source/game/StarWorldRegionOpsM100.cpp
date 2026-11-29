@@ -9,12 +9,17 @@ bool WorldRegionFakePeerTransport::exposesOsSockets() {
 }
 
 void WorldRegionFakePeerTransport::connect(uint64_t peerA, uint64_t peerB) {
-  m_peerA = peerA;
-  m_peerB = peerB;
-  m_connected = true;
+  connectPeers({peerA, peerB});
+}
+
+void WorldRegionFakePeerTransport::connectPeers(List<uint64_t> peerIds) {
+  m_inboxes.clear();
   m_partitioned = false;
-  m_inboxA.clear();
-  m_inboxB.clear();
+  for (auto peerId : peerIds) {
+    if (!m_inboxes.contains(peerId))
+      m_inboxes[peerId] = List<WorldRegionFakePeerEnvelope>();
+  }
+  m_connected = m_inboxes.size() >= 2;
 }
 
 void WorldRegionFakePeerTransport::partition() {
@@ -29,42 +34,42 @@ bool WorldRegionFakePeerTransport::partitioned() const {
   return m_partitioned;
 }
 
+size_t WorldRegionFakePeerTransport::peerCount() const {
+  return m_inboxes.size();
+}
+
+bool WorldRegionFakePeerTransport::hasPeer(uint64_t peerId) const {
+  return m_inboxes.contains(peerId);
+}
+
 bool WorldRegionFakePeerTransport::send(WorldRegionFakePeerEnvelope envelope) {
-  if (!m_connected)
+  if (!m_connected || !m_inboxes.contains(envelope.toPeer))
     return false;
   if (m_partitioned) {
     ++m_dropped;
     return false;
   }
-  if (envelope.toPeer == m_peerA)
-    m_inboxA.append(std::move(envelope));
-  else if (envelope.toPeer == m_peerB)
-    m_inboxB.append(std::move(envelope));
-  else
-    return false;
+  m_inboxes[envelope.toPeer].append(std::move(envelope));
   ++m_sent;
   return true;
 }
 
 Maybe<WorldRegionFakePeerEnvelope> WorldRegionFakePeerTransport::recv(uint64_t peerId) {
-  List<WorldRegionFakePeerEnvelope>* inbox = nullptr;
-  if (peerId == m_peerA)
-    inbox = &m_inboxA;
-  else if (peerId == m_peerB)
-    inbox = &m_inboxB;
-  if (!inbox || inbox->empty())
+  if (!m_inboxes.contains(peerId))
     return {};
-  auto envelope = (*inbox)[0];
-  inbox->eraseAt(0);
+  auto& inbox = m_inboxes[peerId];
+  if (inbox.empty())
+    return {};
+  auto envelope = inbox[0];
+  inbox.eraseAt(0);
   return envelope;
 }
 
 size_t WorldRegionFakePeerTransport::pendingFor(uint64_t peerId) const {
-  if (peerId == m_peerA)
-    return m_inboxA.size();
-  if (peerId == m_peerB)
-    return m_inboxB.size();
-  return 0;
+  auto inbox = m_inboxes.maybe(peerId);
+  if (!inbox)
+    return 0;
+  return inbox->size();
 }
 
 size_t WorldRegionFakePeerTransport::sentCount() const {
