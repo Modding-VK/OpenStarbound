@@ -112,16 +112,21 @@ int main(int argc, char** argv) {
       liveHost.closeScratch();
       liveHost.wipeScratch();
       v1Pass = ready >= 4 && frame && frame->size() >= 1 && stored >= 1 && consumed >= 1;
-      std::printf("V1: ready=%llu captured=%zu stored=%llu consumed=%llu pass=%d\n",
+      std::printf("V1: ready=%llu captured=%zu stored=%llu consumed=%llu pass=%d",
           (unsigned long long)ready, frame ? frame->size() : 0, (unsigned long long)stored,
           (unsigned long long)consumed, v1Pass ? 1 : 0);
+      if (!liveHost.lastError().empty())
+        std::printf(" err=%s", liveHost.lastError().utf8Ptr());
+      std::printf("\n");
     }
 
     if (!v1Only) {
       String scratchPath = File::relativeTo(storageDir, "scratch-br05-v2.world");
-      WorldRegionLiveHeadlessWstHost host(42, partition(), Vec2U(64, 64), true);
+      // Floating-dungeon ctor (outpost) — blank WorldTemplate(size) throws on Desktop.
+      WorldRegionLiveHeadlessWstHost host(42, partition(), WorldRegionLiveHeadlessWstHost::DefaultDungeonWorld,
+          true);
       if (!host.openScratch(scratchPath)) {
-        std::printf("FAIL V2: openScratch WorldServer\n");
+        std::printf("FAIL V2: openScratch WorldServer err=%s\n", host.lastError().utf8Ptr());
         return 1;
       }
 
