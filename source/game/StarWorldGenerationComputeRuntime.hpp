@@ -239,6 +239,31 @@ public:
   void clearLiveInstallFeederContext() noexcept;
   bool liveInstallFeederActive() const noexcept { return m_liveInstallFeeder.active; }
 
+  // L7: compareShadow(primary, shadow) → only on Equal, materialize primary into
+  // live sink (if livePublishLimited) and LiveInstall. Desktop uses
+  // CpuReference vs GpuOpenGlCompute; cloud FakeHost uses Cpu vs Cpu.
+  // DenseUint32 refused via install kernel check. never-on-diverge.
+  struct ShadowEqualLiveInstallOffer {
+    List<uint32_t> input;
+    WorldGenerationComputeInputIdentity identity{};
+    uint32_t parameter = 1u;
+    Vec2I sector{0, 0};
+    String backupPath;
+    bool backupCopyVerified = false;
+    WorldGenerationComputeBackend primaryBackend =
+        WorldGenerationComputeBackend::CpuReference;
+    WorldGenerationComputeBackend shadowBackend =
+        WorldGenerationComputeBackend::CpuReference;
+    List<BiomeIndex> const* environmentBiomeChannel = nullptr;
+  };
+
+  WorldGenerationComputeLiveInstallRecord installLiveAfterShadowEqual(
+      WorldGenerationComputeLiveInstallHost* host, ShadowEqualLiveInstallOffer offer);
+
+  WorldGenerationComputeShadowReport const& lastShadowEqualReport() const noexcept {
+    return m_lastShadowEqualReport;
+  }
+
 private:
   bool m_active = false;
   bool m_shareHandoffOnly = false;
@@ -253,6 +278,7 @@ private:
   WorldGenerationComputeLiveInstallVerdict m_lastAutoInstallVerdict =
       WorldGenerationComputeLiveInstallVerdict::RefusedDisabled;
   LiveInstallFeederContext m_liveInstallFeeder{};
+  WorldGenerationComputeShadowReport m_lastShadowEqualReport{};
   std::unique_ptr<WorldGenerationComputeService> m_service;
   WorldGenerationComputePublishGate m_publishGate;
   WorldGenerationComputeAdmission m_admission;

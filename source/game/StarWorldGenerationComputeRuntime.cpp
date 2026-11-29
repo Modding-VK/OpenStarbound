@@ -417,4 +417,67 @@ void WorldGenerationComputeRuntime::clearLiveInstallFeederContext() noexcept {
   m_liveInstallFeeder = {};
 }
 
+WorldGenerationComputeLiveInstallRecord WorldGenerationComputeRuntime::installLiveAfterShadowEqual(
+    WorldGenerationComputeLiveInstallHost* host, ShadowEqualLiveInstallOffer offer) {
+  WorldGenerationComputeLiveInstallRecord refused;
+  refused.sector = offer.sector;
+  refused.backupPath = offer.backupPath;
+  refused.verdict = WorldGenerationComputeLiveInstallVerdict::RefusedDisabled;
+  m_lastShadowEqualReport = {};
+  if (!m_active || !m_service)
+    return refused;
+  if (!host) {
+    refused.verdict = WorldGenerationComputeLiveInstallVerdict::RefusedNoHost;
+    return refused;
+  }
+  if (!m_liveInstall.enabled() || !m_publishGate.livePublishLimited())
+    return refused;
+  if (offer.identity.kernel != WorldGenerationComputeKernel::BiomeIdBucket) {
+    refused.verdict = WorldGenerationComputeLiveInstallVerdict::RefusedKernel;
+    return refused;
+  }
+
+  // L7 gate: Equal required before stage→sink→install. Cpu vs Cpu is cloud-safe;
+  // Desktop uses CpuReference vs GpuOpenGlCompute.
+  m_lastShadowEqualReport = m_service->compareShadow(offer.identity, offer.input, offer.parameter,
+      offer.primaryBackend, offer.shadowBackend);
+  if (m_lastShadowEqualReport.verdict != WorldGenerationComputeShadowVerdict::Equal) {
+    refused.verdict = WorldGenerationComputeLiveInstallVerdict::RefusedShadowDiverged;
+    return refused;
+  }
+
+  WorldGenerationComputeAdmissionRequest req;
+  req.identity = offer.identity;
+  req.input = offer.input;
+  req.parameter = offer.parameter;
+  // Prefer CPU for deterministic stage after Equal (GPU already proved in shadow).
+  req.preferLowLatency = true;
+  auto adm = admitPreparation(std::move(req));
+  if (adm.verdict != WorldGenerationComputeAdmissionVerdict::Admitted) {
+    refused.verdict = adm.verdict == WorldGenerationComputeAdmissionVerdict::RefusedKernel
+        ? WorldGenerationComputeLiveInstallVerdict::RefusedKernel
+        : WorldGenerationComputeLiveInstallVerdict::RefusedBridge;
+    return refused;
+  }
+
+  // Complete deferred ticket(s), then manual stage→sink→install (flags may be off).
+  pumpUpdate(0);
+  if (stageReadyOpen(1) == 0) {
+    refused.verdict = WorldGenerationComputeLiveInstallVerdict::RefusedBridge;
+    return refused;
+  }
+  if (feedStagedToLiveSink(1) == 0) {
+    refused.verdict = WorldGenerationComputeLiveInstallVerdict::RefusedBridge;
+    return refused;
+  }
+  auto const* pub = m_publishGate.livePublication();
+  if (!pub) {
+    refused.verdict = WorldGenerationComputeLiveInstallVerdict::RefusedBridge;
+    return refused;
+  }
+  return installLiveFromPublication(host, *pub, offer.sector, offer.backupPath,
+      offer.backupCopyVerified, WorldGenerationComputeShadowVerdict::Equal,
+      offer.environmentBiomeChannel);
+}
+
 }

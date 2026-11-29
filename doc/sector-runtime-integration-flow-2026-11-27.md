@@ -1320,3 +1320,12 @@ integração: **nenhum**.
 - R2: `d11acd42` OpsM75 stale → **não merge**.
 - PRs base INT abertos: **nenhum**.
 - Gates: tip-final residual lote SUCCESS. Sem Actions disparadas nesta revisão. Sem retarget Programs / DenseUint32.
+
+## Revisão 2026-11-29T02:30Z — front-review (L7-D tip-final in_progress)
+
+- INT HEAD **`a0a2fd29`** (H4 L7-D Equal→stage→live install). Painel cloud-safe **196/196**.
+- Ahead vs INT (história `*-9f77`; L7-D conteúdo já in): H0=1; H1=3; H2=4; H3=3; H4=8; H5=16; R1=4; R2=3. **Sem lote material novo**.
+- H3: `528785b6` — sem tip novo.
+- R2: `d11acd42` OpsM75 stale → **não merge**.
+- PRs base INT abertos: **nenhum**.
+- Gates: tip-final **`46215173342`** **in_progress** @`a0a2fd29` (Win Run CMake). Desktop L7-D sample HOLD até SUCCESS. Sem Actions disparadas nesta revisão.

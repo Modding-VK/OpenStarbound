@@ -1,0 +1,96 @@
+#include "StarWorldRegionBr05VivoHarness.hpp"
+
+#include "gtest/gtest.h"
+
+using namespace Star;
+
+namespace {
+
+WorldRegionPartition partition() {
+  return WorldRegionPartition(WorldGeometry(256, 128));
+}
+
+List<WorldRegionInterestRequest> tilesBatch(Vec2U origin, Vec2U size) {
+  List<WorldRegionInterestRequest> out;
+  for (unsigned y = 0; y < size[1]; ++y) {
+    for (unsigned x = 0; x < size[0]; ++x)
+      out.append(WorldRegionInterestRequest{{origin[0] + x, origin[1] + y}, WorldRegionMemberLevel::Tiles});
+  }
+  return out;
+}
+
+}
+
+TEST(WorldRegionBr05VivoTest, Flags_V3Out_NoGui_NoDense) {
+  EXPECT_TRUE(WorldRegionBr05VivoFlags::V3MultiplayerOut);
+  EXPECT_FALSE(WorldRegionBr05VivoFlags::RequiresGui);
+  EXPECT_FALSE(WorldRegionBr05VivoFlags::OpensMultiplayer);
+  EXPECT_FALSE(WorldRegionBr05VivoFlags::DenseUint32);
+  EXPECT_FALSE(WorldRegionFakeScratchWorldHost::WritesWorldStorage);
+  EXPECT_FALSE(WorldRegionFakeScratchWorldHost::OpensSqlite);
+  EXPECT_FALSE(WorldRegionFakeHeadlessWstHost::ConstructsWorldServerThread);
+}
+
+TEST(WorldRegionBr05VivoTest, V1_FakeScratchCaptureStoreConsume) {
+  WorldRegionFakeScratchWorldHost host(91, partition(), true);
+
+  WorldRegionBr05VivoV1Request req;
+  req.scratchPath = "scratch-br05-vivo-fake.world";
+  req.sectors = {{0, 0}, {1, 0}, {0, 1}, {1, 1}};
+  req.captureStep = 3;
+  req.wipeAfter = true;
+  req.consumeByActiveOwner = true;
+
+  auto result = WorldRegionBr05VivoV1Driver::runFake(host, req);
+  EXPECT_EQ(WorldRegionBr05VivoSurface::FakeHost, result.surface);
+  EXPECT_TRUE(result.opened);
+  EXPECT_EQ(4u, result.sectorsReady);
+  EXPECT_GE(result.snapshotsCaptured, 1u);
+  EXPECT_GE(result.versionsStored, 1u);
+  EXPECT_GE(result.consumed, 1u);
+  EXPECT_EQ(0u, result.consumeRejected);
+  EXPECT_EQ(1u, result.ownersAfter);
+  EXPECT_TRUE(result.closed);
+  EXPECT_TRUE(result.wiped);
+  EXPECT_FALSE(host.scratchOpen());
+  EXPECT_TRUE(host.scratchPath().empty());
+}
+
+TEST(WorldRegionBr05VivoTest, V1_EmptyPathRefused) {
+  WorldRegionFakeScratchWorldHost host(91, partition(), true);
+  WorldRegionBr05VivoV1Request req;
+  req.scratchPath = "";
+  req.sectors = {{0, 0}};
+  auto result = WorldRegionBr05VivoV1Driver::runFake(host, req);
+  EXPECT_FALSE(result.opened);
+  EXPECT_EQ(0u, result.snapshotsCaptured);
+}
+
+TEST(WorldRegionBr05VivoTest, V2_FakeHeadlessTicksInterestLoadShadow) {
+  WorldRegionFakeHeadlessWstHost host(91, partition(), true);
+
+  WorldRegionBr05VivoV2Request req;
+  req.interest = tilesBatch({0, 0}, {2, 2});
+  req.promoteLevel = WorldRegionSectorLoadLevel::Tiles;
+  req.ticks = 2;
+  req.captureSnapshots = true;
+  req.consumeByActiveOwner = true;
+
+  auto result = WorldRegionBr05VivoV2Driver::run(host, req);
+  EXPECT_TRUE(result.ran);
+  EXPECT_EQ(WorldRegionBr05VivoSurface::FakeHost, result.surface);
+  EXPECT_EQ(2u, result.ticksRan);
+  EXPECT_EQ(0u, result.liveUpdates);
+  EXPECT_GE(result.noted, 4u);
+  EXPECT_GE(result.promoted, 4u);
+  EXPECT_GE(result.snapshotsCaptured, 1u);
+  EXPECT_GE(result.versionsStored, 1u);
+  EXPECT_GE(result.consumed, 1u);
+  EXPECT_EQ(1u, result.ownersAfter);
+  EXPECT_EQ(host.loadShadow().loadLevel({0, 0}), WorldRegionSectorLoadLevel::Tiles);
+}
+
+TEST(WorldRegionBr05VivoTest, V2_LiveUpdateHookDefaultsZeroOnFake) {
+  WorldRegionFakeHeadlessWstHost host(91, partition(), true);
+  EXPECT_EQ(0u, host.liveUpdateOnce(1.f / 60.f));
+}
