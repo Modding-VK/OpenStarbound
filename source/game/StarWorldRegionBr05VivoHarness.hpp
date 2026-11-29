@@ -369,18 +369,23 @@ public:
   WorldRegionRuntimeCoordinator& runtimeB() { return m_runtimeB; }
 
   bool seedAuthority(Vec2U sector, WorldRegionRuntimeCoordinator& runtime) {
+    // requireInstalledSectors=true: install before noteInterest(Entities).
+    auto install = runtime.fakeStorage().installSector(sector);
+    if (install != WorldRegionFakeStorageInstallResult::Installed
+        && install != WorldRegionFakeStorageInstallResult::AlreadyInstalled)
+      return false;
     if (runtime.noteInterest(sector, WorldRegionMemberLevel::Entities) != WorldRegionRuntimeInterestResult::Noted)
       return false;
     auto region = m_partition.regionForSector(sector);
     if (!region)
       return false;
-    if (runtime.promoteAuthoritative(*region) != WorldRegionAuthorityPromoteResult::Promoted)
+    auto promoted = runtime.promoteAuthoritative(*region);
+    if (promoted != WorldRegionAuthorityPromoteResult::Promoted
+        && promoted != WorldRegionAuthorityPromoteResult::AlreadyAuthoritative)
       return false;
-    if (runtime.startAuthoritativeLocalShadow(*region) != WorldRegionLocalShadowStartResult::Started)
-      return false;
-    auto install = runtime.fakeStorage().installSector(sector);
-    return install == WorldRegionFakeStorageInstallResult::Installed
-        || install == WorldRegionFakeStorageInstallResult::AlreadyInstalled;
+    auto shadow = runtime.startAuthoritativeLocalShadow(*region);
+    return shadow == WorldRegionLocalShadowStartResult::Started
+        || shadow == WorldRegionLocalShadowStartResult::AlreadyRunning;
   }
 
 private:
