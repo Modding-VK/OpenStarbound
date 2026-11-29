@@ -1,5 +1,7 @@
 #include "StarWorldRegionFakeStorage.hpp"
 
+#include <algorithm>
+
 namespace Star {
 
 WorldRegionFakeStorageInstallResult WorldRegionFakeStorage::installSector(Vec2U const& sector) {
@@ -37,6 +39,20 @@ size_t WorldRegionFakeStorage::installedCount() const {
       ++count;
   }
   return count;
+}
+
+List<Vec2U> WorldRegionFakeStorage::installedSectors() const {
+  List<Vec2U> out;
+  for (auto const& entry : m_installed.pairs()) {
+    if (entry.second)
+      out.append(entry.first);
+  }
+  std::sort(out.begin(), out.end(), [](Vec2U const& a, Vec2U const& b) {
+    if (a[0] != b[0])
+      return a[0] < b[0];
+    return a[1] < b[1];
+  });
+  return out;
 }
 
 void WorldRegionFakeStorage::seal() {
