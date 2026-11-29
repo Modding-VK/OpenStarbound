@@ -183,6 +183,8 @@ SET (star_game_HEADERS
     StarWorldGenerationFakeStorage.hpp
     StarWorldGenerationLivePublishFakeStorage.hpp
     StarWorldGenerationLivePublishWorldStorage.hpp
+    StarWorldGenerationLivePublishOsStorage.hpp
+    StarWorldGenerationLivePublishOsWorldStorageHost.hpp
     StarWorldGenerationDecodePromotion.hpp
     StarWorldGenerationLivePublishDecodeGlue.hpp
     StarWorldGenerationPrivateComputeContext.hpp
