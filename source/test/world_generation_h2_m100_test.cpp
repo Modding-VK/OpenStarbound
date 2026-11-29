@@ -1,6 +1,7 @@
 #include <gtest/gtest.h>
 
 #include "StarWorldGenerationAcceptance.hpp"
+#include "StarMaybeCompatTest.hpp"
 
 using namespace Star;
 
@@ -35,7 +36,7 @@ TEST(WorldGenerationH2M100Test, A02_AuthorizedInstallTokenAndStale) {
   auto ok = bridge.tryApply(storage, 1, {2, 2}, bytes, 9, 9, true);
   EXPECT_EQ(WorldGenerationAuthorizedInstallOutcome::Applied, ok.outcome);
   EXPECT_TRUE(ok.appliedToFakeStorage);
-  ASSERT_TRUE(storage.get(1, {2, 2}).has_value());
+  ASSERT_TRUE(wgHasValue(storage.get(1, {2, 2})));
   EXPECT_EQ(32u, storage.get(1, {2, 2})->size());
 }
 
@@ -50,7 +51,7 @@ TEST(WorldGenerationH2M100Test, I01_PromoteApplyOnceBlocksDuplicateDecode) {
   EXPECT_EQ(WorldGenerationAuthorizedInstallOutcome::Applied, first.outcome);
   EXPECT_EQ(1u, registry.completionCount());
   EXPECT_GE(bridge.duplicateDecodeBlocked, 1u);
-  EXPECT_TRUE(storage.get(1, {4, 1}).has_value());
+  EXPECT_TRUE(wgHasValue(storage.get(1, {4, 1})));
 }
 
 TEST(WorldGenerationH2M100Test, W03_ProducersCompleteBeforeWait) {
@@ -97,6 +98,6 @@ TEST(WorldGenerationH2M100Test, A02_CacheSurvivesAuthorizedInstallWithoutStaleRe
   EXPECT_EQ(WorldGenerationAuthorizedInstallOutcome::Applied, applied.outcome);
   // Bump storage epoch simulates later write; decode identity must miss.
   storage.bumpStorageEpoch();
-  EXPECT_FALSE(storage.get(2, {1, 1}).has_value());
+  EXPECT_FALSE(wgHasValue(storage.get(2, {1, 1})));
   EXPECT_TRUE(cache.contains(key));
 }
