@@ -1471,3 +1471,10 @@ integração: **nenhum**.
 - PR base INT **#80** Tip C `8f50dcf5` — Win `46289246053` **SUCCESS**; Linux Tracy `46289246047` **IN_PROGRESS** (step8 Configure/Build desde 17:23:19Z). Veredito **HOLD** → absorb → 1 tip-final `windows=true tracy=true` (TD-05 ciclo2).
 - Ahead vs INT: H0=1 (empty); H1/H2/H3/H4/R1/R2=0 (=INT); H5=22 docs/sync; Tip C=1 material (2 test files). Cross-edit progress/checklist: **none**.
 - Tipável residual: só #80 (HOLD CI). Sem tip só-docs. Sem tip-final até absorb. Sem Actions disparadas nesta revisão.
+
+## Revisão 2026-11-29T18:30Z — front-review (tip-final ciclo2 Tracy in flight)
+
+- INT HEAD **`a044b02d`** (absorb #80 Tip C). Tip-final **`46293164751`** **in_progress** (`windows=true tracy=true`) — Create Installer pós Upload Tracy client/server.
+- PRs base INT abertos: **nenhum** (#80 MERGED). Tipável residual: **none** (H5 docs-only IGNORAR).
+- Ahead: H0=1 empty; H1/H4/R1 behind 3 (=pré tip-final docs/absorb); H2/H3/R2/TipC=`a044b02d`; H5=22 docs.
+- Sem tip só-docs; sem 2º Build; sem Actions disparadas nesta revisão. SUCCESS tip-final → GO Desktop Tracy adopt.
