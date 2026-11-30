@@ -4,6 +4,7 @@
 #include <cstring>
 
 #include "gtest/gtest.h"
+#include "StarMaybeCompatTest.hpp"
 
 using namespace Star;
 
@@ -36,13 +37,13 @@ PlanBundle makePlan(List<WorldGenerationStructureCommandDraft> drafts,
   layer.gids = {1u};
   blueprint.layers = {layer};
   auto staticProduct = WorldGenerationTmxStaticProduct::tryBuild(std::move(blueprint));
-  EXPECT_TRUE(staticProduct.has_value());
+  EXPECT_TRUE(wgHasValue(staticProduct));
 
   WorldGenerationTmxBindingPlanIdentity bindingId;
   bindingId.staticIdentity = staticProduct->identity();
   bindingId.bindingSeed = 77;
   auto binding = WorldGenerationTmxBindingPlan::tryPlan(bindingId, *staticProduct, {});
-  EXPECT_TRUE(binding.has_value());
+  EXPECT_TRUE(wgHasValue(binding));
 
   WorldGenerationStructureCommandPlanIdentity identity;
   identity.bindingIdentity = binding->identity();
@@ -55,7 +56,7 @@ PlanBundle makePlan(List<WorldGenerationStructureCommandDraft> drafts,
   }
   auto plan = WorldGenerationStructureCommandPlan::tryPlan(
       identity, *binding, drafts, {128, 128}, partition(), revisions);
-  EXPECT_TRUE(plan.has_value());
+  EXPECT_TRUE(wgHasValue(plan));
   return {std::move(*plan), std::move(revisions)};
 }
 
@@ -149,7 +150,7 @@ TEST(WorldGenerationH3M75Test, W04_ConfirmedPassAndLiveDeferredRefuse) {
       {WorldGenerationStructureCommandKind::PlaceObject, {2, 1}, {}, {}, {{2, 1}}, 1, 0, "o"}};
   auto bundle = makePlan(drafts);
   auto pass = completePass(bundle);
-  ASSERT_TRUE(pass.has_value());
+  ASSERT_TRUE(wgHasValue(pass));
   ASSERT_TRUE(pass->frontierConfirmed());
   EXPECT_FALSE(pass->deferredDirty().empty());
 
@@ -213,8 +214,8 @@ TEST(WorldGenerationH3M75Test, MDB_ConfirmedPassTokenStableAcrossHarnesses) {
   auto bundle = makePlan(drafts, "dungeons/h3-m75/stable.json");
   auto passA = completePass(bundle);
   auto passB = completePass(bundle);
-  ASSERT_TRUE(passA.has_value());
-  ASSERT_TRUE(passB.has_value());
+  ASSERT_TRUE(wgHasValue(passA));
+  ASSERT_TRUE(wgHasValue(passB));
 
   WorldGenerationPublicationLiveShadowHarness ha("h3-m75-stable-a");
   WorldGenerationPublicationLiveShadowHarness hb("h3-m75-stable-b");
@@ -238,7 +239,7 @@ TEST(WorldGenerationH3M75Test, IO_DeliverRequiresJournalThenSucceeds) {
       {WorldGenerationStructureCommandKind::PlaceObject, {2, 2}, {}, {}, {{2, 2}}, 1, 0, "y"}};
   auto bundle = makePlan(drafts, "dungeons/h3-m75/io.json");
   auto pass = completePass(bundle);
-  ASSERT_TRUE(pass.has_value());
+  ASSERT_TRUE(wgHasValue(pass));
 
   WorldGenerationPublicationLiveShadowHarness empty("h3-m75-io-empty");
   EXPECT_EQ(WorldGenerationPublicationLiveShadowStatus::ApplyFailed,
@@ -267,7 +268,7 @@ TEST(WorldGenerationH3M75Test, T4_TwoWorldIdsIsolatedPackets) {
       {WorldGenerationStructureCommandKind::PlaceObject, {6, 5}, {}, {}, {{6, 5}}, 1, 0, "obj"}};
   auto bundle = makePlan(drafts, "dungeons/h3-m75/iso.json");
   auto pass = completePass(bundle);
-  ASSERT_TRUE(pass.has_value());
+  ASSERT_TRUE(wgHasValue(pass));
 
   WorldGenerationPublicationLiveShadowHarness worldA("world-a");
   WorldGenerationPublicationLiveShadowHarness worldB("world-b");
@@ -290,9 +291,9 @@ TEST(WorldGenerationH3M75Test, MDD_StalePassDiscardsBeforeJournal) {
       {WorldGenerationStructureCommandKind::MarkTerrain, {6, 6}, {}, {{6, 6}}, {}, 0, 0, "mark"}};
   auto bundle = makePlan(drafts, "dungeons/h3-m75/stale-pass.json");
   auto staging = WorldGenerationStructureBatchStaging::tryOpen(bundle.plan, 1);
-  ASSERT_TRUE(staging.has_value());
+  ASSERT_TRUE(wgHasValue(staging));
   auto pass = WorldGenerationPublicationPass::tryOpen(std::move(*staging), {2, 8});
-  ASSERT_TRUE(pass.has_value());
+  ASSERT_TRUE(wgHasValue(pass));
 
   auto live = bundle.plan.identity();
   live.structureEpoch = 99;
@@ -319,7 +320,7 @@ TEST(WorldGenerationH3M75Test, IOD_PartialCheckpointRejectsPacket) {
       {WorldGenerationStructureCommandKind::PlaceObject, {3, 2}, {}, {}, {{3, 2}}, 1, 0, "o"}};
   auto bundle = makePlan(drafts, "dungeons/h3-m75/partial-cp.json");
   auto pass = completePass(bundle);
-  ASSERT_TRUE(pass.has_value());
+  ASSERT_TRUE(wgHasValue(pass));
 
   WorldGenerationPublicationLiveShadowHarness harness("h3-m75-io-d");
   ASSERT_EQ(WorldGenerationPublicationLiveShadowStatus::Ok,
@@ -358,7 +359,7 @@ TEST(WorldGenerationH3M75Test, IOE_UnloadKeepAliveAndPartialHandoffBlocked) {
       {WorldGenerationStructureCommandKind::PlaceObject, {5, 4}, {}, {}, {{5, 4}}, 1, 0, "obj"}};
   auto bundle = makePlan(drafts, "dungeons/h3-m75/unload.json");
   auto pass = completePass(bundle);
-  ASSERT_TRUE(pass.has_value());
+  ASSERT_TRUE(wgHasValue(pass));
 
   WorldGenerationPublicationLiveShadowHarness live("h3-m75-io-e-live");
   ASSERT_EQ(WorldGenerationPublicationLiveShadowStatus::Ok,

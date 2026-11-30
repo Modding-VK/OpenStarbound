@@ -4,6 +4,7 @@
 #include <cstring>
 
 #include "gtest/gtest.h"
+#include "StarMaybeCompatTest.hpp"
 
 using namespace Star;
 
@@ -36,13 +37,13 @@ PlanBundle makePlan(List<WorldGenerationStructureCommandDraft> drafts,
   layer.gids = {1u};
   blueprint.layers = {layer};
   auto staticProduct = WorldGenerationTmxStaticProduct::tryBuild(std::move(blueprint));
-  EXPECT_TRUE(staticProduct.has_value());
+  EXPECT_TRUE(wgHasValue(staticProduct));
 
   WorldGenerationTmxBindingPlanIdentity bindingId;
   bindingId.staticIdentity = staticProduct->identity();
   bindingId.bindingSeed = 101;
   auto binding = WorldGenerationTmxBindingPlan::tryPlan(bindingId, *staticProduct, {});
-  EXPECT_TRUE(binding.has_value());
+  EXPECT_TRUE(wgHasValue(binding));
 
   WorldGenerationStructureCommandPlanIdentity identity;
   identity.bindingIdentity = binding->identity();
@@ -55,7 +56,7 @@ PlanBundle makePlan(List<WorldGenerationStructureCommandDraft> drafts,
   }
   auto plan = WorldGenerationStructureCommandPlan::tryPlan(
       identity, *binding, drafts, {128, 128}, partition(), revisions);
-  EXPECT_TRUE(plan.has_value());
+  EXPECT_TRUE(wgHasValue(plan));
   return {std::move(*plan), std::move(revisions)};
 }
 
@@ -109,8 +110,8 @@ TEST(WorldGenerationH3M100Test, KMD_CompleteCollisionDirtyAndStableToken) {
   auto bundle = makePlan(drafts, "dungeons/h3-m100/complete.json");
   auto passA = runPass(bundle, {4, 64});
   auto passB = runPass(bundle, {4, 64});
-  ASSERT_TRUE(passA.has_value());
-  ASSERT_TRUE(passB.has_value());
+  ASSERT_TRUE(wgHasValue(passA));
+  ASSERT_TRUE(wgHasValue(passB));
   ASSERT_EQ(WorldGenerationPublicationPassExit::Complete, passA->stats().lastExit);
   ASSERT_EQ(WorldGenerationPublicationPassExit::Complete, passB->stats().lastExit);
   EXPECT_FALSE(passA->deferredDirty().collisionDirty.empty());
@@ -143,7 +144,7 @@ TEST(WorldGenerationH3M100Test, KWT_BudgetExhaustedBlocksLiveShadow) {
   auto bundle = makePlan(drafts, "dungeons/h3-m100/budget.json");
   // Tiny budget forces BudgetExhausted before staging complete.
   auto pass = runPass(bundle, {1, 1});
-  ASSERT_TRUE(pass.has_value());
+  ASSERT_TRUE(wgHasValue(pass));
   EXPECT_EQ(WorldGenerationPublicationPassExit::BudgetExhausted, pass->stats().lastExit);
   EXPECT_FALSE(pass->frontierConfirmed());
   EXPECT_TRUE(pass->deferredDirty().empty());
@@ -164,7 +165,7 @@ TEST(WorldGenerationH3M100Test, KIO_AdoptPipelineThenLegacyAndLiveDeferredRefuse
       {WorldGenerationStructureCommandKind::PlaceObject, {9, 8}, {}, {}, {{9, 8}}, 1, 0, "pobj"}};
   auto bundle = makePlan(drafts, "dungeons/h3-m100/pipeline.json");
   auto pass = runPass(bundle, {4, 64});
-  ASSERT_TRUE(pass.has_value());
+  ASSERT_TRUE(wgHasValue(pass));
   ASSERT_EQ(WorldGenerationPublicationPassExit::Complete, pass->stats().lastExit);
 
   WorldGenerationPublicationLiveShadowHarness live("h3-m100-kio-live");
