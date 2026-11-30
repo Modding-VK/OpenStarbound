@@ -12,7 +12,9 @@ Fecha `HARNESS_MISS` Prefetch→WS (Integrador). ACEITA PW-A..D.
   `.world` + `queueSectorPrefetch` / `queueSectorActivation` + ProgressiveFacade
   (Complete metadata; **entities=0** sem WorldServer)
 - Probe Desktop: `world_generation_prefetch_ws_vivo_probe`
-  (`--target-complete` · `--no-wipe`)
+  (`--target-complete` · `--no-wipe` · `--a2-s1` · `--no-fairness`)
+  A2 S1: `--a2-s1` arma worldThreading fairness+expiryRisk e imprime
+  `gq_vivo/ttl_ok/fairness_ok/interest_ok/HARNESS_OK`; `--no-fairness` = S1-D2
 - Catálogo: `prefetch-ws-vivo-install`
 - Tip Complete: [H0-GQ-COMPLETE](sector-runtime-h0-gq-complete-2026-11-30.md)
 

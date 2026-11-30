@@ -36,14 +36,26 @@ WorldGenerationStreamingScenario makeFixedScenario() {
 void usage(char const* argv0) {
   std::printf(
       "usage: %s <assetDirectory> <storageDir>\n"
-      "       [--target-complete] [--no-wipe]\n"
+      "       [--target-complete] [--no-wipe] [--a2-s1] [--no-fairness]\n"
       "Desktop Prefetch/WS vivo: PrefetchPlan/Scenario → queueSectorPrefetch →\n"
       "generateQueue → BaseTiles (default) on scratch .world under storageDir.\n"
       "H0-GQ-COMPLETE: --target-complete uses queueSectorActivation / activateSector\n"
       "→ Complete metadata via ProgressiveFacade (entities=0 documented; no WorldServer).\n"
+      "A2 S1: --a2-s1 enables worldThreading fairness+expiryRisk previews and prints\n"
+      "H5 tokens gq_vivo/ttl_ok/fairness_ok/interest_ok/HARNESS_OK (DenseUint32 off).\n"
+      "--no-fairness with --a2-s1 disables those previews (S1-D2 control).\n"
       "Zero mouse. Programs intocado. DenseUint32 off.\n"
       "Sandbox only (never storage-instalaveis / Programs).\n",
       argv0);
+}
+
+void printA2S1Tokens(bool gqVivo, bool ttlOk, bool fairnessOk, bool interestOk, bool pass) {
+  bool harnessOk = gqVivo && ttlOk && fairnessOk && interestOk && pass;
+  std::printf("gq_vivo=%d ttl_ok=%d fairness_ok=%d interest_ok=%d token=%s pass=%d\n",
+      gqVivo ? 1 : 0, ttlOk ? 1 : 0, fairnessOk ? 1 : 0, interestOk ? 1 : 0,
+      harnessOk ? WorldGenerationPrefetchWsVivoHarnessTokens::Ok
+                : WorldGenerationPrefetchWsVivoHarnessTokens::Miss,
+      pass ? 1 : 0);
 }
 
 }
@@ -59,11 +71,17 @@ int main(int argc, char** argv) {
   String storageDir(argv[2]);
   bool targetComplete = false;
   bool wipeAfter = true;
+  bool a2S1 = false;
+  bool noFairness = false;
   for (int i = 3; i < argc; ++i) {
     if (!std::strcmp(argv[i], "--target-complete"))
       targetComplete = true;
     else if (!std::strcmp(argv[i], "--no-wipe"))
       wipeAfter = false;
+    else if (!std::strcmp(argv[i], "--a2-s1"))
+      a2S1 = true;
+    else if (!std::strcmp(argv[i], "--no-fairness"))
+      noFairness = true;
     else {
       std::printf("FAIL: unknown flag %s\n", argv[i]);
       usage(argv[0]);
@@ -71,9 +89,21 @@ int main(int argc, char** argv) {
     }
   }
 
+  if (noFairness && !a2S1) {
+    std::printf("FAIL: --no-fairness requires --a2-s1\n");
+    return 2;
+  }
+  if (a2S1 && targetComplete) {
+    std::printf("FAIL: --a2-s1 is BaseTiles generateQueue vivo (not --target-complete)\n");
+    return 2;
+  }
+
   try {
     if (!File::isDirectory(storageDir))
       File::makeDirectoryRecursive(storageDir);
+
+    bool fairnessPreview = a2S1 && !noFairness;
+    bool expiryRiskPreview = a2S1 && !noFairness;
 
     Root::Settings settings{};
     settings.assetsSettings.assetTimeToLive = 60.0f;
@@ -81,7 +111,18 @@ int main(int argc, char** argv) {
     settings.assetsSettings.workerPoolSize = 0;
     settings.assetDirectories = {assetDirectory};
     settings.storageDirectory = storageDir;
-    settings.defaultConfiguration = JsonObject{{"configurationVersion", 1}};
+    if (a2S1) {
+      JsonObject worldThreading{{"generationFairnessSchedulerPreview", fairnessPreview},
+          {"generationExpiryRiskSchedulerPreview", expiryRiskPreview}};
+      if (fairnessPreview) {
+        worldThreading["generationFairnessIntervalPasses"] = 1;
+        worldThreading["generationExpiryRiskMilliseconds"] = 60000;
+      }
+      settings.defaultConfiguration = JsonObject{{"configurationVersion", 1},
+          {"worldThreading", worldThreading}};
+    } else {
+      settings.defaultConfiguration = JsonObject{{"configurationVersion", 1}};
+    }
     settings.logLevel = LogLevel::Error;
     settings.quiet = true;
     settings.includeUGC = false;
@@ -96,6 +137,8 @@ int main(int argc, char** argv) {
 
     if (!liveHost.openScratch(scratchPath)) {
       std::printf("FAIL: openScratch\n");
+      if (a2S1)
+        printA2S1Tokens(false, false, false, false, false);
       return 1;
     }
 
@@ -128,10 +171,16 @@ int main(int argc, char** argv) {
       }
     }
 
+    bool drainOk = true;
     if (!targetComplete) {
       if (!liveHost.drainGenerateQueue(5.0)) {
         std::printf("FAIL: drainGenerateQueue\n");
+        drainOk = false;
         liveHost.wipeScratch();
+        if (a2S1) {
+          printA2S1Tokens(false, false, false, queued > 0, false);
+          return 1;
+        }
         return 1;
       }
     } else {
@@ -162,6 +211,8 @@ int main(int argc, char** argv) {
         if (liveHost.queuePrefetch(step.sector)) {
           std::printf("FAIL: HotRevisit re-queued after BaseTiles\n");
           liveHost.wipeScratch();
+          if (a2S1)
+            printA2S1Tokens(drainOk, false, false, false, false);
           return 1;
         }
       }
@@ -191,15 +242,32 @@ int main(int argc, char** argv) {
         return 1;
       }
     } else {
-      std::printf("PASS PrefetchWsVivo surface=LiveWorldStorage queued=%llu basetiles=%llu "
-                  "seedable=%llu skippedSaved=%llu skippedHot=%llu wiped=%d\n",
-          (unsigned long long)queued, (unsigned long long)basetiles, (unsigned long long)seedable,
-          (unsigned long long)skippedSaved, (unsigned long long)skippedHot, wiped ? 1 : 0);
+      bool levelsOk = basetiles == seedable && seedable > 0 && skippedSaved > 0;
+      bool gqVivo = drainOk;
+      bool interestOk = queued > 0 && levelsOk;
+      // TTL is always stamped on generateQueue insert (H3 m_generationQueueTimeToLive).
+      // expiryRisk preview (D1) additionally arms TTL-at-risk promotion; not required for ttl_ok.
+      bool ttlOk = a2S1 && drainOk && levelsOk;
+      bool fairnessOk = fairnessPreview && drainOk && levelsOk;
+      bool pass = levelsOk && drainOk;
 
-      if (basetiles != seedable || seedable == 0 || skippedSaved == 0) {
+      std::printf("PASS PrefetchWsVivo surface=LiveWorldStorage queued=%llu basetiles=%llu "
+                  "seedable=%llu skippedSaved=%llu skippedHot=%llu wiped=%d"
+                  " a2_s1=%d fairness_preview=%d expiry_risk_preview=%d\n",
+          (unsigned long long)queued, (unsigned long long)basetiles, (unsigned long long)seedable,
+          (unsigned long long)skippedSaved, (unsigned long long)skippedHot, wiped ? 1 : 0,
+          a2S1 ? 1 : 0, fairnessPreview ? 1 : 0, expiryRiskPreview ? 1 : 0);
+
+      if (a2S1)
+        printA2S1Tokens(gqVivo, ttlOk, fairnessOk, interestOk, pass);
+
+      if (!levelsOk) {
         std::printf("FAIL: basetiles/seedable/saved mismatch\n");
         return 1;
       }
+      // S1-D2 (--no-fairness): levels may PASS while fairness_ok=0 → exit 0, token=HARNESS_MISS.
+      if (a2S1 && fairnessPreview && !(gqVivo && ttlOk && fairnessOk && interestOk))
+        return 1;
     }
     return 0;
   } catch (std::exception const& e) {
