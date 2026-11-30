@@ -4,6 +4,7 @@
 #include "StarWorldGenerationComputePublish.hpp"
 #include "StarWorldGenerationComputeRuntime.hpp"
 #include "StarWorldStorage.hpp"
+#include "StarExplorationProfile.hpp"
 #include "StarRoot.hpp"
 #include "StarFile.hpp"
 #include "StarJson.hpp"
@@ -36,9 +37,26 @@ void usage(char const* argv0) {
       "usage: %s <assetDirectory> <storageDir> <backupDir>\n"
       "       [--create-backup] [--rollback] [--wipe]\n"
       "       [--refuse-no-backup] [--refuse-diverge] [--refuse-dense]\n"
+      "       [--write-exploration-profile]\n"
       "H4 L5→WS: materializeServerTileThenInstallLive + WorldStorageComputeLiveInstallHost\n"
-      "Zero mouse. Programs intocado. DenseUint32 refused. Bridge only (not BaseTiles LiveInstall).\n",
+      "Zero mouse. Programs intocado. DenseUint32 refused. Bridge only (not BaseTiles LiveInstall).\n"
+      "TD-06: --write-exploration-profile opt-in writes ExplorationProfile JSONL under storageDir\n"
+      "(same CLI session as Tracy Z1; correlation ≠ sole-proof VAL/L5).\n",
       argv0);
+}
+
+uint64_t countJsonlFiles(String const& directory) {
+  if (!File::isDirectory(directory))
+    return 0;
+  uint64_t count = 0;
+  for (auto const& entry : File::dirList(directory)) {
+    String path = File::relativeTo(directory, entry.first);
+    if (entry.second)
+      count += countJsonlFiles(path);
+    else if (entry.first.endsWith(".jsonl"))
+      ++count;
+  }
+  return count;
 }
 
 void copyTree(String const& src, String const& dst) {
@@ -102,6 +120,7 @@ int main(int argc, char** argv) {
   bool refuseNoBackup = false;
   bool refuseDiverge = false;
   bool refuseDense = false;
+  bool writeExplorationProfile = false;
   for (int i = 4; i < argc; ++i) {
     if (!std::strcmp(argv[i], "--create-backup"))
       createBackup = true;
@@ -115,6 +134,8 @@ int main(int argc, char** argv) {
       refuseDiverge = true;
     else if (!std::strcmp(argv[i], "--refuse-dense"))
       refuseDense = true;
+    else if (!std::strcmp(argv[i], "--write-exploration-profile"))
+      writeExplorationProfile = true;
     else {
       std::printf("FAIL: unknown flag %s\n", argv[i]);
       usage(argv[0]);
@@ -150,8 +171,23 @@ int main(int argc, char** argv) {
     settings.assetsSettings.workerPoolSize = 0;
     settings.assetDirectories = {assetDirectory};
     settings.storageDirectory = storageDir;
-    settings.defaultConfiguration = JsonObject{{"configurationVersion", 1}};
-    settings.logLevel = LogLevel::Error;
+    JsonObject defaultConfiguration{{"configurationVersion", 1}};
+    if (writeExplorationProfile) {
+      // Opt-in TD-06 same-session EP fixture (Desktop zero-mouse). Default off
+      // preserves H4/WA probe semantics. DenseUint32 remains refused.
+      defaultConfiguration.set("explorationProfiling", JsonObject{
+          {"enabled", true},
+          {"intervalSeconds", 1},
+          {"slowOperationMilliseconds", 50},
+          {"entityDetailLimit", 12},
+          {"npcDetails", false},
+          {"regionalDetails", false},
+          {"writeReportsToFiles", true},
+          {"reportFileMaxBytes", 8388608},
+          {"reportFileBackups", 3}});
+    }
+    settings.defaultConfiguration = std::move(defaultConfiguration);
+    settings.logLevel = writeExplorationProfile ? LogLevel::Info : LogLevel::Error;
     settings.quiet = true;
     settings.includeUGC = false;
 
@@ -159,6 +195,22 @@ int main(int argc, char** argv) {
     auto device = File::ephemeralFile();
     auto facade = make_shared<NullFacade>();
     WorldStorage storage(Vec2U(64, 64), device, facade);
+
+    ExplorationProfilePtr explorationProfile;
+    String epReportDir;
+    if (writeExplorationProfile) {
+      explorationProfile = ExplorationProfile::create("server", "l5-ws-probe");
+      if (!explorationProfile) {
+        std::printf("FAIL: explorationProfile create returned null (enabled config missing)\n");
+        return 1;
+      }
+      storage.setExplorationProfile(explorationProfile);
+      epReportDir = Root::singleton().toStoragePath("logs/exploration");
+      std::printf("ep_enabled=1\n");
+      std::printf("ep_report_dir=%s\n", epReportDir.utf8Ptr());
+      std::printf("ep_correlation_not_sole_proof=1\n");
+    }
+
     WorldStorageComputeLiveInstallHost host(&storage);
 
     Vec2I const sector{0, 0};
@@ -200,7 +252,14 @@ int main(int argc, char** argv) {
     offer.shadowVerdict = refuseDiverge ? WorldGenerationComputeShadowVerdict::Diverged
                                         : WorldGenerationComputeShadowVerdict::Equal;
 
-    auto rec = runtime.materializeServerTileThenInstallLive(&host, offer);
+    WorldGenerationComputeLiveInstallRecord rec;
+    {
+      // Outer boundary Scope — ExplorationProfile::report must not run inside.
+      ExplorationProfile::Scope epScope(explorationProfile.get(),
+          "l5.materializeServerTileThenInstallLive");
+      rec = runtime.materializeServerTileThenInstallLive(&host, offer);
+      epScope.stop();
+    }
     BiomeIndex postBlock = preBlock;
     BiomeIndex postEnv = preEnv;
     readTile0(host, sector, postBlock, postEnv);
@@ -213,6 +272,16 @@ int main(int argc, char** argv) {
         (unsigned)preEnv);
 
     auto finish = [&](int code) {
+      if (explorationProfile) {
+        // Final report at outer boundary (never inside timed Scope).
+        explorationProfile->report(true);
+        uint64_t jsonlCount = countJsonlFiles(epReportDir);
+        std::printf("ep_jsonl_count=%llu\n", (unsigned long long)jsonlCount);
+        if (writeExplorationProfile && jsonlCount == 0) {
+          std::printf("FAIL: --write-exploration-profile produced zero JSONL under ep_report_dir\n");
+          code = 1;
+        }
+      }
       if (wipe) {
         // Deterministic cleanup of ephemeral scratch marker under storageDir.
         String marker = File::relativeTo(storageDir, "l5-ws-probe-wipe.marker");
