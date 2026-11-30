@@ -155,3 +155,30 @@ TEST(WorldRegionBr05VivoTest, V3_ProbeContract_NoHardcodedOut) {
   // Probe must report PASS/FAIL — never rely on hardcoded V3=OUT.
   EXPECT_FALSE(WorldRegionBr05VivoFlags::V3MultiplayerOut);
 }
+
+// R1-GQ-ENTITIES: FakeHost has no WorldServer — honest HARNESS_MISS (never fake entities>0).
+TEST(WorldRegionBr05VivoTest, GqEntities_FakeHost_HarnessMiss) {
+  WorldRegionFakeHeadlessWstHost host(91, partition(), true);
+  EXPECT_EQ(0u, host.entityCount());
+  EXPECT_FALSE(host.forceGenerateRegion());
+
+  WorldRegionBr05GqEntitiesRequest req;
+  req.requireLiveWorldServer = true;
+  auto result = WorldRegionBr05GqEntitiesDriver::run(host, req);
+  EXPECT_TRUE(result.ran);
+  EXPECT_EQ(WorldRegionBr05VivoSurface::FakeHost, result.surface);
+  EXPECT_EQ(0u, result.entitiesSeen);
+  EXPECT_FALSE(result.generated);
+  EXPECT_STREQ(WorldRegionBr05GqEntitiesTokens::Miss, result.token);
+  EXPECT_TRUE(WorldRegionBr05GqEntitiesDriver::probePass(result));
+  EXPECT_FALSE(WorldRegionBr05VivoFlags::DenseUint32);
+}
+
+TEST(WorldRegionBr05VivoTest, GqEntities_FakeHost_SkipWhenNotRequired) {
+  WorldRegionFakeHeadlessWstHost host(91, partition(), true);
+  WorldRegionBr05GqEntitiesRequest req;
+  req.requireLiveWorldServer = false;
+  auto result = WorldRegionBr05GqEntitiesDriver::run(host, req);
+  EXPECT_STREQ(WorldRegionBr05GqEntitiesTokens::Skip, result.token);
+  EXPECT_TRUE(WorldRegionBr05GqEntitiesDriver::probePass(result));
+}

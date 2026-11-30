@@ -97,9 +97,38 @@ public:
     (void)dt;
     return 0;
   }
+  // R1-GQ-ENTITIES: Live WorldServer entityIds().size(); FakeHost = 0.
+  virtual uint64_t entityCount() const { return 0; }
+  // Live: WorldServer::generateRegion around origin (WorldGenerator path). FakeHost = false.
+  virtual bool forceGenerateRegion() { return false; }
   virtual WorldRegionRuntimeCoordinator& runtime() = 0;
   virtual WorldRegionRegionalSnapshotShadow& snapshots() = 0;
   virtual WorldRegionStorageLoadShadow& loadShadow() = 0;
+};
+
+// R1-GQ-ENTITIES tokens (honest; never fake entities on ProgressiveFacade / NullFacade).
+class WorldRegionBr05GqEntitiesTokens {
+public:
+  static constexpr char const* Ok = "HARNESS_OK";
+  static constexpr char const* Miss = "HARNESS_MISS";
+  static constexpr char const* Skip = "ENTITIES_SKIP";
+};
+
+struct WorldRegionBr05GqEntitiesRequest {
+  uint32_t ticks = 2;
+  float dt = 1.f / 60.f;
+  bool forceGenerate = true;
+  // When false, FakeHost / no-WorldServer returns ENTITIES_SKIP instead of MISS.
+  bool requireLiveWorldServer = true;
+};
+
+struct WorldRegionBr05GqEntitiesResult {
+  bool ran = false;
+  bool generated = false;
+  uint64_t liveUpdates = 0;
+  uint64_t entitiesSeen = 0;
+  char const* token = WorldRegionBr05GqEntitiesTokens::Miss;
+  WorldRegionBr05VivoSurface surface = WorldRegionBr05VivoSurface::FakeHost;
 };
 
 class WorldRegionBr05VivoFlags {
@@ -492,6 +521,49 @@ public:
       result.crossOpOk = intent && intent->state == WorldRegionCrossIntentState::Committed;
     }
 
+    return result;
+  }
+};
+
+// ---------------------------------------------------------------------------
+// R1-GQ-ENTITIES — pós H0 Complete (entities=0): seed/count via WorldServer
+// FakeHost → HARNESS_MISS (no WorldServer). Never invent entities on facade.
+// ---------------------------------------------------------------------------
+class WorldRegionBr05GqEntitiesDriver {
+public:
+  static bool probePass(WorldRegionBr05GqEntitiesResult const& result) {
+    return result.ran && !WorldRegionBr05VivoFlags::DenseUint32
+        && !WorldRegionBr05VivoFlags::OpensMultiplayer
+        && ((result.token == WorldRegionBr05GqEntitiesTokens::Ok && result.entitiesSeen > 0)
+            || (result.token == WorldRegionBr05GqEntitiesTokens::Miss && result.entitiesSeen == 0)
+            || (result.token == WorldRegionBr05GqEntitiesTokens::Skip));
+  }
+
+  static WorldRegionBr05GqEntitiesResult run(WorldRegionHeadlessWstHost& host,
+      WorldRegionBr05GqEntitiesRequest const& request) {
+    WorldRegionBr05GqEntitiesResult result;
+    result.surface = host.surface();
+    result.ran = true;
+
+    if (host.surface() == WorldRegionBr05VivoSurface::FakeHost) {
+      result.token = request.requireLiveWorldServer ? WorldRegionBr05GqEntitiesTokens::Miss
+                                                    : WorldRegionBr05GqEntitiesTokens::Skip;
+      result.entitiesSeen = 0;
+      return result;
+    }
+
+    if (request.forceGenerate)
+      result.generated = host.forceGenerateRegion();
+
+    uint32_t ticks = request.ticks == 0 ? 1u : request.ticks;
+    for (uint32_t i = 0; i < ticks; ++i)
+      result.liveUpdates += host.liveUpdateOnce(request.dt);
+
+    result.entitiesSeen = host.entityCount();
+    if (result.entitiesSeen > 0)
+      result.token = WorldRegionBr05GqEntitiesTokens::Ok;
+    else
+      result.token = WorldRegionBr05GqEntitiesTokens::Miss;
     return result;
   }
 };

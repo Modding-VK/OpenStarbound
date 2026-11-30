@@ -125,6 +125,44 @@ public:
     }
   }
 
+  // R1-GQ-ENTITIES: count entities after WorldGenerator-backed generate/update.
+  uint64_t entityCount() const override {
+    if (!m_open || !m_server)
+      return 0;
+    try {
+      return (uint64_t)m_server->entityIds().size();
+    } catch (...) {
+      return 0;
+    }
+  }
+
+  // Drive real WorldGenerator(WorldServer*) via generateRegion (not NullFacade).
+  bool forceGenerateRegion() override {
+    if (!m_open || !m_thread || !m_server)
+      return false;
+    try {
+      bool ok = false;
+      m_thread->executeAction([&ok](WorldServerThread*, WorldServer* server) {
+        if (!server)
+          return;
+        // Origin pad: enough to exercise generateSectorLevel through WorldGenerator.
+        server->generateRegion(RectI::withSize(Vec2I(0, 0), {64, 64}));
+        ok = true;
+      });
+      if (m_thread->serverErrorOccurred()) {
+        m_lastError = "forceGenerateRegion serverErrorOccurred";
+        return false;
+      }
+      return ok;
+    } catch (std::exception const& e) {
+      m_lastError = String(e.what());
+      return false;
+    } catch (...) {
+      m_lastError = "unknown forceGenerateRegion exception";
+      return false;
+    }
+  }
+
   WorldRegionRuntimeCoordinator& runtime() override { return m_shadow.runtime(); }
   WorldRegionRegionalSnapshotShadow& snapshots() override { return m_shadow.snapshots(); }
   WorldRegionStorageLoadShadow& loadShadow() override { return m_shadow.loadShadow(); }

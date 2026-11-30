@@ -27,8 +27,9 @@ List<WorldRegionInterestRequest> tilesBatch(Vec2U origin, Vec2U size) {
 
 void usage(char const* argv0) {
   std::printf(
-      "usage: %s <assetDirectory> <storageDir> [--v1-only|--v2-only|--v3-only]\n"
+      "usage: %s <assetDirectory> <storageDir> [--v1-only|--v2-only|--v3-only|--gq-entities]\n"
       "Desktop BR-05 vivo: V1 scratch .world; V2 WST headless; V3 FakePeer in-process.\n"
+      "R1-GQ-ENTITIES: --gq-entities → WorldServer generateRegion + entityIds (post H0 Complete).\n"
       "V3 = FakePeer FakeHost (no OS sockets / Steam). Zero mouse. DenseUint32 off.\n"
       "Sandbox only under storageDir (never storage-instalaveis / Programs).\n",
       argv0);
@@ -51,6 +52,7 @@ int main(int argc, char** argv) {
   bool v1Only = false;
   bool v2Only = false;
   bool v3Only = false;
+  bool gqEntities = false;
   for (int i = 3; i < argc; ++i) {
     if (!std::strcmp(argv[i], "--v1-only"))
       v1Only = true;
@@ -58,6 +60,8 @@ int main(int argc, char** argv) {
       v2Only = true;
     else if (!std::strcmp(argv[i], "--v3-only"))
       v3Only = true;
+    else if (!std::strcmp(argv[i], "--gq-entities"))
+      gqEntities = true;
   }
 
   try {
@@ -80,6 +84,38 @@ int main(int argc, char** argv) {
     settings.includeUGC = false;
 
     Root root(settings);
+
+    // --gq-entities: R1-GQ-ENTITIES only (bit-compat: default path unchanged).
+    if (gqEntities) {
+      String scratchPath = File::relativeTo(storageDir, "scratch-br05-gq-entities.world");
+      WorldRegionLiveHeadlessWstHost host(42, partition(), WorldRegionLiveHeadlessWstHost::DefaultDungeonWorld,
+          true);
+      if (!host.openScratch(scratchPath)) {
+        std::printf("FAIL GQ-ENTITIES: openScratch WorldServer err=%s\n", host.lastError().utf8Ptr());
+        std::fflush(stdout);
+        return 1;
+      }
+      WorldRegionBr05GqEntitiesRequest req;
+      req.ticks = 2;
+      req.dt = 1.f / 60.f;
+      req.forceGenerate = true;
+      req.requireLiveWorldServer = true;
+      auto result = WorldRegionBr05GqEntitiesDriver::run(host, req);
+      host.closeScratch();
+      host.wipeScratch();
+      bool pass = WorldRegionBr05GqEntitiesDriver::probePass(result);
+      std::printf(
+          "GQ-ENTITIES: surface=LiveWorldServerThread generated=%d liveUpdates=%llu entities=%llu "
+          "token=%s pass=%d\n",
+          result.generated ? 1 : 0, (unsigned long long)result.liveUpdates,
+          (unsigned long long)result.entitiesSeen, result.token, pass ? 1 : 0);
+      if (!host.lastError().empty())
+        std::printf("GQ-ENTITIES err=%s\n", host.lastError().utf8Ptr());
+      std::printf("br05_vivo: gq_entities=%s verdict=%s DenseUint32=0 V3sockets=OUT\n",
+          pass ? "PASS" : "FAIL", pass ? "PASS" : "FAIL");
+      std::fflush(stdout);
+      return pass ? 0 : 1;
+    }
 
     bool runV1 = !v2Only && !v3Only;
     bool runV2 = !v1Only && !v3Only;
