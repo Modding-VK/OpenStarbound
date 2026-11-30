@@ -48,6 +48,7 @@ TEST(WorldGenerationPrefetchL5ContinuousTest, Continuous_FakeHost_HarnessOk_NoMi
       runtime, host, steps, pub, false);
 
   EXPECT_EQ(result.prefetched, plan.sectors.size());
+  EXPECT_EQ(result.offeredL5, plan.sectors.size());
   EXPECT_EQ(result.basetilesBeforeL5, plan.sectors.size());
   EXPECT_EQ(result.basetilesAfterL5, plan.sectors.size());
   EXPECT_EQ(result.installedLive, plan.sectors.size());
@@ -57,6 +58,34 @@ TEST(WorldGenerationPrefetchL5ContinuousTest, Continuous_FakeHost_HarnessOk_NoMi
   EXPECT_TRUE(result.continuous);
   EXPECT_TRUE(result.harnessOk());
   EXPECT_STREQ(WorldGenerationPrefetchL5ContinuousTokens::Ok, result.harnessToken);
+  EXPECT_FALSE(result.denseUint32);
+
+  runtime.stopOnWorldThread();
+}
+
+// Desktop scenario contract: Prefetch seeds NewTerrain/StartupWarmup; L5 also offers HotRevisit.
+TEST(WorldGenerationPrefetchL5ContinuousTest, HotRevisit_OfferedL5_ExceedsPrefetch_StillOk) {
+  List<WorldGenerationPrefetchWsVivoStep> steps;
+  steps.append({Vec2U(0, 0), WorldGenerationStreamSectorKind::NewTerrain});
+  steps.append({Vec2U(1, 0), WorldGenerationStreamSectorKind::NewTerrain});
+  steps.append({Vec2U(0, 0), WorldGenerationStreamSectorKind::HotRevisit});
+
+  WorldGenerationComputeRuntime runtime;
+  runtime.startOnWorldThread(bothGatesOn());
+
+  WorldGenerationPrefetchL5ContinuousFakeHost host;
+  auto pub = WorldGenerationPrefetchL5ContinuousDriver::makeFakeBiomePublication(9304, 6u);
+  auto result = WorldGenerationPrefetchL5ContinuousDriver::runFakeContinuous(
+      runtime, host, steps, pub, false);
+
+  EXPECT_EQ(2u, result.prefetched);
+  EXPECT_EQ(3u, result.offeredL5);
+  EXPECT_EQ(2u, result.basetilesBeforeL5);
+  EXPECT_EQ(2u, result.basetilesAfterL5);
+  EXPECT_EQ(3u, result.installedLive);
+  EXPECT_EQ(3u, result.rolledBack);
+  EXPECT_TRUE(result.continuous);
+  EXPECT_TRUE(result.harnessOk());
   EXPECT_FALSE(result.denseUint32);
 
   runtime.stopOnWorldThread();

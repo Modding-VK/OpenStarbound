@@ -17,7 +17,8 @@ Path B ACEITA (`5fe5e8ea`) composed Prefetch + L5 probes with Prefetch `wiped=1`
 
 ## Contract
 
-- Prefetch drain BaseTiles → L5 install+rollback → `generationLevel` still BaseTiles  
+- Prefetch drain BaseTiles (NewTerrain+StartupWarmup) → L5 install+rollback → `generationLevel` still BaseTiles  
+- L5 offer set includes **HotRevisit**; continuous equality uses `offeredL5` (not `prefetched`) for install/rollback  
 - Mid-wipe → `HARNESS_MISS` / `continuous=0`  
 - Cites H4 L5 APIs; does **not** edit H4 probe or H2 PrefetchPlan
 

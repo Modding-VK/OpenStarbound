@@ -151,6 +151,7 @@ struct WorldGenerationPrefetchL5ContinuousFakeHost : WorldGenerationComputeLiveI
 
 struct WorldGenerationPrefetchL5ContinuousResult {
   uint64_t prefetched = 0;
+  uint64_t offeredL5 = 0;
   uint64_t basetilesBeforeL5 = 0;
   uint64_t basetilesAfterL5 = 0;
   uint64_t installedLive = 0;
@@ -169,6 +170,19 @@ struct WorldGenerationPrefetchL5ContinuousResult {
 
 class WorldGenerationPrefetchL5ContinuousDriver {
 public:
+  // Prefetch BaseTiles seed kinds (queue/drain). HotRevisit reuses prior BaseTiles.
+  static bool isPrefetchSeedKind(WorldGenerationStreamSectorKind kind) {
+    return kind == WorldGenerationStreamSectorKind::NewTerrain
+        || kind == WorldGenerationStreamSectorKind::StartupWarmup;
+  }
+
+  // L5 runWsShaped offer set — includes HotRevisit (cite glue harness).
+  static bool isL5OfferKind(WorldGenerationStreamSectorKind kind) {
+    return kind == WorldGenerationStreamSectorKind::NewTerrain
+        || kind == WorldGenerationStreamSectorKind::StartupWarmup
+        || kind == WorldGenerationStreamSectorKind::HotRevisit;
+  }
+
   static WorldGenerationComputeLivePublication makeFakeBiomePublication(
       uint64_t sequence, uint32_t biomeWord = 5u) {
     return WorldGenerationPrefetchL5WsGlueDriver::makeFakeBiomePublication(sequence, biomeWord);
@@ -191,16 +205,14 @@ public:
     for (auto const& step : steps) {
       if (step.kind == WorldGenerationStreamSectorKind::SavedCompletion)
         continue;
-      if (step.kind != WorldGenerationStreamSectorKind::NewTerrain
-          && step.kind != WorldGenerationStreamSectorKind::StartupWarmup)
+      if (!isPrefetchSeedKind(step.kind))
         continue;
       if (host.queueAndDrainPrefetch(step.sector))
         ++result.prefetched;
     }
 
     for (auto const& step : steps) {
-      if (step.kind != WorldGenerationStreamSectorKind::NewTerrain
-          && step.kind != WorldGenerationStreamSectorKind::StartupWarmup)
+      if (!isPrefetchSeedKind(step.kind))
         continue;
       auto level = host.generationLevel(step.sector);
       if (level && *level >= WorldGenerationPrefetchWsSectorLevel::BaseTiles)
@@ -221,25 +233,27 @@ public:
 
     auto glue = WorldGenerationPrefetchL5WsGlueDriver::runWsShaped(
         runtime, &host, steps, publication);
+    result.offeredL5 = glue.offered;
     result.installedLive = glue.installedLive;
     result.rolledBack = glue.rolledBack;
     result.refused += glue.refused;
 
     for (auto const& step : steps) {
-      if (step.kind != WorldGenerationStreamSectorKind::NewTerrain
-          && step.kind != WorldGenerationStreamSectorKind::StartupWarmup)
+      if (!isPrefetchSeedKind(step.kind))
         continue;
       auto level = host.generationLevel(step.sector);
       if (level && *level >= WorldGenerationPrefetchWsSectorLevel::BaseTiles)
         ++result.basetilesAfterL5;
     }
 
+    // Continuous Prefetch levels persist; L5 equality uses offered (HotRevisit inclusive).
     result.continuous = !result.wipedMid && result.basetilesBeforeL5 > 0
         && result.basetilesAfterL5 == result.basetilesBeforeL5
         && result.basetilesAfterL5 == result.prefetched;
 
-    if (result.continuous && result.installedLive == result.prefetched
-        && result.rolledBack == result.prefetched && result.refused == 0 && !result.denseUint32
+    if (result.continuous && result.offeredL5 > 0
+        && result.installedLive == result.offeredL5
+        && result.rolledBack == result.offeredL5 && result.refused == 0 && !result.denseUint32
         && !WorldGenerationPrefetchL5ContinuousFlags::DenseUint32
         && WorldGenerationPrefetchL5ContinuousFlags::StbcInstallToLive == false) {
       result.harnessToken = WorldGenerationPrefetchL5ContinuousTokens::Ok;
@@ -258,6 +272,7 @@ public:
       uint64_t prefetched) {
     WorldGenerationPrefetchL5ContinuousResult result;
     result.prefetched = prefetched;
+    result.offeredL5 = glue.offered;
     result.installedLive = glue.installedLive;
     result.rolledBack = glue.rolledBack;
     result.refused = glue.refused;
@@ -265,17 +280,17 @@ public:
     result.harnessToken = WorldGenerationPrefetchL5ContinuousTokens::Miss;
 
     for (auto const& step : steps) {
-      if (step.kind != WorldGenerationStreamSectorKind::NewTerrain
-          && step.kind != WorldGenerationStreamSectorKind::StartupWarmup)
+      if (!isPrefetchSeedKind(step.kind))
         continue;
       auto level = prefetchHost.generationLevel(step.sector);
       if (level && *level >= WorldGenerationPrefetchWsSectorLevel::BaseTiles)
         ++result.basetilesAfterL5;
     }
     result.basetilesBeforeL5 = prefetched; // caller verified before L5
+    // Prefetch BaseTiles continuity vs prefetched; L5 vs offered (includes HotRevisit).
     result.continuous = result.basetilesAfterL5 == prefetched && prefetched > 0
-        && glue.installedLive == prefetched && glue.rolledBack == prefetched && glue.refused == 0
-        && !glue.denseUint32;
+        && glue.offered > 0 && glue.installedLive == glue.offered
+        && glue.rolledBack == glue.offered && glue.refused == 0 && !glue.denseUint32;
 
     if (result.continuous)
       result.harnessToken = WorldGenerationPrefetchL5ContinuousTokens::Ok;

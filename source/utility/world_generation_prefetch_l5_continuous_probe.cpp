@@ -106,8 +106,8 @@ int main(int argc, char** argv) {
     for (auto const& step : steps) {
       if (step.kind == WorldGenerationStreamSectorKind::SavedCompletion)
         continue;
-      if (step.kind != WorldGenerationStreamSectorKind::NewTerrain
-          && step.kind != WorldGenerationStreamSectorKind::StartupWarmup)
+      // Prefetch seeds NewTerrain+StartupWarmup; HotRevisit reuses BaseTiles (L5 offers it).
+      if (!WorldGenerationPrefetchL5ContinuousDriver::isPrefetchSeedKind(step.kind))
         continue;
       ++seedable;
       if (liveHost.queuePrefetch(step.sector))
@@ -122,8 +122,7 @@ int main(int argc, char** argv) {
 
     uint64_t basetilesBefore = 0;
     for (auto const& step : steps) {
-      if (step.kind != WorldGenerationStreamSectorKind::NewTerrain
-          && step.kind != WorldGenerationStreamSectorKind::StartupWarmup)
+      if (!WorldGenerationPrefetchL5ContinuousDriver::isPrefetchSeedKind(step.kind))
         continue;
       auto level = liveHost.generationLevel(step.sector);
       if (level && *level >= WorldGenerationPrefetchWsSectorLevel::BaseTiles)
@@ -186,12 +185,12 @@ int main(int argc, char** argv) {
 
     std::printf(
         "PASS_OR_MISS PrefetchL5Continuous surface=LiveWorldStorage prefetched=%llu "
-        "basetilesBefore=%llu basetilesAfter=%llu installed=%llu rolledBack=%llu "
+        "offeredL5=%llu basetilesBefore=%llu basetilesAfter=%llu installed=%llu rolledBack=%llu "
         "wipedMid=%d continuous=%d wipedAfter=%d token=%s\n",
-        (unsigned long long)result.prefetched, (unsigned long long)result.basetilesBeforeL5,
-        (unsigned long long)result.basetilesAfterL5, (unsigned long long)result.installedLive,
-        (unsigned long long)result.rolledBack, result.wipedMid ? 1 : 0, result.continuous ? 1 : 0,
-        wiped ? 1 : 0, result.harnessToken);
+        (unsigned long long)result.prefetched, (unsigned long long)result.offeredL5,
+        (unsigned long long)result.basetilesBeforeL5, (unsigned long long)result.basetilesAfterL5,
+        (unsigned long long)result.installedLive, (unsigned long long)result.rolledBack,
+        result.wipedMid ? 1 : 0, result.continuous ? 1 : 0, wiped ? 1 : 0, result.harnessToken);
 
     if (wipeMid) {
       // Expect MISS / not continuous when mid-wipe forced.
