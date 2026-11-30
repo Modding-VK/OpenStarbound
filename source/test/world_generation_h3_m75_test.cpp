@@ -4,12 +4,15 @@
 #include <cstring>
 
 #include "gtest/gtest.h"
+
 #include "StarMaybeCompatTest.hpp"
 
 using namespace Star;
 
 // Cloud-safe H3 m75 gaps under proposed bar (claim75=false).
 // Filter: WorldGenerationH3M75Test.*
+// A7-H3-K1 draft (local): presence asserts → wgHasValue; unwrap -> unchanged.
+// Hold push tip until tip-final + S2 absorb. DenseUint32 off.
 
 namespace {
 ByteArray bytes(char const* text) {
