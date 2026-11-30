@@ -3,5 +3,6 @@ dist\world_generation_live_publish_ws_install_probe.exe
 dist\world_generation_live_install_probe.exe
 dist\world_generation_sector_adopt_probe.exe
 dist\world_generation_prefetch_ws_vivo_probe.exe
+dist\world_generation_prefetch_l5_continuous_probe.exe
 dist\world_generation_h3_os_ws_vivo_probe.exe
 dist\world_region_br05_vivo_probe.exe
