@@ -353,7 +353,7 @@ int runRendererShareAdmission() {
       || !std::strstr(blocks, "republish_while_claimed_hardened")
       || !std::strstr(blocks, "product_opt_in_default_off")
       || !std::strstr(blocks, "gui_mouse_automation_forbidden")
-      || !std::strstr(blocks, "next=desktop_headless_opt_in_supported_after_claim"))
+      || !std::strstr(blocks, "next=l7_gpu_equal_install_optional"))
     return 9;
 
   WorldGenerationComputeRendererShareOffer offer;
