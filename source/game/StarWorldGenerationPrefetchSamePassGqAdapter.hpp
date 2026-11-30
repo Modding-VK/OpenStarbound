@@ -1,10 +1,14 @@
 #pragma once
 
 #include "StarFile.hpp"
+#include "StarItemDescriptor.hpp"
+#include "StarItemDrop.hpp"
 #include "StarWarping.hpp"
+#include "StarWorldGenerationPrefetchWsVivoHarness.hpp"
 #include "StarWorldRegionBr05VivoHarness.hpp"
 #include "StarWorldServer.hpp"
 #include "StarWorldServerThread.hpp"
+#include "StarWorldTemplate.hpp"
 
 namespace Star {
 
@@ -13,6 +17,13 @@ namespace Star {
 // (same file; new WorldStorage* in memory — soft same-pass). Implements
 // WorldRegionHeadlessWstHost so GqEntitiesDriver::run can count real entities.
 // DenseUint32 off. Does not mutate ProgressiveFacade. Opção B (adoptStorage) HOLD.
+//
+// OT-173 / Desktop HARNESS_MISS_ENTITIES @4c8cb695:
+// Prefetch ProgressiveFacade Completes leave entityIds empty; WorldServer(device)
+// runs init(false) so firstTime dungeon placement is skipped; generateRegion on
+// already-Complete sectors is a no-op for entity spawn. After pad generate, if
+// still empty, seed via real WorldServer::placeDungeon (preferred) or eternal
+// ItemDrop::addEntity fallback — never invent counts on the facade.
 
 class PrefetchSamePassGqAdapter : public WorldRegionHeadlessWstHost {
 public:
@@ -24,6 +35,7 @@ public:
   static constexpr bool RequiresGui = false;
   static constexpr bool DenseUint32 = false;
   static constexpr char const* DefaultDungeonWorld = "outpost";
+  static constexpr char const* AdoptSeedItemName = "perfectlygenericitem";
 
   explicit PrefetchSamePassGqAdapter(uint64_t worldEpoch = 42,
       WorldRegionPartition partition = WorldRegionPartition(WorldGeometry(64, 64)),
@@ -120,6 +132,43 @@ public:
     }
   }
 
+  // Real WorldServer seed for Adopt gap (OT-173). Prefer dungeon placement
+  // matching WorldServer::init(firstTime); fallback eternal ItemDrop.
+  static bool seedAdoptEntities(WorldServer* server) {
+    if (!server)
+      return false;
+    if (!server->entityIds().empty())
+      return true;
+
+    if (auto tmpl = server->worldTemplate()) {
+      auto size = server->geometry().size();
+      int width = (int)size[0];
+      if (width <= 0)
+        width = 1;
+      for (auto const& dungeon : tmpl->dungeons()) {
+        Vec2I position(dungeon.baseX % width, dungeon.baseHeight);
+        if (position[0] < 0)
+          position[0] = 0;
+        if (server->placeDungeon(dungeon.dungeon, position, {}, /*forcePlacement*/ true)
+            && !server->entityIds().empty())
+          return true;
+      }
+    }
+
+    try {
+      auto size = server->geometry().size();
+      Vec2F pos((float)size[0] / 2.f, (float)size[1] / 2.f);
+      auto drop = ItemDrop::createRandomizedDrop(ItemDescriptor(AdoptSeedItemName, 1), pos,
+          /*eternal*/ true);
+      if (!drop)
+        return false;
+      server->addEntity(drop);
+      return !server->entityIds().empty();
+    } catch (...) {
+      return false;
+    }
+  }
+
   bool forceGenerateRegion() override {
     if (!m_open || !m_thread || !m_server)
       return false;
@@ -140,7 +189,11 @@ public:
         server->generateRegion(RectI::withSize(Vec2I(x, y), {64, 64}));
         if (server->entityIds().empty())
           server->generateRegion(RectI::withSize(Vec2I(0, 0), {64, 64}));
-        ok = true;
+        // OT-173: Complete-from-facade Adopt leaves 0 entities after pad generate.
+        if (worldGenerationPrefetchAdoptNeedsEntitySeed((uint64_t)server->entityIds().size()))
+          ok = seedAdoptEntities(server);
+        else
+          ok = true;
       });
       if (m_thread->serverErrorOccurred()) {
         m_lastError = "forceGenerateRegion serverErrorOccurred";

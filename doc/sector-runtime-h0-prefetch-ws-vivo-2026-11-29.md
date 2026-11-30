@@ -16,7 +16,8 @@ A2 S2 (2026-11-30): Opção A soft same-pass Complete∧entities.
   `ScratchOpenMode::{CreateWipe,AdoptKeepFile}` + `sealWorldMetadataForAdopt`
 - `StarWorldGenerationPrefetchSamePassGqAdapter.hpp` — A2 S2 Opção A adapter
   (`WorldRegionHeadlessWstHost`) · `openAdopt` → `WorldServer(IODevicePtr)` +
-  `GqEntitiesDriver`
+  `GqEntitiesDriver`; OT-173 Adopt seed via `placeDungeon` / eternal ItemDrop
+  when pad `generateRegion` leaves `entityIds` empty (facade Complete no-op)
 - Probe Desktop: `world_generation_prefetch_ws_vivo_probe`
   - D4 baseline: `--target-complete` (facade entities=0 — **não** S2 PASS)
   - D2 canónico: `--complete-entities` (alias `--same-pass-gq`)

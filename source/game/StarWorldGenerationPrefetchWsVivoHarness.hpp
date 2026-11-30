@@ -128,6 +128,12 @@ inline char const* worldGenerationPrefetchSamePassToken(uint64_t completeReached
   return WorldGenerationPrefetchWsVivoHarnessTokens::Ok;
 }
 
+// OT-173: after Adopt pad generateRegion, 0 entities ⇒ adapter must seed
+// (placeDungeon / ItemDrop) — ProgressiveFacade Complete is a generate no-op.
+inline bool worldGenerationPrefetchAdoptNeedsEntitySeed(uint64_t entityCountAfterGenerate) {
+  return entityCountAfterGenerate == 0;
+}
+
 class WorldGenerationPrefetchWsVivoFlags {
 public:
   static constexpr bool RequiresGui = false;

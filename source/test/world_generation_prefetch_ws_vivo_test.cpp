@@ -238,3 +238,11 @@ TEST(WorldGenerationPrefetchWsVivoTest, SamePass_DenseUint32_And_FacadeFraud) {
       worldGenerationPrefetchSamePassToken(1, 5, /*wipedMid*/ true, false, false,
           WorldGenerationPrefetchWsVivoSurface::LiveWorldStorage, false));
 }
+
+// OT-173: Adopt Complete-from-facade leaves 0 entities → adapter must seed.
+TEST(WorldGenerationPrefetchWsVivoTest, SamePass_AdoptNeedsEntitySeedPredicate) {
+  EXPECT_FALSE(WorldGenerationPrefetchWsVivoFlags::DenseUint32);
+  EXPECT_TRUE(worldGenerationPrefetchAdoptNeedsEntitySeed(0));
+  EXPECT_FALSE(worldGenerationPrefetchAdoptNeedsEntitySeed(1));
+  EXPECT_FALSE(worldGenerationPrefetchAdoptNeedsEntitySeed(12));
+}
