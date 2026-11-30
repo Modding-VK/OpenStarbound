@@ -1,5 +1,7 @@
+#include "StarAssets.hpp"
 #include "StarFile.hpp"
 #include "StarJson.hpp"
+#include "StarMaterialDatabase.hpp"
 #include "StarRoot.hpp"
 #include "StarWorldGenerationA2R1WallclockHarness.hpp"
 #include "StarWorldGenerationLookupSources.hpp"
