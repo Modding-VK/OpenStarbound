@@ -2,6 +2,7 @@
 #include "StarJson.hpp"
 #include "StarRoot.hpp"
 #include "StarWorldGenerationA2R1WallclockHarness.hpp"
+#include "StarWorldGenerationLookupSources.hpp"
 #include "StarWorldGenerationMemory.hpp"
 #include "StarWorldGenerationStreamingScenario.hpp"
 
