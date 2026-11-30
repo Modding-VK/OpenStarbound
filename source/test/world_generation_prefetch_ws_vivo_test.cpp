@@ -179,3 +179,62 @@ TEST(WorldGenerationPrefetchWsVivoTest, SeedComplete_HotSkipAfterComplete) {
   EXPECT_FALSE(host.queuePrefetch({1, 1}));
   host.wipeScratch();
 }
+
+TEST(WorldGenerationPrefetchWsVivoTest, SamePass_FakeHost_EntitiesSkip) {
+  EXPECT_FALSE(WorldGenerationPrefetchWsVivoFlags::DenseUint32);
+  char const* token = worldGenerationPrefetchSamePassToken(/*complete*/ 7, /*entities*/ 0,
+      /*wipedMid*/ false, /*splitPass*/ false, /*facadeOnly*/ false,
+      WorldGenerationPrefetchWsVivoSurface::FakeHost, /*dense*/ false);
+  EXPECT_STREQ(WorldGenerationPrefetchWsVivoHarnessTokens::EntitiesSkip, token);
+
+  WorldGenerationPrefetchWsVivoResult result;
+  result.surface = WorldGenerationPrefetchWsVivoSurface::FakeHost;
+  result.completeReached = 7;
+  result.entitiesSeen = 0;
+  result.samePass = false;
+  result.harnessToken = token;
+  EXPECT_FALSE(result.samePassOk());
+  EXPECT_FALSE(result.harnessOk());
+}
+
+TEST(WorldGenerationPrefetchWsVivoTest, SamePass_MissEntities_And_OkPredicate) {
+  char const* miss = worldGenerationPrefetchSamePassToken(3, 0, false, false, false,
+      WorldGenerationPrefetchWsVivoSurface::LiveWorldStorage, false);
+  EXPECT_STREQ(WorldGenerationPrefetchWsVivoHarnessTokens::MissEntities, miss);
+
+  char const* ok = worldGenerationPrefetchSamePassToken(3, 12, false, false, false,
+      WorldGenerationPrefetchWsVivoSurface::LiveWorldStorage, false);
+  EXPECT_STREQ(WorldGenerationPrefetchWsVivoHarnessTokens::Ok, ok);
+
+  WorldGenerationPrefetchWsVivoResult pass;
+  pass.surface = WorldGenerationPrefetchWsVivoSurface::LiveWorldStorage;
+  pass.completeReached = 3;
+  pass.entitiesSeen = 12;
+  pass.samePass = true;
+  pass.wipedMid = false;
+  pass.denseUint32 = false;
+  pass.harnessToken = ok;
+  EXPECT_TRUE(pass.samePassOk());
+  EXPECT_TRUE(pass.harnessOk());
+
+  // Complete-only rule unchanged: entities must be 0.
+  WorldGenerationPrefetchWsVivoResult completeOnly;
+  completeOnly.opened = true;
+  completeOnly.drained = true;
+  completeOnly.seedableExpected = 3;
+  completeOnly.completeReached = 3;
+  completeOnly.entitiesSeen = 0;
+  EXPECT_TRUE(completeOnly.completeMatchesSeedable());
+}
+
+TEST(WorldGenerationPrefetchWsVivoTest, SamePass_DenseUint32_And_FacadeFraud) {
+  EXPECT_STREQ(WorldGenerationPrefetchWsVivoHarnessTokens::Miss,
+      worldGenerationPrefetchSamePassToken(1, 1, false, false, false,
+          WorldGenerationPrefetchWsVivoSurface::LiveWorldStorage, /*dense*/ true));
+  EXPECT_STREQ(WorldGenerationPrefetchWsVivoHarnessTokens::MissFacadeFraud,
+      worldGenerationPrefetchSamePassToken(1, 5, false, false, /*facadeOnly*/ true,
+          WorldGenerationPrefetchWsVivoSurface::LiveWorldStorage, false));
+  EXPECT_STREQ(WorldGenerationPrefetchWsVivoHarnessTokens::MissSplitPass,
+      worldGenerationPrefetchSamePassToken(1, 5, /*wipedMid*/ true, false, false,
+          WorldGenerationPrefetchWsVivoSurface::LiveWorldStorage, false));
+}

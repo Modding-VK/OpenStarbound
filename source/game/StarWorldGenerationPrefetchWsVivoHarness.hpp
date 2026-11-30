@@ -55,6 +55,12 @@ class WorldGenerationPrefetchWsVivoHarnessTokens {
 public:
   static constexpr char const* Ok = "HARNESS_OK";
   static constexpr char const* Miss = "HARNESS_MISS";
+  // A2 S2 same-pass tokens (H1 LOCKED) — probe/adapter path; Complete-only unchanged.
+  static constexpr char const* MissComplete = "HARNESS_MISS_COMPLETE";
+  static constexpr char const* MissEntities = "HARNESS_MISS_ENTITIES";
+  static constexpr char const* MissSplitPass = "HARNESS_MISS_SPLIT_PASS";
+  static constexpr char const* MissFacadeFraud = "HARNESS_MISS_FACADE_FRAUD";
+  static constexpr char const* EntitiesSkip = "ENTITIES_SKIP";
 };
 
 struct WorldGenerationPrefetchWsVivoResult {
@@ -72,6 +78,8 @@ struct WorldGenerationPrefetchWsVivoResult {
   uint64_t seedableExpected = 0;
   uint64_t entitiesSeen = 0; // ProgressiveFacade / FakeHost: always 0 (documented)
   bool denseUint32 = false;
+  bool wipedMid = false; // A2 S2: mid-pass wipe between Complete and entities
+  bool samePass = false; // complete≥1 ∧ entities>0 ∧ !wipedMid (Live path)
   WorldGenerationPrefetchWsSectorLevel targetLevel = WorldGenerationPrefetchWsSectorLevel::BaseTiles;
   WorldGenerationPrefetchWsVivoSurface surface = WorldGenerationPrefetchWsVivoSurface::FakeHost;
   char const* harnessToken = WorldGenerationPrefetchWsVivoHarnessTokens::Miss;
@@ -81,9 +89,16 @@ struct WorldGenerationPrefetchWsVivoResult {
         && refusedQueue == 0;
   }
 
+  // Complete-only ACEITA (H0-GQ / --target-complete): entities MUST stay 0.
   bool completeMatchesSeedable() const {
     return opened && drained && seedableExpected > 0 && completeReached == seedableExpected
         && refusedQueue == 0 && entitiesSeen == 0 && !denseUint32;
+  }
+
+  // A2 S2 same-pass predicate (does NOT reuse completeMatchesSeedable).
+  bool samePassOk() const {
+    return completeReached >= 1 && entitiesSeen > 0 && samePass && !wipedMid && !denseUint32
+        && surface == WorldGenerationPrefetchWsVivoSurface::LiveWorldStorage;
   }
 
   bool harnessOk() const {
@@ -91,6 +106,27 @@ struct WorldGenerationPrefetchWsVivoResult {
         && std::strcmp(harnessToken, WorldGenerationPrefetchWsVivoHarnessTokens::Ok) == 0;
   }
 };
+
+// Evaluate A2 S2 token from Prefetch Complete + GqEntities adapter result.
+// FakeHost → ENTITIES_SKIP. Facade entities without Live adapter → FACADE_FRAUD.
+// Never emits Ok for FakeHost or ProgressiveFacade-only entities.
+inline char const* worldGenerationPrefetchSamePassToken(uint64_t completeReached,
+    uint64_t entitiesSeen, bool wipedMid, bool splitPass, bool facadeOnlyEntities,
+    WorldGenerationPrefetchWsVivoSurface surface, bool denseUint32) {
+  if (denseUint32)
+    return WorldGenerationPrefetchWsVivoHarnessTokens::Miss;
+  if (surface == WorldGenerationPrefetchWsVivoSurface::FakeHost)
+    return WorldGenerationPrefetchWsVivoHarnessTokens::EntitiesSkip;
+  if (facadeOnlyEntities && entitiesSeen > 0)
+    return WorldGenerationPrefetchWsVivoHarnessTokens::MissFacadeFraud;
+  if (wipedMid || splitPass)
+    return WorldGenerationPrefetchWsVivoHarnessTokens::MissSplitPass;
+  if (completeReached == 0)
+    return WorldGenerationPrefetchWsVivoHarnessTokens::MissComplete;
+  if (entitiesSeen == 0)
+    return WorldGenerationPrefetchWsVivoHarnessTokens::MissEntities;
+  return WorldGenerationPrefetchWsVivoHarnessTokens::Ok;
+}
 
 class WorldGenerationPrefetchWsVivoFlags {
 public:

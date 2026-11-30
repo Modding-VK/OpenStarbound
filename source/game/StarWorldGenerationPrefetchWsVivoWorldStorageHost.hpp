@@ -1,8 +1,15 @@
 #pragma once
 
 #include "StarFile.hpp"
+#include "StarJsonExtra.hpp"
+#include "StarRoot.hpp"
+#include "StarVersioningDatabase.hpp"
+#include "StarWarping.hpp"
 #include "StarWorldGenerationPrefetchWsVivoHarness.hpp"
+#include "StarWorldParameters.hpp"
 #include "StarWorldStorage.hpp"
+#include "StarWorldStructure.hpp"
+#include "StarWorldTemplate.hpp"
 
 namespace Star {
 
@@ -11,6 +18,8 @@ namespace Star {
 // ProgressiveFacade advances SectorGenerationLevel without WorldServer —
 // entities remain 0 (documented). Requires Root (assets). Cloud gtests use
 // WorldGenerationPrefetchWsVivoFakeHost instead.
+// A2 S2 Opção A: ScratchOpenMode::AdoptKeepFile + sealWorldMetadataForAdopt
+// for soft same-pass handoff (same path → WorldServer(IODevicePtr)).
 
 namespace detail {
 
@@ -38,11 +47,17 @@ using PrefetchWsVivoNullFacade = PrefetchWsVivoProgressiveFacade;
 
 }
 
+enum class WorldGenerationPrefetchScratchOpenMode : uint8_t {
+  CreateWipe = 0,
+  AdoptKeepFile = 1
+};
+
 class WorldGenerationPrefetchWsVivoLiveHost : public WorldGenerationPrefetchWsVivoHost {
 public:
   static constexpr bool WritesWorldStorage = true;
   static constexpr bool OpensSqlite = true;
   static constexpr bool DenseUint32 = false;
+  static constexpr char const* DefaultAdoptDungeonWorld = "outpost";
 
   explicit WorldGenerationPrefetchWsVivoLiveHost(Vec2U worldSize = Vec2U(64, 64))
     : m_worldSize(worldSize) {}
@@ -52,6 +67,10 @@ public:
   }
 
   bool openScratch(String const& path) override {
+    return openScratch(path, WorldGenerationPrefetchScratchOpenMode::CreateWipe);
+  }
+
+  bool openScratch(String const& path, WorldGenerationPrefetchScratchOpenMode mode) {
     if (path.empty())
       return false;
     closeScratch();
@@ -60,11 +79,16 @@ public:
       auto parent = File::dirName(path);
       if (!parent.empty() && !File::isDirectory(parent))
         File::makeDirectoryRecursive(parent);
-      if (File::isFile(path))
+      if (mode == WorldGenerationPrefetchScratchOpenMode::CreateWipe && File::isFile(path))
         File::remove(path);
+      if (mode == WorldGenerationPrefetchScratchOpenMode::AdoptKeepFile && !File::isFile(path))
+        return false;
       m_device = File::open(path, IOMode::ReadWrite);
       m_facade = make_shared<detail::PrefetchWsVivoProgressiveFacade>();
-      m_storage = make_unique<WorldStorage>(m_worldSize, m_device, m_facade);
+      if (mode == WorldGenerationPrefetchScratchOpenMode::AdoptKeepFile)
+        m_storage = make_unique<WorldStorage>(m_device, m_facade);
+      else
+        m_storage = make_unique<WorldStorage>(m_worldSize, m_device, m_facade);
       m_open = true;
       return true;
     } catch (...) {
@@ -152,6 +176,7 @@ public:
   // ProgressiveFacade never initEntity — always 0 (H0-GQ-COMPLETE documented).
   uint64_t entityCount() const override { return 0; }
 
+  // Reset ptrs without unlink — file kept for Opção A Adopt handoff.
   bool closeScratch() override {
     if (!m_open)
       return false;
@@ -161,6 +186,9 @@ public:
     m_open = false;
     return true;
   }
+
+  // Alias: closeScratch already keeps the file (wipe only via wipeScratch).
+  bool closeScratchKeepFile() { return closeScratch(); }
 
   bool wipeScratch() override {
     closeScratch();
@@ -178,6 +206,36 @@ public:
   bool scratchOpen() const override { return m_open; }
   String scratchPath() const override { return m_path; }
   WorldStorage* storage() { return m_storage.get(); }
+  IODevicePtr device() const { return m_device; }
+
+  // Write WorldServer-loadable metadata + flush sectors so Opção A
+  // WorldServer(IODevicePtr) can AdoptKeepFile the same path after close.
+  // worldTemplate size must match this host's worldSize (D2: construct host
+  // from floating-dungeon template size before openScratch).
+  bool sealWorldMetadataForAdopt(String const& dungeonWorld = DefaultAdoptDungeonWorld) {
+    if (!m_open || !m_storage)
+      return false;
+    try {
+      auto worldParameters = generateFloatingDungeonWorldParameters(dungeonWorld);
+      auto worldTemplate = make_shared<WorldTemplate>(worldParameters, SkyParameters(), /*seed*/ 42);
+      if (worldTemplate->size() != m_worldSize)
+        return false;
+      Json metadata = JsonObject{{"playerStart", jsonFromVec2F(Vec2F((float)m_worldSize[0] / 2.f,
+                                                    (float)m_worldSize[1] / 2.f))},
+          {"respawnInWorld", false}, {"adjustPlayerStart", true},
+          {"worldTemplate", worldTemplate->store()}, {"centralStructure", WorldStructure().store()},
+          {"protectedDungeonIds", JsonArray()}, {"worldProperties", JsonObject()},
+          {"dungeonIdGravity", JsonArray()}, {"dungeonIdBreathable", JsonArray()},
+          {"spawningEnabled", true}, {"scriptStorage", JsonObject()}};
+      auto versioned =
+          Root::singleton().versioningDatabase()->makeCurrentVersionedJson("WorldMetadata", metadata);
+      m_storage->setWorldMetadata(versioned);
+      m_storage->unloadAll(true);
+      return true;
+    } catch (...) {
+      return false;
+    }
+  }
 
 private:
   Vec2U m_worldSize;

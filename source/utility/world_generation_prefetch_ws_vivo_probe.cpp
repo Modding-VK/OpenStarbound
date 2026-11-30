@@ -1,9 +1,14 @@
 #include "StarFile.hpp"
 #include "StarJson.hpp"
 #include "StarRoot.hpp"
+#include "StarWarping.hpp"
 #include "StarWorldGenerationPrefetchPlan.hpp"
+#include "StarWorldGenerationPrefetchSamePassGqAdapter.hpp"
 #include "StarWorldGenerationPrefetchWsVivoWorldStorageHost.hpp"
 #include "StarWorldGenerationStreamingScenario.hpp"
+#include "StarWorldParameters.hpp"
+#include "StarWorldRegionPartition.hpp"
+#include "StarWorldTemplate.hpp"
 
 #include <cstdio>
 #include <cstring>
@@ -36,11 +41,15 @@ WorldGenerationStreamingScenario makeFixedScenario() {
 void usage(char const* argv0) {
   std::printf(
       "usage: %s <assetDirectory> <storageDir>\n"
-      "       [--target-complete] [--no-wipe] [--a2-s1] [--no-fairness]\n"
+      "       [--target-complete] [--complete-entities|--same-pass-gq]\n"
+      "       [--no-wipe] [--a2-s1] [--no-fairness]\n"
       "Desktop Prefetch/WS vivo: PrefetchPlan/Scenario → queueSectorPrefetch →\n"
       "generateQueue → BaseTiles (default) on scratch .world under storageDir.\n"
       "H0-GQ-COMPLETE: --target-complete uses queueSectorActivation / activateSector\n"
       "→ Complete metadata via ProgressiveFacade (entities=0 documented; no WorldServer).\n"
+      "A2 S2: --complete-entities (alias --same-pass-gq) = same-pass Complete+entities\n"
+      "via M1 AdoptKeepFile + PrefetchSamePassGqAdapter (Opção A). Ban --a2-s1 and\n"
+      "isolated --gq-entities on the S2 PASS path. DenseUint32 off.\n"
       "A2 S1: --a2-s1 enables worldThreading fairness+expiryRisk previews and prints\n"
       "H5 tokens gq_vivo/ttl_ok/fairness_ok/interest_ok/HARNESS_OK (DenseUint32 off).\n"
       "--no-fairness with --a2-s1 disables those previews (S1-D2 control).\n"
@@ -58,6 +67,18 @@ void printA2S1Tokens(bool gqVivo, bool ttlOk, bool fairnessOk, bool interestOk, 
       pass ? 1 : 0);
 }
 
+void printA2S2Line(String const& pin, String const& scratch, uint64_t complete, uint64_t entities,
+    bool wipedMid, bool samePass, char const* token) {
+  std::printf("A2-S2: pin=%s scratch=%s complete=%llu entities=%llu wipedMid=%d samePass=%d "
+              "dense=0 token=%s\n",
+      pin.utf8Ptr(), scratch.utf8Ptr(), (unsigned long long)complete, (unsigned long long)entities,
+      wipedMid ? 1 : 0, samePass ? 1 : 0, token);
+}
+
+WorldRegionPartition samePassPartition(Vec2U worldSize) {
+  return WorldRegionPartition(WorldGeometry(worldSize[0], worldSize[1]));
+}
+
 }
 
 int main(int argc, char** argv) {
@@ -70,18 +91,24 @@ int main(int argc, char** argv) {
   String assetDirectory(argv[1]);
   String storageDir(argv[2]);
   bool targetComplete = false;
+  bool completeEntities = false;
   bool wipeAfter = true;
   bool a2S1 = false;
   bool noFairness = false;
+  bool banGqEntities = false;
   for (int i = 3; i < argc; ++i) {
     if (!std::strcmp(argv[i], "--target-complete"))
       targetComplete = true;
+    else if (!std::strcmp(argv[i], "--complete-entities") || !std::strcmp(argv[i], "--same-pass-gq"))
+      completeEntities = true;
     else if (!std::strcmp(argv[i], "--no-wipe"))
       wipeAfter = false;
     else if (!std::strcmp(argv[i], "--a2-s1"))
       a2S1 = true;
     else if (!std::strcmp(argv[i], "--no-fairness"))
       noFairness = true;
+    else if (!std::strcmp(argv[i], "--gq-entities"))
+      banGqEntities = true;
     else {
       std::printf("FAIL: unknown flag %s\n", argv[i]);
       usage(argv[0]);
@@ -95,6 +122,18 @@ int main(int argc, char** argv) {
   }
   if (a2S1 && targetComplete) {
     std::printf("FAIL: --a2-s1 is BaseTiles generateQueue vivo (not --target-complete)\n");
+    return 2;
+  }
+  if (completeEntities && a2S1) {
+    std::printf("FAIL: --complete-entities/--same-pass-gq incompatible with --a2-s1 (S2 ban)\n");
+    return 2;
+  }
+  if (completeEntities && targetComplete) {
+    std::printf("FAIL: --complete-entities is S2 same-pass (not --target-complete D4 baseline)\n");
+    return 2;
+  }
+  if (banGqEntities) {
+    std::printf("FAIL: --gq-entities isolated is SPLIT_PASS (use BR-05 probe; banned on Prefetch S2)\n");
     return 2;
   }
 
@@ -130,10 +169,118 @@ int main(int argc, char** argv) {
     Root root(settings);
 
     String scratchPath = File::relativeTo(storageDir, "scratch-prefetch-ws.world");
-    WorldGenerationPrefetchWsVivoLiveHost liveHost(Vec2U(256, 128));
-
     auto scenario = makeFixedScenario();
     auto steps = WorldGenerationPrefetchWsVivoDriver::stepsFromScenario(scenario);
+
+    // --- A2 S2 Opção A: Complete (Prefetch) → Adopt → GqEntitiesDriver ---
+    if (completeEntities) {
+      auto worldParameters = generateFloatingDungeonWorldParameters(
+          WorldGenerationPrefetchWsVivoLiveHost::DefaultAdoptDungeonWorld);
+      auto worldTemplate = make_shared<WorldTemplate>(worldParameters, SkyParameters(), /*seed*/ 42);
+      Vec2U worldSize = worldTemplate->size();
+      WorldGenerationPrefetchWsVivoLiveHost liveHost(worldSize);
+
+      if (!liveHost.openScratch(scratchPath, WorldGenerationPrefetchScratchOpenMode::CreateWipe)) {
+        std::printf("FAIL: openScratch CreateWipe\n");
+        printA2S2Line("local", scratchPath, 0, 0, false, false,
+            WorldGenerationPrefetchWsVivoHarnessTokens::Miss);
+        return 1;
+      }
+
+      uint64_t seedable = 0;
+      uint64_t queued = 0;
+      for (auto const& step : steps) {
+        if (step.kind == WorldGenerationStreamSectorKind::SavedCompletion)
+          continue;
+        if (step.kind == WorldGenerationStreamSectorKind::HotRevisit)
+          continue;
+        if (step.kind == WorldGenerationStreamSectorKind::NewTerrain
+            || step.kind == WorldGenerationStreamSectorKind::StartupWarmup)
+          ++seedable;
+        if (!liveHost.activateSectorComplete(step.sector)) {
+          std::printf("FAIL: activateSectorComplete sector=(%u,%u)\n", step.sector[0],
+              step.sector[1]);
+          liveHost.wipeScratch();
+          printA2S2Line("local", scratchPath, 0, 0, false, false,
+              WorldGenerationPrefetchWsVivoHarnessTokens::MissComplete);
+          return 1;
+        }
+        ++queued;
+      }
+      liveHost.drainGenerateQueue(2.0);
+
+      uint64_t complete = 0;
+      for (auto const& step : steps) {
+        if (step.kind != WorldGenerationStreamSectorKind::NewTerrain
+            && step.kind != WorldGenerationStreamSectorKind::StartupWarmup)
+          continue;
+        auto level = liveHost.generationLevel(step.sector);
+        if (level && *level >= WorldGenerationPrefetchWsSectorLevel::Complete)
+          ++complete;
+      }
+
+      // ProgressiveFacade entities must stay 0 before handoff (else FACADE_FRAUD).
+      uint64_t facadeEntities = liveHost.entityCount();
+      if (facadeEntities != 0) {
+        liveHost.wipeScratch();
+        printA2S2Line("local", scratchPath, complete, facadeEntities, false, false,
+            WorldGenerationPrefetchWsVivoHarnessTokens::MissFacadeFraud);
+        return 1;
+      }
+
+      if (!liveHost.sealWorldMetadataForAdopt()) {
+        std::printf("FAIL: sealWorldMetadataForAdopt\n");
+        liveHost.wipeScratch();
+        printA2S2Line("local", scratchPath, complete, 0, false, false,
+            WorldGenerationPrefetchWsVivoHarnessTokens::Miss);
+        return 1;
+      }
+
+      String adoptPath = liveHost.scratchPath();
+      liveHost.closeScratchKeepFile();
+      bool wipedMid = false; // no wipeScratch between Complete and Adopt
+
+      PrefetchSamePassGqAdapter adapter(42, samePassPartition(worldSize), true);
+      if (!adapter.openAdopt(adoptPath)) {
+        std::printf("FAIL: openAdopt WorldServer err=%s\n", adapter.lastError().utf8Ptr());
+        printA2S2Line("local", adoptPath, complete, 0, wipedMid, false,
+            complete == 0 ? WorldGenerationPrefetchWsVivoHarnessTokens::MissComplete
+                          : WorldGenerationPrefetchWsVivoHarnessTokens::MissEntities);
+        if (wipeAfter && File::isFile(adoptPath))
+          File::remove(adoptPath);
+        return 1;
+      }
+
+      WorldRegionBr05GqEntitiesRequest gqReq;
+      gqReq.ticks = 2;
+      gqReq.dt = 1.f / 60.f;
+      gqReq.forceGenerate = true;
+      gqReq.requireLiveWorldServer = true;
+      auto gq = WorldRegionBr05GqEntitiesDriver::run(adapter, gqReq);
+      uint64_t entities = gq.entitiesSeen;
+      bool samePass = complete >= 1 && entities > 0 && !wipedMid;
+      char const* token = worldGenerationPrefetchSamePassToken(complete, entities, wipedMid,
+          /*splitPass*/ false, /*facadeOnlyEntities*/ false,
+          WorldGenerationPrefetchWsVivoSurface::LiveWorldStorage,
+          WorldGenerationPrefetchWsVivoFlags::DenseUint32);
+
+      printA2S2Line("local", adoptPath, complete, entities, wipedMid, samePass, token);
+      std::printf("PASS PrefetchWsVivo A2-S2 surface=LiveWorldStorage complete=%llu "
+                  "entities=%llu seedable=%llu queued=%llu samePass=%d token=%s\n",
+          (unsigned long long)complete, (unsigned long long)entities, (unsigned long long)seedable,
+          (unsigned long long)queued, samePass ? 1 : 0, token);
+
+      adapter.closeAdopt();
+      if (wipeAfter && File::isFile(adoptPath))
+        File::remove(adoptPath);
+
+      if (std::strcmp(token, WorldGenerationPrefetchWsVivoHarnessTokens::Ok) != 0)
+        return 1;
+      return 0;
+    }
+
+    // --- legacy BaseTiles / --target-complete / --a2-s1 paths ---
+    WorldGenerationPrefetchWsVivoLiveHost liveHost(Vec2U(256, 128));
 
     if (!liveHost.openScratch(scratchPath)) {
       std::printf("FAIL: openScratch\n");
