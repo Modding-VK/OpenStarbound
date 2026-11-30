@@ -205,6 +205,7 @@ ADD_EXECUTABLE(world_generation_contract_tests
   world_generation_prefetch_servertile_test.cpp
   world_generation_prefetch_l5_live_install_test.cpp
   world_generation_prefetch_l5_ws_glue_test.cpp
+  world_generation_prefetch_l5_continuous_test.cpp
   world_generation_l5_ws_probe_contract_test.cpp
   world_region_ops_local_shadow_test.cpp
   world_region_ops_m75_test.cpp
