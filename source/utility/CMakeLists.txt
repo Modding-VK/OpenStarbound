@@ -159,6 +159,16 @@ IF(STAR_ENABLE_TRACY)
   TARGET_LINK_LIBRARIES (world_generation_prefetch_l5_continuous_probe PRIVATE Tracy::TracyClient)
 ENDIF()
 
+# A2 residual R1: wall-clock continuous A/B (Root liveWork). Lands in dist/ All-DevOnly.
+# Cloud without assets → HARNESS_MISS_NO_ASSETS. DenseUint32 off. Does not reopen S2.
+ADD_EXECUTABLE (world_generation_a2_r1_wallclock_probe
+  $<TARGET_OBJECTS:star_extern> $<TARGET_OBJECTS:star_core> $<TARGET_OBJECTS:star_base> $<TARGET_OBJECTS:star_game>
+  world_generation_a2_r1_wallclock_probe.cpp)
+TARGET_LINK_LIBRARIES (world_generation_a2_r1_wallclock_probe PRIVATE ${STAR_EXT_LIBS})
+IF(STAR_ENABLE_TRACY)
+  TARGET_LINK_LIBRARIES (world_generation_a2_r1_wallclock_probe PRIVATE Tracy::TracyClient)
+ENDIF()
+
 # This benchmark is opt-in because it is a developer tool and requires game assets at runtime.
 ADD_EXECUTABLE (world_benchmark EXCLUDE_FROM_ALL
   $<TARGET_OBJECTS:star_extern> $<TARGET_OBJECTS:star_core> $<TARGET_OBJECTS:star_base> $<TARGET_OBJECTS:star_game>
