@@ -139,6 +139,7 @@ jobs:
           OUT_DIR: ${{ github.workspace }}/td04c-csv-out
         run: |
           set -euo pipefail
+          mkdir -p td04c-csv-out
           chmod +x "$TRACY_BIN" scripts/ci/tracy-csvexport-z1.sh
           scripts/ci/tracy-csvexport-z1.sh | tee td04c-csv-out/run.log
 
