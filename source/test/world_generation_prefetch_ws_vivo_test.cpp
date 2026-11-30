@@ -49,6 +49,7 @@ TEST(WorldGenerationPrefetchWsVivoTest, PrefetchPlanSeedsAllNewTerrainToBaseTile
   req.scratchPath = "scratch-prefetch-ws-fake.world";
   req.steps = WorldGenerationPrefetchWsVivoDriver::stepsFromPrefetchPlan(plan);
   req.wipeAfter = true;
+  req.targetLevel = WorldGenerationPrefetchWsSectorLevel::BaseTiles;
 
   auto result = WorldGenerationPrefetchWsVivoDriver::run(host, req);
   EXPECT_EQ(WorldGenerationPrefetchWsVivoSurface::FakeHost, result.surface);
@@ -56,9 +57,13 @@ TEST(WorldGenerationPrefetchWsVivoTest, PrefetchPlanSeedsAllNewTerrainToBaseTile
   EXPECT_TRUE(result.drained);
   EXPECT_EQ(result.queuedPrefetch, plan.sectors.size());
   EXPECT_EQ(result.basetilesReached, plan.sectors.size());
+  EXPECT_EQ(0u, result.completeReached);
   EXPECT_EQ(0u, result.skippedSaved);
   EXPECT_EQ(0u, result.refusedQueue);
+  EXPECT_EQ(0u, result.entitiesSeen);
   EXPECT_TRUE(result.planInstallMatchesSeedable());
+  EXPECT_TRUE(result.harnessOk());
+  EXPECT_STREQ(WorldGenerationPrefetchWsVivoHarnessTokens::Ok, result.harnessToken);
   EXPECT_TRUE(result.closed);
   EXPECT_TRUE(result.wiped);
   EXPECT_FALSE(host.scratchOpen());
@@ -79,15 +84,12 @@ TEST(WorldGenerationPrefetchWsVivoTest, ScenarioOriginsSkipSavedAndHotComplete) 
   ASSERT_TRUE(result.opened);
   ASSERT_TRUE(result.drained);
   EXPECT_EQ(1u, result.skippedSaved);
-  // Hot arrives before drain in one-shot driver; reopen path asserts skip.
   EXPECT_TRUE(result.planInstallMatchesSeedable());
   EXPECT_EQ(7u, result.seedableExpected);
   EXPECT_EQ(7u, result.basetilesReached);
   EXPECT_EQ(0u, result.refusedQueue);
+  EXPECT_TRUE(result.harnessOk());
 
-  // PW-C: after BaseTiles, HotRevisit must not re-queue.
-  ASSERT_TRUE(host.scratchOpen() || host.openScratch("scratch-prefetch-ws-scenario.world"));
-  // Driver closed scratch; re-open and re-seed levels from first pass via seedBaseTiles.
   ASSERT_TRUE(host.openScratch("scratch-prefetch-ws-hot.world"));
   for (auto const& step : steps) {
     if (step.kind == WorldGenerationStreamSectorKind::NewTerrain
@@ -117,4 +119,63 @@ TEST(WorldGenerationPrefetchWsVivoTest, EmptyScratchPathRefused) {
   auto result = WorldGenerationPrefetchWsVivoDriver::run(host, req);
   EXPECT_FALSE(result.opened);
   EXPECT_FALSE(result.planInstallMatchesSeedable());
+  EXPECT_FALSE(result.harnessOk());
+  EXPECT_STREQ(WorldGenerationPrefetchWsVivoHarnessTokens::Miss, result.harnessToken);
+}
+
+TEST(WorldGenerationPrefetchWsVivoTest, Complete_FakeHost_ScenarioHarnessOk_EntitiesZero) {
+  auto scenario = makeFixedScenario();
+  ASSERT_TRUE(scenario.valid());
+
+  WorldGenerationPrefetchWsVivoFakeHost host;
+  WorldGenerationPrefetchWsVivoRequest req;
+  req.scratchPath = "scratch-prefetch-ws-complete.world";
+  req.steps = WorldGenerationPrefetchWsVivoDriver::stepsFromScenario(scenario);
+  req.wipeAfter = true;
+  req.targetLevel = WorldGenerationPrefetchWsSectorLevel::Complete;
+
+  auto result = WorldGenerationPrefetchWsVivoDriver::runToLevel(host, req,
+      WorldGenerationPrefetchWsSectorLevel::Complete);
+  EXPECT_TRUE(result.opened);
+  EXPECT_TRUE(result.drained);
+  EXPECT_EQ(1u, result.skippedSaved);
+  EXPECT_EQ(7u, result.seedableExpected);
+  EXPECT_EQ(7u, result.queuedActivation);
+  EXPECT_EQ(0u, result.queuedPrefetch);
+  EXPECT_EQ(7u, result.basetilesReached);
+  EXPECT_EQ(7u, result.completeReached);
+  EXPECT_EQ(0u, result.entitiesSeen);
+  EXPECT_TRUE(result.completeMatchesSeedable());
+  EXPECT_TRUE(result.harnessOk());
+  EXPECT_STREQ(WorldGenerationPrefetchWsVivoHarnessTokens::Ok, result.harnessToken);
+  EXPECT_FALSE(host.scratchOpen());
+}
+
+TEST(WorldGenerationPrefetchWsVivoTest, Complete_Miss_DenseUint32) {
+  WorldGenerationPrefetchWsVivoFakeHost host;
+  WorldGenerationPrefetchWsVivoRequest req;
+  req.scratchPath = "scratch-prefetch-ws-dense.world";
+  req.steps = {{{0, 0}, WorldGenerationStreamSectorKind::NewTerrain}};
+  req.targetLevel = WorldGenerationPrefetchWsSectorLevel::Complete;
+  req.forceDenseUint32Miss = true;
+
+  auto result = WorldGenerationPrefetchWsVivoDriver::runToLevel(host, req,
+      WorldGenerationPrefetchWsSectorLevel::Complete);
+  EXPECT_FALSE(result.opened);
+  EXPECT_TRUE(result.denseUint32);
+  EXPECT_EQ(0u, result.completeReached);
+  EXPECT_FALSE(result.harnessOk());
+  EXPECT_STREQ(WorldGenerationPrefetchWsVivoHarnessTokens::Miss, result.harnessToken);
+}
+
+TEST(WorldGenerationPrefetchWsVivoTest, SeedComplete_HotSkipAfterComplete) {
+  WorldGenerationPrefetchWsVivoFakeHost host;
+  ASSERT_TRUE(host.openScratch("scratch-prefetch-ws-seed-complete.world"));
+  host.seedComplete({1, 1});
+  auto level = host.generationLevel({1, 1});
+  ASSERT_TRUE(level);
+  EXPECT_EQ(WorldGenerationPrefetchWsSectorLevel::Complete, *level);
+  EXPECT_FALSE(host.queueActivation({1, 1}));
+  EXPECT_FALSE(host.queuePrefetch({1, 1}));
+  host.wipeScratch();
 }

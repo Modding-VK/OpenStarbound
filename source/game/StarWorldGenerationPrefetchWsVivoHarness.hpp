@@ -9,26 +9,31 @@
 #include "StarWorldGenerationStreamingScenario.hpp"
 
 #include <cstdint>
+#include <cstring>
 #include <map>
 #include <set>
 
 namespace Star {
 
-// H0 Prefetch → WorldStorage install vivo (PW-B/C). Cloud FakeHost exercises
-// PrefetchPlan/Scenario steps → queue → BaseTiles protocol without Root /
-// WorldStorage. Desktop Live host (sibling) calls queueSectorPrefetch +
-// generateQueue. Zero mouse · DenseUint32 off · no Programs.
+// H0 Prefetch → WorldStorage install vivo (PW-B/C + H0-GQ-COMPLETE).
+// Cloud FakeHost: PrefetchPlan/Scenario → queue → BaseTiles|Complete protocol
+// without Root / WorldStorage. Desktop Live host: queueSectorPrefetch /
+// queueSectorActivation + generateQueue. ProgressiveFacade advances metadata
+// to Complete; entities stay 0 (no WorldServer). Zero mouse · DenseUint32 off.
 
 enum class WorldGenerationPrefetchWsVivoSurface : uint8_t {
   FakeHost = 0,
   LiveWorldStorage = 1
 };
 
-// Mirrors WorldStorage::SectorGenerationLevel::BaseTiles for cloud FakeHost
-// without pulling StarWorldStorage.hpp into gtests.
+// Mirrors WorldStorage::SectorGenerationLevel without pulling StarWorldStorage.hpp
+// into cloud gtests. Complete == Finalize (4) on product.
 enum class WorldGenerationPrefetchWsSectorLevel : uint8_t {
   None = 0,
-  BaseTiles = 1
+  BaseTiles = 1,
+  MicroDungeons = 2,
+  CaveLiquid = 3,
+  Complete = 4
 };
 
 struct WorldGenerationPrefetchWsVivoStep {
@@ -41,6 +46,15 @@ struct WorldGenerationPrefetchWsVivoRequest {
   List<WorldGenerationPrefetchWsVivoStep> steps;
   double generateTimeLimitSeconds = 2.0;
   bool wipeAfter = true;
+  WorldGenerationPrefetchWsSectorLevel targetLevel = WorldGenerationPrefetchWsSectorLevel::BaseTiles;
+  // Test-only Miss gate (never on in production probe defaults).
+  bool forceDenseUint32Miss = false;
+};
+
+class WorldGenerationPrefetchWsVivoHarnessTokens {
+public:
+  static constexpr char const* Ok = "HARNESS_OK";
+  static constexpr char const* Miss = "HARNESS_MISS";
 };
 
 struct WorldGenerationPrefetchWsVivoResult {
@@ -49,16 +63,32 @@ struct WorldGenerationPrefetchWsVivoResult {
   bool wiped = false;
   bool drained = false;
   uint64_t queuedPrefetch = 0;
+  uint64_t queuedActivation = 0;
   uint64_t basetilesReached = 0;
+  uint64_t completeReached = 0;
   uint64_t skippedSaved = 0;
   uint64_t skippedHotComplete = 0;
   uint64_t refusedQueue = 0;
   uint64_t seedableExpected = 0;
+  uint64_t entitiesSeen = 0; // ProgressiveFacade / FakeHost: always 0 (documented)
+  bool denseUint32 = false;
+  WorldGenerationPrefetchWsSectorLevel targetLevel = WorldGenerationPrefetchWsSectorLevel::BaseTiles;
   WorldGenerationPrefetchWsVivoSurface surface = WorldGenerationPrefetchWsVivoSurface::FakeHost;
+  char const* harnessToken = WorldGenerationPrefetchWsVivoHarnessTokens::Miss;
 
   bool planInstallMatchesSeedable() const {
     return opened && drained && seedableExpected > 0 && basetilesReached == seedableExpected
         && refusedQueue == 0;
+  }
+
+  bool completeMatchesSeedable() const {
+    return opened && drained && seedableExpected > 0 && completeReached == seedableExpected
+        && refusedQueue == 0 && entitiesSeen == 0 && !denseUint32;
+  }
+
+  bool harnessOk() const {
+    return harnessToken
+        && std::strcmp(harnessToken, WorldGenerationPrefetchWsVivoHarnessTokens::Ok) == 0;
   }
 };
 
@@ -76,8 +106,11 @@ public:
   virtual WorldGenerationPrefetchWsVivoSurface surface() const = 0;
   virtual bool openScratch(String const& path) = 0;
   virtual bool queuePrefetch(Vec2U sector) = 0;
+  // H0-GQ-COMPLETE: admission onto generation queue (activation path → Complete).
+  virtual bool queueActivation(Vec2U sector) = 0;
   virtual bool drainGenerateQueue(double timeLimitSeconds) = 0;
   virtual Maybe<WorldGenerationPrefetchWsSectorLevel> generationLevel(Vec2U sector) const = 0;
+  virtual uint64_t entityCount() const { return 0; }
   virtual bool closeScratch() = 0;
   virtual bool wipeScratch() = 0;
   virtual bool scratchOpen() const = 0;
@@ -112,12 +145,26 @@ public:
     return true;
   }
 
+  bool queueActivation(Vec2U sector) override {
+    if (!m_open)
+      return false;
+    auto it = m_levels.find(sector);
+    if (it != m_levels.end() && it->second >= WorldGenerationPrefetchWsSectorLevel::Complete)
+      return false;
+    m_prefetch.erase(sector);
+    m_activation.insert(sector);
+    return true;
+  }
+
   bool drainGenerateQueue(double) override {
     if (!m_open)
       return false;
     for (auto const& sector : m_prefetch)
       m_levels[sector] = WorldGenerationPrefetchWsSectorLevel::BaseTiles;
     m_prefetch.clear();
+    for (auto const& sector : m_activation)
+      m_levels[sector] = WorldGenerationPrefetchWsSectorLevel::Complete;
+    m_activation.clear();
     return true;
   }
 
@@ -129,6 +176,8 @@ public:
       return WorldGenerationPrefetchWsSectorLevel::None;
     return it->second;
   }
+
+  uint64_t entityCount() const override { return 0; }
 
   bool closeScratch() override {
     if (!m_open)
@@ -151,6 +200,10 @@ public:
     m_levels[sector] = WorldGenerationPrefetchWsSectorLevel::BaseTiles;
   }
 
+  void seedComplete(Vec2U sector) {
+    m_levels[sector] = WorldGenerationPrefetchWsSectorLevel::Complete;
+  }
+
 private:
   struct Vec2ULess {
     bool operator()(Vec2U const& a, Vec2U const& b) const {
@@ -161,12 +214,14 @@ private:
   void reset() {
     m_levels.clear();
     m_prefetch.clear();
+    m_activation.clear();
   }
 
   String m_path;
   bool m_open = false;
   std::map<Vec2U, WorldGenerationPrefetchWsSectorLevel, Vec2ULess> m_levels;
   std::set<Vec2U, Vec2ULess> m_prefetch;
+  std::set<Vec2U, Vec2ULess> m_activation;
 };
 
 class WorldGenerationPrefetchWsVivoDriver {
@@ -189,11 +244,29 @@ public:
 
   static WorldGenerationPrefetchWsVivoResult run(WorldGenerationPrefetchWsVivoHost& host,
       WorldGenerationPrefetchWsVivoRequest const& request) {
+    return runToLevel(host, request, request.targetLevel);
+  }
+
+  static WorldGenerationPrefetchWsVivoResult runToLevel(WorldGenerationPrefetchWsVivoHost& host,
+      WorldGenerationPrefetchWsVivoRequest const& request,
+      WorldGenerationPrefetchWsSectorLevel targetLevel) {
     WorldGenerationPrefetchWsVivoResult result;
     result.surface = host.surface();
+    result.targetLevel = targetLevel;
+    result.denseUint32 = WorldGenerationPrefetchWsVivoFlags::DenseUint32;
+    result.harnessToken = WorldGenerationPrefetchWsVivoHarnessTokens::Miss;
+    result.entitiesSeen = 0;
+
+    if (request.forceDenseUint32Miss || WorldGenerationPrefetchWsVivoFlags::DenseUint32) {
+      result.denseUint32 = true;
+      return result;
+    }
+
     if (!host.openScratch(request.scratchPath))
       return result;
     result.opened = true;
+
+    bool wantComplete = targetLevel >= WorldGenerationPrefetchWsSectorLevel::Complete;
 
     for (auto const& step : request.steps) {
       if (step.kind == WorldGenerationStreamSectorKind::SavedCompletion) {
@@ -206,19 +279,36 @@ public:
           ++result.skippedHotComplete;
           continue;
         }
+        // Complete path: Hot is not seedable; skip until BaseTiles/Complete exist.
+        if (wantComplete) {
+          ++result.skippedHotComplete;
+          continue;
+        }
       }
       if (step.kind == WorldGenerationStreamSectorKind::NewTerrain
           || step.kind == WorldGenerationStreamSectorKind::StartupWarmup)
         ++result.seedableExpected;
-
-      if (!host.queuePrefetch(step.sector)) {
-        ++result.refusedQueue;
+      else if (step.kind != WorldGenerationStreamSectorKind::HotRevisit)
         continue;
+
+      if (wantComplete) {
+        if (!host.queueActivation(step.sector)) {
+          ++result.refusedQueue;
+          continue;
+        }
+        ++result.queuedActivation;
+      } else {
+        if (!host.queuePrefetch(step.sector)) {
+          ++result.refusedQueue;
+          continue;
+        }
+        ++result.queuedPrefetch;
       }
-      ++result.queuedPrefetch;
     }
 
     result.drained = host.drainGenerateQueue(request.generateTimeLimitSeconds);
+    result.entitiesSeen = host.entityCount();
+
     for (auto const& step : request.steps) {
       if (step.kind != WorldGenerationStreamSectorKind::NewTerrain
           && step.kind != WorldGenerationStreamSectorKind::StartupWarmup)
@@ -226,11 +316,22 @@ public:
       auto level = host.generationLevel(step.sector);
       if (level && *level >= WorldGenerationPrefetchWsSectorLevel::BaseTiles)
         ++result.basetilesReached;
+      if (level && *level >= WorldGenerationPrefetchWsSectorLevel::Complete)
+        ++result.completeReached;
     }
 
     result.closed = host.closeScratch();
     if (request.wipeAfter)
       result.wiped = host.wipeScratch();
+
+    if (wantComplete) {
+      if (result.completeMatchesSeedable() && !WorldGenerationPrefetchWsVivoFlags::RequiresGui
+          && !WorldGenerationPrefetchWsVivoFlags::OpensPrograms
+          && !WorldGenerationPrefetchWsVivoFlags::TouchesStorageInstalaveis)
+        result.harnessToken = WorldGenerationPrefetchWsVivoHarnessTokens::Ok;
+    } else if (result.planInstallMatchesSeedable() && !result.denseUint32) {
+      result.harnessToken = WorldGenerationPrefetchWsVivoHarnessTokens::Ok;
+    }
     return result;
   }
 };

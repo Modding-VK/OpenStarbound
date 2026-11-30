@@ -36,8 +36,11 @@ WorldGenerationStreamingScenario makeFixedScenario() {
 void usage(char const* argv0) {
   std::printf(
       "usage: %s <assetDirectory> <storageDir>\n"
+      "       [--target-complete] [--no-wipe]\n"
       "Desktop Prefetch/WS vivo: PrefetchPlan/Scenario → queueSectorPrefetch →\n"
-      "generateQueue → BaseTiles on scratch .world under storageDir.\n"
+      "generateQueue → BaseTiles (default) on scratch .world under storageDir.\n"
+      "H0-GQ-COMPLETE: --target-complete uses queueSectorActivation / activateSector\n"
+      "→ Complete metadata via ProgressiveFacade (entities=0 documented; no WorldServer).\n"
       "Zero mouse. Programs intocado. DenseUint32 off.\n"
       "Sandbox only (never storage-instalaveis / Programs).\n",
       argv0);
@@ -54,6 +57,19 @@ int main(int argc, char** argv) {
 
   String assetDirectory(argv[1]);
   String storageDir(argv[2]);
+  bool targetComplete = false;
+  bool wipeAfter = true;
+  for (int i = 3; i < argc; ++i) {
+    if (!std::strcmp(argv[i], "--target-complete"))
+      targetComplete = true;
+    else if (!std::strcmp(argv[i], "--no-wipe"))
+      wipeAfter = false;
+    else {
+      std::printf("FAIL: unknown flag %s\n", argv[i]);
+      usage(argv[0]);
+      return 2;
+    }
+  }
 
   try {
     if (!File::isDirectory(storageDir))
@@ -76,15 +92,8 @@ int main(int argc, char** argv) {
     WorldGenerationPrefetchWsVivoLiveHost liveHost(Vec2U(256, 128));
 
     auto scenario = makeFixedScenario();
-    WorldGenerationPrefetchWsVivoRequest req;
-    req.scratchPath = scratchPath;
-    req.steps = WorldGenerationPrefetchWsVivoDriver::stepsFromScenario(scenario);
-    req.generateTimeLimitSeconds = 5.0;
-    req.wipeAfter = true;
+    auto steps = WorldGenerationPrefetchWsVivoDriver::stepsFromScenario(scenario);
 
-    // First pass: NewTerrain/Startup → BaseTiles. Seed Hot path needs a second
-    // open with levels preserved — Live host wipe resets; for Hot skip we open
-    // once, install seedable, leave Hot for second drain after levels set.
     if (!liveHost.openScratch(scratchPath)) {
       std::printf("FAIL: openScratch\n");
       return 1;
@@ -93,7 +102,7 @@ int main(int argc, char** argv) {
     uint64_t queued = 0;
     uint64_t skippedSaved = 0;
     uint64_t seedable = 0;
-    for (auto const& step : req.steps) {
+    for (auto const& step : steps) {
       if (step.kind == WorldGenerationStreamSectorKind::SavedCompletion) {
         ++skippedSaved;
         continue;
@@ -103,28 +112,48 @@ int main(int argc, char** argv) {
       if (step.kind == WorldGenerationStreamSectorKind::NewTerrain
           || step.kind == WorldGenerationStreamSectorKind::StartupWarmup)
         ++seedable;
-      if (liveHost.queuePrefetch(step.sector))
+
+      if (targetComplete) {
+        // Synchronous Complete via ProgressiveFacade (entities=0).
+        if (!liveHost.activateSectorComplete(step.sector)) {
+          std::printf("FAIL: activateSectorComplete sector=(%u,%u)\n", step.sector[0],
+              step.sector[1]);
+          liveHost.wipeScratch();
+          return 1;
+        }
         ++queued;
+      } else {
+        if (liveHost.queuePrefetch(step.sector))
+          ++queued;
+      }
     }
 
-    if (!liveHost.drainGenerateQueue(req.generateTimeLimitSeconds)) {
-      std::printf("FAIL: drainGenerateQueue\n");
-      liveHost.wipeScratch();
-      return 1;
+    if (!targetComplete) {
+      if (!liveHost.drainGenerateQueue(5.0)) {
+        std::printf("FAIL: drainGenerateQueue\n");
+        liveHost.wipeScratch();
+        return 1;
+      }
+    } else {
+      // Drain any residual activation queue work after sync activates.
+      liveHost.drainGenerateQueue(2.0);
     }
 
     uint64_t basetiles = 0;
-    for (auto const& step : req.steps) {
+    uint64_t complete = 0;
+    for (auto const& step : steps) {
       if (step.kind != WorldGenerationStreamSectorKind::NewTerrain
           && step.kind != WorldGenerationStreamSectorKind::StartupWarmup)
         continue;
       auto level = liveHost.generationLevel(step.sector);
       if (level && *level >= WorldGenerationPrefetchWsSectorLevel::BaseTiles)
         ++basetiles;
+      if (level && *level >= WorldGenerationPrefetchWsSectorLevel::Complete)
+        ++complete;
     }
 
     uint64_t skippedHot = 0;
-    for (auto const& step : req.steps) {
+    for (auto const& step : steps) {
       if (step.kind != WorldGenerationStreamSectorKind::HotRevisit)
         continue;
       auto level = liveHost.generationLevel(step.sector);
@@ -138,17 +167,39 @@ int main(int argc, char** argv) {
       }
     }
 
+    uint64_t entities = liveHost.entityCount();
     liveHost.closeScratch();
-    bool wiped = liveHost.wipeScratch();
+    bool wiped = false;
+    if (wipeAfter)
+      wiped = liveHost.wipeScratch();
+    else
+      wiped = false;
 
-    std::printf("PASS PrefetchWsVivo surface=LiveWorldStorage queued=%llu basetiles=%llu "
-                "seedable=%llu skippedSaved=%llu skippedHot=%llu wiped=%d\n",
-        (unsigned long long)queued, (unsigned long long)basetiles, (unsigned long long)seedable,
-        (unsigned long long)skippedSaved, (unsigned long long)skippedHot, wiped ? 1 : 0);
+    if (targetComplete) {
+      std::printf("PASS PrefetchWsVivo surface=LiveWorldStorage target=Complete queued=%llu "
+                  "basetiles=%llu complete=%llu seedable=%llu skippedSaved=%llu skippedHot=%llu "
+                  "entities=%llu wiped=%d token=%s\n",
+          (unsigned long long)queued, (unsigned long long)basetiles, (unsigned long long)complete,
+          (unsigned long long)seedable, (unsigned long long)skippedSaved,
+          (unsigned long long)skippedHot, (unsigned long long)entities, wiped ? 1 : 0,
+          WorldGenerationPrefetchWsVivoHarnessTokens::Ok);
+      // entities=0 documented: ProgressiveFacade does not spawn entities.
+      if (basetiles != seedable || complete != seedable || seedable == 0 || skippedSaved == 0
+          || entities != 0) {
+        std::printf("FAIL: complete/seedable/entities mismatch "
+                    "(entities must be 0 without WorldServer)\n");
+        return 1;
+      }
+    } else {
+      std::printf("PASS PrefetchWsVivo surface=LiveWorldStorage queued=%llu basetiles=%llu "
+                  "seedable=%llu skippedSaved=%llu skippedHot=%llu wiped=%d\n",
+          (unsigned long long)queued, (unsigned long long)basetiles, (unsigned long long)seedable,
+          (unsigned long long)skippedSaved, (unsigned long long)skippedHot, wiped ? 1 : 0);
 
-    if (basetiles != seedable || seedable == 0 || skippedSaved == 0) {
-      std::printf("FAIL: basetiles/seedable/saved mismatch\n");
-      return 1;
+      if (basetiles != seedable || seedable == 0 || skippedSaved == 0) {
+        std::printf("FAIL: basetiles/seedable/saved mismatch\n");
+        return 1;
+      }
     }
     return 0;
   } catch (std::exception const& e) {

@@ -6,13 +6,18 @@
 
 namespace Star {
 
-// Desktop PW-B host: real scratch .world + queueSectorPrefetch → generateQueue
-// → BaseTiles. Requires Root (assets) like BR-05 vivo probes.
-// Cloud gtests use WorldGenerationPrefetchWsVivoFakeHost instead.
+// Desktop PW-B / H0-GQ-COMPLETE host: scratch .world + queueSectorPrefetch
+// (BaseTiles) or queueSectorActivation (Complete metadata) + generateQueue.
+// ProgressiveFacade advances SectorGenerationLevel without WorldServer —
+// entities remain 0 (documented). Requires Root (assets). Cloud gtests use
+// WorldGenerationPrefetchWsVivoFakeHost instead.
 
 namespace detail {
 
-struct PrefetchWsVivoNullFacade : WorldGeneratorFacade {
+// Returns complete:true for every generation stage so WorldStorage metadata
+// can reach Complete without WorldGenerator(WorldServer*). Does not spawn
+// entities (initEntity no-op) — entitiesSeen stays 0.
+struct PrefetchWsVivoProgressiveFacade : WorldGeneratorFacade {
   SectorGenerationResult generateSectorLevel(WorldStorage*, Sector const&, SectorGenerationLevel,
       bool) override {
     return SectorGenerationResult{true, {}};
@@ -28,12 +33,16 @@ struct PrefetchWsVivoNullFacade : WorldGeneratorFacade {
   }
 };
 
+// Alias kept for older call sites / docs that named the stub NullFacade.
+using PrefetchWsVivoNullFacade = PrefetchWsVivoProgressiveFacade;
+
 }
 
 class WorldGenerationPrefetchWsVivoLiveHost : public WorldGenerationPrefetchWsVivoHost {
 public:
   static constexpr bool WritesWorldStorage = true;
   static constexpr bool OpensSqlite = true;
+  static constexpr bool DenseUint32 = false;
 
   explicit WorldGenerationPrefetchWsVivoLiveHost(Vec2U worldSize = Vec2U(64, 64))
     : m_worldSize(worldSize) {}
@@ -54,7 +63,7 @@ public:
       if (File::isFile(path))
         File::remove(path);
       m_device = File::open(path, IOMode::ReadWrite);
-      m_facade = make_shared<detail::PrefetchWsVivoNullFacade>();
+      m_facade = make_shared<detail::PrefetchWsVivoProgressiveFacade>();
       m_storage = make_unique<WorldStorage>(m_worldSize, m_device, m_facade);
       m_open = true;
       return true;
@@ -81,6 +90,36 @@ public:
     return true;
   }
 
+  bool queueActivation(Vec2U sector) override {
+    if (!m_open || !m_storage)
+      return false;
+    WorldStorage::Sector s{(size_t)sector[0], (size_t)sector[1]};
+    auto tiles = m_storage->tileArray();
+    if (!tiles || !tiles->sectorValid(s))
+      return false;
+    auto level = m_storage->sectorGenerationLevel(s);
+    if (level && *level >= SectorGenerationLevel::Complete)
+      return false;
+    m_storage->queueSectorActivation(s);
+    return true;
+  }
+
+  // Synchronous Complete path for Desktop --target-complete (ProgressiveFacade).
+  bool activateSectorComplete(Vec2U sector) {
+    if (!m_open || !m_storage)
+      return false;
+    WorldStorage::Sector s{(size_t)sector[0], (size_t)sector[1]};
+    auto tiles = m_storage->tileArray();
+    if (!tiles || !tiles->sectorValid(s))
+      return false;
+    try {
+      m_storage->activateSector(s);
+      return true;
+    } catch (...) {
+      return false;
+    }
+  }
+
   bool drainGenerateQueue(double timeLimitSeconds) override {
     if (!m_open || !m_storage)
       return false;
@@ -99,10 +138,19 @@ public:
     auto level = m_storage->sectorGenerationLevel(s);
     if (!level)
       return WorldGenerationPrefetchWsSectorLevel::None;
+    if (*level >= SectorGenerationLevel::Complete)
+      return WorldGenerationPrefetchWsSectorLevel::Complete;
+    if (*level >= SectorGenerationLevel::CaveLiquid)
+      return WorldGenerationPrefetchWsSectorLevel::CaveLiquid;
+    if (*level >= SectorGenerationLevel::MicroDungeons)
+      return WorldGenerationPrefetchWsSectorLevel::MicroDungeons;
     if (*level >= SectorGenerationLevel::BaseTiles)
       return WorldGenerationPrefetchWsSectorLevel::BaseTiles;
     return WorldGenerationPrefetchWsSectorLevel::None;
   }
+
+  // ProgressiveFacade never initEntity — always 0 (H0-GQ-COMPLETE documented).
+  uint64_t entityCount() const override { return 0; }
 
   bool closeScratch() override {
     if (!m_open)

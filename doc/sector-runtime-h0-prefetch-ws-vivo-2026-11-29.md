@@ -6,11 +6,15 @@ Fecha `HARNESS_MISS` Prefetch→WS (Integrador). ACEITA PW-A..D.
 ## Artefato
 
 - `StarWorldGenerationPrefetchWsVivoHarness.hpp` — FakeHost + driver
-  PrefetchPlan/Scenario → queue → BaseTiles (cloud gtest)
+  PrefetchPlan/Scenario → queue → BaseTiles (cloud gtest); H0-GQ-COMPLETE
+  `runToLevel(Complete)` + tokens `HARNESS_OK`/`HARNESS_MISS`
 - `StarWorldGenerationPrefetchWsVivoWorldStorageHost.hpp` — Live scratch
-  `.world` + `queueSectorPrefetch` + `generateQueue`
+  `.world` + `queueSectorPrefetch` / `queueSectorActivation` + ProgressiveFacade
+  (Complete metadata; **entities=0** sem WorldServer)
 - Probe Desktop: `world_generation_prefetch_ws_vivo_probe`
+  (`--target-complete` · `--no-wipe`)
 - Catálogo: `prefetch-ws-vivo-install`
+- Tip Complete: [H0-GQ-COMPLETE](sector-runtime-h0-gq-complete-2026-11-30.md)
 
 ## Aceite cloud
 
