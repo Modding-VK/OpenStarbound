@@ -15,6 +15,8 @@ if exist %server% rmdir %server% /S /Q
 xcopy %client% %server% /E /I
 
 .\dist\asset_packer.exe -c scripts\packing.config assets\opensb %client%\assets\opensb.pak
+call scripts\ci\assert_opensb_lightmap.bat .\dist\asset_unpacker.exe %client%\assets\opensb.pak
+if errorlevel 1 exit /b 1
 
 for /f "delims=" %%f in (scripts\ci\windows\files_client.txt) do (
     xcopy "%%f" "%client%\win\" /Y
@@ -42,6 +44,8 @@ if exist "%vcpkg_build_dir%\vcpkg_installed\x64-windows-mixed-md-clang\bin\SDL3.
 )
 
 .\dist\asset_packer.exe -c scripts\packing.config -s assets\opensb %server%\assets\opensb.pak
+call scripts\ci\assert_opensb_lightmap.bat .\dist\asset_unpacker.exe %server%\assets\opensb.pak
+if errorlevel 1 exit /b 1
 
 for /f "delims=" %%f in (scripts\ci\windows\files_server.txt) do (
     xcopy "%%f" "%server%\win\" /Y
