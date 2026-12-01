@@ -332,7 +332,8 @@ TEST(WorldRegionBr05VivoTest, OwnersVivo_FakeHost_Skip_AuthStableTrack) {
 TEST(WorldRegionBr05VivoTest, OwnersVivo_FakeHost_Skip_MultiRegion2x2) {
   WorldRegionFakeHeadlessWstHost host(42, partition(), true);
   WorldRegionBr05OwnersVivoRequest req;
-  req.interest = tilesBatch({0, 0}, {2, 2});
+  // SectorsPerRegion=2: {0..1}×{0..1} → one region; span x into next region.
+  req.interest = tilesBatch({0, 0}, {4, 2});
   req.ticks = 3;
   req.requireLiveWorldServer = false;
   req.promoteAuthority = true;
