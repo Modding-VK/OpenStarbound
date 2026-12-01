@@ -1,6 +1,7 @@
 #pragma once
 
 #include "StarList.hpp"
+#include "StarRandom.hpp"
 #include "StarWorldGenerationTmxStaticProduct.hpp"
 
 #include <cstdint>
@@ -9,9 +10,9 @@
 
 namespace Star {
 
-// MD-03 first slice: authoritative-order binding plan over a static TMX
-// product. Records RandomBrush/NpcBrush choice identities without consuming
-// live RNG streams or writing through a dungeon facade.
+// MD-03 BindingPlan: shadow path records owner-precomputed selections without
+// RNG; FromSeed path derives selections from RandomSource(bindingSeed) in
+// canonical request order (DenseUint32 OFF · no dungeon facade writes).
 enum class WorldGenerationTmxBindingKind : uint8_t {
   RandomBrush = 0,
   NpcBrush = 1,
@@ -62,8 +63,8 @@ struct WorldGenerationTmxBindingRequest {
   WorldGenerationTmxBindingKind kind = WorldGenerationTmxBindingKind::RandomBrush;
   Vec2I position;
   String label;
-  // Owner-precomputed option count and selected index for this request. The
-  // plan records the choice; it does not draw from Random.
+  // optionCount always required. selectedIndex is owner-precomputed for the
+  // shadow planner only; FromSeed ignores selectedIndex (optionCount-only).
   uint32_t optionCount = 0;
   uint32_t selectedIndex = 0;
 };
@@ -87,6 +88,40 @@ inline List<WorldGenerationTmxBindingChoice> planWorldGenerationTmxBindingChoice
   return choices;
 }
 
+inline List<WorldGenerationTmxBindingChoice> planWorldGenerationTmxBindingChoicesFromSeed(
+    List<WorldGenerationTmxBindingRequest> const& requests,
+    uint64_t bindingSeed) {
+  // Canonicalize so inverted prep order yields the same draws (FACADE-EQ).
+  List<WorldGenerationTmxBindingRequest> ordered = requests;
+  ordered.sort([](WorldGenerationTmxBindingRequest const& a, WorldGenerationTmxBindingRequest const& b) {
+    if (a.position[0] != b.position[0])
+      return a.position[0] < b.position[0];
+    if (a.position[1] != b.position[1])
+      return a.position[1] < b.position[1];
+    if (a.kind != b.kind)
+      return (uint8_t)a.kind < (uint8_t)b.kind;
+    return a.label < b.label;
+  });
+
+  RandomSource rng(bindingSeed);
+  List<WorldGenerationTmxBindingChoice> choices;
+  uint64_t sequence = 0;
+  for (auto const& request : ordered) {
+    if (request.optionCount == 0)
+      continue;
+    uint32_t selected = (uint32_t)rng.randUInt(request.optionCount - 1);
+    ++sequence;
+    WorldGenerationTmxBindingChoice choice;
+    choice.kind = request.kind;
+    choice.position = request.position;
+    choice.sequence = sequence;
+    choice.choiceId = ((uint64_t)request.kind << 32) | selected;
+    choice.label = request.label;
+    choices.append(std::move(choice));
+  }
+  return choices;
+}
+
 // Private binding plan. tryConsume revalidates only; never spawns NPCs/objects.
 class WorldGenerationTmxBindingPlan {
 public:
@@ -99,6 +134,18 @@ public:
     if (!staticProduct.matches(identity.staticIdentity))
       return std::nullopt;
     auto choices = planWorldGenerationTmxBindingChoices(requests);
+    return WorldGenerationTmxBindingPlan(std::move(identity), std::move(choices));
+  }
+
+  static std::optional<WorldGenerationTmxBindingPlan> tryPlanFromSeed(
+      WorldGenerationTmxBindingPlanIdentity identity,
+      WorldGenerationTmxStaticProduct const& staticProduct,
+      List<WorldGenerationTmxBindingRequest> const& requests) {
+    if (!identity.valid() || !staticProduct.active())
+      return std::nullopt;
+    if (!staticProduct.matches(identity.staticIdentity))
+      return std::nullopt;
+    auto choices = planWorldGenerationTmxBindingChoicesFromSeed(requests, identity.bindingSeed);
     return WorldGenerationTmxBindingPlan(std::move(identity), std::move(choices));
   }
 
