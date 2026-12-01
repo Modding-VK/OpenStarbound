@@ -28,10 +28,11 @@ List<WorldRegionInterestRequest> tilesBatch(Vec2U origin, Vec2U size) {
 void usage(char const* argv0) {
   std::printf(
       "usage: %s <assetDirectory> <storageDir> "
-      "[--v1-only|--v2-only|--v3-only|--gq-entities|--own-live|--d3-reopen]\n"
+      "[--v1-only|--v2-only|--v3-only|--gq-entities|--own-live|--pc-live|--d3-reopen]\n"
       "Desktop BR-05 vivo: V1 scratch .world; V2 WST headless; V3 FakePeer in-process.\n"
       "R1-GQ-ENTITIES: --gq-entities → WorldServer generateRegion + entityIds (post H0 Complete).\n"
       "A4-OWN-LIVE: --own-live → install owners + promoteAuthoritative + ops gate on live WST.\n"
+      "A4-PC-LIVE: --pc-live → Product persist knobs → WS/.world AdoptKeepFile reopen → match.\n"
       "A4-D3: --d3-reopen (or with --v1-only) close→AdoptKeepFile reopen before wipeScratch.\n"
       "V3 = FakePeer FakeHost (no OS sockets / Steam). Zero mouse. DenseUint32 off.\n"
       "Sandbox only under storageDir (never storage-instalaveis / Programs).\n",
@@ -57,6 +58,7 @@ int main(int argc, char** argv) {
   bool v3Only = false;
   bool gqEntities = false;
   bool ownLive = false;
+  bool pcLive = false;
   bool d3Reopen = false;
   for (int i = 3; i < argc; ++i) {
     if (!std::strcmp(argv[i], "--v1-only"))
@@ -69,6 +71,8 @@ int main(int argc, char** argv) {
       gqEntities = true;
     else if (!std::strcmp(argv[i], "--own-live"))
       ownLive = true;
+    else if (!std::strcmp(argv[i], "--pc-live"))
+      pcLive = true;
     else if (!std::strcmp(argv[i], "--d3-reopen"))
       d3Reopen = true;
   }
@@ -124,6 +128,57 @@ int main(int argc, char** argv) {
       if (!host.lastError().empty())
         std::printf("GQ-ENTITIES err=%s\n", host.lastError().utf8Ptr());
       std::printf("br05_vivo: gq_entities=%s verdict=%s DenseUint32=0 V3sockets=OUT\n",
+          pass ? "PASS" : "FAIL", pass ? "PASS" : "FAIL");
+      std::fflush(stdout);
+      return pass ? 0 : 1;
+    }
+
+    // --pc-live: A4-PC-LIVE — Product knobs → worldMetadata → AdoptKeepFile match.
+    if (pcLive) {
+      String scratchPath = File::relativeTo(storageDir, "scratch-br05-pc-live.world");
+      WorldRegionLiveScratchWorldStorageHost host;
+      if (!host.openScratch(scratchPath, WorldRegionBr05ScratchOpenMode::CreateWipe)) {
+        std::printf("FAIL A4-PC-LIVE: openScratch WorldStorage err=%s\n", host.lastError().utf8Ptr());
+        std::fflush(stdout);
+        return 1;
+      }
+      // Optional sector load for WS health (metadata write does not require tiles).
+      (void)host.ensureSectorLoaded({0, 0});
+
+      WorldRegionPersistedConfigSnapshot seed;
+      seed.worldEpoch = 42;
+      seed.partitionWidth = 64;
+      seed.partitionHeight = 64;
+      seed.sectorsPerRegion = WorldRegionPartition::SectorsPerRegion;
+      seed.regionalMode = true;
+      seed.requireInstalledSectors = true;
+      seed.adoptionDecided = true;
+      seed.adoptionRegionalEnabled = true;
+      seed.adoptionDecisionCount = 1;
+      seed.adoptionLastDecisionClock = 1;
+      seed.committedCheckpoint = 0;
+
+      WorldRegionBr05PcLiveRequest req;
+      req.requireLiveWorldStorage = true;
+      req.writeProductBridge = true;
+      req.reopenAfterWrite = true;
+      req.wipeMidForbidden = true;
+      req.matchKnobsAfterReload = true;
+      auto result = WorldRegionBr05PcLiveDriver::run(host, req, seed);
+      host.closeScratch();
+      host.wipeScratch();
+      bool pass = WorldRegionBr05PcLiveDriver::probePass(result)
+          && result.token == WorldRegionBr05PcLiveTokens::Ok;
+      std::printf(
+          "A4-PC-LIVE: surface=LiveWorldStorage wrote=%llu reopened=%llu reloaded=%llu matched=%llu "
+          "wipedMid=%llu fpPre=%llu fpPost=%llu dense=0 V3sockets=OUT token=%s pass=%d\n",
+          (unsigned long long)result.wrote, (unsigned long long)result.reopened,
+          (unsigned long long)result.reloaded, (unsigned long long)result.matched,
+          (unsigned long long)result.wipedMid, (unsigned long long)result.fingerprintPre,
+          (unsigned long long)result.fingerprintPost, result.token, pass ? 1 : 0);
+      if (!host.lastError().empty())
+        std::printf("A4-PC-LIVE err=%s\n", host.lastError().utf8Ptr());
+      std::printf("br05_vivo: pc_live=%s verdict=%s DenseUint32=0 V3sockets=OUT\n",
           pass ? "PASS" : "FAIL", pass ? "PASS" : "FAIL");
       std::fflush(stdout);
       return pass ? 0 : 1;

@@ -54,7 +54,7 @@ public:
     return openScratch(path, WorldRegionBr05ScratchOpenMode::CreateWipe);
   }
 
-  bool openScratch(String const& path, WorldRegionBr05ScratchOpenMode mode) {
+  bool openScratch(String const& path, WorldRegionBr05ScratchOpenMode mode) override {
     if (path.empty())
       return false;
     closeScratch();
@@ -148,7 +148,7 @@ public:
   bool scratchOpen() const override { return m_open; }
   String scratchPath() const override { return m_path; }
   String lastError() const { return m_lastError; }
-  WorldStorage* storage() { return m_storage.get(); }
+  WorldStorage* storage() override { return m_storage.get(); }
 
 private:
   Vec2U m_worldSize;
