@@ -5,14 +5,15 @@
 
 namespace Star {
 
-// H1 G2-B: single runtime entry that may call LivePublish→WsInstall.
-// Flag default-off — no apply unless explicitly enabled. Never DenseUint32.
-// Not H4 L5 ComputeLiveInstall. WorldServer may call tryApply later; this
-// header is the only call-site API for the wire.
+// H1 G2-B + H1-RW-1-a draft: single runtime entry LivePublish→WsInstall.
+// RW1-a: Options.enabled default ON (product posture). Explicit setEnabled(false)
+// still no-ops tryApply. Never DenseUint32. Not H4 L5 ComputeLiveInstall.
+// WorldServer call site remains OUT of RW1-a (see RW1-b). This header is the
+// only call-site API for the wire.
 
 struct WorldGenerationLivePublishRuntimeWireOptions {
-  // Master gate. Default false → tryApply never mutates host.
-  bool enabled = false;
+  // Master gate. RW1-a default true → tryApply may mutate host when authorized.
+  bool enabled = true;
 };
 
 enum class WorldGenerationLivePublishRuntimeWireDecision : uint8_t {
@@ -51,8 +52,8 @@ public:
     return m_install;
   }
 
-  // Single runtime call site. When !enabled, returns Disabled and does not
-  // invoke WsInstall::apply (host unchanged).
+  // Single runtime call site. When !enabled (explicit off), returns Disabled
+  // and does not invoke WsInstall::apply (host unchanged). RW1-a default on.
   WorldGenerationLivePublishRuntimeWireResult tryApply(WorldGenerationLivePublishBridge* bridge,
       WorldGenerationLivePublishWsHost* host, WorldGenerationLivePublishIntent intent,
       WorldGenerationLivePublishWsOffer const& offer) {
