@@ -242,6 +242,11 @@ public:
     m_levels[sector] = WorldGenerationPrefetchWsSectorLevel::BaseTiles;
   }
 
+  // MD-01 vivo tip: explicit MicroDungeons visit (do not skip to Complete).
+  void seedMicroDungeons(Vec2U sector) {
+    m_levels[sector] = WorldGenerationPrefetchWsSectorLevel::MicroDungeons;
+  }
+
   void seedComplete(Vec2U sector) {
     m_levels[sector] = WorldGenerationPrefetchWsSectorLevel::Complete;
   }
