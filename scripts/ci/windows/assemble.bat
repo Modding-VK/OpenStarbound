@@ -22,13 +22,28 @@ for /f "delims=" %%f in (scripts\ci\windows\files_client.txt) do (
     xcopy "%%f" "%client%\win\" /Y
 )
 
-REM Tracy Client only: pack non-GL worldgen probes into win\ (U1 / TD-05 W-A).
+REM Tracy Client: pack worldgen probes into win\ (U1 / TD-05 W-A).
 REM Fail hard if a listed probe is missing so tip-final cannot succeed without it.
 if "%STAR_DIAGNOSTIC_TRACY%"=="1" (
     if exist scripts\ci\windows\files_client_tracy_probes.txt (
         for /f "delims=" %%f in (scripts\ci\windows\files_client_tracy_probes.txt) do (
             if not exist "%%f" (
                 echo ::error::Tracy probe missing for Client pack: %%f
+                exit /b 1
+            )
+            xcopy "%%f" "%client%\win\" /Y
+            if errorlevel 1 exit /b 1
+        )
+    )
+)
+
+REM Non-tracy All-DevOnly / Client (A5-N3): pack G1–G3 GL probes when GL compute is ON
+REM in windows-release-ci. Hard-fail if G1 (gl_compute) is absent from dist\.
+if not "%STAR_DIAGNOSTIC_TRACY%"=="1" (
+    if exist scripts\ci\windows\files_client_gl_probes.txt (
+        for /f "delims=" %%f in (scripts\ci\windows\files_client_gl_probes.txt) do (
+            if not exist "%%f" (
+                echo ::error::GL probe missing for non-tracy Client/All-DevOnly pack: %%f
                 exit /b 1
             )
             xcopy "%%f" "%client%\win\" /Y

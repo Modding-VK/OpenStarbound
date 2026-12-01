@@ -62,7 +62,9 @@
       "binaryDir": "${sourceParentDir}/build/windows-release",
       "cacheVariables": {
         "CMAKE_C_COMPILER": "$env{LLVM_PATH}/bin/clang.exe",
-        "CMAKE_CXX_COMPILER": "$env{LLVM_PATH}/bin/clang++.exe"
+        "CMAKE_CXX_COMPILER": "$env{LLVM_PATH}/bin/clang++.exe",
+        "STAR_ENABLE_WORLDGEN_GL_COMPUTE": true,
+        "STAR_BUILD_GUI": true
       },
       "vendor": {}
     },
