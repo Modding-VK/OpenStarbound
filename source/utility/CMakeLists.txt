@@ -189,6 +189,16 @@ IF(STAR_ENABLE_TRACY)
   TARGET_LINK_LIBRARIES (world_generation_a2_r3_ttl_gq_probe PRIVATE Tracy::TracyClient)
 ENDIF()
 
+# A2 residual R4: Fake fairness GQ promote + multi-cohort (+ probe). DenseUint32 off.
+# Ban S1-preview-alone / expiryRisk / R3-expire / Prefetch Cache. Does not reopen R3.
+ADD_EXECUTABLE (world_generation_a2_r4_fairness_gq_probe
+  $<TARGET_OBJECTS:star_extern> $<TARGET_OBJECTS:star_core> $<TARGET_OBJECTS:star_base> $<TARGET_OBJECTS:star_game>
+  world_generation_a2_r4_fairness_gq_probe.cpp)
+TARGET_LINK_LIBRARIES (world_generation_a2_r4_fairness_gq_probe PRIVATE ${STAR_EXT_LIBS})
+IF(STAR_ENABLE_TRACY)
+  TARGET_LINK_LIBRARIES (world_generation_a2_r4_fairness_gq_probe PRIVATE Tracy::TracyClient)
+ENDIF()
+
 # This benchmark is opt-in because it is a developer tool and requires game assets at runtime.
 ADD_EXECUTABLE (world_benchmark EXCLUDE_FROM_ALL
   $<TARGET_OBJECTS:star_extern> $<TARGET_OBJECTS:star_core> $<TARGET_OBJECTS:star_base> $<TARGET_OBJECTS:star_game>
