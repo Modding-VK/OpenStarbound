@@ -178,6 +178,7 @@ ADD_EXECUTABLE(world_generation_contract_tests
   ../game/StarWorldRegionOpsM75.cpp
   ../game/StarWorldRegionOpsM100.cpp
   ../game/StarWorldRegionPersistedConfig.cpp
+  ../game/StarWorldRegionPersistedConfigProduct.cpp
   gtest/gtest-all.cc
   core_tests_main.cpp
   world_region_partition_test.cpp
