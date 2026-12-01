@@ -373,6 +373,8 @@ FOREACH(world_region_test_suite
     WorldGenerationTmxBindingPlanTest
     WorldGenerationStructureCommandPlanTest
     WorldGenerationStructureBatchStagingTest
+    # MD06-PASS-BUDGET · OT-209 FOREACH wire · DenseUint32 OFF
+    WorldGenerationPublicationPassTest
     WorldGenerationH3LiveDeferredSandboxTest
     WorldGenerationH3OsWsScratchTest
     WorldGenerationPlacementQueueTest
