@@ -62,6 +62,35 @@ TEST(WorldGenerationLivePublishRuntimeWireTest, FlagDefaultOnAppliesWhenAuthoriz
   EXPECT_NE(7u, *marker);
 }
 
+TEST(WorldGenerationLivePublishRuntimeWireTest, FlagDefaultOnUnauthorizedRefusedIntact) {
+  // H1-RW-1-a 2º caso: default ON ainda respeita authorize≠install (LiveRefused).
+  WorldGenerationPreparedSectorStore store;
+  WorldGenerationLivePublishBridge bridge;
+  WorldGenerationLivePublishWsFakeHost host;
+  WorldGenerationLivePublishRuntimeWire wire; // default enabled=true · ¬explicit opts
+
+  auto identity = sampleIdentity();
+  auto id = store.put(WorldGenerationPreparedSectorStore::makeTerrainFields(identity, sampleTerrain()));
+  // no authorizeLiveInstall
+  auto staged = store.stageHandoff(9, id, identity);
+  auto intent = bridge.prepareFromStaged(
+      store, staged.path, identity, WorldGenerationLivePublishMode::LiveDeferred);
+  ASSERT_EQ(WorldGenerationLivePublishOutcome::LiveRefused, intent.outcome);
+  host.seedMarker(Vec2I{2, 3}, 11);
+
+  WorldGenerationLivePublishWsOffer offer;
+  offer.backupPath = "fake-backup";
+  offer.backupCopyVerified = true;
+  auto out = wire.tryApply(&bridge, &host, intent, offer);
+  EXPECT_TRUE(out.flagEnabled);
+  EXPECT_EQ(WorldGenerationLivePublishRuntimeWireDecision::Refused, out.decision);
+  EXPECT_EQ(WorldGenerationLivePublishWsVerdict::RefusedUnauthorized, out.record.verdict);
+  EXPECT_FALSE(out.record.installedToLive);
+  auto marker = host.markerAt(Vec2I{2, 3});
+  ASSERT_TRUE(marker);
+  EXPECT_EQ(11u, *marker);
+}
+
 TEST(WorldGenerationLivePublishRuntimeWireTest, FlagExplicitOffSkipsApply) {
   WorldGenerationPreparedSectorStore store;
   WorldGenerationLivePublishBridge bridge;
