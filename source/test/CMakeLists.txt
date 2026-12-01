@@ -238,6 +238,7 @@ ADD_EXECUTABLE(world_generation_contract_tests
   world_generation_a2_r3_ttl_gq_test.cpp
   world_generation_a2_r4_fairness_gq_test.cpp
   world_generation_a2_r5_servertile_live_test.cpp
+  world_generation_a2_r6_prepared_stream_test.cpp
   StarWorldGenerationStreamingPassDriver.hpp
   world_generation_tasks_test.cpp
   world_generation_compute_test.cpp

@@ -209,6 +209,16 @@ IF(STAR_ENABLE_TRACY)
   TARGET_LINK_LIBRARIES (world_generation_a2_r5_servertile_live_probe PRIVATE Tracy::TracyClient)
 ENDIF()
 
+# A2 residual R6: PreparedSector→LivePublish→WsInstall stream (C4 prepared_stream_action).
+# DenseUint32 off. Ban authorize-as-install / R2 cite-only / R5 L5-as-Prepared. Does not reopen R5.
+ADD_EXECUTABLE (world_generation_a2_r6_prepared_stream_probe
+  $<TARGET_OBJECTS:star_extern> $<TARGET_OBJECTS:star_core> $<TARGET_OBJECTS:star_base> $<TARGET_OBJECTS:star_game>
+  world_generation_a2_r6_prepared_stream_probe.cpp)
+TARGET_LINK_LIBRARIES (world_generation_a2_r6_prepared_stream_probe PRIVATE ${STAR_EXT_LIBS})
+IF(STAR_ENABLE_TRACY)
+  TARGET_LINK_LIBRARIES (world_generation_a2_r6_prepared_stream_probe PRIVATE Tracy::TracyClient)
+ENDIF()
+
 # This benchmark is opt-in because it is a developer tool and requires game assets at runtime.
 ADD_EXECUTABLE (world_benchmark EXCLUDE_FROM_ALL
   $<TARGET_OBJECTS:star_extern> $<TARGET_OBJECTS:star_core> $<TARGET_OBJECTS:star_base> $<TARGET_OBJECTS:star_game>
