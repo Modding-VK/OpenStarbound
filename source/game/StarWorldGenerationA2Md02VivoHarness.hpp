@@ -4,9 +4,6 @@
 
 #include <cstdint>
 
-// Root-shaped Fake (same getJson API) without constructing Root — NoAssets safe.
-using WorldGenerationTmxRootParityFakeSource = WorldGenerationTmxShadowAssetStore;
-
 // A2-MD-02 OT-204 · tileset Root Assets / tilesetDatabase path beyond shadow fixture.
 // Cloud FakeHost: ShadowAssetStore oracle ↔ RootParityFakeSource same contentHash/refs.
 // Desktop: WorldGenerationTmxRootTilesetSource + tilesetDatabaseResolves (ORDER aparte).
@@ -15,6 +12,9 @@ using WorldGenerationTmxRootParityFakeSource = WorldGenerationTmxShadowAssetStor
 // Cites: a2-md02-tip-gate-GO-bfc6f842 · h3-md02-tip-design-HOLD-bfc6f842
 
 namespace Star {
+
+// Root-shaped Fake (same getJson API) without constructing Root — NoAssets safe.
+using WorldGenerationTmxRootParityFakeSource = WorldGenerationTmxShadowAssetStore;
 
 struct WorldGenerationA2Md02VivoFlags {
   static constexpr bool DenseUint32 = false;
