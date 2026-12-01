@@ -8,3 +8,6 @@ dist\world_generation_h3_os_ws_vivo_probe.exe
 dist\world_region_br05_vivo_probe.exe
 dist\world_generation_a2_r1_wallclock_probe.exe
 dist\world_generation_a2_r2_terrestrial_probe.exe
+dist\world_generation_gl_compute_probe.exe
+dist\world_generation_transport_wallclock_probe.exe
+dist\world_generation_sector_throughput_probe.exe

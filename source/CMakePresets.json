@@ -72,7 +72,9 @@
       "displayName": "Windows x64 Tracy diagnostics",
       "binaryDir": "${sourceParentDir}/build/windows-tracy",
       "cacheVariables": {
-        "STAR_ENABLE_TRACY": true
+        "STAR_ENABLE_TRACY": true,
+        "STAR_ENABLE_WORLDGEN_GL_COMPUTE": true,
+        "STAR_BUILD_GUI": true
       }
     },
     {
