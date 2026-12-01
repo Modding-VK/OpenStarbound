@@ -213,3 +213,41 @@ TEST(WorldRegionBr05VivoTest, GqEntities_FakeHost_SkipWhenNotRequired) {
   EXPECT_STREQ(WorldRegionBr05GqEntitiesTokens::Skip, result.token);
   EXPECT_TRUE(WorldRegionBr05GqEntitiesDriver::probePass(result));
 }
+
+// A4-OWN-LIVE: FakeHost cannot claim live WS/WST authority.
+TEST(WorldRegionBr05VivoTest, OwnLive_FakeHost_HarnessMiss) {
+  WorldRegionFakeHeadlessWstHost host(198, partition(), true);
+  WorldRegionBr05OwnLiveRequest req;
+  req.interest = tilesBatch({0, 0}, {2, 2});
+  req.requireLiveWorldServer = true;
+  auto result = WorldRegionBr05OwnLiveDriver::run(host, req);
+  EXPECT_TRUE(result.ran);
+  EXPECT_EQ(WorldRegionBr05VivoSurface::FakeHost, result.surface);
+  EXPECT_STREQ(WorldRegionBr05OwnLiveTokens::Miss, result.token);
+  EXPECT_EQ(0u, result.authoritativeAfter);
+  EXPECT_TRUE(WorldRegionBr05OwnLiveDriver::probePass(result));
+  EXPECT_FALSE(WorldRegionBr05VivoFlags::DenseUint32);
+}
+
+// Cloud-safe wire: install → promoteAuthoritative → ops gate → consume (Skip, not live Ok).
+TEST(WorldRegionBr05VivoTest, OwnLive_FakeHost_PromoteAuthorityOps_Skip) {
+  WorldRegionFakeHeadlessWstHost host(198, partition(), true);
+  WorldRegionBr05OwnLiveRequest req;
+  req.interest = tilesBatch({0, 0}, {2, 2});
+  req.requireLiveWorldServer = false;
+  req.promoteAuthority = true;
+  req.gateAuthoritativeOps = true;
+  req.consumeByAuthoritativeOwner = true;
+  auto result = WorldRegionBr05OwnLiveDriver::run(host, req);
+  EXPECT_STREQ(WorldRegionBr05OwnLiveTokens::Skip, result.token);
+  EXPECT_GE(result.noted, 4u);
+  EXPECT_GE(result.ownersAfter, 1u);
+  EXPECT_GE(result.authoritativeAfter, 1u);
+  EXPECT_GE(result.authorityPromoted, 1u);
+  EXPECT_GE(result.opsAllowed, 1u);
+  EXPECT_EQ(0u, result.opsRejected);
+  EXPECT_GE(result.consumed, 1u);
+  EXPECT_EQ(0u, result.liveUpdates);
+  EXPECT_TRUE(WorldRegionBr05OwnLiveDriver::probePass(result));
+  EXPECT_FALSE(WorldRegionBr05VivoFlags::DenseUint32);
+}

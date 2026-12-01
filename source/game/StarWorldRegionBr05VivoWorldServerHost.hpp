@@ -12,8 +12,10 @@ namespace Star {
 
 // Desktop V2 host: WorldServerThread headless ticks via executeAction →
 // WorldServer::update, plus FakeWST shadow interest/LoadShadow/consume path.
+// A4-OWN-LIVE: WorldRegionBr05OwnLiveDriver promotes Authoritative on this
+// host's runtime after openScratch + liveUpdate (beyond FakeScratch consume).
 // Does not start the OS thread loop (zero mouse / no GUI). Requires Root.
-// V3 MP sockets remain OUT.
+// V3 MP sockets remain OUT. DenseUint32 OFF.
 //
 // WorldServer(Vec2U, device) with a blank WorldTemplate(size) throws during
 // init/playerStart (Desktop FAIL @ e29d054f). Stable ctor uses the same

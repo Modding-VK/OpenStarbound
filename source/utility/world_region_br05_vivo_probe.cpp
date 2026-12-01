@@ -27,9 +27,11 @@ List<WorldRegionInterestRequest> tilesBatch(Vec2U origin, Vec2U size) {
 
 void usage(char const* argv0) {
   std::printf(
-      "usage: %s <assetDirectory> <storageDir> [--v1-only|--v2-only|--v3-only|--gq-entities|--d3-reopen]\n"
+      "usage: %s <assetDirectory> <storageDir> "
+      "[--v1-only|--v2-only|--v3-only|--gq-entities|--own-live|--d3-reopen]\n"
       "Desktop BR-05 vivo: V1 scratch .world; V2 WST headless; V3 FakePeer in-process.\n"
       "R1-GQ-ENTITIES: --gq-entities → WorldServer generateRegion + entityIds (post H0 Complete).\n"
+      "A4-OWN-LIVE: --own-live → install owners + promoteAuthoritative + ops gate on live WST.\n"
       "A4-D3: --d3-reopen (or with --v1-only) close→AdoptKeepFile reopen before wipeScratch.\n"
       "V3 = FakePeer FakeHost (no OS sockets / Steam). Zero mouse. DenseUint32 off.\n"
       "Sandbox only under storageDir (never storage-instalaveis / Programs).\n",
@@ -54,6 +56,7 @@ int main(int argc, char** argv) {
   bool v2Only = false;
   bool v3Only = false;
   bool gqEntities = false;
+  bool ownLive = false;
   bool d3Reopen = false;
   for (int i = 3; i < argc; ++i) {
     if (!std::strcmp(argv[i], "--v1-only"))
@@ -64,6 +67,8 @@ int main(int argc, char** argv) {
       v3Only = true;
     else if (!std::strcmp(argv[i], "--gq-entities"))
       gqEntities = true;
+    else if (!std::strcmp(argv[i], "--own-live"))
+      ownLive = true;
     else if (!std::strcmp(argv[i], "--d3-reopen"))
       d3Reopen = true;
   }
@@ -119,6 +124,45 @@ int main(int argc, char** argv) {
       if (!host.lastError().empty())
         std::printf("GQ-ENTITIES err=%s\n", host.lastError().utf8Ptr());
       std::printf("br05_vivo: gq_entities=%s verdict=%s DenseUint32=0 V3sockets=OUT\n",
+          pass ? "PASS" : "FAIL", pass ? "PASS" : "FAIL");
+      std::fflush(stdout);
+      return pass ? 0 : 1;
+    }
+
+    // --own-live: A4-OWN-LIVE — owners install + Authoritative + ops on live WST.
+    if (ownLive) {
+      String scratchPath = File::relativeTo(storageDir, "scratch-br05-own-live.world");
+      WorldRegionLiveHeadlessWstHost host(42, partition(), WorldRegionLiveHeadlessWstHost::DefaultDungeonWorld,
+          true);
+      if (!host.openScratch(scratchPath)) {
+        std::printf("FAIL A4-OWN-LIVE: openScratch WorldServer err=%s\n", host.lastError().utf8Ptr());
+        std::fflush(stdout);
+        return 1;
+      }
+      WorldRegionBr05OwnLiveRequest req;
+      req.interest = tilesBatch({0, 0}, {2, 2});
+      req.ticks = 2;
+      req.dt = 1.f / 60.f;
+      req.requireLiveWorldServer = true;
+      req.promoteAuthority = true;
+      req.gateAuthoritativeOps = true;
+      req.consumeByAuthoritativeOwner = true;
+      req.forceGenerate = false;
+      auto result = WorldRegionBr05OwnLiveDriver::run(host, req);
+      host.closeScratch();
+      host.wipeScratch();
+      bool pass = WorldRegionBr05OwnLiveDriver::probePass(result)
+          && result.token == WorldRegionBr05OwnLiveTokens::Ok;
+      std::printf(
+          "A4-OWN-LIVE: surface=LiveWorldServerThread noted=%llu owners=%llu auth=%llu promoted=%llu "
+          "ops=%llu consumed=%llu liveUpdates=%llu dense=0 V3sockets=OUT token=%s pass=%d\n",
+          (unsigned long long)result.noted, (unsigned long long)result.ownersAfter,
+          (unsigned long long)result.authoritativeAfter, (unsigned long long)result.authorityPromoted,
+          (unsigned long long)result.opsAllowed, (unsigned long long)result.consumed,
+          (unsigned long long)result.liveUpdates, result.token, pass ? 1 : 0);
+      if (!host.lastError().empty())
+        std::printf("A4-OWN-LIVE err=%s\n", host.lastError().utf8Ptr());
+      std::printf("br05_vivo: own_live=%s verdict=%s DenseUint32=0 V3sockets=OUT\n",
           pass ? "PASS" : "FAIL", pass ? "PASS" : "FAIL");
       std::fflush(stdout);
       return pass ? 0 : 1;

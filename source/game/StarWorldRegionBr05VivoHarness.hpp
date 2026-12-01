@@ -3,6 +3,7 @@
 #include "StarList.hpp"
 #include "StarMaybe.hpp"
 #include "StarString.hpp"
+#include "StarWorldRegionAuthoritativeOps.hpp"
 #include "StarWorldRegionFakeWorldServerThread.hpp"
 #include "StarWorldRegionInterestStreamingHarness.hpp"
 #include "StarWorldRegionOpsM100.hpp"
@@ -134,6 +135,41 @@ struct WorldRegionBr05GqEntitiesResult {
   uint64_t liveUpdates = 0;
   uint64_t entitiesSeen = 0;
   char const* token = WorldRegionBr05GqEntitiesTokens::Miss;
+  WorldRegionBr05VivoSurface surface = WorldRegionBr05VivoSurface::FakeHost;
+};
+
+// A4-OWN-LIVE: owners install + Authoritative grade + ops gate on live WST/WS
+// surface (beyond FakeScratch consume-only). FakeHost → MISS when live required.
+class WorldRegionBr05OwnLiveTokens {
+public:
+  static constexpr char const* Ok = "HARNESS_OK";
+  static constexpr char const* Miss = "HARNESS_MISS_OWN_LIVE";
+  static constexpr char const* Skip = "OWN_LIVE_SKIP";
+};
+
+struct WorldRegionBr05OwnLiveRequest {
+  List<WorldRegionInterestRequest> interest;
+  uint32_t ticks = 2;
+  float dt = 1.f / 60.f;
+  bool requireLiveWorldServer = true;
+  bool promoteAuthority = true;
+  bool gateAuthoritativeOps = true;
+  bool consumeByAuthoritativeOwner = true;
+  bool forceGenerate = false;
+};
+
+struct WorldRegionBr05OwnLiveResult {
+  bool ran = false;
+  uint64_t noted = 0;
+  uint64_t liveUpdates = 0;
+  uint64_t ownersAfter = 0;
+  uint64_t authoritativeAfter = 0;
+  uint64_t authorityPromoted = 0;
+  uint64_t consumed = 0;
+  uint64_t consumeRejected = 0;
+  uint64_t opsAllowed = 0;
+  uint64_t opsRejected = 0;
+  char const* token = WorldRegionBr05OwnLiveTokens::Miss;
   WorldRegionBr05VivoSurface surface = WorldRegionBr05VivoSurface::FakeHost;
 };
 
@@ -585,6 +621,122 @@ public:
       result.token = WorldRegionBr05GqEntitiesTokens::Ok;
     else
       result.token = WorldRegionBr05GqEntitiesTokens::Miss;
+    return result;
+  }
+};
+
+// ---------------------------------------------------------------------------
+// A4-OWN-LIVE — owners → live WS/WST authority (install + promote + ops gate)
+// FakeHost + requireLive → HARNESS_MISS_OWN_LIVE. LiveWorldServerThread → OK
+// when authoritative consume succeeds after liveUpdate. DenseUint32 OFF · V3 OUT.
+// ---------------------------------------------------------------------------
+class WorldRegionBr05OwnLiveDriver {
+public:
+  static bool probePass(WorldRegionBr05OwnLiveResult const& result) {
+    return result.ran && !WorldRegionBr05VivoFlags::DenseUint32
+        && !WorldRegionBr05VivoFlags::OpensMultiplayer
+        && ((result.token == WorldRegionBr05OwnLiveTokens::Ok && result.authoritativeAfter > 0
+                && result.consumed > 0 && result.liveUpdates > 0)
+            || (result.token == WorldRegionBr05OwnLiveTokens::Miss)
+            || (result.token == WorldRegionBr05OwnLiveTokens::Skip));
+  }
+
+  static WorldRegionBr05OwnLiveResult run(WorldRegionHeadlessWstHost& host,
+      WorldRegionBr05OwnLiveRequest const& request) {
+    WorldRegionBr05OwnLiveResult result;
+    result.surface = host.surface();
+    result.ran = true;
+
+    if (host.surface() == WorldRegionBr05VivoSurface::FakeHost) {
+      if (request.requireLiveWorldServer) {
+        result.token = WorldRegionBr05OwnLiveTokens::Miss;
+        return result;
+      }
+      // Cloud-safe path: exercise install/promote/ops/consume on FakeHost without
+      // claiming live WS authority (Skip — Desktop live proves HARNESS_OK).
+    }
+
+    WorldRegionFakeWstTickRequest shadowReq;
+    shadowReq.interest = request.interest;
+    shadowReq.promoteLevel = WorldRegionSectorLoadLevel::Tiles;
+    shadowReq.promoteInstalled = true;
+    shadowReq.captureSnapshots = true;
+    // Consume after promoteAuthoritative so authoritativeOwner can gate.
+    shadowReq.consumeByActiveOwner = false;
+
+    auto tick = host.shadowTick(shadowReq);
+    result.noted = tick.noted;
+
+    auto& runtime = host.runtime();
+    if (request.promoteAuthority) {
+      for (auto const& region : runtime.owners().activeRegions()) {
+        auto promoted = runtime.promoteAuthoritative(region);
+        if (promoted == WorldRegionAuthorityPromoteResult::Promoted
+            || promoted == WorldRegionAuthorityPromoteResult::AlreadyAuthoritative)
+          ++result.authorityPromoted;
+      }
+    }
+    result.ownersAfter = runtime.ownerCount();
+    result.authoritativeAfter = runtime.authoritativeOwnerCount();
+
+    if (request.gateAuthoritativeOps && result.authoritativeAfter > 0) {
+      WorldRegionAuthoritativeOps ops(runtime.worldEpoch(), runtime.owners().partition(), runtime.authority());
+      uint64_t seq = 1;
+      for (auto const& region : runtime.owners().activeRegions()) {
+        if (!runtime.isAuthoritative(region))
+          continue;
+        auto gate = ops.noteUnconfirmed(/*logicalStep*/ 1, region, seq++);
+        if (gate == WorldRegionAuthoritativeGateResult::Allowed)
+          ++result.opsAllowed;
+        else
+          ++result.opsRejected;
+      }
+    }
+
+    if (request.forceGenerate)
+      host.forceGenerateRegion();
+
+    uint32_t ticks = request.ticks == 0 ? 1u : request.ticks;
+    for (uint32_t i = 0; i < ticks; ++i)
+      result.liveUpdates += host.liveUpdateOnce(request.dt);
+
+    if (request.consumeByAuthoritativeOwner) {
+      auto frame = host.snapshots().captureRegionalSnapshots(runtime.clock() + 1);
+      if (frame) {
+        for (auto const& snap : *frame) {
+          auto version = host.snapshots().storeVersioned(runtime.worldEpoch(), snap);
+          if (!version)
+            continue;
+          Maybe<WorldRegionOwnerIdentity> owner;
+          if (request.promoteAuthority)
+            owner = runtime.authoritativeOwner(snap.region);
+          else
+            owner = runtime.activeOwner(snap.region);
+          if (!owner) {
+            ++result.consumeRejected;
+            continue;
+          }
+          if (host.snapshots().consumeReadOnly(*owner, *version))
+            ++result.consumed;
+          else
+            ++result.consumeRejected;
+        }
+      }
+    }
+
+    bool liveOk = host.surface() == WorldRegionBr05VivoSurface::LiveWorldServerThread
+        && result.ownersAfter > 0 && result.authoritativeAfter > 0 && result.authorityPromoted > 0
+        && result.consumed > 0 && result.liveUpdates > 0
+        && (!request.gateAuthoritativeOps || result.opsAllowed > 0);
+
+    if (host.surface() == WorldRegionBr05VivoSurface::FakeHost) {
+      result.token = request.requireLiveWorldServer ? WorldRegionBr05OwnLiveTokens::Miss
+                                                    : WorldRegionBr05OwnLiveTokens::Skip;
+      // Cloud FakeHost may still prove promote/ops metrics under Skip.
+      return result;
+    }
+
+    result.token = liveOk ? WorldRegionBr05OwnLiveTokens::Ok : WorldRegionBr05OwnLiveTokens::Miss;
     return result;
   }
 };
