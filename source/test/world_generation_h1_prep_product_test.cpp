@@ -123,3 +123,26 @@ TEST(H1PrepProductTest, D6_ContentTokenStableNotShadowOk) {
   EXPECT_EQ(a->contentToken, b->contentToken);
   EXPECT_EQ(WorldGenerationPreparedProductKind::OrderedCandidates, a->kind);
 }
+
+// 2º caso local — D2 external ids + D4 Empty ban (DenseUint32 OFF · ¬push)
+TEST(H1PrepProductTest, D2_MakeOrderedPreservesExternalIds_D4_EmptyAuthorizeRejected) {
+  WorldGenerationPreparedSectorStore store;
+  auto const identity = sampleIdentity();
+
+  List<WorldGenerationMicroDungeonCandidate> external{
+      {7, String("apexapartments"), {8, 9}, 42},
+      {8, String("humanbunker"), {10, 11}, 43}};
+  auto ordered = WorldGenerationPreparedSectorStore::makeOrderedCandidates(identity, external);
+  ASSERT_EQ(2u, ordered.candidates.size());
+  EXPECT_EQ(7u, ordered.candidates[0].placementId);
+  EXPECT_EQ(8u, ordered.candidates[1].placementId);
+  EXPECT_FALSE(ordered.mutatesPersistedLevel());
+
+  auto emptyId = store.put(WorldGenerationPreparedSectorStore::makeEmpty(identity));
+  EXPECT_FALSE(store.authorizeLiveInstall(emptyId));
+  auto emptyView = store.payloadView(emptyId);
+  ASSERT_TRUE(emptyView);
+  EXPECT_FALSE(emptyView->installAuthorized);
+  auto emptyProbe = store.probeHandoff(1, emptyId, identity);
+  EXPECT_FALSE(emptyProbe.writesWorldStorage);
+}
