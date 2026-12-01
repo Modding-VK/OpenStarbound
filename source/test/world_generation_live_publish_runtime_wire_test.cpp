@@ -131,6 +131,63 @@ TEST(WorldGenerationLivePublishRuntimeWireTest, ProductCallSite_SetEnabledFalseT
   EXPECT_NE(42u, *after);
 }
 
+TEST(WorldGenerationLivePublishRuntimeWireTest, Rw1c_DefaultOnPlusCallSite_ApplyRollbackGate) {
+  // H1-RW-1-c 4º caso (a+b cloud sketch): default-ON apply → rollback → call-site off
+  // skips → re-enable applies · unauthorized still Refused · ¬WorldServer · Dense=0.
+  WorldGenerationPreparedSectorStore store;
+  WorldGenerationLivePublishBridge bridge;
+  WorldGenerationLivePublishWsFakeHost host;
+  WorldGenerationLivePublishRuntimeWire wire; // RW1-a default ON
+
+  auto intent = authorizedIntent(store, bridge);
+  ASSERT_EQ(WorldGenerationLivePublishOutcome::AuthorizedSandbox, intent.outcome);
+  host.seedMarker(intent.path.sector, 77);
+
+  WorldGenerationLivePublishWsOffer offer;
+  offer.backupPath = "fake-backup";
+  offer.backupCopyVerified = true;
+
+  auto applied = wire.tryApply(&bridge, &host, intent, offer);
+  EXPECT_TRUE(applied.flagEnabled);
+  EXPECT_EQ(WorldGenerationLivePublishRuntimeWireDecision::Applied, applied.decision);
+  EXPECT_TRUE(applied.record.installedToLive);
+  EXPECT_FALSE(applied.record.writesWorldStorage);
+
+  auto rb = wire.tryRollback(&host);
+  EXPECT_EQ(WorldGenerationLivePublishRuntimeWireDecision::RolledBack, rb.decision);
+  auto restored = host.markerAt(intent.path.sector);
+  ASSERT_TRUE(restored);
+  EXPECT_EQ(77u, *restored);
+
+  // RW1-b call-site gate
+  wire.setEnabled(false);
+  auto gated = wire.tryApply(&bridge, &host, intent, offer);
+  EXPECT_FALSE(gated.flagEnabled);
+  EXPECT_EQ(WorldGenerationLivePublishRuntimeWireDecision::Disabled, gated.decision);
+  EXPECT_EQ(77u, *host.markerAt(intent.path.sector));
+
+  wire.setEnabled(true);
+  // unauthorized path still refused under default-ON + gate re-enabled
+  auto identity = sampleIdentity();
+  auto id = store.put(WorldGenerationPreparedSectorStore::makeTerrainFields(identity, sampleTerrain()));
+  auto staged = store.stageHandoff(10, id, identity);
+  auto refusedIntent = bridge.prepareFromStaged(
+      store, staged.path, identity, WorldGenerationLivePublishMode::LiveDeferred);
+  ASSERT_EQ(WorldGenerationLivePublishOutcome::LiveRefused, refusedIntent.outcome);
+  host.seedMarker(Vec2I{2, 3}, 5);
+  auto refused = wire.tryApply(&bridge, &host, refusedIntent, offer);
+  EXPECT_TRUE(refused.flagEnabled);
+  EXPECT_EQ(WorldGenerationLivePublishRuntimeWireDecision::Refused, refused.decision);
+  EXPECT_EQ(WorldGenerationLivePublishWsVerdict::RefusedUnauthorized, refused.record.verdict);
+  EXPECT_EQ(5u, *host.markerAt(Vec2I{2, 3}));
+
+  // re-apply authorized after rollback + gate cycle
+  auto again = wire.tryApply(&bridge, &host, intent, offer);
+  EXPECT_EQ(WorldGenerationLivePublishRuntimeWireDecision::Applied, again.decision);
+  EXPECT_TRUE(again.record.installedToLive);
+  EXPECT_NE(77u, *host.markerAt(intent.path.sector));
+}
+
 TEST(WorldGenerationLivePublishRuntimeWireTest, FlagExplicitOffSkipsApply) {
   WorldGenerationPreparedSectorStore store;
   WorldGenerationLivePublishBridge bridge;
