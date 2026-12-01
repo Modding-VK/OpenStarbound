@@ -1,39 +1,42 @@
 name: CI Linux Tracy Diagnostic
 permissions:
-  actions: read
+  actions: write
   contents: read
 
 concurrency:
   group: ci-linux-tracy-diag-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
-# H5 TD-03: Linux cloud diagnostic-only gate (STAR_ENABLE_TRACY=ON + NoAssets gtest).
+# H5 TD-03 / CI-SPEED: Linux cloud diagnostic-only gate (STAR_ENABLE_TRACY=ON + NoAssets).
 # Does NOT replace ci-integration.yml (Normal linux-release Tracy OFF).
 # Does NOT trigger build.yml / build-tracy.yml (no Windows installer, no Releases).
-# workflow_dispatch always runs; push/PR skip docs-only tips.
+# CI-SPEED: runs only when Tracy-related paths change (or workflow_dispatch).
+# Default INT/PR material tips use ci-integration NoAssets — not this job.
 on:
   push:
     branches:
       - cursor/integration-sector-runtime-7342
     paths:
-      - 'source/**'
-      - 'assets/**'
-      - 'cmake/**'
-      - 'toolchains/**'
-      - 'triplets/**'
-      - 'scripts/**'
+      - '**/*tracy*'
+      - '**/*Tracy*'
+      - '**/tracy/**'
+      - '**/Tracy/**'
+      - 'source/CMakePresets.json'
       - '.github/workflows/ci-linux-tracy-diag.yml'
+      - '.github/workflows/build-tracy.yml'
+      - '.github/workflows/ci-tracy-csvexport-diag.yml'
   pull_request:
     branches:
       - cursor/integration-sector-runtime-7342
     paths:
-      - 'source/**'
-      - 'assets/**'
-      - 'cmake/**'
-      - 'toolchains/**'
-      - 'triplets/**'
-      - 'scripts/**'
+      - '**/*tracy*'
+      - '**/*Tracy*'
+      - '**/tracy/**'
+      - '**/Tracy/**'
+      - 'source/CMakePresets.json'
       - '.github/workflows/ci-linux-tracy-diag.yml'
+      - '.github/workflows/build-tracy.yml'
+      - '.github/workflows/ci-tracy-csvexport-diag.yml'
   workflow_dispatch:
 
 jobs:
@@ -64,8 +67,11 @@ jobs:
         uses: hendrikmuhs/ccache-action@5ebbd400eff9e74630f759d94ddd7b6c26299639 # v1.2
         with:
           variant: sccache
-          key: ${{ github.job }}-${{ runner.os }}-linux-tracy-diag
-          max-size: 250M
+          key: linux-tracy-${{ runner.os }}-${{ github.job }}
+          restore-keys: |
+            linux-tracy-${{ runner.os }}-
+            linux-ci-${{ runner.os }}-
+          max-size: 500M
 
       - name: vcpkg
         uses: lukka/run-vcpkg@b1a0dd252f06b9e25b3c022a9a03bd7a427fb6a2 # v11
@@ -113,3 +119,15 @@ jobs:
         with:
           cmakeListsTxtPath: '${{ github.workspace }}/source/CMakeLists.txt'
           testPreset: 'linux-tracy-ci'
+
+      - name: Upload Tracy NoAssets ctest log
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: ci-linux-tracy-noassets-ctest-log
+          path: |
+            build/linux-tracy/Testing/**/*.log
+            build/linux-tracy/**/LastTest.log
+          if-no-files-found: ignore
+          compression-level: 1
+          retention-days: 7

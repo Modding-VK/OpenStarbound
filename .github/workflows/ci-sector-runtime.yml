@@ -27,7 +27,8 @@ concurrency:
 #   doc/sector-runtime-h4-gpu-probe-windows-rtx-checklist-2026-11-27.md
 #   scripts/windows/run-h4-gl-compute-probe.ps1
 #
-# Skip docs-only tips (doc/, *.md, progress/flow). Material paths only;
+# Skip docs-only + harness-only tips (CI-SPEED): when ONLY tests/probes/scripts
+# change, Win GL is skipped — ci-integration NoAssets remains the quality gate.
 # Build remains manual material-only. workflow_dispatch always runs.
 on:
   push:
@@ -41,6 +42,11 @@ on:
       - 'triplets/**'
       - 'scripts/**'
       - '.github/workflows/ci-sector-runtime.yml'
+      # Harness-only tips: exclude tests/probes so Win GL does not run alone.
+      - '!source/test/**'
+      - '!source/utility/**_probe.cpp'
+      - '!source/utility/**_probe.hpp'
+      - '!scripts/windows/run-*-probe*'
   pull_request:
     branches:
       - cursor/integration-sector-runtime-7342
@@ -52,6 +58,10 @@ on:
       - 'triplets/**'
       - 'scripts/**'
       - '.github/workflows/ci-sector-runtime.yml'
+      - '!source/test/**'
+      - '!source/utility/**_probe.cpp'
+      - '!source/utility/**_probe.hpp'
+      - '!scripts/windows/run-*-probe*'
   workflow_dispatch:
     inputs:
       windows_runs_on:
@@ -102,7 +112,10 @@ jobs:
         uses: hendrikmuhs/ccache-action@5ebbd400eff9e74630f759d94ddd7b6c26299639 # v1.2
         with:
           variant: sccache
-          key: ${{ github.job }}-${{ runner.os }}-sector-runtime-gl
+          key: windows-gl-${{ runner.os }}-${{ github.job }}
+          restore-keys: |
+            windows-gl-${{ runner.os }}-
+            windows-ci-${{ runner.os }}-
           max-size: 2000M
 
       - name: vcpkg

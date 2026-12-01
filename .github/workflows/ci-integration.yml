@@ -1,18 +1,29 @@
 name: CI Integration
 permissions:
-  actions: read
+  actions: write
   contents: read
 
 concurrency:
   group: ci-integration-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
-# Lightweight Linux CPU build+test for the integration line.
+# Lightweight Linux CPU NoAssets gate for the integration line (CI-SPEED).
+# Default quality gate — Tracy is a separate opt-in workflow.
 # Does not replace or trigger the manual release workflow (build.yml).
-# Skip docs-only tips (doc/, *.md, progress/flow); Build remains material-only
-# via manual dispatch. workflow_dispatch always runs.
+# Skip docs-only tips; workflow_dispatch always runs.
 on:
   push:
+    branches:
+      - cursor/integration-sector-runtime-7342
+    paths:
+      - 'source/**'
+      - 'assets/**'
+      - 'cmake/**'
+      - 'toolchains/**'
+      - 'triplets/**'
+      - 'scripts/**'
+      - '.github/workflows/ci-integration.yml'
+  pull_request:
     branches:
       - cursor/integration-sector-runtime-7342
     paths:
@@ -53,8 +64,11 @@ jobs:
         uses: hendrikmuhs/ccache-action@5ebbd400eff9e74630f759d94ddd7b6c26299639 # v1.2
         with:
           variant: sccache
-          key: ${{ github.job }}-${{ runner.os }}-integration
-          max-size: 250M
+          key: linux-noassets-${{ runner.os }}-${{ github.job }}
+          restore-keys: |
+            linux-noassets-${{ runner.os }}-
+            linux-ci-${{ runner.os }}-
+          max-size: 500M
 
       - name: vcpkg
         uses: lukka/run-vcpkg@b1a0dd252f06b9e25b3c022a9a03bd7a427fb6a2 # v11
@@ -91,3 +105,15 @@ jobs:
         with:
           cmakeListsTxtPath: '${{ github.workspace }}/source/CMakeLists.txt'
           testPreset: 'linux-release'
+
+      - name: Upload NoAssets ctest log
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: ci-integration-noassets-ctest-log
+          path: |
+            build/linux-release/Testing/**/*.log
+            build/linux-release/**/LastTest.log
+          if-no-files-found: ignore
+          compression-level: 1
+          retention-days: 7
