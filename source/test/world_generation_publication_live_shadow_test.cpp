@@ -59,6 +59,49 @@ PlanBundle makePlan(List<WorldGenerationStructureCommandDraft> drafts) {
 WorldGenerationPreparedProductIdentity sampleIdentity(Vec2I sector = {0, 0}) {
   return WorldGenerationPreparedProductIdentity{sector, 3, 4, 5};
 }
+
+// Mirror LiveShadow publishConfirmedPass mix (MD07-PASS-SHADOW-PHASE-TOKEN).
+uint64_t expectedConfirmedPassWriteSetToken(
+    WorldGenerationPublicationPass const& pass,
+    uint64_t structureEpoch,
+    uint64_t bindingSeed,
+    bool includePhaseIndex) {
+  uint64_t writeSetToken = 14695981039346656037ull;
+  auto mix = [&](uint64_t v) {
+    writeSetToken ^= v;
+    writeSetToken *= 1099511628211ull;
+  };
+  mix(structureEpoch);
+  mix(bindingSeed);
+  mix(pass.stats().batchesApplied);
+  mix(pass.stats().commandsApplied);
+  mix(pass.stats().deferredDirtyCells);
+  mix((uint64_t)pass.deferredDirty().collisionDirty.size());
+  mix((uint64_t)pass.deferredDirty().notificationCells.size());
+  if (includePhaseIndex)
+    mix(pass.stats().phaseIndex);
+  return writeSetToken ? writeSetToken : 1;
+}
+
+uint64_t expectedAuthorizedPassWriteSetToken(
+    WorldGenerationPublicationPass const& pass,
+    uint64_t structureEpoch,
+    uint64_t bindingSeed,
+    bool includePhaseIndex) {
+  uint64_t writeSetToken = 14695981039346656037ull;
+  auto mix = [&](uint64_t v) {
+    writeSetToken ^= v;
+    writeSetToken *= 1099511628211ull;
+  };
+  mix(structureEpoch);
+  mix(bindingSeed);
+  mix(pass.stats().batchesApplied);
+  mix(pass.stats().commandsApplied);
+  mix(pass.stats().deferredDirtyCells);
+  if (includePhaseIndex)
+    mix(pass.stats().phaseIndex);
+  return writeSetToken ? writeSetToken : 1;
+}
 }
 
 TEST(WorldGenerationPublicationLiveShadowTest, KernelStepDeltasApplyWithoutWorldStorage) {
@@ -147,4 +190,94 @@ TEST(WorldGenerationPublicationLiveShadowTest, LiveDeferredRefusedWithoutWrite) 
   EXPECT_FALSE(result.writesWorldStorage);
   EXPECT_FALSE(result.intent.writesWorldStorage);
   EXPECT_EQ(0u, harness.appliedCount());
+}
+
+TEST(WorldGenerationPublicationLiveShadowTest, ConfirmedPassShadowTokenMixesPhaseIndex) {
+  List<WorldGenerationStructureCommandDraft> drafts = {
+      {WorldGenerationStructureCommandKind::SetForegroundMaterial, {1, 1}, {}, {}, {}, 3, 0, "a"},
+      {WorldGenerationStructureCommandKind::PlaceObject, {2, 1}, {}, {}, {{2, 1}}, 1, 0, "obj"}};
+  auto bundle = makePlan(drafts);
+  auto staging = WorldGenerationStructureBatchStaging::tryOpen(bundle.plan, 2);
+  ASSERT_TRUE(wgHasValue(staging));
+  auto pass = WorldGenerationPublicationPass::tryOpen(std::move(*staging), {4, 64});
+  ASSERT_TRUE(wgHasValue(pass));
+  ASSERT_EQ(WorldGenerationPublicationPassExit::Complete,
+      pass->run(bundle.plan.identity(), bundle.revisions, bundle.plan));
+  ASSERT_TRUE(pass->frontierConfirmed());
+  ASSERT_GE(pass->stats().phaseIndex, 1u);
+
+  uint64_t structureEpoch = bundle.plan.identity().structureEpoch;
+  uint64_t bindingSeed = bundle.plan.identity().bindingIdentity.bindingSeed;
+  auto withPhase = expectedConfirmedPassWriteSetToken(*pass, structureEpoch, bindingSeed, true);
+  auto withoutPhase = expectedConfirmedPassWriteSetToken(*pass, structureEpoch, bindingSeed, false);
+  ASSERT_NE(withPhase, withoutPhase);
+
+  WorldGenerationPublicationLiveShadowHarness harness("h3-md07-phase-token");
+  auto published = harness.publishConfirmedPass(
+      *pass, 5, sampleIdentity({0, 0}), structureEpoch, bindingSeed);
+  EXPECT_EQ(WorldGenerationPublicationLiveShadowStatus::Ok, published.status);
+  EXPECT_FALSE(published.writesWorldStorage);
+  auto product = harness.store().get(published.productId);
+  ASSERT_TRUE(wgHasValue(product));
+  ASSERT_TRUE(wgHasValue(product->stepDelta));
+  EXPECT_EQ(withPhase, product->stepDelta->writeSetToken);
+  EXPECT_NE(withoutPhase, product->stepDelta->writeSetToken);
+}
+
+TEST(WorldGenerationPublicationLiveShadowTest, ConfirmedPassAuthorizedSandboxMixesPhaseIndex) {
+  List<WorldGenerationStructureCommandDraft> drafts = {
+      {WorldGenerationStructureCommandKind::SetForegroundMaterial, {1, 1}, {}, {}, {}, 3, 0, "a"},
+      {WorldGenerationStructureCommandKind::PlaceObject, {2, 1}, {}, {}, {{2, 1}}, 1, 0, "obj"}};
+  auto bundle = makePlan(drafts);
+  auto staging = WorldGenerationStructureBatchStaging::tryOpen(bundle.plan, 2);
+  ASSERT_TRUE(wgHasValue(staging));
+  auto pass = WorldGenerationPublicationPass::tryOpen(std::move(*staging), {4, 64});
+  ASSERT_TRUE(wgHasValue(pass));
+  ASSERT_EQ(WorldGenerationPublicationPassExit::Complete,
+      pass->run(bundle.plan.identity(), bundle.revisions, bundle.plan));
+  ASSERT_TRUE(pass->frontierConfirmed());
+  ASSERT_GE(pass->stats().phaseIndex, 1u);
+
+  uint64_t structureEpoch = bundle.plan.identity().structureEpoch;
+  uint64_t bindingSeed = bundle.plan.identity().bindingIdentity.bindingSeed;
+  auto withPhase = expectedAuthorizedPassWriteSetToken(*pass, structureEpoch, bindingSeed, true);
+  auto withoutPhase = expectedAuthorizedPassWriteSetToken(*pass, structureEpoch, bindingSeed, false);
+  ASSERT_NE(withPhase, withoutPhase);
+
+  WorldGenerationPublicationLiveShadowHarness harness("h3-md07-phase-auth");
+  auto published = harness.publishConfirmedPassAuthorizedSandbox(
+      *pass, 5, sampleIdentity({1, 1}), structureEpoch, bindingSeed);
+  EXPECT_EQ(WorldGenerationPublicationLiveShadowStatus::AuthorizedSandboxApplied, published.status);
+  EXPECT_FALSE(published.writesWorldStorage);
+  auto product = harness.store().get(published.productId);
+  ASSERT_TRUE(wgHasValue(product));
+  ASSERT_TRUE(wgHasValue(product->stepDelta));
+  EXPECT_EQ(withPhase, product->stepDelta->writeSetToken);
+  EXPECT_NE(withoutPhase, product->stepDelta->writeSetToken);
+}
+
+TEST(WorldGenerationPublicationLiveShadowTest, UnconfirmedPassStillRejectsAfterPhaseIndexSurface) {
+  List<WorldGenerationStructureCommandDraft> drafts = {
+      {WorldGenerationStructureCommandKind::SetForegroundMaterial, {1, 1}, {}, {}, {}, 1, 0, "a"},
+      {WorldGenerationStructureCommandKind::SetForegroundMaterial, {2, 1}, {}, {}, {}, 2, 0, "b"}};
+  auto bundle = makePlan(drafts);
+  auto staging = WorldGenerationStructureBatchStaging::tryOpen(bundle.plan, 1);
+  ASSERT_TRUE(wgHasValue(staging));
+  auto pass = WorldGenerationPublicationPass::tryOpen(std::move(*staging), {1, 8});
+  ASSERT_TRUE(wgHasValue(pass));
+  EXPECT_EQ(WorldGenerationPublicationPassExit::BudgetExhausted,
+      pass->run(bundle.plan.identity(), bundle.revisions, bundle.plan));
+  EXPECT_FALSE(pass->frontierConfirmed());
+  EXPECT_GE(pass->stats().phaseIndex, 1u);
+
+  WorldGenerationPublicationLiveShadowHarness harness("h3-md07-unconfirmed-phase");
+  auto result = harness.publishConfirmedPass(*pass, 1, sampleIdentity(), 1, 1);
+  EXPECT_EQ(WorldGenerationPublicationLiveShadowStatus::FrontierNotConfirmed, result.status);
+  EXPECT_FALSE(result.writesWorldStorage);
+  EXPECT_EQ(0u, harness.appliedCount());
+
+  auto auth = harness.publishConfirmedPassAuthorizedSandbox(
+      *pass, 1, sampleIdentity({2, 2}), 1, 1);
+  EXPECT_EQ(WorldGenerationPublicationLiveShadowStatus::FrontierNotConfirmed, auth.status);
+  EXPECT_FALSE(auth.writesWorldStorage);
 }
