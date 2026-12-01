@@ -10,8 +10,8 @@
 
 namespace Star {
 
-// MD-02 Assets-backed shadow slice: in-memory fixture store for TMX tileset
-// Json. Resolves Tiled relative sources to /tilesets/... without Root/Assets.
+// MD-02 Assets-backed tileset Json source (shadow fixture or Root-shaped).
+// Resolves Tiled relative sources to /tilesets/... without materializing brushes.
 struct WorldGenerationTmxShadowAssetStore {
   HashMap<String, Json> entries;
 
@@ -27,7 +27,7 @@ struct WorldGenerationTmxShadowAssetStore {
 };
 
 inline String worldGenerationTmxTilesetAssetPath(String const& relativePath) {
-  // Keep from the last /tilesets/ segment (same rule as live TMX loading).
+  // Keep from the last /tilesets/ segment (same rule as live TMXMap / TMXTilesets).
   size_t i = relativePath.findLast("/tilesets/", String::CaseInsensitive);
   if (i == NPos)
     return relativePath;
@@ -43,10 +43,12 @@ inline uint64_t worldGenerationTmxTilesetJsonHash(Json const& tilesetJson) {
   return acc ? acc : 1ull;
 }
 
-inline Maybe<WorldGenerationTmxStaticTilesetRef> worldGenerationTmxResolveTilesetRef(
-    Json const& tilesetEntry, WorldGenerationTmxShadowAssetStore const& assets) {
+// Any AssetsSource with Maybe<Json> getJson(String const&) const.
+template <typename AssetsSource>
+Maybe<WorldGenerationTmxStaticTilesetRef> worldGenerationTmxResolveTilesetRef(
+    Json const& tilesetEntry, AssetsSource const& assets) {
   if (!tilesetEntry.contains("source") || !tilesetEntry.contains("firstgid"))
-    return {}; // embedded tilesets unsupported in this shadow slice
+    return {}; // embedded tilesets unsupported in this slice
   uint32_t firstGid = (uint32_t)tilesetEntry.getUInt("firstgid");
   if (firstGid == 0)
     return {};
@@ -64,8 +66,9 @@ inline Maybe<WorldGenerationTmxStaticTilesetRef> worldGenerationTmxResolveTilese
   return ref;
 }
 
-inline std::optional<WorldGenerationTmxStaticBlueprint> tryDecodeWorldGenerationTmxStaticBlueprintWithAssets(
-    WorldGenerationTmxStaticDecodeRequest request, WorldGenerationTmxShadowAssetStore const& assets) {
+template <typename AssetsSource>
+std::optional<WorldGenerationTmxStaticBlueprint> tryDecodeWorldGenerationTmxStaticBlueprintWithAssets(
+    WorldGenerationTmxStaticDecodeRequest request, AssetsSource const& assets) {
   Json mapJson = request.mapJson;
   auto blueprint = tryDecodeWorldGenerationTmxStaticBlueprint(std::move(request));
   if (!blueprint)
@@ -93,8 +96,9 @@ inline std::optional<WorldGenerationTmxStaticBlueprint> tryDecodeWorldGeneration
   return blueprint;
 }
 
-inline std::optional<WorldGenerationTmxStaticProduct> tryDecodeWorldGenerationTmxStaticProductWithAssets(
-    WorldGenerationTmxStaticDecodeRequest request, WorldGenerationTmxShadowAssetStore const& assets) {
+template <typename AssetsSource>
+std::optional<WorldGenerationTmxStaticProduct> tryDecodeWorldGenerationTmxStaticProductWithAssets(
+    WorldGenerationTmxStaticDecodeRequest request, AssetsSource const& assets) {
   auto blueprint = tryDecodeWorldGenerationTmxStaticBlueprintWithAssets(std::move(request), assets);
   if (!blueprint)
     return std::nullopt;

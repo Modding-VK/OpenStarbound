@@ -227,6 +227,8 @@ SET (star_game_HEADERS
     StarWorldGenerationTmxStaticProduct.hpp
     StarWorldGenerationTmxStaticDecode.hpp
     StarWorldGenerationTmxShadowAssets.hpp
+    StarWorldGenerationTmxRootAssets.hpp
+    StarWorldGenerationA2Md02VivoHarness.hpp
     StarWorldGenerationTmxShadowCache.hpp
     StarWorldGenerationTmxBindingPlan.hpp
     StarWorldGenerationStructureCommandPlan.hpp

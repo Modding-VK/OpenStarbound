@@ -13,6 +13,7 @@ dist\world_generation_a2_r4_fairness_gq_probe.exe
 dist\world_generation_a2_r5_servertile_live_probe.exe
 dist\world_generation_a2_r6_prepared_stream_probe.exe
 dist\world_generation_a2_md01_vivo_probe.exe
+dist\world_generation_a2_md02_vivo_probe.exe
 dist\world_generation_gl_compute_probe.exe
 dist\world_generation_transport_wallclock_probe.exe
 dist\world_generation_sector_throughput_probe.exe
