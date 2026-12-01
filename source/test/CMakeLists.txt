@@ -264,6 +264,7 @@ ADD_EXECUTABLE(world_generation_contract_tests
   world_generation_h5_val_live_bridge_m25_test.cpp
   world_generation_h5_td01_l5_tracy_zones_cite_m25_test.cpp
   world_generation_h5_td02_diag_cite_delivery_bridge_m25_test.cpp
+  world_generation_h5_td06_ep_tracy_corr_m25_test.cpp
   world_generation_h5_td03_linux_tracy_diag_ci_m25_test.cpp
   world_generation_h5_td04_csvexport_cite_m25_test.cpp
   world_generation_equivalence_version_test.cpp
@@ -396,6 +397,7 @@ FOREACH(world_region_test_suite
     WorldGenerationH5ValLiveBridgeM25Test
     WorldGenerationH5Td01L5TracyZonesCiteM25Test
     WorldGenerationH5Td02DiagCiteDeliveryBridgeM25Test
+    WorldGenerationH5Td06EpTracyCorrM25Test
     WorldGenerationH5Td03LinuxTracyDiagCiM25Test
     WorldGenerationH5Td04CsvExportCiteM25Test
     WorldGenerationEquivalenceVersionTest
