@@ -369,6 +369,7 @@ FOREACH(world_region_test_suite
     WorldGenerationH3M75Test
     WorldGenerationH3M100Test
     WorldGenerationTmxBindingPlanTest
+    WorldGenerationStructureCommandPlanTest
     WorldGenerationH3LiveDeferredSandboxTest
     WorldGenerationH3OsWsScratchTest
     WorldGenerationPlacementQueueTest

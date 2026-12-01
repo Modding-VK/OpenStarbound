@@ -196,6 +196,31 @@ inline bool worldGenerationStructureReservationsConflict(
   return false;
 }
 
+// MD-04 writer sink (vivo path). Not a live WorldServer / BatchStaging install.
+// ClearTileEntities is first-class so ACEITA evidence is not staging-cell sole.
+class StructureCommandWriter {
+public:
+  virtual ~StructureCommandWriter() = default;
+
+  virtual bool applyCommand(WorldGenerationStructureCommand const& command) {
+    if (command.kind == WorldGenerationStructureCommandKind::ClearTileEntities)
+      return clearTileEntities(command.position, {}, command.auxiliary, command.label);
+    return true;
+  }
+
+  virtual bool clearTileEntities(
+      Vec2I position,
+      List<Vec2I> const& entityReach,
+      uint64_t auxiliary,
+      String const& label) = 0;
+
+  virtual bool applyDraft(WorldGenerationStructureCommandDraft const& draft) {
+    if (draft.kind != WorldGenerationStructureCommandKind::ClearTileEntities)
+      return false;
+    return clearTileEntities(draft.position, draft.entityReach, draft.auxiliary, draft.label);
+  }
+};
+
 // Private command plan. tryConsume never installs facade effects.
 class WorldGenerationStructureCommandPlan {
 public:
@@ -275,5 +300,36 @@ private:
   List<WorldGenerationStructureRegionReservation> m_reservations;
   bool m_active = false;
 };
+
+// Writer path sibling to tryConsume. Gates match tryConsume (active/match/
+// truncated/conflict); then applies commands in order. Shadow tryPlan/tryConsume
+// remain revalidate-only (DenseUint32 OFF · no BatchStaging).
+inline bool applyStructureCommandPlanToWriter(
+    WorldGenerationStructureCommandPlan const& plan,
+    StructureCommandWriter& writer,
+    WorldGenerationStructureCommandPlanIdentity const& liveExpectation,
+    HashMap<Vec2U, uint64_t> const& liveRevisions) {
+  if (!plan.active() || !plan.matches(liveExpectation))
+    return false;
+  if (plan.footprint().truncated)
+    return false;
+  if (worldGenerationStructureReservationsConflict(plan.reservations(), liveRevisions))
+    return false;
+
+  List<Vec2I> entityReach;
+  for (auto const& cell : plan.footprint().entityReach)
+    entityReach.append(cell);
+
+  for (auto const& command : plan.commands()) {
+    bool ok = false;
+    if (command.kind == WorldGenerationStructureCommandKind::ClearTileEntities)
+      ok = writer.clearTileEntities(command.position, entityReach, command.auxiliary, command.label);
+    else
+      ok = writer.applyCommand(command);
+    if (!ok)
+      return false;
+  }
+  return true;
+}
 
 }
