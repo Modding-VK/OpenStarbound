@@ -51,6 +51,10 @@ public:
   }
 
   bool openScratch(String const& path) override {
+    return openScratch(path, WorldRegionBr05ScratchOpenMode::CreateWipe);
+  }
+
+  bool openScratch(String const& path, WorldRegionBr05ScratchOpenMode mode) {
     if (path.empty())
       return false;
     closeScratch();
@@ -60,11 +64,20 @@ public:
       auto parent = File::dirName(path);
       if (!parent.empty() && !File::isDirectory(parent))
         File::makeDirectoryRecursive(parent);
-      if (File::isFile(path))
+      if (mode == WorldRegionBr05ScratchOpenMode::CreateWipe && File::isFile(path))
         File::remove(path);
+      if (mode == WorldRegionBr05ScratchOpenMode::AdoptKeepFile && !File::isFile(path)) {
+        m_lastError = "AdoptKeepFile: scratch missing";
+        return false;
+      }
       m_device = File::open(path, IOMode::ReadWrite);
       m_facade = make_shared<detail::Br05VivoNullFacade>();
-      m_storage = make_unique<WorldStorage>(m_worldSize, m_device, m_facade);
+      // AdoptKeepFile: load existing WorldStorage from device (same path after close).
+      // CreateWipe: blank world at m_worldSize.
+      if (mode == WorldRegionBr05ScratchOpenMode::AdoptKeepFile)
+        m_storage = make_unique<WorldStorage>(m_device, m_facade);
+      else
+        m_storage = make_unique<WorldStorage>(m_worldSize, m_device, m_facade);
       m_open = true;
       return true;
     } catch (std::exception const& e) {

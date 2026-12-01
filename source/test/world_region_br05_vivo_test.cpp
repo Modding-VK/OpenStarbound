@@ -69,6 +69,37 @@ TEST(WorldRegionBr05VivoTest, V1_EmptyPathRefused) {
   EXPECT_EQ(0u, result.snapshotsCaptured);
 }
 
+// A4-D3: close without wipe → AdoptKeepFile reopen (no mid wipeScratch).
+TEST(WorldRegionBr05VivoTest, V1_D3_AdoptKeepFileReopen_NoWipeMid) {
+  WorldRegionFakeScratchWorldHost host(91, partition(), true);
+  String const path = "scratch-br05-d3-reopen.world";
+
+  ASSERT_TRUE(host.openScratch(path, WorldRegionBr05ScratchOpenMode::CreateWipe));
+  EXPECT_TRUE(host.ensureSectorLoaded({0, 0}));
+  auto frame1 = host.captureRegionalSnapshots(1);
+  ASSERT_TRUE((bool)frame1);
+  EXPECT_GE(frame1->size(), 1u);
+  ASSERT_TRUE(host.closeScratch());
+  EXPECT_TRUE(host.filePresent());
+  EXPECT_FALSE(host.scratchOpen());
+
+  // Mid wipe would clear filePresent → AdoptKeepFile must fail; we do not wipe mid.
+  ASSERT_TRUE(host.openScratch(path, WorldRegionBr05ScratchOpenMode::AdoptKeepFile));
+  EXPECT_TRUE(host.scratchOpen());
+  EXPECT_EQ(path, host.scratchPath());
+  EXPECT_TRUE(host.ensureSectorLoaded({0, 0}));
+  auto frame2 = host.captureRegionalSnapshots(2);
+  ASSERT_TRUE((bool)frame2);
+  EXPECT_GE(frame2->size(), 1u);
+  ASSERT_TRUE(host.closeScratch());
+
+  // Wipe only after reopen check (cleanup).
+  ASSERT_TRUE(host.wipeScratch());
+  EXPECT_FALSE(host.filePresent());
+  EXPECT_FALSE(host.openScratch(path, WorldRegionBr05ScratchOpenMode::AdoptKeepFile));
+  EXPECT_FALSE(WorldRegionBr05VivoFlags::DenseUint32);
+}
+
 TEST(WorldRegionBr05VivoTest, V2_FakeHeadlessTicksInterestLoadShadow) {
   WorldRegionFakeHeadlessWstHost host(91, partition(), true);
 

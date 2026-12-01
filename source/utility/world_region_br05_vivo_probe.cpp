@@ -27,9 +27,10 @@ List<WorldRegionInterestRequest> tilesBatch(Vec2U origin, Vec2U size) {
 
 void usage(char const* argv0) {
   std::printf(
-      "usage: %s <assetDirectory> <storageDir> [--v1-only|--v2-only|--v3-only|--gq-entities]\n"
+      "usage: %s <assetDirectory> <storageDir> [--v1-only|--v2-only|--v3-only|--gq-entities|--d3-reopen]\n"
       "Desktop BR-05 vivo: V1 scratch .world; V2 WST headless; V3 FakePeer in-process.\n"
       "R1-GQ-ENTITIES: --gq-entities → WorldServer generateRegion + entityIds (post H0 Complete).\n"
+      "A4-D3: --d3-reopen (or with --v1-only) close→AdoptKeepFile reopen before wipeScratch.\n"
       "V3 = FakePeer FakeHost (no OS sockets / Steam). Zero mouse. DenseUint32 off.\n"
       "Sandbox only under storageDir (never storage-instalaveis / Programs).\n",
       argv0);
@@ -53,6 +54,7 @@ int main(int argc, char** argv) {
   bool v2Only = false;
   bool v3Only = false;
   bool gqEntities = false;
+  bool d3Reopen = false;
   for (int i = 3; i < argc; ++i) {
     if (!std::strcmp(argv[i], "--v1-only"))
       v1Only = true;
@@ -62,7 +64,12 @@ int main(int argc, char** argv) {
       v3Only = true;
     else if (!std::strcmp(argv[i], "--gq-entities"))
       gqEntities = true;
+    else if (!std::strcmp(argv[i], "--d3-reopen"))
+      d3Reopen = true;
   }
+  // A4-D3 Desktop: --v1-only implies reopen-before-wipe (MISS_REOPEN fix).
+  if (v1Only)
+    d3Reopen = true;
 
   try {
     if (!File::isDirectory(storageDir))
@@ -136,7 +143,7 @@ int main(int argc, char** argv) {
       WorldRegionFakeScratchWorldHost consumeHost(42, partition(), true);
 
       // Live capture via WorldStorage; consume/dona via R1 shadow+runtime.
-      if (!liveHost.openScratch(scratchPath)) {
+      if (!liveHost.openScratch(scratchPath, WorldRegionBr05ScratchOpenMode::CreateWipe)) {
         std::printf("FAIL V1: openScratch\n");
         std::fflush(stdout);
         return 1;
@@ -166,15 +173,50 @@ int main(int argc, char** argv) {
           }
         }
       }
-      liveHost.closeScratch();
+
+      // A4-D3: close without wipe → AdoptKeepFile reopen → re-verify → wipe only after.
+      int wipedMid = 0;
+      int reopen = 0;
+      uint64_t ready2 = 0;
+      size_t captured2 = 0;
+      if (d3Reopen) {
+        liveHost.closeScratch();
+        if (!File::isFile(scratchPath))
+          wipedMid = 1;
+        if (!liveHost.openScratch(scratchPath, WorldRegionBr05ScratchOpenMode::AdoptKeepFile)) {
+          std::printf("FAIL V1: AdoptKeepFile reopen err=%s\n", liveHost.lastError().utf8Ptr());
+          std::fflush(stdout);
+          return 1;
+        }
+        reopen = 1;
+        for (auto const& sector : sectors) {
+          if (liveHost.ensureSectorLoaded(sector))
+            ++ready2;
+        }
+        auto frame2 = liveHost.captureRegionalSnapshots(/*step*/ 2);
+        captured2 = frame2 ? frame2->size() : 0;
+        liveHost.closeScratch();
+      } else {
+        liveHost.closeScratch();
+      }
       liveHost.wipeScratch();
+
       v1Pass = ready >= 4 && frame && frame->size() >= 1 && stored >= 1 && consumed >= 1;
+      if (d3Reopen)
+        v1Pass = v1Pass && wipedMid == 0 && reopen == 1 && ready2 >= 4 && captured2 >= 1;
       std::printf("V1: ready=%llu captured=%zu stored=%llu consumed=%llu pass=%d",
           (unsigned long long)ready, frame ? frame->size() : 0, (unsigned long long)stored,
           (unsigned long long)consumed, v1Pass ? 1 : 0);
       if (!liveHost.lastError().empty())
         std::printf(" err=%s", liveHost.lastError().utf8Ptr());
       std::printf("\n");
+      if (d3Reopen) {
+        char const* token = (v1Pass && wipedMid == 0 && reopen == 1) ? "HARNESS_OK" : "HARNESS_MISS_REOPEN";
+        std::printf(
+            "A4-D3: path=%s wipedMid=%d reopen=%d ready2=%llu captured2=%zu dense=0 V3sockets=OUT "
+            "assets=ClientPakInTree token=%s\n",
+            scratchPath.utf8Ptr(), wipedMid, reopen, (unsigned long long)ready2, captured2, token);
+      }
       std::fflush(stdout);
     }
 

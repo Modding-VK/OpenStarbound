@@ -28,6 +28,12 @@ enum class WorldRegionBr05VivoSurface : uint8_t {
   FakePeer = 3
 };
 
+// A4-D3: CreateWipe (default) vs AdoptKeepFile (reopen same path after close, no mid wipe).
+enum class WorldRegionBr05ScratchOpenMode : uint8_t {
+  CreateWipe = 0,
+  AdoptKeepFile = 1
+};
+
 struct WorldRegionBr05VivoV1Request {
   String scratchPath;
   List<Vec2U> sectors;
@@ -164,10 +170,22 @@ public:
   WorldRegionStorageLoadShadow& loadShadow() { return m_loadShadow; }
 
   bool openScratch(String const& path) override {
+    return openScratch(path, WorldRegionBr05ScratchOpenMode::CreateWipe);
+  }
+
+  // CreateWipe resets fake state; AdoptKeepFile reopens same path after close without wipe.
+  bool openScratch(String const& path, WorldRegionBr05ScratchOpenMode mode) {
     if (path.empty())
       return false;
+    if (mode == WorldRegionBr05ScratchOpenMode::AdoptKeepFile) {
+      if (!m_filePresent || m_path != path)
+        return false;
+      m_open = true;
+      return true;
+    }
     resetScratchState();
     m_path = path;
+    m_filePresent = true;
     m_open = true;
     return true;
   }
@@ -201,11 +219,13 @@ public:
     closeScratch();
     resetScratchState();
     m_path = "";
+    m_filePresent = false;
     return true;
   }
 
   bool scratchOpen() const override { return m_open; }
   String scratchPath() const override { return m_path; }
+  bool filePresent() const { return m_filePresent; }
 
 private:
   void resetScratchState() {
@@ -219,6 +239,7 @@ private:
   WorldRegionRegionalSnapshotShadow m_snapshots;
   String m_path;
   bool m_open = false;
+  bool m_filePresent = false;
 };
 
 class WorldRegionBr05VivoV1Driver {
