@@ -173,6 +173,41 @@ struct WorldRegionBr05OwnLiveResult {
   WorldRegionBr05VivoSurface surface = WorldRegionBr05VivoSurface::FakeHost;
 };
 
+// A4-BR05-CONT: N-tick continuous BR-05 harness (V2 path). FakeHost → Miss/Skip.
+// DenseUint32 OFF · V3 OUT · ≠ PC-LIVE / OWN-LIVE sole proof.
+class WorldRegionBr05ContTokens {
+public:
+  static constexpr char const* Ok = "HARNESS_OK";
+  static constexpr char const* Miss = "HARNESS_MISS_BR05_CONT";
+  static constexpr char const* Skip = "BR05_CONT_SKIP";
+};
+
+struct WorldRegionBr05ContRequest {
+  List<WorldRegionInterestRequest> interest;
+  uint32_t ticks = 8;
+  float dt = 1.f / 60.f;
+  bool requireLiveWorldServer = true;
+  bool captureSnapshots = true;
+  bool consumeByActiveOwner = true;
+  bool requireStableOwners = true;
+  bool requireLiveUpdates = true;
+};
+
+struct WorldRegionBr05ContResult {
+  bool ran = false;
+  uint32_t ticksRan = 0;
+  uint64_t noted = 0;
+  uint64_t promoted = 0;
+  uint64_t snapshotsCaptured = 0;
+  uint64_t consumed = 0;
+  uint64_t liveUpdates = 0;
+  uint64_t ownersAfter = 0;
+  uint64_t ownersMin = 0;
+  uint64_t ownersMax = 0;
+  char const* token = WorldRegionBr05ContTokens::Miss;
+  WorldRegionBr05VivoSurface surface = WorldRegionBr05VivoSurface::FakeHost;
+};
+
 class WorldRegionBr05VivoFlags {
 public:
   // ACEITA V3 FakePeer FakeHost cloud-safe. Desktop vivo / sockets remain OUT.
@@ -737,6 +772,78 @@ public:
     }
 
     result.token = liveOk ? WorldRegionBr05OwnLiveTokens::Ok : WorldRegionBr05OwnLiveTokens::Miss;
+    return result;
+  }
+};
+
+// ---------------------------------------------------------------------------
+// A4-BR05-CONT — N-tick continuous shadowTick + liveUpdateOnce
+// FakeHost + requireLive → HARNESS_MISS_BR05_CONT. LiveWST → HARNESS_OK when
+// ticks complete, owners stable, liveUpdates>0. DenseUint32 OFF · V3 OUT.
+// ---------------------------------------------------------------------------
+class WorldRegionBr05ContDriver {
+public:
+  static bool probePass(WorldRegionBr05ContResult const& result) {
+    return result.ran && !WorldRegionBr05VivoFlags::DenseUint32
+        && !WorldRegionBr05VivoFlags::OpensMultiplayer
+        && ((result.token == WorldRegionBr05ContTokens::Ok && result.ticksRan > 0
+                && result.liveUpdates > 0)
+            || (result.token == WorldRegionBr05ContTokens::Miss)
+            || (result.token == WorldRegionBr05ContTokens::Skip));
+  }
+
+  static WorldRegionBr05ContResult run(WorldRegionHeadlessWstHost& host,
+      WorldRegionBr05ContRequest const& request) {
+    WorldRegionBr05ContResult result;
+    result.surface = host.surface();
+    result.ran = true;
+    result.token = WorldRegionBr05ContTokens::Miss;
+
+    if (host.surface() == WorldRegionBr05VivoSurface::FakeHost && request.requireLiveWorldServer) {
+      result.token = WorldRegionBr05ContTokens::Miss;
+      return result;
+    }
+
+    WorldRegionFakeWstTickRequest shadowReq;
+    shadowReq.interest = request.interest;
+    shadowReq.promoteLevel = WorldRegionSectorLoadLevel::Tiles;
+    shadowReq.promoteInstalled = true;
+    shadowReq.captureSnapshots = request.captureSnapshots;
+    shadowReq.consumeByActiveOwner = request.consumeByActiveOwner;
+
+    uint32_t ticks = request.ticks == 0 ? 1u : request.ticks;
+    bool ownersInit = false;
+    for (uint32_t i = 0; i < ticks; ++i) {
+      auto tick = host.shadowTick(shadowReq);
+      result.noted += tick.noted;
+      result.promoted += tick.promoted;
+      result.snapshotsCaptured += tick.snapshotsCaptured;
+      result.consumed += tick.consumed;
+      result.liveUpdates += host.liveUpdateOnce(request.dt);
+      result.ownersAfter = host.runtime().ownerCount();
+      if (!ownersInit) {
+        result.ownersMin = result.ownersAfter;
+        result.ownersMax = result.ownersAfter;
+        ownersInit = true;
+      } else {
+        if (result.ownersAfter < result.ownersMin)
+          result.ownersMin = result.ownersAfter;
+        if (result.ownersAfter > result.ownersMax)
+          result.ownersMax = result.ownersAfter;
+      }
+      ++result.ticksRan;
+    }
+
+    if (host.surface() == WorldRegionBr05VivoSurface::FakeHost) {
+      result.token = WorldRegionBr05ContTokens::Skip;
+      return result;
+    }
+
+    bool stable = !request.requireStableOwners
+        || (result.ownersMin == result.ownersMax && result.ownersAfter > 0);
+    bool liveOk = result.ticksRan == ticks && stable && !WorldRegionBr05VivoFlags::DenseUint32
+        && (!request.requireLiveUpdates || result.liveUpdates > 0);
+    result.token = liveOk ? WorldRegionBr05ContTokens::Ok : WorldRegionBr05ContTokens::Miss;
     return result;
   }
 };

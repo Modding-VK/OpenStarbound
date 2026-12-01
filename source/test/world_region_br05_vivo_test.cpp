@@ -251,3 +251,33 @@ TEST(WorldRegionBr05VivoTest, OwnLive_FakeHost_PromoteAuthorityOps_Skip) {
   EXPECT_TRUE(WorldRegionBr05OwnLiveDriver::probePass(result));
   EXPECT_FALSE(WorldRegionBr05VivoFlags::DenseUint32);
 }
+
+// A4-BR05-CONT: FakeHost cannot claim continuous live WST N-tick Ok.
+TEST(WorldRegionBr05VivoTest, Cont_FakeHost_HarnessMiss) {
+  WorldRegionFakeHeadlessWstHost host(42, partition(), true);
+  WorldRegionBr05ContRequest req;
+  req.interest = tilesBatch({0, 0}, {2, 2});
+  req.ticks = 8;
+  req.requireLiveWorldServer = true;
+  auto result = WorldRegionBr05ContDriver::run(host, req);
+  EXPECT_TRUE(result.ran);
+  EXPECT_EQ(WorldRegionBr05VivoSurface::FakeHost, result.surface);
+  EXPECT_STREQ(WorldRegionBr05ContTokens::Miss, result.token);
+  EXPECT_EQ(0u, result.ticksRan);
+  EXPECT_TRUE(WorldRegionBr05ContDriver::probePass(result));
+  EXPECT_FALSE(WorldRegionBr05VivoFlags::DenseUint32);
+}
+
+TEST(WorldRegionBr05VivoTest, Cont_FakeHost_Skip) {
+  WorldRegionFakeHeadlessWstHost host(42, partition(), true);
+  WorldRegionBr05ContRequest req;
+  req.interest = tilesBatch({0, 0}, {2, 2});
+  req.ticks = 4;
+  req.requireLiveWorldServer = false;
+  auto result = WorldRegionBr05ContDriver::run(host, req);
+  EXPECT_STREQ(WorldRegionBr05ContTokens::Skip, result.token);
+  EXPECT_GE(result.ticksRan, 1u);
+  EXPECT_NE(WorldRegionBr05ContTokens::Ok, result.token);
+  EXPECT_TRUE(WorldRegionBr05ContDriver::probePass(result));
+  EXPECT_FALSE(WorldRegionBr05VivoFlags::DenseUint32);
+}
