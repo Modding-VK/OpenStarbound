@@ -251,3 +251,36 @@ TEST(WorldRegionBr05VivoTest, OwnLive_FakeHost_PromoteAuthorityOps_Skip) {
   EXPECT_TRUE(WorldRegionBr05OwnLiveDriver::probePass(result));
   EXPECT_FALSE(WorldRegionBr05VivoFlags::DenseUint32);
 }
+
+// A4-OWNERS-VIVO: FakeHost cannot claim multi-tick donas live Ok.
+TEST(WorldRegionBr05VivoTest, OwnersVivo_FakeHost_HarnessMiss) {
+  WorldRegionFakeHeadlessWstHost host(42, partition(), true);
+  WorldRegionBr05OwnersVivoRequest req;
+  req.interest = tilesBatch({0, 0}, {2, 2});
+  req.ticks = 4;
+  req.requireLiveWorldServer = true;
+  auto result = WorldRegionBr05OwnersVivoDriver::run(host, req);
+  EXPECT_TRUE(result.ran);
+  EXPECT_EQ(WorldRegionBr05VivoSurface::FakeHost, result.surface);
+  EXPECT_STREQ(WorldRegionBr05OwnersVivoTokens::Miss, result.token);
+  EXPECT_EQ(0u, result.ticksRan);
+  EXPECT_TRUE(WorldRegionBr05OwnersVivoDriver::probePass(result));
+  EXPECT_FALSE(WorldRegionBr05VivoFlags::DenseUint32);
+}
+
+TEST(WorldRegionBr05VivoTest, OwnersVivo_FakeHost_Skip) {
+  WorldRegionFakeHeadlessWstHost host(42, partition(), true);
+  WorldRegionBr05OwnersVivoRequest req;
+  req.interest = tilesBatch({0, 0}, {2, 2});
+  req.ticks = 4;
+  req.requireLiveWorldServer = false;
+  req.promoteAuthority = true;
+  req.gateAuthoritativeOps = true;
+  req.consumeByAuthoritativeOwner = true;
+  auto result = WorldRegionBr05OwnersVivoDriver::run(host, req);
+  EXPECT_STREQ(WorldRegionBr05OwnersVivoTokens::Skip, result.token);
+  EXPECT_NE(WorldRegionBr05OwnersVivoTokens::Ok, result.token);
+  EXPECT_GE(result.ticksRan, 1u);
+  EXPECT_TRUE(WorldRegionBr05OwnersVivoDriver::probePass(result));
+  EXPECT_FALSE(WorldRegionBr05VivoFlags::DenseUint32);
+}
