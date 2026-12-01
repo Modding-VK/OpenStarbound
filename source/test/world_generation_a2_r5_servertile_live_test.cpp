@@ -107,3 +107,50 @@ TEST(WorldGenerationA2R5ServerTileLiveTest, AceitaOk_RequiresStreamAndSameWs) {
   missingSt.token = WorldGenerationA2R5ServerTileTokens::MissNoLive;
   EXPECT_FALSE(missingSt.aceitaOk());
 }
+
+TEST(WorldGenerationA2R5ServerTileLiveTest, StreamPassesTwo_SameWs_ShapeOk) {
+  // Gap: explicit ≥2 streamPasses · sameWs · stLiveAction · continuous
+  // syntheticDesktopAceitaShape = predicate unit only · ≠ Path A cloud ACEITA
+  auto ok = WorldGenerationA2R5ServerTileLiveFakeHost::syntheticDesktopAceitaShape();
+  EXPECT_GE(ok.streamPasses, 2u);
+  EXPECT_EQ(1u, ok.offeredSt);
+  EXPECT_GE(ok.stLiveAction, 1u);
+  EXPECT_EQ(1u, ok.sameWs);
+  EXPECT_EQ(1u, ok.continuousStream);
+  EXPECT_EQ(0u, ok.privateOnlyProxy);
+  EXPECT_EQ(0u, ok.a1AloneProxy);
+  EXPECT_EQ(0u, ok.refused);
+  EXPECT_STREQ(WorldGenerationA2R5ServerTileTokens::Ok, ok.token);
+  EXPECT_TRUE(ok.aceitaOk());
+  EXPECT_FALSE(WorldGenerationA2R5ServerTileFlags::AllowsFakeLiveOk);
+  EXPECT_FALSE(WorldGenerationA2R5ServerTileFlags::DenseUint32);
+  EXPECT_FALSE(WorldGenerationA2R5ServerTileFlags::StbcInstallToLive);
+
+  // Path A contract: Forbidden Fake claim stays AllowsFakeLiveOk=false
+  // (ACEITA_R5 = Path B Desktop ORDER only — not cloud Fake authorize)
+  WorldGenerationA2R5ServerTileLiveFakeHost fake;
+  auto forbidden = fake.forbiddenFakeLiveOkClaim();
+  EXPECT_GE(forbidden.stLiveAction, 1u);
+  EXPECT_STREQ(WorldGenerationA2R5ServerTileTokens::Ok, forbidden.token);
+  EXPECT_FALSE(WorldGenerationA2R5ServerTileFlags::AllowsFakeLiveOk);
+}
+
+TEST(WorldGenerationA2R5ServerTileLiveTest, ProbePathB_MissWithoutAssets) {
+  // Gap: probe/bridge token parity · SkipNoAssets ¬aceitaOk · cloud exit 0
+  EXPECT_STREQ(WorldGenerationA2R5ServerTileTokens::Probe,
+               "world_generation_a2_r5_servertile_live_probe");
+  EXPECT_STREQ(WorldGenerationA2R5ServerTileTokens::Bridge,
+               "materializeServerTileThenInstallLive");
+  EXPECT_STREQ(WorldGenerationA2R5ServerTileTokens::Host, "WorldStorage");
+  EXPECT_STREQ(WorldGenerationA2R5ServerTileTokens::SkipNoAssets,
+               "HARNESS_SKIP_NO_ASSETS");
+  EXPECT_FALSE(WorldGenerationA2R5ServerTileFlags::AllowsPrefetchPrivateAsOk);
+  EXPECT_FALSE(WorldGenerationA2R5ServerTileFlags::AllowsA1L5AloneAsOk);
+
+  WorldGenerationA2R5ServerTileLiveFakeHost fake;
+  auto skip = fake.skipNoAssets();
+  EXPECT_STREQ(WorldGenerationA2R5ServerTileTokens::SkipNoAssets, skip.token);
+  EXPECT_FALSE(skip.aceitaOk());
+  EXPECT_EQ(0u, skip.stLiveAction);
+  EXPECT_EQ(0u, skip.streamPasses);
+}
