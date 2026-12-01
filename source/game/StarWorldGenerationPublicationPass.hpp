@@ -11,6 +11,9 @@ namespace Star {
 // WT-04 first slice: shadowed publication pass budget over invisible structure
 // staging. Advances private batches within a pass budget, defers dirty marks
 // until a confirmed logical frontier, and never installs into the live world.
+//
+// A2-MD-06 MD06-PASS-BUDGET: vivo budget/frontier asserts use BatchStagingInstallObserver
+// (Fake livePublishOps==0). DenseUint32 OFF · ¬regional/WorldServer publish.
 enum class WorldGenerationPublicationPassExit : uint8_t {
   Idle = 0,
   BudgetExhausted = 1,
