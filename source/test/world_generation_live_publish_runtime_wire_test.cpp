@@ -37,11 +37,38 @@ WorldGenerationLivePublishIntent authorizedIntent(WorldGenerationPreparedSectorS
 
 }
 
-TEST(WorldGenerationLivePublishRuntimeWireTest, FlagDefaultOffSkipsApply) {
+TEST(WorldGenerationLivePublishRuntimeWireTest, FlagDefaultOnAppliesWhenAuthorized) {
+  // H1-RW-1-a: default Options.enabled=true → authorized tryApply may install.
   WorldGenerationPreparedSectorStore store;
   WorldGenerationLivePublishBridge bridge;
   WorldGenerationLivePublishWsFakeHost host;
-  WorldGenerationLivePublishRuntimeWire wire; // default enabled=false
+  WorldGenerationLivePublishRuntimeWire wire; // default enabled=true (RW1-a)
+
+  auto intent = authorizedIntent(store, bridge);
+  ASSERT_EQ(WorldGenerationLivePublishOutcome::AuthorizedSandbox, intent.outcome);
+  host.seedMarker(intent.path.sector, 7);
+
+  WorldGenerationLivePublishWsOffer offer;
+  offer.backupPath = "fake-backup";
+  offer.backupCopyVerified = true;
+
+  auto out = wire.tryApply(&bridge, &host, intent, offer);
+  EXPECT_TRUE(out.flagEnabled);
+  EXPECT_EQ(WorldGenerationLivePublishRuntimeWireDecision::Applied, out.decision);
+  EXPECT_EQ(WorldGenerationLivePublishWsVerdict::InstalledLive, out.record.verdict);
+  EXPECT_TRUE(out.record.installedToLive);
+  auto marker = host.markerAt(intent.path.sector);
+  ASSERT_TRUE(marker);
+  EXPECT_NE(7u, *marker);
+}
+
+TEST(WorldGenerationLivePublishRuntimeWireTest, FlagExplicitOffSkipsApply) {
+  WorldGenerationPreparedSectorStore store;
+  WorldGenerationLivePublishBridge bridge;
+  WorldGenerationLivePublishWsFakeHost host;
+  WorldGenerationLivePublishRuntimeWireOptions opts;
+  opts.enabled = false;
+  WorldGenerationLivePublishRuntimeWire wire(opts);
 
   auto intent = authorizedIntent(store, bridge);
   ASSERT_EQ(WorldGenerationLivePublishOutcome::AuthorizedSandbox, intent.outcome);
