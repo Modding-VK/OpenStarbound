@@ -380,16 +380,17 @@ TEST(WorldGenerationPublicationPassTest, SyncCmdContractRejectsIdentityDriftOnRu
   EXPECT_GE(observer.discardOps, 1u);
 }
 
-// Y2 sync-rev — revision drift after partial budget → stale · ¬Complete leak
+// Y2 sync-rev — revision drift after partial budget → stale at tryCommit · ¬Complete leak
+// Two batches @ maxBatches=1: first run BudgetExhausted; second run finishes remaining
+// batch and hits tryCommit, which rejects the bumped live revision.
 TEST(WorldGenerationPublicationPassTest, SyncCmdContractRejectsRevisionDriftAfterPartialBudget) {
   List<WorldGenerationStructureCommandDraft> drafts = {
       {WorldGenerationStructureCommandKind::SetForegroundMaterial, {1, 1}, {}, {}, {}, 1, 0, "a"},
-      {WorldGenerationStructureCommandKind::SetForegroundMaterial, {2, 1}, {}, {}, {}, 2, 0, "b"},
-      {WorldGenerationStructureCommandKind::SetForegroundMaterial, {3, 1}, {}, {}, {}, 3, 0, "c"}};
+      {WorldGenerationStructureCommandKind::SetForegroundMaterial, {2, 1}, {}, {}, {}, 2, 0, "b"}};
   auto bundle = makePlan(drafts);
   auto staging = WorldGenerationStructureBatchStaging::tryOpen(bundle.plan, 1);
   ASSERT_TRUE(staging.has_value());
-  ASSERT_GT(staging->batches().size(), 1u);
+  ASSERT_EQ(2u, staging->batches().size());
 
   FakeInstallObserver observer;
   staging->setInstallObserver(&observer);
