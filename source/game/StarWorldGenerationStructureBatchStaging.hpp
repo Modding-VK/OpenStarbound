@@ -97,6 +97,19 @@ inline List<WorldGenerationStructureBatch> planWorldGenerationStructureBatches(
   return batches;
 }
 
+// MD-05 install/notify sink (vivo path). Not a live WorldServer / regional publish.
+// Commit notify is first-class so ACEITA evidence is not staging-cell sole.
+class BatchStagingInstallObserver {
+public:
+  virtual ~BatchStagingInstallObserver() = default;
+  virtual void onBatchApplied(uint64_t batchIndex, size_t commandCount) {
+    (void)batchIndex;
+    (void)commandCount;
+  }
+  virtual void onCommitAccepted() {}
+  virtual void onDiscard() {}
+};
+
 // Owner-local invisible staging. Partial batches stay private until commit, and
 // commit only marks the staging unit complete — it never installs live tiles.
 class WorldGenerationStructureBatchStaging {
@@ -123,6 +136,8 @@ public:
     return m_active && m_nextBatchIndex >= m_batches.size();
   }
 
+  void setInstallObserver(BatchStagingInstallObserver* observer) { m_observer = observer; }
+
   WorldGenerationStructureResumeToken resumeToken() const {
     return {m_identity, m_nextBatchIndex, m_appliedCommands, 1};
   }
@@ -136,6 +151,8 @@ public:
       applyCommand(command);
     m_appliedCommands += batch.commands.size();
     ++m_nextBatchIndex;
+    if (m_observer)
+      m_observer->onBatchApplied(batch.index, batch.commands.size());
     return true;
   }
 
@@ -161,7 +178,7 @@ public:
   }
 
   // Completes the logical unit only when every batch is staged and identity /
-  // reservations still match. Does not publish.
+  // reservations still match. Does not publish live tiles (notify only).
   bool tryCommit(WorldGenerationStructureCommandPlanIdentity const& liveExpectation,
       HashMap<Vec2U, uint64_t> const& liveRevisions,
       WorldGenerationStructureCommandPlan const& plan) {
@@ -172,6 +189,8 @@ public:
     if (!plan.tryConsume(liveExpectation, liveRevisions))
       return false;
     m_committed = true;
+    if (m_observer)
+      m_observer->onCommitAccepted();
     return true;
   }
 
@@ -192,6 +211,9 @@ public:
     m_batches.clear();
     m_cells.clear();
     m_identity = {};
+    if (m_observer)
+      m_observer->onDiscard();
+    m_observer = nullptr;
   }
 
 private:
@@ -238,6 +260,7 @@ private:
   WorldGenerationStructureCommandPlanIdentity m_identity;
   List<WorldGenerationStructureBatch> m_batches;
   HashMap<Vec2I, WorldGenerationStructureStagingCell> m_cells;
+  BatchStagingInstallObserver* m_observer = nullptr;
   uint64_t m_nextBatchIndex = 0;
   uint64_t m_appliedCommands = 0;
   bool m_active = false;
