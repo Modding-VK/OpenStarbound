@@ -14,6 +14,8 @@ namespace Star {
 //
 // A2-MD-06 MD06-PASS-BUDGET: vivo budget/frontier asserts use BatchStagingInstallObserver
 // (Fake livePublishOps==0). DenseUint32 OFF · ¬regional/WorldServer publish.
+// A2-MD-06 MD06-SYNC-CMD-CONTRACT: Pass↔CommandPlan identity/reservation sync gate
+// on tryOpen readiness + run (DenseUint32 OFF · ¬regional/WorldServer publish).
 enum class WorldGenerationPublicationPassExit : uint8_t {
   Idle = 0,
   BudgetExhausted = 1,
@@ -57,7 +59,10 @@ public:
   static std::optional<WorldGenerationPublicationPass> tryOpen(
       WorldGenerationStructureBatchStaging staging,
       WorldGenerationPublicationPassBudget budget) {
-    if (!staging.active() || staging.committed() || !budget.valid())
+    // Sync-cmd contract gate at open: staging must be active, uncommitted, and
+    // carry a valid CommandPlan identity (Pass↔plan reservation surface).
+    if (!staging.active() || staging.committed() || !budget.valid()
+        || !staging.identity().valid())
       return std::nullopt;
     return WorldGenerationPublicationPass(std::move(staging), budget);
   }
@@ -71,6 +76,14 @@ public:
   bool active() const { return m_active; }
   bool frontierConfirmed() const { return m_frontierConfirmed; }
 
+  // MD06-SYNC-CMD-CONTRACT: Pass↔CommandPlan identity sync holds for this run.
+  bool syncCmdContractHolds(
+      WorldGenerationStructureCommandPlanIdentity const& liveExpectation,
+      WorldGenerationStructureCommandPlan const& plan) const {
+    return m_active && plan.active() && plan.matches(liveExpectation)
+        && m_staging.identity().matches(liveExpectation);
+  }
+
   // One shadowed pass: apply batches until budget or completion, then optionally
   // confirm the logical frontier. Never publishes live tiles/entities.
   WorldGenerationPublicationPassExit run(
@@ -80,8 +93,7 @@ public:
     if (!m_active)
       return recordExit(WorldGenerationPublicationPassExit::Idle);
 
-    if (!plan.active() || !plan.matches(liveExpectation)
-        || !m_staging.identity().matches(liveExpectation)) {
+    if (!syncCmdContractHolds(liveExpectation, plan)) {
       discardStale();
       return recordExit(WorldGenerationPublicationPassExit::StaleDiscarded);
     }

@@ -346,3 +346,100 @@ TEST(WorldGenerationPublicationPassTest, CompactPhaseIndexClearsOnStaleDiscard) 
   EXPECT_TRUE(pass->deferredDirty().empty());
   EXPECT_EQ(0u, observer.livePublishOps);
 }
+
+// =============================================================================
+// A2-MD-06 MD06-SYNC-CMD-CONTRACT · +3 vivo · DenseUint32 OFF · ¬regional
+// Parallel tip stacked on COMPACT (#126) · independent of lote absorb
+// =============================================================================
+
+// Y1 sync-id — identity drift on run → StaleDiscarded · ¬live leak
+TEST(WorldGenerationPublicationPassTest, SyncCmdContractRejectsIdentityDriftOnRun) {
+  List<WorldGenerationStructureCommandDraft> drafts = {
+      {WorldGenerationStructureCommandKind::MarkTerrain, {6, 6}, {}, {{6, 6}}, {}, 0, 0, "mark"}};
+  auto bundle = makePlan(drafts);
+  auto staging = WorldGenerationStructureBatchStaging::tryOpen(bundle.plan, 1);
+  ASSERT_TRUE(staging.has_value());
+
+  FakeInstallObserver observer;
+  staging->setInstallObserver(&observer);
+
+  auto pass = WorldGenerationPublicationPass::tryOpen(std::move(*staging), {2, 8});
+  ASSERT_TRUE(pass.has_value());
+  EXPECT_TRUE(pass->syncCmdContractHolds(bundle.plan.identity(), bundle.plan));
+
+  auto live = bundle.plan.identity();
+  live.structureEpoch = 99;
+  EXPECT_FALSE(pass->syncCmdContractHolds(live, bundle.plan));
+  EXPECT_EQ(WorldGenerationPublicationPassExit::StaleDiscarded,
+      pass->run(live, bundle.revisions, bundle.plan));
+  EXPECT_FALSE(pass->active());
+  EXPECT_TRUE(pass->deferredDirty().empty());
+  EXPECT_FALSE(pass->frontierConfirmed());
+  EXPECT_EQ(0u, observer.livePublishOps);
+  EXPECT_EQ(0u, observer.commitOps);
+  EXPECT_GE(observer.discardOps, 1u);
+}
+
+// Y2 sync-rev — revision drift after partial budget → stale · ¬Complete leak
+TEST(WorldGenerationPublicationPassTest, SyncCmdContractRejectsRevisionDriftAfterPartialBudget) {
+  List<WorldGenerationStructureCommandDraft> drafts = {
+      {WorldGenerationStructureCommandKind::SetForegroundMaterial, {1, 1}, {}, {}, {}, 1, 0, "a"},
+      {WorldGenerationStructureCommandKind::SetForegroundMaterial, {2, 1}, {}, {}, {}, 2, 0, "b"},
+      {WorldGenerationStructureCommandKind::SetForegroundMaterial, {3, 1}, {}, {}, {}, 3, 0, "c"}};
+  auto bundle = makePlan(drafts);
+  auto staging = WorldGenerationStructureBatchStaging::tryOpen(bundle.plan, 1);
+  ASSERT_TRUE(staging.has_value());
+  ASSERT_GT(staging->batches().size(), 1u);
+
+  FakeInstallObserver observer;
+  staging->setInstallObserver(&observer);
+
+  auto pass = WorldGenerationPublicationPass::tryOpen(std::move(*staging), {1, 32});
+  ASSERT_TRUE(pass.has_value());
+
+  EXPECT_EQ(WorldGenerationPublicationPassExit::BudgetExhausted,
+      pass->run(bundle.plan.identity(), bundle.revisions, bundle.plan));
+  EXPECT_FALSE(pass->frontierConfirmed());
+  EXPECT_EQ(0u, observer.livePublishOps);
+
+  auto region = partition().regionForPosition({1, 1});
+  ASSERT_TRUE(region.isValid());
+  bundle.revisions[*region] = 50;
+
+  EXPECT_EQ(WorldGenerationPublicationPassExit::StaleDiscarded,
+      pass->run(bundle.plan.identity(), bundle.revisions, bundle.plan));
+  EXPECT_FALSE(pass->active());
+  EXPECT_FALSE(pass->frontierConfirmed());
+  EXPECT_TRUE(pass->deferredDirty().empty());
+  EXPECT_FALSE(pass->staging().committed());
+  EXPECT_NE(WorldGenerationPublicationPassExit::Complete, pass->stats().lastExit);
+  EXPECT_EQ(0u, observer.livePublishOps);
+  EXPECT_EQ(0u, observer.commitOps);
+}
+
+// Y3 sync-idle — discarded Pass · Idle · ¬commit · ¬live leak
+TEST(WorldGenerationPublicationPassTest, SyncCmdContractIdleWhenPlanInactive) {
+  List<WorldGenerationStructureCommandDraft> drafts = {
+      {WorldGenerationStructureCommandKind::SetLiquid, {9, 9}, {}, {}, {}, 1, 0, "idle"}};
+  auto bundle = makePlan(drafts);
+  auto staging = WorldGenerationStructureBatchStaging::tryOpen(bundle.plan, 1);
+  ASSERT_TRUE(staging.has_value());
+
+  FakeInstallObserver observer;
+  staging->setInstallObserver(&observer);
+
+  auto pass = WorldGenerationPublicationPass::tryOpen(std::move(*staging), {2, 8});
+  ASSERT_TRUE(pass.has_value());
+  pass->discard();
+  EXPECT_FALSE(pass->active());
+  EXPECT_FALSE(pass->syncCmdContractHolds(bundle.plan.identity(), bundle.plan));
+
+  EXPECT_EQ(WorldGenerationPublicationPassExit::Idle,
+      pass->run(bundle.plan.identity(), bundle.revisions, bundle.plan));
+  EXPECT_TRUE(pass->deferredDirty().empty());
+  EXPECT_FALSE(pass->frontierConfirmed());
+  EXPECT_FALSE(pass->staging().committed());
+  EXPECT_EQ(0u, pass->stats().batchesApplied);
+  EXPECT_EQ(0u, observer.livePublishOps);
+  EXPECT_EQ(0u, observer.commitOps);
+}
