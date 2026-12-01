@@ -352,3 +352,77 @@ TEST(WorldRegionBr05VivoTest, Cont_FakeHost_probePass_MissAndSkip) {
   EXPECT_FALSE(WorldRegionBr05ContDriver::probePass(okIncomplete));
   EXPECT_FALSE(WorldRegionBr05VivoFlags::DenseUint32);
 }
+
+// Deepen² (ahead of OWNERS seq): consume/snapshot/flags/token contracts · ¬push.
+TEST(WorldRegionBr05VivoTest, Cont_FakeHost_Skip_ConsumeAndSnapshots) {
+  WorldRegionFakeHeadlessWstHost host(42, partition(), true);
+  WorldRegionBr05ContRequest req;
+  req.interest = tilesBatch({0, 0}, {2, 2});
+  req.ticks = 5;
+  req.requireLiveWorldServer = false;
+  req.captureSnapshots = true;
+  req.consumeByActiveOwner = true;
+  auto result = WorldRegionBr05ContDriver::run(host, req);
+  EXPECT_STREQ(WorldRegionBr05ContTokens::Skip, result.token);
+  EXPECT_EQ(5u, result.ticksRan);
+  EXPECT_GE(result.snapshotsCaptured, 1u);
+  EXPECT_GE(result.consumed, 1u);
+  EXPECT_EQ(0u, result.liveUpdates);
+  EXPECT_NE(WorldRegionBr05ContTokens::Ok, result.token);
+  EXPECT_TRUE(WorldRegionBr05ContDriver::probePass(result));
+  EXPECT_FALSE(WorldRegionBr05VivoFlags::DenseUint32);
+}
+
+TEST(WorldRegionBr05VivoTest, Cont_FakeHost_Skip_StableOwnersOptionalOff) {
+  WorldRegionFakeHeadlessWstHost host(42, partition(), true);
+  WorldRegionBr05ContRequest req;
+  req.interest = tilesBatch({0, 0}, {2, 2});
+  req.ticks = 3;
+  req.requireLiveWorldServer = false;
+  req.requireStableOwners = false;
+  auto result = WorldRegionBr05ContDriver::run(host, req);
+  EXPECT_STREQ(WorldRegionBr05ContTokens::Skip, result.token);
+  EXPECT_EQ(3u, result.ticksRan);
+  EXPECT_GE(result.ownersAfter, 1u);
+  EXPECT_TRUE(WorldRegionBr05ContDriver::probePass(result));
+}
+
+TEST(WorldRegionBr05VivoTest, Cont_FakeHost_Skip_EmptyInterestStillRuns) {
+  WorldRegionFakeHeadlessWstHost host(42, partition(), true);
+  WorldRegionBr05ContRequest req;
+  req.interest = {};
+  req.ticks = 2;
+  req.requireLiveWorldServer = false;
+  auto result = WorldRegionBr05ContDriver::run(host, req);
+  EXPECT_STREQ(WorldRegionBr05ContTokens::Skip, result.token);
+  EXPECT_EQ(2u, result.ticksRan);
+  EXPECT_NE(WorldRegionBr05ContTokens::Ok, result.token);
+  EXPECT_TRUE(WorldRegionBr05ContDriver::probePass(result));
+  EXPECT_FALSE(WorldRegionBr05VivoFlags::DenseUint32);
+}
+
+TEST(WorldRegionBr05VivoTest, Cont_Tokens_StringContracts) {
+  EXPECT_STREQ("HARNESS_OK", WorldRegionBr05ContTokens::Ok);
+  EXPECT_STREQ("HARNESS_MISS_BR05_CONT", WorldRegionBr05ContTokens::Miss);
+  EXPECT_STREQ("BR05_CONT_SKIP", WorldRegionBr05ContTokens::Skip);
+  EXPECT_FALSE(WorldRegionBr05VivoFlags::DenseUint32);
+  EXPECT_FALSE(WorldRegionBr05VivoFlags::OpensMultiplayer);
+}
+
+TEST(WorldRegionBr05VivoTest, Cont_FakeHost_Miss_NoTickSideEffects) {
+  WorldRegionFakeHeadlessWstHost host(42, partition(), true);
+  WorldRegionBr05ContRequest req;
+  req.interest = tilesBatch({0, 0}, {2, 2});
+  req.ticks = 8;
+  req.requireLiveWorldServer = true;
+  auto result = WorldRegionBr05ContDriver::run(host, req);
+  EXPECT_STREQ(WorldRegionBr05ContTokens::Miss, result.token);
+  EXPECT_EQ(0u, result.ticksRan);
+  EXPECT_EQ(0u, result.noted);
+  EXPECT_EQ(0u, result.promoted);
+  EXPECT_EQ(0u, result.snapshotsCaptured);
+  EXPECT_EQ(0u, result.consumed);
+  EXPECT_EQ(0u, result.liveUpdates);
+  EXPECT_EQ(0u, result.ownersAfter);
+  EXPECT_TRUE(WorldRegionBr05ContDriver::probePass(result));
+}
