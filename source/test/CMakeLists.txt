@@ -386,6 +386,7 @@ FOREACH(world_region_test_suite
     WorldGenerationA2R3TtlGqTest
     WorldGenerationA2R4FairnessGqTest
     WorldGenerationA2R5ServerTileLiveTest
+    WorldGenerationA2R6PreparedStreamTest
     WorldGenerationTasksTest
     WorldGenerationComputeTest
     WorldGenerationMemoryTest
