@@ -703,3 +703,82 @@ TEST(WorldRegionBr05VivoTest, OwnersVivo_FakeHost_Skip_NoPromoteStillSkip) {
   EXPECT_TRUE(WorldRegionBr05OwnersVivoDriver::probePass(result));
   EXPECT_FALSE(WorldRegionBr05VivoFlags::DenseUint32);
 }
+
+// A4-OWNERS-HANDOFF: FakeHost cannot claim live Ok; Miss/Skip + prepare→commit.
+TEST(WorldRegionBr05VivoTest, OwnersHandoff_FakeHost_HarnessMiss) {
+  WorldRegionFakeHeadlessWstHost host(42, partition(), true);
+  WorldRegionBr05OwnersHandoffRequest req;
+  req.requireLiveWorldServer = true;
+  auto result = WorldRegionBr05OwnersHandoffDriver::run(host, req);
+  EXPECT_TRUE(result.ran);
+  EXPECT_EQ(WorldRegionBr05VivoSurface::FakeHost, result.surface);
+  EXPECT_STREQ(WorldRegionBr05OwnersHandoffTokens::Miss, result.token);
+  EXPECT_FALSE(result.seeded);
+  EXPECT_FALSE(result.prepared);
+  EXPECT_TRUE(WorldRegionBr05OwnersHandoffDriver::probePass(result));
+  EXPECT_FALSE(WorldRegionBr05VivoFlags::DenseUint32);
+}
+
+TEST(WorldRegionBr05VivoTest, OwnersHandoff_FakeHost_Skip_CommitTransfer) {
+  WorldRegionFakeHeadlessWstHost host(42, partition(), true);
+  WorldRegionBr05OwnersHandoffRequest req;
+  req.requireLiveWorldServer = false;
+  req.commitTransfer = true;
+  req.sourceRegion = {0, 0};
+  req.destinationRegion = {1, 0};
+  auto result = WorldRegionBr05OwnersHandoffDriver::run(host, req);
+  EXPECT_STREQ(WorldRegionBr05OwnersHandoffTokens::Skip, result.token);
+  EXPECT_NE(WorldRegionBr05OwnersHandoffTokens::Ok, result.token);
+  EXPECT_TRUE(result.seeded);
+  EXPECT_TRUE(result.prepared);
+  EXPECT_TRUE(result.committed);
+  EXPECT_FALSE(result.stale);
+  EXPECT_EQ(Vec2U(1, 0), result.ownerRegionAfter);
+  EXPECT_GE(result.ownerGenerationAfter, 2u);
+  EXPECT_TRUE(WorldRegionBr05OwnersHandoffDriver::probePass(result));
+  EXPECT_FALSE(WorldRegionBr05VivoFlags::DenseUint32);
+}
+
+TEST(WorldRegionBr05VivoTest, OwnersHandoff_FakeHost_Skip_StaleOnBump) {
+  WorldRegionFakeHeadlessWstHost host(42, partition(), true);
+  WorldRegionBr05OwnersHandoffRequest req;
+  req.requireLiveWorldServer = false;
+  req.commitTransfer = true;
+  req.bumpBeforeCommit = true;
+  req.sourceRegion = {0, 0};
+  req.destinationRegion = {1, 0};
+  auto result = WorldRegionBr05OwnersHandoffDriver::run(host, req);
+  EXPECT_STREQ(WorldRegionBr05OwnersHandoffTokens::Skip, result.token);
+  EXPECT_TRUE(result.seeded);
+  EXPECT_TRUE(result.prepared);
+  EXPECT_TRUE(result.stale);
+  EXPECT_FALSE(result.committed);
+  EXPECT_EQ(Vec2U(0, 0), result.ownerRegionAfter);
+  EXPECT_TRUE(WorldRegionBr05OwnersHandoffDriver::probePass(result));
+}
+
+TEST(WorldRegionBr05VivoTest, OwnersHandoff_FakeHost_Skip_RejectKeepsSource) {
+  WorldRegionFakeHeadlessWstHost host(42, partition(), true);
+  WorldRegionBr05OwnersHandoffRequest req;
+  req.requireLiveWorldServer = false;
+  req.commitTransfer = false;
+  req.sourceRegion = {0, 0};
+  req.destinationRegion = {1, 0};
+  auto result = WorldRegionBr05OwnersHandoffDriver::run(host, req);
+  EXPECT_STREQ(WorldRegionBr05OwnersHandoffTokens::Skip, result.token);
+  EXPECT_TRUE(result.seeded);
+  EXPECT_TRUE(result.prepared);
+  EXPECT_TRUE(result.rejected);
+  EXPECT_FALSE(result.committed);
+  EXPECT_EQ(Vec2U(0, 0), result.ownerRegionAfter);
+  EXPECT_TRUE(WorldRegionBr05OwnersHandoffDriver::probePass(result));
+}
+
+TEST(WorldRegionBr05VivoTest, OwnersHandoff_Tokens_StringContracts) {
+  EXPECT_STREQ("HARNESS_OK", WorldRegionBr05OwnersHandoffTokens::Ok);
+  EXPECT_STREQ("HARNESS_MISS_OWNERS_HANDOFF", WorldRegionBr05OwnersHandoffTokens::Miss);
+  EXPECT_STREQ("OWNERS_HANDOFF_SKIP", WorldRegionBr05OwnersHandoffTokens::Skip);
+  EXPECT_STRNE(WorldRegionBr05OwnersVivoTokens::Miss, WorldRegionBr05OwnersHandoffTokens::Miss);
+  EXPECT_STRNE(WorldRegionBr05OwnersVivoTokens::Skip, WorldRegionBr05OwnersHandoffTokens::Skip);
+  EXPECT_FALSE(WorldRegionBr05VivoFlags::DenseUint32);
+}

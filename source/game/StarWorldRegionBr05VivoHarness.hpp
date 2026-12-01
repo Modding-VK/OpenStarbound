@@ -5,6 +5,7 @@
 #include "StarMaybe.hpp"
 #include "StarString.hpp"
 #include "StarWorldRegionAuthoritativeOps.hpp"
+#include "StarWorldRegionEntityHandoff.hpp"
 #include "StarWorldRegionFakeWorldServerThread.hpp"
 #include "StarWorldRegionInterestStreamingHarness.hpp"
 #include "StarWorldRegionOpsM100.hpp"
@@ -1150,6 +1151,117 @@ public:
         && result.liveUpdates > 0 && result.ticksRan == ticks && stable && multi
         && !WorldRegionBr05VivoFlags::DenseUint32;
     result.token = liveOk ? WorldRegionBr05OwnersVivoTokens::Ok : WorldRegionBr05OwnersVivoTokens::Miss;
+    return result;
+  }
+};
+
+// A4-OWNERS-HANDOFF: entity prepare→commit transfer under EntityHandoffShadow
+// beyond OWNERS-VIVO auth hold. FakeHost → Miss/Skip. DenseUint32 OFF · V3 OUT.
+class WorldRegionBr05OwnersHandoffTokens {
+public:
+  static constexpr char const* Ok = "HARNESS_OK";
+  static constexpr char const* Miss = "HARNESS_MISS_OWNERS_HANDOFF";
+  static constexpr char const* Skip = "OWNERS_HANDOFF_SKIP";
+};
+
+struct WorldRegionBr05OwnersHandoffRequest {
+  uint64_t entityId = 42;
+  uint64_t incarnation = 1;
+  Vec2U sourceRegion{0, 0};
+  Vec2U destinationRegion{1, 0};
+  uint64_t logicalStep = 1;
+  bool requireLiveWorldServer = true;
+  bool commitTransfer = true;
+  bool bumpBeforeCommit = false;
+};
+
+struct WorldRegionBr05OwnersHandoffResult {
+  bool ran = false;
+  bool seeded = false;
+  bool prepared = false;
+  bool committed = false;
+  bool rejected = false;
+  bool stale = false;
+  uint64_t ownerGenerationAfter = 0;
+  Vec2U ownerRegionAfter{};
+  char const* token = WorldRegionBr05OwnersHandoffTokens::Miss;
+  WorldRegionBr05VivoSurface surface = WorldRegionBr05VivoSurface::FakeHost;
+};
+
+// ---------------------------------------------------------------------------
+// A4-OWNERS-HANDOFF — shadow prepare→commit cross-region under owners ledger.
+// FakeHost + requireLive → MISS_OWNERS_HANDOFF. FakeHost !requireLive → Skip.
+// LiveWST → Ok when commit Accepted ∧ owner region moved. DenseUint32 OFF.
+// ---------------------------------------------------------------------------
+class WorldRegionBr05OwnersHandoffDriver {
+public:
+  static bool probePass(WorldRegionBr05OwnersHandoffResult const& result) {
+    return result.ran && !WorldRegionBr05VivoFlags::DenseUint32
+        && !WorldRegionBr05VivoFlags::OpensMultiplayer
+        && ((result.token == WorldRegionBr05OwnersHandoffTokens::Ok && result.committed)
+            || (result.token == WorldRegionBr05OwnersHandoffTokens::Miss)
+            || (result.token == WorldRegionBr05OwnersHandoffTokens::Skip));
+  }
+
+  static WorldRegionBr05OwnersHandoffResult run(WorldRegionHeadlessWstHost& host,
+      WorldRegionBr05OwnersHandoffRequest const& request) {
+    WorldRegionBr05OwnersHandoffResult result;
+    result.surface = host.surface();
+    result.ran = true;
+    result.token = WorldRegionBr05OwnersHandoffTokens::Miss;
+
+    if (host.surface() == WorldRegionBr05VivoSurface::FakeHost && request.requireLiveWorldServer) {
+      result.token = WorldRegionBr05OwnersHandoffTokens::Miss;
+      return result;
+    }
+
+    auto& runtime = host.runtime();
+    WorldRegionEntityHandoffShadow ledger(runtime.worldEpoch(), runtime.owners().partition());
+    WorldRegionEntityId entity{request.entityId, request.incarnation};
+    result.seeded = ledger.seedOwner({entity, request.sourceRegion, 1});
+    if (!result.seeded) {
+      result.token = WorldRegionBr05OwnersHandoffTokens::Miss;
+      return result;
+    }
+
+    auto id = ledger.prepare(request.logicalStep, entity, request.destinationRegion);
+    result.prepared = (bool)id;
+    if (!result.prepared) {
+      result.token = WorldRegionBr05OwnersHandoffTokens::Miss;
+      return result;
+    }
+
+    if (request.bumpBeforeCommit) {
+      ledger.bumpOwnerGeneration(entity);
+      auto outcome = ledger.commit(*id);
+      result.stale = outcome == WorldRegionEntityHandoffOutcome::Stale;
+      result.committed = false;
+    } else if (request.commitTransfer) {
+      auto outcome = ledger.commit(*id);
+      result.committed = outcome == WorldRegionEntityHandoffOutcome::Accepted;
+      result.stale = outcome == WorldRegionEntityHandoffOutcome::Stale;
+      result.rejected = outcome == WorldRegionEntityHandoffOutcome::Conflict
+          || outcome == WorldRegionEntityHandoffOutcome::Invalid;
+    } else {
+      auto outcome = ledger.reject(*id);
+      result.rejected = outcome == WorldRegionEntityHandoffOutcome::Accepted;
+    }
+
+    if (auto owner = ledger.owner(entity)) {
+      result.ownerGenerationAfter = owner->ownerGeneration;
+      result.ownerRegionAfter = owner->region;
+    }
+
+    if (host.surface() == WorldRegionBr05VivoSurface::FakeHost) {
+      result.token = WorldRegionBr05OwnersHandoffTokens::Skip;
+      return result;
+    }
+
+    bool liveOk = host.surface() == WorldRegionBr05VivoSurface::LiveWorldServerThread
+        && result.seeded && result.prepared && result.committed && !result.stale
+        && result.ownerRegionAfter == request.destinationRegion
+        && !WorldRegionBr05VivoFlags::DenseUint32;
+    result.token = liveOk ? WorldRegionBr05OwnersHandoffTokens::Ok : WorldRegionBr05OwnersHandoffTokens::Miss;
     return result;
   }
 };
