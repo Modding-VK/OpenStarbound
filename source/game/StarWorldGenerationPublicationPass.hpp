@@ -47,6 +47,8 @@ struct WorldGenerationPublicationPassStats {
   uint32_t batchesApplied = 0;
   uint32_t commandsApplied = 0;
   uint32_t deferredDirtyCells = 0;
+  // Compact sequential index of applied batches within this Pass (MD06-COMPACT-PHASE-INDEX).
+  uint32_t phaseIndex = 0;
   WorldGenerationPublicationPassExit lastExit = WorldGenerationPublicationPassExit::Idle;
 };
 
@@ -96,6 +98,7 @@ public:
       if (!m_staging.applyNextBatch())
         break;
       ++m_stats.batchesApplied;
+      ++m_stats.phaseIndex;
       m_stats.commandsApplied += (uint32_t)batch.commands.size();
       --batchesLeft;
       commandsLeft -= (uint32_t)batch.commands.size();
@@ -118,6 +121,7 @@ public:
   void discardStale() {
     m_staging.discard();
     m_deferredDirty.clear();
+    m_stats.phaseIndex = 0;
     m_frontierConfirmed = false;
     m_active = false;
   }
