@@ -57,6 +57,8 @@ TEST(WorldGenerationLivePublishRuntimeWireTest, FlagDefaultOnAppliesWhenAuthoriz
   EXPECT_EQ(WorldGenerationLivePublishRuntimeWireDecision::Applied, out.decision);
   EXPECT_EQ(WorldGenerationLivePublishWsVerdict::InstalledLive, out.record.verdict);
   EXPECT_TRUE(out.record.installedToLive);
+  EXPECT_FALSE(out.record.writesWorldStorage); // authorize≠WS install surface
+  EXPECT_EQ(out.decision, wire.lastResult().decision);
   auto marker = host.markerAt(intent.path.sector);
   ASSERT_TRUE(marker);
   EXPECT_NE(7u, *marker);
@@ -86,9 +88,47 @@ TEST(WorldGenerationLivePublishRuntimeWireTest, FlagDefaultOnUnauthorizedRefused
   EXPECT_EQ(WorldGenerationLivePublishRuntimeWireDecision::Refused, out.decision);
   EXPECT_EQ(WorldGenerationLivePublishWsVerdict::RefusedUnauthorized, out.record.verdict);
   EXPECT_FALSE(out.record.installedToLive);
+  EXPECT_FALSE(out.record.writesWorldStorage);
+  EXPECT_EQ(out.decision, wire.lastResult().decision);
   auto marker = host.markerAt(Vec2I{2, 3});
   ASSERT_TRUE(marker);
   EXPECT_EQ(11u, *marker);
+}
+
+TEST(WorldGenerationLivePublishRuntimeWireTest, ProductCallSite_SetEnabledFalseThenTrue) {
+  // H1-RW-1-b 3º caso (cloud sketch): call-site gate via setEnabled · ¬WorldServer.
+  // Default ON → setEnabled(false) skips → setEnabled(true) applies · host intact while off.
+  WorldGenerationPreparedSectorStore store;
+  WorldGenerationLivePublishBridge bridge;
+  WorldGenerationLivePublishWsFakeHost host;
+  WorldGenerationLivePublishRuntimeWire wire;
+
+  auto intent = authorizedIntent(store, bridge);
+  ASSERT_EQ(WorldGenerationLivePublishOutcome::AuthorizedSandbox, intent.outcome);
+  host.seedMarker(intent.path.sector, 42);
+
+  WorldGenerationLivePublishWsOffer offer;
+  offer.backupPath = "fake-backup";
+  offer.backupCopyVerified = true;
+
+  wire.setEnabled(false);
+  auto off = wire.tryApply(&bridge, &host, intent, offer);
+  EXPECT_FALSE(off.flagEnabled);
+  EXPECT_EQ(WorldGenerationLivePublishRuntimeWireDecision::Disabled, off.decision);
+  EXPECT_FALSE(off.record.installedToLive);
+  auto mid = host.markerAt(intent.path.sector);
+  ASSERT_TRUE(mid);
+  EXPECT_EQ(42u, *mid);
+
+  wire.setEnabled(true);
+  auto on = wire.tryApply(&bridge, &host, intent, offer);
+  EXPECT_TRUE(on.flagEnabled);
+  EXPECT_EQ(WorldGenerationLivePublishRuntimeWireDecision::Applied, on.decision);
+  EXPECT_TRUE(on.record.installedToLive);
+  EXPECT_FALSE(on.record.writesWorldStorage);
+  auto after = host.markerAt(intent.path.sector);
+  ASSERT_TRUE(after);
+  EXPECT_NE(42u, *after);
 }
 
 TEST(WorldGenerationLivePublishRuntimeWireTest, FlagExplicitOffSkipsApply) {
