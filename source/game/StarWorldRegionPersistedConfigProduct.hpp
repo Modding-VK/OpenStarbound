@@ -1,5 +1,6 @@
 #pragma once
 
+#include "StarJson.hpp"
 #include "StarMaybe.hpp"
 #include "StarWorldRegionPersistedConfig.hpp"
 
