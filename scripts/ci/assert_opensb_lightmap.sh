@@ -29,12 +29,13 @@ if [ ! -f "$CFG" ]; then
   echo "::error::assert_opensb_lightmap: $PAK missing /rendering/opengl.config" >&2
   exit 1
 fi
-if ! grep -q 'lightMap' "$CFG"; then
-  echo "::error::assert_opensb_lightmap: $PAK /rendering/opengl.config missing textures.lightMap" >&2
+# STRICT: quoted JSON keys only (no jq). Order: textures → lightMap.
+if ! grep -Fq '"textures"' "$CFG"; then
+  echo "::error::assert_opensb_lightmap: $PAK /rendering/opengl.config missing textures block" >&2
   exit 1
 fi
-if ! grep -q 'textures' "$CFG"; then
-  echo "::error::assert_opensb_lightmap: $PAK /rendering/opengl.config missing textures block" >&2
+if ! grep -Fq '"lightMap"' "$CFG"; then
+  echo "::error::assert_opensb_lightmap: $PAK /rendering/opengl.config missing textures.lightMap key" >&2
   exit 1
 fi
 

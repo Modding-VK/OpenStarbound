@@ -36,16 +36,18 @@ if not exist "%CFG%" (
   exit /b 1
 )
 
-findstr /C:"lightMap" "%CFG%" >nul
+REM STRICT: require quoted keys "textures" and "lightMap"
+findstr /C:"\"textures\"" "%CFG%" >nul
 if errorlevel 1 (
-  echo ::error::assert_opensb_lightmap: %PAK% /rendering/opengl.config missing textures.lightMap
+  echo ::error::assert_opensb_lightmap: %PAK% /rendering/opengl.config missing textures block
   rmdir /S /Q "%TMPDIR%" 2>nul
   exit /b 1
 )
 
-findstr /C:"textures" "%CFG%" >nul
+REM Fallback-stable literal used in opensb config: "lightMap":
+findstr /C:"\"lightMap\":" "%CFG%" >nul
 if errorlevel 1 (
-  echo ::error::assert_opensb_lightmap: %PAK% /rendering/opengl.config missing textures block
+  echo ::error::assert_opensb_lightmap: %PAK% /rendering/opengl.config missing textures.lightMap key
   rmdir /S /Q "%TMPDIR%" 2>nul
   exit /b 1
 )
