@@ -383,6 +383,7 @@ FOREACH(world_region_test_suite
     WorldGenerationEffectBoundaryTest
     WorldGenerationEffectCallSiteTest
     WorldGenerationStreamingScenarioTest
+    WorldGenerationA2R3TtlGqTest
     WorldGenerationTasksTest
     WorldGenerationComputeTest
     WorldGenerationMemoryTest
