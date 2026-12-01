@@ -216,6 +216,7 @@ ADD_EXECUTABLE(world_generation_contract_tests
   world_generation_executive_mailbox_test.cpp
   world_generation_executive_scheduler_test.cpp
   world_generation_prepared_sector_test.cpp
+  world_generation_h1_prep_product_test.cpp
   world_generation_live_publish_bridge_test.cpp
   world_generation_live_publish_fakestorage_test.cpp
   world_generation_live_publish_ws_install_test.cpp
@@ -356,6 +357,7 @@ FOREACH(world_region_test_suite
     WorldGenerationExecutiveMailboxTest
     WorldGenerationExecutiveSchedulerTest
     WorldGenerationPreparedSectorTest
+    H1PrepProductTest
     WorldGenerationLivePublishBridgeTest
     WorldGenerationLivePublishFakeStorageTest
     WorldGenerationLivePublishWsInstallTest
