@@ -14,11 +14,21 @@ namespace Star {
 // never starts scripts/entities. Callers feed the resulting sectors into a
 // resident cache under Speculative demand and a separate byte budget.
 struct WorldGenerationPrefetchPlan {
-  static constexpr unsigned ModelVersion = 2;
+  // v3: optional wall-clock TTL on speculative PrivateBaseTiles offers (H2-TTL-PRODUCT).
+  static constexpr unsigned ModelVersion = 3;
   List<Vec2U> sectors;
   size_t speculativeBudgetBytes = 0;
   size_t estimatedBytesPerSector = 0;
+  // 0 = no clock TTL. When expiresAtMs != 0, plan is expired at nowMs >= expiresAtMs.
+  uint64_t ttlMs = 0;
+  uint64_t expiresAtMs = 0;
 };
+
+inline bool prefetchPlanExpired(WorldGenerationPrefetchPlan const& plan, uint64_t nowMs) {
+  if (plan.expiresAtMs == 0)
+    return false;
+  return nowMs >= plan.expiresAtMs;
+}
 
 inline unsigned wrapSectorX(int x, unsigned sectorCountX) {
   if (sectorCountX == 0)
@@ -136,10 +146,29 @@ inline size_t dropStalePrefetchFromCache(WorldGenerationProductRevisionCache& ca
   return dropped;
 }
 
+// Drop PrivateBaseTiles speculative keys for an expired plan (clock TTL). Returns erase count.
+inline size_t dropExpiredPrefetchFromCache(WorldGenerationPrefetchPlan const& plan,
+    WorldGenerationProductRevisionCache& cache, uint64_t nowMs, uint64_t templateRevision,
+    uint64_t tileRevision, uint64_t worldId = 0, uint64_t assetGeneration = 1) {
+  if (!prefetchPlanExpired(plan, nowMs))
+    return 0;
+  size_t dropped = 0;
+  for (auto const& sector : plan.sectors) {
+    WorldGenerationProductRevisionKey key{WorldGenerationResidentProductKind::PrivateBaseTiles, sector,
+        templateRevision, tileRevision, assetGeneration, worldId};
+    if (cache.erase(key))
+      ++dropped;
+  }
+  return dropped;
+}
+
 // Seed opaque speculative payloads for every planned sector (beyond size-only shadow).
+// Expired plans refuse seed (clock TTL · PrivateBaseTiles only).
 inline size_t seedPrefetchPayloads(WorldGenerationPrefetchPlan const& plan,
     WorldGenerationProductRevisionCache& cache, uint64_t templateRevision, uint64_t tileRevision,
-    uint64_t worldId = 0, uint64_t assetGeneration = 1) {
+    uint64_t worldId = 0, uint64_t assetGeneration = 1, uint64_t nowMs = 0) {
+  if (prefetchPlanExpired(plan, nowMs))
+    return 0;
   size_t inserted = 0;
   size_t bytes = plan.estimatedBytesPerSector ? plan.estimatedBytesPerSector : 1;
   for (auto const& sector : plan.sectors) {
@@ -166,8 +195,11 @@ struct WorldGenerationPrefetchMetrics {
 inline WorldGenerationPrefetchMetrics seedPrefetchWithDeps(WorldGenerationPrefetchPlan const& plan,
     WorldGenerationProductRevisionCache& cache, uint64_t templateRevision, uint64_t tileRevision,
     uint64_t worldId = 0, uint64_t assetGeneration = 1,
-    WorldGenerationResidentProductKind depKind = WorldGenerationResidentProductKind::PureField) {
+    WorldGenerationResidentProductKind depKind = WorldGenerationResidentProductKind::PureField,
+    uint64_t nowMs = 0) {
   WorldGenerationPrefetchMetrics metrics;
+  if (prefetchPlanExpired(plan, nowMs))
+    return metrics;
   size_t bytes = plan.estimatedBytesPerSector ? plan.estimatedBytesPerSector : 1;
   for (auto const& sector : plan.sectors) {
     ByteArray depPayload((size_t)bytes, (char)(0x40 + (sector[0] & 0x1fu)));

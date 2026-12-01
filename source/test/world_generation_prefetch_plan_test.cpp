@@ -67,3 +67,34 @@ TEST(WorldGenerationPrefetchPlanTest, RouteChangeDropsStaleAndSeedsPayloads) {
   ASSERT_TRUE(wgHasValue(first));
   EXPECT_EQ(100u, first->size());
 }
+
+TEST(WorldGenerationPrefetchPlanTest, Plan_NoTtl_NeverExpired) {
+  WorldGenerationPrefetchPlan plan;
+  plan.sectors.append(Vec2U(1, 1));
+  plan.ttlMs = 0;
+  plan.expiresAtMs = 0;
+  EXPECT_FALSE(prefetchPlanExpired(plan, 0));
+  EXPECT_FALSE(prefetchPlanExpired(plan, 1ull << 40));
+}
+
+TEST(WorldGenerationPrefetchPlanTest, Plan_ExpiresAt_BeforeAndOnDeadline) {
+  WorldGenerationPrefetchPlan plan;
+  plan.expiresAtMs = 1000;
+  EXPECT_FALSE(prefetchPlanExpired(plan, 999));
+  EXPECT_TRUE(prefetchPlanExpired(plan, 1000));
+  EXPECT_TRUE(prefetchPlanExpired(plan, 1001));
+}
+
+TEST(WorldGenerationPrefetchPlanTest, Seed_ThenExpire_DropBaseTiles) {
+  auto plan = planWorldGenerationPrefetch({2, 2}, {1, 0}, 8, 8, 2, 300, 100);
+  plan.expiresAtMs = 1000;
+  WorldGenerationProductRevisionCache cache(16);
+  EXPECT_EQ(plan.sectors.size(), seedPrefetchPayloads(plan, cache, 1, 1, 3, 1, 500));
+  EXPECT_EQ(0u, dropExpiredPrefetchFromCache(plan, cache, 999, 1, 1, 3, 1));
+  EXPECT_EQ(plan.sectors.size(), dropExpiredPrefetchFromCache(plan, cache, 1000, 1, 1, 3, 1));
+  for (auto const& sector : plan.sectors) {
+    WorldGenerationProductRevisionKey key{WorldGenerationResidentProductKind::PrivateBaseTiles, sector, 1, 1, 1, 3};
+    EXPECT_FALSE(cache.contains(key));
+  }
+  EXPECT_EQ(0u, seedPrefetchPayloads(plan, cache, 1, 1, 3, 1, 1000));
+}
