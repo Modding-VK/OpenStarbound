@@ -1,6 +1,6 @@
 #include "StarWorldRegionPersistedConfigProduct.hpp"
 
-#include "StarVersioningDatabase.hpp"
+#include "StarWorldStorage.hpp"
 
 namespace Star {
 

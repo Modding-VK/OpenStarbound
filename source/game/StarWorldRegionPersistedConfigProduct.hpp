@@ -2,11 +2,15 @@
 
 #include "StarMaybe.hpp"
 #include "StarWorldRegionPersistedConfig.hpp"
-#include "StarWorldStorage.hpp"
 
 namespace Star {
 
+class WorldStorage;
+
 // A4-PC-LIVE Product bridge: knobs-min ↔ WorldStorage worldMetadata (SQLite/.world).
+// Header forward-declares WorldStorage so NoAssets contract_tests avoid Entity
+// vtables from StarWorldStorage.hpp. Real persist/reload live in Product.cpp
+// (star_game); contract stub supplies FakeHost-safe symbols. DenseUint32 OFF.
 // Shadow remains ByteArray/FakeStorage-only (WritesWorldStorage=false forever).
 
 class WorldRegionPersistedConfigProduct {
