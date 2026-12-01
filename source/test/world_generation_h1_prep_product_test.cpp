@@ -146,3 +146,23 @@ TEST(H1PrepProductTest, D2_MakeOrderedPreservesExternalIds_D4_EmptyAuthorizeReje
   auto emptyProbe = store.probeHandoff(1, emptyId, identity);
   EXPECT_FALSE(emptyProbe.writesWorldStorage);
 }
+
+// 3º caso local — D1 empty catalog + D3 distribution bump invalidate (tippable=false · ¬push)
+TEST(H1PrepProductTest, D1_EmptyCatalogZero_D3_DistributionBumpInvalidateStale) {
+  auto const identity = sampleIdentity();
+  auto emptyCatalog = WorldGenerationPreparedSectorStore::selectOrderedCandidates(
+      identity, 0xc0ffee, List<String>{}, 42, 2);
+  EXPECT_TRUE(emptyCatalog.empty());
+
+  WorldGenerationPreparedSectorStore store;
+  auto candidates = WorldGenerationPreparedSectorStore::selectOrderedCandidates(
+      identity, 0xc0ffee, sampleCatalog(), 42, 1);
+  auto id = store.put(WorldGenerationPreparedSectorStore::makeOrderedCandidates(identity, candidates));
+  EXPECT_EQ(1u, store.size());
+
+  WorldGenerationPreparedProductIdentity live = identity;
+  live.distributionRevision = identity.distributionRevision + 1;
+  EXPECT_EQ(1u, store.invalidateStale(live));
+  EXPECT_FALSE(store.contains(id));
+  EXPECT_EQ(0u, store.size());
+}
