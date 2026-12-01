@@ -251,3 +251,66 @@ TEST(WorldRegionBr05VivoTest, OwnLive_FakeHost_PromoteAuthorityOps_Skip) {
   EXPECT_TRUE(WorldRegionBr05OwnLiveDriver::probePass(result));
   EXPECT_FALSE(WorldRegionBr05VivoFlags::DenseUint32);
 }
+
+namespace {
+
+WorldRegionPersistedConfigSnapshot pcLiveSeedKnobs() {
+  WorldRegionPersistedConfigSnapshot seed;
+  seed.worldEpoch = 42;
+  seed.partitionWidth = 64;
+  seed.partitionHeight = 64;
+  seed.sectorsPerRegion = WorldRegionPartition::SectorsPerRegion;
+  seed.regionalMode = true;
+  seed.requireInstalledSectors = true;
+  seed.adoptionDecided = true;
+  seed.adoptionRegionalEnabled = true;
+  seed.adoptionDecisionCount = 1;
+  seed.adoptionLastDecisionClock = 1;
+  seed.committedCheckpoint = 0;
+  return seed;
+}
+
+}
+
+// A4-PC-LIVE: FakeHost cannot claim Product→WorldStorage bridge.
+TEST(WorldRegionBr05VivoTest, PcLive_FakeHost_HarnessMiss) {
+  WorldRegionFakeScratchWorldHost host(42, partition(), true);
+  ASSERT_TRUE(host.openScratch("scratch-br05-pc-live-miss"));
+  WorldRegionBr05PcLiveRequest req;
+  req.requireLiveWorldStorage = true;
+  auto result = WorldRegionBr05PcLiveDriver::run(host, req, pcLiveSeedKnobs());
+  EXPECT_TRUE(result.ran);
+  EXPECT_EQ(WorldRegionBr05VivoSurface::FakeHost, result.surface);
+  EXPECT_STREQ(WorldRegionBr05PcLiveTokens::Miss, result.token);
+  EXPECT_EQ(0u, result.wrote);
+  EXPECT_TRUE(WorldRegionBr05PcLiveDriver::probePass(result));
+  EXPECT_FALSE(WorldRegionPersistedConfigShadow::WritesWorldStorage);
+  EXPECT_FALSE(WorldRegionPersistedConfigShadow::OpensSqlite);
+  EXPECT_TRUE(WorldRegionPersistedConfigProduct::WritesWorldStorage);
+  EXPECT_TRUE(WorldRegionPersistedConfigProduct::OpensSqlite);
+  EXPECT_FALSE(WorldRegionBr05VivoFlags::DenseUint32);
+}
+
+TEST(WorldRegionBr05VivoTest, PcLive_FakeHost_Skip) {
+  WorldRegionFakeScratchWorldHost host(42, partition(), true);
+  ASSERT_TRUE(host.openScratch("scratch-br05-pc-live-skip"));
+  WorldRegionBr05PcLiveRequest req;
+  req.requireLiveWorldStorage = false;
+  req.allowFakeHostExercise = false;
+  auto result = WorldRegionBr05PcLiveDriver::run(host, req, pcLiveSeedKnobs());
+  EXPECT_STREQ(WorldRegionBr05PcLiveTokens::Skip, result.token);
+  EXPECT_TRUE(WorldRegionBr05PcLiveDriver::probePass(result));
+}
+
+TEST(WorldRegionBr05VivoTest, PcLive_FakeHost_Exercise_Skip) {
+  WorldRegionFakeScratchWorldHost host(42, partition(), true);
+  ASSERT_TRUE(host.openScratch("scratch-br05-pc-live-exercise"));
+  WorldRegionBr05PcLiveRequest req;
+  req.requireLiveWorldStorage = false;
+  req.allowFakeHostExercise = true;
+  auto result = WorldRegionBr05PcLiveDriver::run(host, req, pcLiveSeedKnobs());
+  EXPECT_STREQ(WorldRegionBr05PcLiveTokens::Skip, result.token);
+  EXPECT_NE(WorldRegionBr05PcLiveTokens::Ok, result.token);
+  EXPECT_TRUE(WorldRegionBr05PcLiveDriver::probePass(result));
+  EXPECT_FALSE(WorldRegionBr05VivoFlags::DenseUint32);
+}

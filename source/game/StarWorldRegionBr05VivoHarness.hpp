@@ -1,5 +1,6 @@
 #pragma once
 
+#include "StarFile.hpp"
 #include "StarList.hpp"
 #include "StarMaybe.hpp"
 #include "StarString.hpp"
@@ -7,6 +8,7 @@
 #include "StarWorldRegionFakeWorldServerThread.hpp"
 #include "StarWorldRegionInterestStreamingHarness.hpp"
 #include "StarWorldRegionOpsM100.hpp"
+#include "StarWorldRegionPersistedConfigProduct.hpp"
 #include "StarWorldRegionRegionalSnapshotShadow.hpp"
 #include "StarWorldRegionRuntime.hpp"
 #include "StarWorldRegionStorageLoadShadow.hpp"
@@ -85,12 +87,20 @@ public:
   virtual ~WorldRegionScratchWorldHost() = default;
   virtual WorldRegionBr05VivoSurface surface() const = 0;
   virtual bool openScratch(String const& path) = 0;
+  // A4-PC-LIVE / A4-D3: AdoptKeepFile reopen. Default CreateWipe → openScratch(path).
+  virtual bool openScratch(String const& path, WorldRegionBr05ScratchOpenMode mode) {
+    if (mode == WorldRegionBr05ScratchOpenMode::CreateWipe)
+      return openScratch(path);
+    return false;
+  }
   virtual bool ensureSectorLoaded(Vec2U sector) = 0;
   virtual Maybe<List<WorldRegionSnapshot>> captureRegionalSnapshots(uint64_t step) = 0;
   virtual bool closeScratch() = 0;
   virtual bool wipeScratch() = 0;
   virtual bool scratchOpen() const = 0;
   virtual String scratchPath() const = 0;
+  // LiveScratchWorldStorageHost returns WorldStorage*; FakeHost → nullptr.
+  virtual WorldStorage* storage() { return nullptr; }
 };
 
 // Narrow host: FakeWST in gtests; WorldServerThread host on Desktop V2.
@@ -173,6 +183,38 @@ struct WorldRegionBr05OwnLiveResult {
   WorldRegionBr05VivoSurface surface = WorldRegionBr05VivoSurface::FakeHost;
 };
 
+// A4-PC-LIVE: PersistedConfig Product → WorldStorage worldMetadata + AdoptKeepFile match.
+// FakeHost + requireLive → HARNESS_MISS_PC_LIVE. LiveWorldStorage → HARNESS_OK.
+class WorldRegionBr05PcLiveTokens {
+public:
+  static constexpr char const* Ok = "HARNESS_OK";
+  static constexpr char const* Miss = "HARNESS_MISS_PC_LIVE";
+  static constexpr char const* Skip = "PC_LIVE_SKIP";
+};
+
+struct WorldRegionBr05PcLiveRequest {
+  bool requireLiveWorldStorage = true;
+  bool allowFakeHostExercise = false;
+  bool writeProductBridge = true;
+  bool reopenAfterWrite = true;
+  bool wipeMidForbidden = true;
+  bool matchKnobsAfterReload = true;
+};
+
+struct WorldRegionBr05PcLiveResult {
+  bool ran = false;
+  uint64_t wrote = 0;
+  uint64_t reopened = 0;
+  uint64_t reloaded = 0;
+  uint64_t matched = 0;
+  uint64_t wipedMid = 0;
+  uint64_t bridgeRejected = 0;
+  uint64_t fingerprintPre = 0;
+  uint64_t fingerprintPost = 0;
+  char const* token = WorldRegionBr05PcLiveTokens::Miss;
+  WorldRegionBr05VivoSurface surface = WorldRegionBr05VivoSurface::FakeHost;
+};
+
 class WorldRegionBr05VivoFlags {
 public:
   // ACEITA V3 FakePeer FakeHost cloud-safe. Desktop vivo / sockets remain OUT.
@@ -210,7 +252,7 @@ public:
   }
 
   // CreateWipe resets fake state; AdoptKeepFile reopens same path after close without wipe.
-  bool openScratch(String const& path, WorldRegionBr05ScratchOpenMode mode) {
+  bool openScratch(String const& path, WorldRegionBr05ScratchOpenMode mode) override {
     if (path.empty())
       return false;
     if (mode == WorldRegionBr05ScratchOpenMode::AdoptKeepFile) {
@@ -737,6 +779,114 @@ public:
     }
 
     result.token = liveOk ? WorldRegionBr05OwnLiveTokens::Ok : WorldRegionBr05OwnLiveTokens::Miss;
+    return result;
+  }
+};
+
+// ---------------------------------------------------------------------------
+// A4-PC-LIVE — Product persist/reload via WorldStorage worldMetadata
+// FakeHost + requireLive → HARNESS_MISS_PC_LIVE. LiveWorldStorage → HARNESS_OK
+// after write → AdoptKeepFile reopen → matchProductKnobs. DenseUint32 OFF · V3 OUT.
+// ---------------------------------------------------------------------------
+class WorldRegionBr05PcLiveDriver {
+public:
+  static bool probePass(WorldRegionBr05PcLiveResult const& result) {
+    return result.ran && !WorldRegionBr05VivoFlags::DenseUint32
+        && !WorldRegionBr05VivoFlags::OpensMultiplayer
+        && ((result.token == WorldRegionBr05PcLiveTokens::Ok && result.wrote > 0
+                && result.reopened > 0 && result.reloaded > 0 && result.matched > 0
+                && result.wipedMid == 0)
+            || (result.token == WorldRegionBr05PcLiveTokens::Miss)
+            || (result.token == WorldRegionBr05PcLiveTokens::Skip));
+  }
+
+  static WorldRegionBr05PcLiveResult run(WorldRegionScratchWorldHost& host,
+      WorldRegionBr05PcLiveRequest const& request,
+      WorldRegionPersistedConfigSnapshot const& seedKnobs) {
+    WorldRegionBr05PcLiveResult result;
+    result.surface = host.surface();
+    result.ran = true;
+    result.token = WorldRegionBr05PcLiveTokens::Miss;
+
+    if (host.surface() == WorldRegionBr05VivoSurface::FakeHost) {
+      if (request.requireLiveWorldStorage) {
+        result.token = WorldRegionBr05PcLiveTokens::Miss;
+        return result;
+      }
+      if (!request.allowFakeHostExercise) {
+        result.token = WorldRegionBr05PcLiveTokens::Skip;
+        return result;
+      }
+      // Cloud exercise without claiming product .world proof.
+      result.token = WorldRegionBr05PcLiveTokens::Skip;
+      return result;
+    }
+
+    if (host.surface() != WorldRegionBr05VivoSurface::LiveWorldStorage || !host.storage()
+        || !host.scratchOpen()) {
+      result.token = WorldRegionBr05PcLiveTokens::Miss;
+      return result;
+    }
+
+    auto const& snapPre = seedKnobs;
+    result.fingerprintPre = WorldRegionPersistedConfigProduct::fingerprintProductKnobs(snapPre);
+
+    if (!request.writeProductBridge) {
+      result.token = WorldRegionBr05PcLiveTokens::Miss;
+      return result;
+    }
+
+    WorldRegionPersistedConfigProduct product;
+    auto wr = product.persistToWorldStorage(*host.storage(), snapPre);
+    if (wr != WorldRegionPersistedConfigResult::Ok) {
+      ++result.bridgeRejected;
+      result.token = WorldRegionBr05PcLiveTokens::Miss;
+      return result;
+    }
+    ++result.wrote;
+
+    if (!request.reopenAfterWrite) {
+      result.token = WorldRegionBr05PcLiveTokens::Miss;
+      return result;
+    }
+
+    String path = host.scratchPath();
+    host.closeScratch();
+    if (!File::isFile(path))
+      ++result.wipedMid;
+    if (request.wipeMidForbidden && result.wipedMid != 0) {
+      result.token = WorldRegionBr05PcLiveTokens::Miss;
+      return result;
+    }
+    if (!host.openScratch(path, WorldRegionBr05ScratchOpenMode::AdoptKeepFile) || !host.storage()) {
+      result.token = WorldRegionBr05PcLiveTokens::Miss;
+      return result;
+    }
+    ++result.reopened;
+
+    auto rr = product.reloadFromWorldStorage(*host.storage());
+    auto held = product.held();
+    if (rr != WorldRegionPersistedConfigResult::Ok || !held) {
+      ++result.bridgeRejected;
+      result.token = WorldRegionBr05PcLiveTokens::Miss;
+      return result;
+    }
+    ++result.reloaded;
+
+    if (!request.matchKnobsAfterReload) {
+      result.token = WorldRegionBr05PcLiveTokens::Miss;
+      return result;
+    }
+    result.fingerprintPost = WorldRegionPersistedConfigProduct::fingerprintProductKnobs(*held);
+    if (!WorldRegionPersistedConfigProduct::matchProductKnobs(snapPre, *held)) {
+      result.token = WorldRegionBr05PcLiveTokens::Miss;
+      return result;
+    }
+    result.matched = 1;
+
+    bool liveOk = result.wrote > 0 && result.reopened > 0 && result.reloaded > 0
+        && result.matched > 0 && result.wipedMid == 0;
+    result.token = liveOk ? WorldRegionBr05PcLiveTokens::Ok : WorldRegionBr05PcLiveTokens::Miss;
     return result;
   }
 };

@@ -317,6 +317,7 @@ SET (star_game_HEADERS
     StarWorldRegionOpsM75.hpp
     StarWorldRegionOpsM100.hpp
     StarWorldRegionPersistedConfig.hpp
+    StarWorldRegionPersistedConfigProduct.hpp
     StarWorldImpl.hpp
     StarWorldLayout.hpp
     StarWorldParameters.hpp
@@ -666,6 +667,7 @@ SET (star_game_SOURCES
     StarWorldRegionOpsM75.cpp
     StarWorldRegionOpsM100.cpp
     StarWorldRegionPersistedConfig.cpp
+    StarWorldRegionPersistedConfigProduct.cpp
     StarWorldLayout.cpp
     StarWorldParameters.cpp
     StarWorldPerformance.cpp
