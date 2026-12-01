@@ -235,6 +235,7 @@ ADD_EXECUTABLE(world_generation_contract_tests
   world_generation_streaming_scenario_test.cpp
   world_generation_a2_r1_wallclock_test.cpp
   world_generation_a2_r2_terrestrial_test.cpp
+  world_generation_a2_r3_ttl_gq_test.cpp
   StarWorldGenerationStreamingPassDriver.hpp
   world_generation_tasks_test.cpp
   world_generation_compute_test.cpp
