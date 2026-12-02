@@ -43,6 +43,23 @@ void SongbookInterface::update(float dt) {
   refresh();
 }
 
+bool SongbookInterface::agentPlay(Maybe<size_t> index, Maybe<String> group) {
+  if (index) {
+    auto songList = fetchChild<ListWidget>("songs.list");
+    if (!songList || *index >= songList->listSize())
+      return false;
+    songList->setSelected(*index);
+  }
+  if (group) {
+    if (auto box = fetchChild<TextBoxWidget>("group"))
+      box->setText(*group, true, true);
+  }
+  if (!play())
+    return false;
+  dismiss();
+  return true;
+}
+
 bool SongbookInterface::play() {
   auto songList = fetchChild<ListWidget>("songs.list");
   auto songWidget = songList->selectedWidget();

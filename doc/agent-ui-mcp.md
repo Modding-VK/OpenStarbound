@@ -97,6 +97,13 @@ Example: `ui.invoke` id=`world.pane.Inventory.widget.itemGrid` action=`click` ar
 | `action.popup.dismiss` | — | same dismiss path |
 | `world.pane.Popup` | `ok` / `accept` / `dismiss` / `close` | pane aliases |
 
+**Songbook (G18):** `SongbookInterface::agentPlay` (was private `play`) without mouse; dismiss on success like `btnPlay`.
+
+| Target | action | args |
+| --- | --- | --- |
+| `action.songbook.play` | — | optional `index`/`song`/`slot` · optional `group` |
+| `world.pane.Songbook` | `play` / `btnPlay` / `start` | same |
+
 
 ## Bridge protocol (game ↔ MCP)
 
