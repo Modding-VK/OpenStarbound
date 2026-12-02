@@ -493,6 +493,24 @@ ADD_TEST(NAME sector_heat_map_extra
     --gtest_filter=SectorHeatMapExtraTest.*)
 SET_TESTS_PROPERTIES(sector_heat_map_extra PROPERTIES LABELS "NoAssets" TIMEOUT 60)
 
+# Extra 3 — Chat command autocomplete privilege filter (NoAssets).
+ADD_EXECUTABLE(chat_command_autocomplete_tests
+  $<TARGET_OBJECTS:star_extern> $<TARGET_OBJECTS:star_core> $<TARGET_OBJECTS:star_base>
+  ../frontend/StarChatCommandAutocomplete.cpp
+  gtest/gtest-all.cc
+  core_tests_main.cpp
+  chat_command_autocomplete_test.cpp)
+TARGET_INCLUDE_DIRECTORIES(chat_command_autocomplete_tests PRIVATE ${STAR_FRONTEND_INCLUDES})
+IF(STAR_ENABLE_TRACY)
+  TARGET_LINK_LIBRARIES(chat_command_autocomplete_tests PRIVATE ${STAR_EXT_LIBS} Tracy::TracyClient)
+ELSE()
+  TARGET_LINK_LIBRARIES(chat_command_autocomplete_tests PRIVATE ${STAR_EXT_LIBS})
+ENDIF()
+ADD_TEST(NAME chat_command_autocomplete
+  COMMAND $<TARGET_FILE:chat_command_autocomplete_tests>
+    --gtest_filter=ChatCommandAutocompleteTest.*)
+SET_TESTS_PROPERTIES(chat_command_autocomplete PROPERTIES LABELS "NoAssets" TIMEOUT 60)
+
 # Full Root lifecycle, deliberately opt-in: uses real game methods plus minimal
 # first-party fixture files, not an installed Starbound asset package. Section
 # GC drops unrelated services; it does not substitute symbols or sanitizers.

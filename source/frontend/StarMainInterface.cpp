@@ -153,6 +153,10 @@ MainInterface::MainInterface(UniverseClientPtr client, WorldPainterPtr painter, 
   m_chat = make_shared<Chat>(m_client, Root::singleton().assets()->json("/interface/chat/chat.config"));
   m_paneManager.registerPane(MainInterfacePanes::Chat, PaneLayer::Hud, m_chat);
   m_clientCommandProcessor = make_shared<ClientCommandProcessor>(m_client, m_cinematicOverlay, &m_paneManager, m_config->macroCommands);
+  // Extra 3: Tab autocomplete for `/` commands filtered by local admin privilege.
+  m_chat->setCommandAutocomplete([this](String const& text, size_t& cycle) {
+    return m_clientCommandProcessor->autocompleteCommand(text, cycle);
+  });
 
   m_radioMessagePopup = make_shared<RadioMessagePopup>();
   m_paneManager.registerPane(MainInterfacePanes::RadioMessagePopup, PaneLayer::Hud, m_radioMessagePopup);
