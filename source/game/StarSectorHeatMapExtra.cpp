@@ -1,14 +1,36 @@
 #include "StarSectorHeatMapExtra.hpp"
+#include "StarTime.hpp"
 
 #include <atomic>
+#include <map>
+#include <mutex>
+#include <utility>
 
 namespace Star {
 
 namespace {
+
 std::atomic<bool> heatMapEnabled{false};
 std::atomic<uint8_t> heatMapView{static_cast<uint8_t>(SectorHeatMapView::CpuTick)};
 std::atomic<uint64_t> heatMapSampleCount{0};
+
+// World-thread accumulators (single writer). Published under snapshotMutex.
+float accumWorldLoad = 0;
+uint32_t accumWorldSamples = 0;
+std::map<std::pair<int32_t, int32_t>, float> accumCpu;
+std::map<std::pair<int32_t, int32_t>, SectorHeatMapCellState> accumState;
+
+std::mutex snapshotMutex;
+Maybe<SectorHeatMapSnapshot> publishedSnapshot;
+
+void clearAccumulators() {
+  accumWorldLoad = 0;
+  accumWorldSamples = 0;
+  accumCpu.clear();
+  accumState.clear();
 }
+
+} // namespace
 
 bool SectorHeatMapExtra::enabled() {
   return heatMapEnabled.load(std::memory_order_relaxed);
@@ -35,17 +57,103 @@ void SectorHeatMapExtra::setView(SectorHeatMapView view) {
 void SectorHeatMapExtra::clear() {
   heatMapView.store(static_cast<uint8_t>(SectorHeatMapView::CpuTick), std::memory_order_relaxed);
   heatMapSampleCount.store(0, std::memory_order_relaxed);
+  clearAccumulators();
+  std::lock_guard<std::mutex> lock(snapshotMutex);
+  publishedSnapshot.reset();
 }
 
 bool SectorHeatMapExtra::trySample() {
-  // Gate: OFF = zero Extra sampling. S0 has no metric hooks yet.
   if (!enabled())
     return false;
-  return false;
+  return true;
 }
 
 uint64_t SectorHeatMapExtra::sampleCount() {
   return heatMapSampleCount.load(std::memory_order_relaxed);
+}
+
+void SectorHeatMapExtra::noteWorldThreadLoad(float busyFraction01) {
+  if (!enabled())
+    return;
+  if (busyFraction01 < 0)
+    busyFraction01 = 0;
+  if (busyFraction01 > 1)
+    busyFraction01 = 1;
+  accumWorldLoad += busyFraction01;
+  ++accumWorldSamples;
+  heatMapSampleCount.fetch_add(1, std::memory_order_relaxed);
+}
+
+void SectorHeatMapExtra::noteSectorLoaded(int32_t sx, int32_t sy) {
+  if (!enabled())
+    return;
+  auto key = std::make_pair(sx, sy);
+  auto& state = accumState[key];
+  if (state != SectorHeatMapCellState::Loaded)
+    state = SectorHeatMapCellState::Loaded;
+  heatMapSampleCount.fetch_add(1, std::memory_order_relaxed);
+}
+
+void SectorHeatMapExtra::noteSectorCpuTick(int32_t sx, int32_t sy, float seconds) {
+  if (!enabled())
+    return;
+  if (seconds <= 0)
+    return;
+  auto key = std::make_pair(sx, sy);
+  accumCpu[key] += seconds;
+  accumState[key] = SectorHeatMapCellState::Loaded;
+  heatMapSampleCount.fetch_add(1, std::memory_order_relaxed);
+}
+
+void SectorHeatMapExtra::publishViewport(int32_t anchorX, int32_t anchorY) {
+  if (!enabled())
+    return;
+
+  SectorHeatMapSnapshot snap;
+  snap.worldThreadLoad = accumWorldSamples ? (accumWorldLoad / accumWorldSamples) : 0;
+  snap.updatedAt = Time::monotonicTime();
+  snap.anchorX = anchorX;
+  snap.anchorY = anchorY;
+  snap.gridN = StubGridN;
+
+  int32_t half = static_cast<int32_t>(StubGridN / 2);
+  int32_t originX = anchorX - half;
+  int32_t originY = anchorY - half;
+
+  for (size_t y = 0; y < StubGridN; ++y) {
+    for (size_t x = 0; x < StubGridN; ++x) {
+      int32_t sx = originX + static_cast<int32_t>(x);
+      int32_t sy = originY + static_cast<int32_t>(y);
+      auto& cell = snap.cells[y * StubGridN + x];
+      cell.sx = sx;
+      cell.sy = sy;
+      auto key = std::make_pair(sx, sy);
+      auto stateIt = accumState.find(key);
+      if (stateIt == accumState.end()) {
+        cell.state = SectorHeatMapCellState::Missing;
+        cell.cpuTick = 0;
+        cell.queueLoad = 0;
+      } else {
+        cell.state = stateIt->second;
+        auto cpuIt = accumCpu.find(key);
+        cell.cpuTick = cpuIt == accumCpu.end() ? 0.f : cpuIt->second;
+        cell.queueLoad = 0;
+      }
+    }
+  }
+
+  {
+    std::lock_guard<std::mutex> lock(snapshotMutex);
+    publishedSnapshot = snap;
+  }
+  clearAccumulators();
+}
+
+Maybe<SectorHeatMapSnapshot> SectorHeatMapExtra::latest() {
+  if (!enabled())
+    return {};
+  std::lock_guard<std::mutex> lock(snapshotMutex);
+  return publishedSnapshot;
 }
 
 }

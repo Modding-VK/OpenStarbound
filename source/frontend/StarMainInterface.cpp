@@ -1769,9 +1769,19 @@ void MainInterface::renderThreads() {
 }
 
 void MainInterface::renderSectorHeatMap() {
-  // Extra 1 S0 stub: world-thread block left + gray sector grid right. No sampling.
+  // Extra 1 S1: world-thread load + CPU-tick sector grid (OFF = zero Extra sampling).
   if (!SectorHeatMapExtra::enabled())
     return;
+
+  auto heatToColor = [](float t) -> Vec4B {
+    t = clamp(t, 0.0f, 1.0f);
+    // cold teal → mid amber → hot coral
+    float r = 40.0f + t * 200.0f;
+    float g = 180.0f - t * 90.0f;
+    float b = 200.0f - t * 160.0f;
+    return Vec4B{(uint8_t)r, (uint8_t)g, (uint8_t)b, 255};
+  };
+  Vec4B const gray{90, 98, 110, 255};
 
   float width = min(720.0f, max(1.0f, windowWidth() - 40.0f));
   float height = min(360.0f, max(1.0f, windowHeight() - 80.0f));
@@ -1801,29 +1811,58 @@ void MainInterface::renderSectorHeatMap() {
   float gridLeft = left + 14.0f + worldWidth + gap;
   float gridWidth = width - (gridLeft - left) - 14.0f;
 
-  // Left: single world-thread block (placeholder gray — S0 no metrics).
-  Vec4B stubGray{90, 98, 110, 255};
+  auto snap = SectorHeatMapExtra::latest();
+  float worldLoad = snap ? snap->worldThreadLoad : 0.0f;
   m_guiContext->drawQuad(RectF::withSize(Vec2F(left + 14.0f, contentTop - contentHeight),
-      Vec2F(worldWidth, contentHeight)), stubGray);
+      Vec2F(worldWidth, contentHeight)), heatToColor(worldLoad));
   m_guiContext->setFontColor(Vec4B{235, 240, 245, 255});
-  m_guiContext->renderText("World\nthread",
+  m_guiContext->renderText(strf("World\nthread\n{:.0f}%", worldLoad * 100.0f),
       TextPositioning{Vec2F(left + 22.0f, contentTop - 28.0f)});
 
-  // Right: N×N sector grid, all stub-gray (unloaded placeholder).
   size_t n = SectorHeatMapExtra::StubGridN;
   float cellGap = 2.0f;
   float cellW = (gridWidth - cellGap * (n - 1)) / n;
   float cellH = (contentHeight - cellGap * (n - 1)) / n;
+
+  float cpuMin = 0;
+  float cpuMax = 0;
+  bool haveCpu = false;
+  if (snap && cpuSelected) {
+    for (size_t i = 0; i < n * n; ++i) {
+      auto const& cell = snap->cells[i];
+      if (cell.state != SectorHeatMapCellState::Loaded)
+        continue;
+      if (!haveCpu) {
+        cpuMin = cpuMax = cell.cpuTick;
+        haveCpu = true;
+      } else {
+        cpuMin = min(cpuMin, cell.cpuTick);
+        cpuMax = max(cpuMax, cell.cpuTick);
+      }
+    }
+  }
+  float cpuSpan = haveCpu ? max(cpuMax - cpuMin, 1e-9f) : 1.0f;
+
   for (size_t y = 0; y < n; ++y) {
     for (size_t x = 0; x < n; ++x) {
       float cx = gridLeft + x * (cellW + cellGap);
       float cy = contentTop - cellH - y * (cellH + cellGap);
-      m_guiContext->drawQuad(RectF::withSize(Vec2F(cx, cy), Vec2F(cellW, cellH)), stubGray);
+      Vec4B color = gray;
+      if (snap) {
+        auto const& cell = snap->cells[y * n + x];
+        if (cell.state == SectorHeatMapCellState::Loaded) {
+          if (cpuSelected && haveCpu)
+            color = heatToColor((cell.cpuTick - cpuMin) / cpuSpan);
+          else
+            color = heatToColor(0.0f); // loaded, Fila vista still S2 → cold
+        }
+      }
+      m_guiContext->drawQuad(RectF::withSize(Vec2F(cx, cy), Vec2F(cellW, cellH)), color);
     }
   }
 
   m_guiContext->setFontColor(Vec4B{166, 177, 192, 255});
-  m_guiContext->renderText("cinza = nao carregado / nao gerado  |  S0 stub (sem amostragem)",
+  m_guiContext->renderText("cinza = nao carregado / nao gerado  |  escala min/max viewport",
       TextPositioning{Vec2F(left + 14, top - height + 18)});
 }
 
