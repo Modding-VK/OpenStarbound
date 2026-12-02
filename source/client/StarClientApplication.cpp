@@ -46,6 +46,7 @@
 #include "StarPlayerTypes.hpp"
 #include "StarItem.hpp"
 #include "StarInteractiveEntity.hpp"
+#include "StarEntity.hpp"
 
 #include "imgui.h"
 #include "imgui_freetype.h"
@@ -1458,6 +1459,127 @@ Json ClientApplication::handleAgentPlayMethod(String const& method, Json const& 
     return JsonObject{{"ok", true}, {"result", result}};
   }
 
+  // G-W7a — spatial entity query (radius ≤64, limit ≤128, DenseUint32 OFF)
+  if (method == "entities.query") {
+    if (!inWorld)
+      return notInWorld();
+
+    Vec2F center = player->position();
+    if (params.contains("x") && params.contains("y"))
+      center = Vec2F(params.getFloat("x"), params.getFloat("y"));
+    float radius = clamp(params.getFloat("radius", 16.f), 0.f, 64.f);
+    int limit = (int)clamp(params.getInt("limit", 32), (int64_t)1, (int64_t)128);
+    bool interactiveOnly = params.getBool("interactiveOnly", false);
+
+    HashSet<EntityType> typeFilter;
+    bool filterTypes = false;
+    if (auto types = params.optArray("types")) {
+      filterTypes = true;
+      for (auto const& t : *types) {
+        String s = t.toString().toLower();
+        if (s == "any" || s == "*") {
+          filterTypes = false;
+          typeFilter.clear();
+          break;
+        } else if (s == "npc")
+          typeFilter.add(EntityType::Npc);
+        else if (s == "monster")
+          typeFilter.add(EntityType::Monster);
+        else if (s == "object")
+          typeFilter.add(EntityType::Object);
+        else if (s == "itemdrop" || s == "item_drop" || s == "item")
+          typeFilter.add(EntityType::ItemDrop);
+        else if (s == "player")
+          typeFilter.add(EntityType::Player);
+        else if (s == "projectile")
+          typeFilter.add(EntityType::Projectile);
+        else if (s == "vehicle")
+          typeFilter.add(EntityType::Vehicle);
+        else if (s == "plant")
+          typeFilter.add(EntityType::Plant);
+        else if (s == "plantdrop" || s == "plant_drop")
+          typeFilter.add(EntityType::PlantDrop);
+        else if (s == "stagehand")
+          typeFilter.add(EntityType::Stagehand);
+      }
+    }
+
+    auto typeKey = [](EntityType t) -> String {
+      switch (t) {
+        case EntityType::Plant:
+          return "plant";
+        case EntityType::Object:
+          return "object";
+        case EntityType::Vehicle:
+          return "vehicle";
+        case EntityType::ItemDrop:
+          return "itemDrop";
+        case EntityType::PlantDrop:
+          return "plantDrop";
+        case EntityType::Projectile:
+          return "projectile";
+        case EntityType::Stagehand:
+          return "stagehand";
+        case EntityType::Monster:
+          return "monster";
+        case EntityType::Npc:
+          return "npc";
+        case EntityType::Player:
+          return "player";
+      }
+      return "unknown";
+    };
+
+    RectF region(center - Vec2F::filled(radius), center + Vec2F::filled(radius));
+    EntityId selfId = player->entityId();
+    struct Hit {
+      EntityPtr entity;
+      float distance;
+    };
+    List<Hit> hits;
+    for (auto const& e : world->entityQuery(region)) {
+      if (!e || e->entityId() == selfId)
+        continue;
+      if (filterTypes && !typeFilter.contains(e->entityType()))
+        continue;
+      bool interactive = (bool)as<InteractiveEntity>(e);
+      if (interactiveOnly && !interactive)
+        continue;
+      float dist = world->geometry().diff(e->position(), center).magnitude();
+      if (dist > radius)
+        continue;
+      hits.append(Hit{e, dist});
+    }
+    sort(hits, [](Hit const& a, Hit const& b) {
+      if (a.distance != b.distance)
+        return a.distance < b.distance;
+      return a.entity->entityId() < b.entity->entityId();
+    });
+
+    JsonArray entities;
+    int n = min((int)hits.size(), limit);
+    for (int i = 0; i < n; ++i) {
+      auto const& h = hits[i];
+      auto pos = h.entity->position();
+      JsonObject row{{"id", h.entity->entityId()},
+          {"type", typeKey(h.entity->entityType())},
+          {"pos", vec2fJson(pos)},
+          {"interactive", (bool)as<InteractiveEntity>(h.entity)},
+          {"distance", h.distance}};
+      String nm = h.entity->name();
+      if (!nm.empty())
+        row.set("name", nm);
+      entities.append(move(row));
+    }
+    return JsonObject{{"ok", true},
+        {"result",
+            JsonObject{{"entities", move(entities)},
+                {"count", n},
+                {"truncated", (int)hits.size() > limit},
+                {"center", vec2fJson(center)},
+                {"radius", radius}}}};
+  }
+
   return AgentUi::errorResult(Json(), "unknown_method", method);
 }
 
@@ -1479,9 +1601,9 @@ void ClientApplication::pollAgentUiBridge() {
     Maybe<String> action = params.optString("action");
     Json args = params.get("args", JsonObject{});
 
-    // Extra4 agent-play P0 — world/play/inventory (SEPARATE from ui.*)
+    // Extra4 agent-play — world/play/inventory/entities (SEPARATE from ui.*)
     if (method.beginsWith("world.") || method.beginsWith("play.") || method.beginsWith("inventory.")
-        || method == "sectors.list" || method == "tile.get")
+        || method.beginsWith("entities.") || method == "sectors.list" || method == "tile.get")
       return handleAgentPlayMethod(method, params);
 
     // Event log toggle (default OFF) — no UI host required.

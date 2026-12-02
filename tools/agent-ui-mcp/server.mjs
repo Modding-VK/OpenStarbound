@@ -239,6 +239,26 @@ const TOOLS = [
       },
     },
   },
+  {
+    name: "entities_query",
+    description:
+      "P1 play G-W7a: spatial entity query (radius≤64, limit≤128). DenseUint32 OFF · ¬mouse.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        x: { type: "number", description: "center x (omit = player)" },
+        y: { type: "number", description: "center y (omit = player)" },
+        radius: { type: "number", description: "world units ≤64 (default 16)" },
+        types: {
+          type: "array",
+          items: { type: "string" },
+          description: "npc|monster|object|itemDrop|player|projectile|vehicle|plant|any",
+        },
+        interactiveOnly: { type: "boolean" },
+        limit: { type: "number", description: "max entities ≤128 (default 32)" },
+      },
+    },
+  },
 ];
 
 function send(msg) {
@@ -286,6 +306,7 @@ async function handleToolCall(name, args) {
     play_use: "play.use",
     play_interact: "play.interact",
     inventory_snapshot: "inventory.snapshot",
+    entities_query: "entities.query",
   };
   if (playMap[name]) {
     return await callGame(playMap[name], args || {});
