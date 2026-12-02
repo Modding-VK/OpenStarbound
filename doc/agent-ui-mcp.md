@@ -14,6 +14,7 @@ DenseUint32 **OFF**.
 | `world.pane.<MainInterfacePanesNames>` | `world.pane.Inventory` |
 | `world.pane.<id>.widget.<path>` | `world.pane.Chat.widget...` |
 | `world.transient.<Class>` | `world.transient.MerchantPane` (+ live `.widget.*`) |
+| `world.transient.NewQuestInterface` / `QuestCompleteInterface` / `QuestFailedInterface` | quest modals (G3) · absent|displayed |
 | `world.transient.ScriptPane.<entityId>` | live script UI |
 | `options.child.<Name>` | `options.child.GraphicsMenu` · `…KeybindingsMenu` · `…VoiceSettingsMenu` · `…BindingsMenu` · `…ExplorationProfilingMenu` · `…ShadersMenu` |
 | `options.child.<Name>.widget.<path>` | widgets inside open options child |
@@ -37,6 +38,9 @@ Inventory source: Project store `internal/extra4-ui-inventory-h4.md`.
 | `action.chat.set` / `action.chat.send` | World | `args.text` → Chat / `doChat` |
 | `options.child.<Name>` | Title + World | `open`/`dismiss` (+ widget actions) |
 | `world.transient.<Name>` | World | `dismiss`/`focus` + widgets when live |
+| `world.transient.NewQuestInterface` | World | G3 · `accept`/`decline`/`close` (+ aliases yes/no/cancel) |
+| `world.transient.QuestCompleteInterface` | World | G3 · `close` (completion cinema via pane close) |
+| `world.transient.QuestFailedInterface` | World | G3 · `close` |
 
 ### Widget actions
 

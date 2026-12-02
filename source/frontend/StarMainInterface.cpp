@@ -2417,6 +2417,25 @@ Json MainInterface::agentUiList(Maybe<String> context, Maybe<String> filter) con
   addTransient("ContainerPane", m_containerPane, "interact container");
   addTransient("CraftingPane", m_craftingWindow, "interact crafting");
   addTransient("TeleportDialog", m_teleportDialog, "teleport dialog");
+
+  // G3: quest modal transients (pollDialog) — always catalog class IDs
+  PanePtr liveNewQuest;
+  PanePtr liveQuestComplete;
+  PanePtr liveQuestFailed;
+  for (auto const& pane : const_cast<MainInterface*>(this)->paneManager()->getAllPanes()) {
+    if (!pane || !m_paneManager.isDisplayed(pane))
+      continue;
+    if (as<NewQuestInterface>(pane.get()))
+      liveNewQuest = pane;
+    else if (as<QuestCompleteInterface>(pane.get()))
+      liveQuestComplete = pane;
+    else if (as<QuestFailedInterface>(pane.get()))
+      liveQuestFailed = pane;
+  }
+  addTransient("NewQuestInterface", liveNewQuest, "quest offer · accept/decline");
+  addTransient("QuestCompleteInterface", liveQuestComplete, "quest complete · close");
+  addTransient("QuestFailedInterface", liveQuestFailed, "quest failed · close");
+
   // Script panes: list each live interaction script UI
   if (m_interactionScriptPanes.size()) {
     for (auto const& pair : m_interactionScriptPanes) {
@@ -2431,7 +2450,7 @@ Json MainInterface::agentUiList(Maybe<String> context, Maybe<String> filter) con
     addItem("world.transient.ScriptPane", "transient", "script UI · absent");
   }
 
-  // Also catalog remaining displayed non-registered panes (quest/bookmark/team, etc.)
+  // Also catalog remaining displayed non-registered panes (bookmark/team, etc.)
   for (auto const& pane : const_cast<MainInterface*>(this)->paneManager()->getAllPanes()) {
     if (!pane)
       continue;
@@ -2446,6 +2465,9 @@ Json MainInterface::agentUiList(Maybe<String> context, Maybe<String> filter) con
       continue;
     if (pane == m_merchantWindow || pane == m_containerPane || pane == m_craftingWindow || pane == m_teleportDialog
         || pane == m_optionsMenu)
+      continue;
+    if (as<NewQuestInterface>(pane.get()) || as<QuestCompleteInterface>(pane.get())
+        || as<QuestFailedInterface>(pane.get()))
       continue;
     bool knownChild = false;
     if (m_optionsMenu) {
@@ -2678,6 +2700,29 @@ Json MainInterface::agentUiInvoke(String const& id, Maybe<String> action, Json c
       return m_craftingWindow;
     if (name.equalsIgnoreCase("TeleportDialog"))
       return m_teleportDialog;
+    // G3 quest modals — resolve by class among displayed panes
+    if (name.equalsIgnoreCase("NewQuestInterface") || name.equalsIgnoreCase("NewQuest")
+        || name.equalsIgnoreCase("QuestOffer")) {
+      for (auto const& pane : m_paneManager.getAllPanes()) {
+        if (pane && m_paneManager.isDisplayed(pane) && as<NewQuestInterface>(pane.get()))
+          return pane;
+      }
+      return {};
+    }
+    if (name.equalsIgnoreCase("QuestCompleteInterface") || name.equalsIgnoreCase("QuestComplete")) {
+      for (auto const& pane : m_paneManager.getAllPanes()) {
+        if (pane && m_paneManager.isDisplayed(pane) && as<QuestCompleteInterface>(pane.get()))
+          return pane;
+      }
+      return {};
+    }
+    if (name.equalsIgnoreCase("QuestFailedInterface") || name.equalsIgnoreCase("QuestFailed")) {
+      for (auto const& pane : m_paneManager.getAllPanes()) {
+        if (pane && m_paneManager.isDisplayed(pane) && as<QuestFailedInterface>(pane.get()))
+          return pane;
+      }
+      return {};
+    }
     if (name.beginsWith("ScriptPane.")) {
       String idStr = name.substr(String("ScriptPane.").size());
       try {
@@ -2736,6 +2781,35 @@ Json MainInterface::agentUiInvoke(String const& id, Maybe<String> action, Json c
       return fail("transient_not_found");
     if (parsed->widgetPath)
       return runWidgetActions(pane.get());
+
+    // G3 quest typed actions → button callbacks (accept/decline/close)
+    bool isQuestTransient = as<NewQuestInterface>(pane.get()) || as<QuestCompleteInterface>(pane.get())
+        || as<QuestFailedInterface>(pane.get());
+    if (isQuestTransient) {
+      Maybe<String> eid = t;
+      if (act.equalsIgnoreCase("accept") || act.equalsIgnoreCase("yes") || act.equalsIgnoreCase("ok")) {
+        if (!AgentUi::invokeWidget(pane.get(), "btnAccept", eid, String("click")))
+          return fail("quest_accept_missing");
+        return ok("quest_accept");
+      }
+      if (act.equalsIgnoreCase("decline") || act.equalsIgnoreCase("no") || act.equalsIgnoreCase("reject")) {
+        if (!AgentUi::invokeWidget(pane.get(), "btnDecline", eid, String("click")))
+          return fail("quest_decline_missing");
+        return ok("quest_decline");
+      }
+      if (act.equalsIgnoreCase("close") || act.equalsIgnoreCase("cancel") || act.equalsIgnoreCase("dismiss")
+          || act.equalsIgnoreCase("hide")) {
+        // Prefer titled close control; fall back to dismissPane
+        if (AgentUi::invokeWidget(pane.get(), "close", eid, String("click"))
+            || AgentUi::invokeWidget(pane.get(), "btnClose", eid, String("click")))
+          return ok("quest_close");
+        if (!m_paneManager.isDisplayed(pane))
+          return fail("transient_not_displayed");
+        m_paneManager.dismissPane(pane);
+        return ok("dismiss");
+      }
+    }
+
     if (act.equalsIgnoreCase("dismiss") || act.equalsIgnoreCase("close") || act.equalsIgnoreCase("hide")) {
       if (!m_paneManager.isDisplayed(pane))
         return fail("transient_not_displayed");

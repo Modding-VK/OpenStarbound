@@ -104,6 +104,11 @@ function dryProtocol() {
         args: { index: 0 },
       },
     },
+    {
+      id: "8",
+      method: "ui.invoke",
+      params: { id: "world.transient.NewQuestInterface", action: "accept" },
+    },
   ];
 
   for (const req of samples) {
