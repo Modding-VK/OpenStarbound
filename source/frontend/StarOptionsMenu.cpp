@@ -256,7 +256,7 @@ void OptionsMenu::displayDiagnostics() {
 
 void OptionsMenu::displayExtras() {
   if (!m_extrasMenu)
-    m_extrasMenu = make_shared<ExtrasMenu>();
+    m_extrasMenu = make_shared<ExtrasMenu>([this]() { displayDiagnostics(); });
   m_paneManager->displayPane(PaneLayer::ModalWindow, m_extrasMenu);
 }
 
