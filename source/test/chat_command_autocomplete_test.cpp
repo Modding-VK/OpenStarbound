@@ -36,13 +36,20 @@ TEST(ChatCommandAutocompleteTest, CompleteSingleAndCycle) {
   ASSERT_TRUE(one);
   EXPECT_EQ(*one, "/deaths ");
 
+  // Ambiguous `/d`: first Tab expands the shared prefix; cycling starts after that.
   cycle = 0;
-  auto first = ChatCommandAutocomplete::complete("/d", allowed, cycle);
+  auto prefix = ChatCommandAutocomplete::complete("/d", allowed, cycle);
+  ASSERT_TRUE(prefix);
+  EXPECT_EQ(*prefix, "/de");
+
+  cycle = 0;
+  auto first = ChatCommandAutocomplete::complete("/de", allowed, cycle);
   ASSERT_TRUE(first);
-  EXPECT_TRUE(first->beginsWith("/d"));
-  auto second = ChatCommandAutocomplete::complete("/d", allowed, cycle);
+  auto second = ChatCommandAutocomplete::complete("/de", allowed, cycle);
   ASSERT_TRUE(second);
   EXPECT_NE(*first, *second);
+  EXPECT_TRUE(first->beginsWith("/de"));
+  EXPECT_TRUE(second->beginsWith("/de"));
 }
 
 TEST(ChatCommandAutocompleteTest, NoCompleteOnArgsOrNonSlash) {
