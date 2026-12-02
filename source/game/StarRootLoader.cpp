@@ -109,6 +109,8 @@ R"JSON(
 
       "monochromeLighting" : false,
 
+      "opensbOverwriteTitleLogo" : true,
+
       "safe" : {
         "allowRemoteAssets": true,
         "alwaysAllowClipboard" : false,
