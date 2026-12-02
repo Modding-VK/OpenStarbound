@@ -326,14 +326,14 @@ String ClientCommandProcessor::sectors() {
 }
 
 String ClientCommandProcessor::gamepad() {
-  // Extra 5 preference only. Play/HUD Extra also need a connected gamepad.
+  // Extra 5: toggles Off ↔ HybridDeck. Play/HUD Extra also need a connected pad.
   bool state = !GamepadExtra::enabled();
   GamepadExtra::setEnabled(state);
   if (!state)
-    return "Gamepad Extra preference OFF (HUD normal)";
+    return "Gamepad Extra OFF (mode Off — HUD normal)";
   if (GamepadExtra::deviceConnected())
-    return "Gamepad Extra preference ON (pad connected — play/HUD Extra active)";
-  return "Gamepad Extra preference ON (no pad — HUD stays normal until connect)";
+    return "Gamepad Extra HybridDeck ON (pad connected — stick aim ≠ UI trackpad; R3=camera)";
+  return "Gamepad Extra HybridDeck ON (no pad — HUD stays normal until connect)";
 }
 
 void ClientCommandProcessor::setAgentUiHandlers(

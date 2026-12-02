@@ -7,8 +7,10 @@
 namespace Star {
 
 namespace {
-bool s_enabled = false;
+GamepadExtraMode s_mode = GamepadExtraMode::Off;
 HashSet<ControllerId> s_connected;
+Maybe<ControllerId> s_primary;
+unsigned s_framesSincePrimaryInput = 0;
 
 float configFloat(char const* key, float fallback) {
   if (auto root = Root::singletonPtr()) {
@@ -19,18 +21,44 @@ float configFloat(char const* key, float fallback) {
   }
   return fallback;
 }
+
+unsigned configUnsigned(char const* key, unsigned fallback) {
+  if (auto root = Root::singletonPtr()) {
+    if (auto configuration = root->configuration()) {
+      if (auto v = configuration->get(key))
+        return (unsigned)max(1, v.toInt());
+    }
+  }
+  return fallback;
+}
+
+void persistEnabledFlag() {
+  if (auto root = Root::singletonPtr()) {
+    if (auto configuration = root->configuration())
+      configuration->set("controllerInput", s_mode != GamepadExtraMode::Off);
+  }
+}
+}
+
+GamepadExtraMode GamepadExtra::mode() {
+  return s_mode;
+}
+
+void GamepadExtra::setMode(GamepadExtraMode mode) {
+  s_mode = mode;
+  persistEnabledFlag();
+  if (s_mode == GamepadExtraMode::Off) {
+    s_primary = {};
+    s_framesSincePrimaryInput = 0;
+  }
 }
 
 bool GamepadExtra::enabled() {
-  return s_enabled;
+  return s_mode != GamepadExtraMode::Off;
 }
 
 void GamepadExtra::setEnabled(bool enabled) {
-  s_enabled = enabled;
-  if (auto root = Root::singletonPtr()) {
-    if (auto configuration = root->configuration())
-      configuration->set("controllerInput", enabled);
-  }
+  setMode(enabled ? GamepadExtraMode::HybridDeck : GamepadExtraMode::Off);
 }
 
 bool GamepadExtra::deviceConnected() {
@@ -47,14 +75,75 @@ void GamepadExtra::notifyDeviceAdded(ControllerId id) {
 
 void GamepadExtra::notifyDeviceRemoved(ControllerId id) {
   s_connected.remove(id);
+  if (s_primary && *s_primary == id) {
+    s_primary = {};
+    s_framesSincePrimaryInput = 0;
+  }
 }
 
 void GamepadExtra::clearConnectedDevices() {
   s_connected.clear();
+  s_primary = {};
+  s_framesSincePrimaryInput = 0;
 }
 
 bool GamepadExtra::active() {
-  return s_enabled && !s_connected.empty();
+  return s_mode != GamepadExtraMode::Off && !s_connected.empty();
+}
+
+bool GamepadExtra::usesStickAim() {
+  return s_mode == GamepadExtraMode::HybridDeck;
+}
+
+bool GamepadExtra::usesStickForUiCursor() {
+  // G-T0: HybridDeck never drives the UI pointer with the stick.
+  return false;
+}
+
+Maybe<ControllerId> GamepadExtra::primaryDevice() {
+  return s_primary;
+}
+
+float GamepadExtra::primaryAcquireThreshold() {
+  // Slightly below default deadzone so soft tilts can still lock primary.
+  return clamp(configFloat("controllerPrimaryAcquireThreshold", 0.15f), 0.05f, 0.95f);
+}
+
+unsigned GamepadExtra::primaryIdleFrames() {
+  return configUnsigned("controllerPrimaryIdleFrames", 120u);
+}
+
+bool GamepadExtra::acceptAxisFrom(ControllerId id, float axisMagnitude) {
+  if (!s_connected.contains(id))
+    return false;
+
+  float mag = fabs(axisMagnitude);
+  bool significant = mag >= primaryAcquireThreshold();
+
+  if (!s_primary) {
+    if (!significant)
+      return false;
+    s_primary = id;
+    s_framesSincePrimaryInput = 0;
+    return true;
+  }
+
+  if (*s_primary != id)
+    return false;
+
+  if (significant)
+    s_framesSincePrimaryInput = 0;
+  return true;
+}
+
+void GamepadExtra::tickPrimaryIdle() {
+  if (!s_primary)
+    return;
+  ++s_framesSincePrimaryInput;
+  if (s_framesSincePrimaryInput >= primaryIdleFrames()) {
+    s_primary = {};
+    s_framesSincePrimaryInput = 0;
+  }
 }
 
 float GamepadExtra::deadzone() {
@@ -113,12 +202,9 @@ Maybe<size_t> GamepadExtra::pickNeighborButton(List<Vec2F> const& centers, size_
     float dist = delta.magnitude();
     if (dist <= 0.5f)
       continue;
-    // Vector*Vector is the dot product in this codebase (no .dot()).
     float forward = delta.normalized() * dir;
-    // Must be mostly in the requested direction.
     if (forward < 0.35f)
       continue;
-    // Prefer closer buttons that align with the direction.
     float score = forward / (dist + 1.0f);
     if (!best || score > bestScore) {
       best = i;
