@@ -7,9 +7,16 @@
 
 namespace Star {
 
-// Extra 3 — privilege-filtered chat command autocomplete (branch Extra; ¬absorb until GO).
+// Extra 3 — privilege-filtered chat command autocomplete.
+// Master switch key `opensbChatCommandAutocomplete` (Extra7 Extras UI + Chat gate in #178).
 class ChatCommandAutocomplete {
 public:
+  // Shared with Extra7 allowlist / RootLoader / Chat::tryAutocompleteCommand.
+  static constexpr char const* ConfigKey = "opensbChatCommandAutocomplete";
+
+  // Missing/null ⇒ enabled (default true). Explicit false ⇒ OFF.
+  static bool enabledFromConfigValue(Json const& value);
+
   // Merge help.config tiers + optional extra names. Non-admin omits admin/debug tiers.
   static StringList allowedCommands(Json const& helpConfig, bool isAdmin, StringList const& extraNames = {});
 
