@@ -7,7 +7,8 @@
 ## Purpose
 
 Make a connected SDL gamepad usable for ordinary play beyond the OSB baseline
-left-stick walk: analog aim, face/shoulder binds, trigger fire, hotbar, and a
+left-stick walk: analog aim, R3-gated camera pan (Control equivalent), face /
+shoulder binds, trigger fire, hotbar, menu D-pad navigation, Esc close, and a
 chat toggle. Implementation is **first-party** for Sector Runtime Extra 5.
 
 ## Credits (baseline already in this tree)
@@ -27,34 +28,43 @@ project store `internal/extra5-joystick-forks-inventory.md`):
 
 | Control | Behaviour |
 |---|---|
-| Flag | `controllerInput` / `/gamepad` — **OFF by default** |
-| Left stick | Deadzoned move vector (X) + vertical threshold → `moveUp`/`moveDown` |
-| Right stick | Deadzoned aim offset around player (Y inverted for SDL) |
-| A / X / B / L3 / R3 | Jump / interact / shift / tech1 / tech2 via `gamepad.binds` |
+| Preference | `controllerInput` / `/gamepad` — **OFF by default** |
+| Device gate | SDL `GAMEPAD_ADDED` / `REMOVED` → `ControllerAdded` / `ControllerRemoved`. **Play + HUD Extra only when preference ON and ≥1 pad connected** (`GamepadExtra::active()`). Sem pad → HUD normal. |
+| Left stick | Deadzoned move vector (X) + vertical threshold → `moveUp`/`moveDown` (play only) |
+| Right stick alone | Deadzoned **aim** offset around player (Y inverted for SDL) |
+| Right stick + R3 held | **Camera pan** (Control / `CameraShift` equivalent). Tilt alone does **not** move the camera |
+| A / X / B / L3 | Jump / interact / shift / tech1 via `gamepad.binds` (play only) |
+| tech2 | D-Pad Up (R3 freed for camera click) |
 | Shoulders + LT/RT | Primary/alt fire (triggers use axis threshold) |
 | Y / Start | Inventory / escape menu |
-| D-Pad L/R | Hotbar cycle |
+| Back | Close top Window/Modal, else toggle Escape (Esc / GuiClose) |
+| D-Pad (menus open) | Navigate ButtonWidgets on top Window/Modal; A confirms (HUD highlight only while pad connected) |
+| D-Pad L/R (play) | Hotbar cycle |
+| Unplug | Clears Extra stick/trigger state and gamepad HUD focus → normal HUD |
 
 Tunables (configuration): `controllerDeadzone` (0.20), `controllerAimRange` (8),
 `controllerVerticalMoveThreshold` (0.55), `controllerTriggerThreshold` (0.50).
 
 ## Files
 
-- `source/game/StarGamepadExtra.{hpp,cpp}` — flag + deadzone/aim helpers
-- `source/client/StarClientApplication.*` — Extra play wiring
+- `source/game/StarGamepadExtra.{hpp,cpp}` — preference, device set, deadzone, aim/pan, neighbor pick
+- `source/core/StarInputEvent.hpp` — `ControllerAddedEvent` / `ControllerRemovedEvent`
+- `source/application/StarMainApplication_sdl.cpp` — emit add/remove
+- `source/client/StarClientApplication.*` — Extra play + R3 camera + menu wiring; disconnect cleanup
+- `source/frontend/StarMainInterface.*` — menu focus / confirm / close / clear HUD focus
 - `source/frontend/StarClientCommandProcessor.*` — `/gamepad`
-- `assets/opensb/binds/gamepad.binds` — default controller binds
+- `assets/opensb/binds/gamepad.binds` — default controller binds (`cameraClick` = RightStick)
 - `source/test/gamepad_extra_test.cpp` — NoAssets unit tests
 - `assets/opensb/help.config.patch` — help text
 
 ## Compatibility
 
-- Keyboard/mouse path unchanged when Extra is OFF.
-- Existing `controllerInput` config is the persistence key (same as baseline).
+- Keyboard/mouse path unchanged when Extra preference is OFF **or** no pad is connected.
+- Existing `controllerInput` config is the preference key (same as baseline).
 - Binds are remappable through the OpenSB Mod Binds UI (`gamepad` category).
 - No DenseUint32 / GPU / regional-runtime changes.
 
 ## Validation
 
-- Unit: `gamepad_extra` (NoAssets) — deadzone, aim Y invert, default OFF.
-- Manual: Desktop with a gamepad — `/gamepad`, walk, aim, fire, inventory.
+- Unit: `gamepad_extra` (NoAssets) — preference/device gate, deadzone, aim/pan Y invert, neighbor pick.
+- Manual: Desktop with a gamepad — `/gamepad`, plug/unplug, walk, aim, R3+stick camera, menus, Esc; unplug restores normal HUD.

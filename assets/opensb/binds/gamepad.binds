@@ -7,7 +7,7 @@
     },
     "binds": {
       "jump": {
-        "name": "Jump",
+        "name": "Jump / Confirm",
         "group": "play",
         "default": [{ "type": "controller", "value": "A" }]
       },
@@ -39,6 +39,11 @@
       "tech2": {
         "name": "Tech 2",
         "group": "play",
+        "default": [{ "type": "controller", "value": "DPadUp" }]
+      },
+      "cameraClick": {
+        "name": "Camera Look (R3 / Control)",
+        "group": "play",
         "default": [{ "type": "controller", "value": "RightStick" }]
       },
       "hotbarPrev": {
@@ -51,6 +56,26 @@
         "group": "play",
         "default": [{ "type": "controller", "value": "DPadRight" }]
       },
+      "menuUp": {
+        "name": "Menu Up",
+        "group": "menus",
+        "default": [{ "type": "controller", "value": "DPadUp" }]
+      },
+      "menuDown": {
+        "name": "Menu Down",
+        "group": "menus",
+        "default": [{ "type": "controller", "value": "DPadDown" }]
+      },
+      "menuLeft": {
+        "name": "Menu Left",
+        "group": "menus",
+        "default": [{ "type": "controller", "value": "DPadLeft" }]
+      },
+      "menuRight": {
+        "name": "Menu Right",
+        "group": "menus",
+        "default": [{ "type": "controller", "value": "DPadRight" }]
+      },
       "inventory": {
         "name": "Inventory",
         "group": "menus",
@@ -60,6 +85,11 @@
         "name": "Escape Menu",
         "group": "menus",
         "default": [{ "type": "controller", "value": "Start" }]
+      },
+      "close": {
+        "name": "Close / Esc",
+        "group": "menus",
+        "default": [{ "type": "controller", "value": "Back" }]
       }
     }
   }

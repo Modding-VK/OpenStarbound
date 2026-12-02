@@ -47,6 +47,7 @@ STAR_CLASS(ContainerInteractor);
 STAR_CLASS(ScriptPane);
 STAR_CLASS(ChatBubbleManager);
 STAR_CLASS(CanvasWidget);
+STAR_CLASS(ButtonWidget);
 
 STAR_STRUCT(GuiMessage);
 STAR_CLASS(MainInterface);
@@ -157,6 +158,17 @@ public:
   Json agentUiInvoke(String const& id, Maybe<String> action = {}, Json const& args = JsonObject{});
   String agentUiScreenId() const;
 
+  // Extra 5 — Window/Modal open (inventory, options, escape, etc.).
+  bool gamepadMenusOpen() const;
+  // D-pad / directional focus among ButtonWidgets on the top Window/Modal.
+  // HUD focus/highlight only while a gamepad is connected (caller-gated).
+  bool gamepadNavigateButtons(Vec2F direction);
+  bool gamepadConfirmFocusedButton();
+  // Esc / GuiClose: dismiss top Window/Modal, else toggle escape dialog.
+  bool gamepadCloseOrEscape();
+  // Clear Extra focus/highlight so HUD returns to normal (e.g. pad unplug).
+  void gamepadClearHudFocus();
+
   struct ScriptPaneInfo {
     ScriptPanePtr scriptPane;
     Json config;
@@ -240,6 +252,9 @@ private:
   Vec2I m_cursorScreenIPos{};
   ItemSlotWidgetPtr m_cursorItem;
   Maybe<String> m_cursorTooltip;
+
+  // Extra 5 — weak focus for gamepad menu navigation (cleared when pane goes away).
+  ButtonWidget* m_gamepadFocusButton = nullptr;
 
   LabelWidgetPtr m_planetText;
   GameTimer m_planetNameTimer;

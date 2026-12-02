@@ -29,6 +29,7 @@
 #include "StarLabelWidget.hpp"
 #include "StarItemSlotWidget.hpp"
 #include "StarButtonWidget.hpp"
+#include "StarGamepadExtra.hpp"
 #include "StarPlayer.hpp"
 #include "StarPlayerLog.hpp"
 #include "StarMonster.hpp"
@@ -281,6 +282,123 @@ void MainInterface::togglePlainCraftingWindow() {
 
 bool MainInterface::windowsOpen() const {
   return (bool)m_paneManager.topPane({PaneLayer::Window});
+}
+
+bool MainInterface::gamepadMenusOpen() const {
+  return (bool)m_paneManager.topPane({PaneLayer::Window, PaneLayer::ModalWindow});
+}
+
+namespace {
+void collectButtons(Widget* root, List<ButtonWidget*>& out) {
+  if (!root || !root->active() || !root->visibility())
+    return;
+  if (auto button = as<ButtonWidget>(root)) {
+    // Skip invisible / disabled / zero-size decorations.
+    if (button->active() && button->visibility() && !button->mouseTransparent()
+        && button->size()[0] > 0 && button->size()[1] > 0)
+      out.append(button);
+  }
+  for (size_t i = 0; i < root->numChildren(); ++i)
+    collectButtons(root->getChildNum(i).get(), out);
+}
+}
+
+bool MainInterface::gamepadNavigateButtons(Vec2F direction) {
+  if (!GamepadExtra::deviceConnected()) {
+    gamepadClearHudFocus();
+    return false;
+  }
+  auto top = m_paneManager.topPane({PaneLayer::Window, PaneLayer::ModalWindow});
+  if (!top)
+    return false;
+
+  List<ButtonWidget*> buttons;
+  collectButtons(top.get(), buttons);
+  if (buttons.empty())
+    return false;
+
+  size_t current = NPos;
+  for (size_t i = 0; i < buttons.size(); ++i) {
+    if (buttons[i] == m_gamepadFocusButton) {
+      current = i;
+      break;
+    }
+  }
+  if (current == NPos) {
+    // Prefer a hovered/highlighted button, else first.
+    for (size_t i = 0; i < buttons.size(); ++i) {
+      if (buttons[i]->isHovered() || buttons[i]->isHighlighted() || buttons[i]->hasFocus()) {
+        current = i;
+        break;
+      }
+    }
+    if (current == NPos)
+      current = 0;
+  }
+
+  List<Vec2F> centers;
+  centers.reserve(buttons.size());
+  for (auto* b : buttons) {
+    auto rect = b->screenBoundRect();
+    centers.append(Vec2F(rect.center()));
+  }
+
+  size_t next = current;
+  if (auto picked = GamepadExtra::pickNeighborButton(centers, current, direction))
+    next = *picked;
+
+  if (m_gamepadFocusButton && m_gamepadFocusButton != buttons[next]) {
+    m_gamepadFocusButton->mouseOut();
+    m_gamepadFocusButton->setHighlighted(false);
+    m_gamepadFocusButton->blur();
+  }
+  m_gamepadFocusButton = buttons[next];
+  m_gamepadFocusButton->focus();
+  m_gamepadFocusButton->setHighlighted(true);
+  m_gamepadFocusButton->mouseOver();
+  return true;
+}
+
+bool MainInterface::gamepadConfirmFocusedButton() {
+  if (!GamepadExtra::deviceConnected() || !gamepadMenusOpen())
+    return false;
+  if (!m_gamepadFocusButton) {
+    // Seed focus then confirm.
+    if (!gamepadNavigateButtons(Vec2F(0, -1)))
+      return false;
+  }
+  // Ensure the focused widget still belongs to the top pane.
+  auto top = m_paneManager.topPane({PaneLayer::Window, PaneLayer::ModalWindow});
+  if (!top || !m_gamepadFocusButton)
+    return false;
+  List<ButtonWidget*> buttons;
+  collectButtons(top.get(), buttons);
+  if (!buttons.contains(m_gamepadFocusButton)) {
+    m_gamepadFocusButton = nullptr;
+    return false;
+  }
+  m_gamepadFocusButton->activate();
+  return true;
+}
+
+bool MainInterface::gamepadCloseOrEscape() {
+  if (auto top = m_paneManager.topPane({PaneLayer::Window, PaneLayer::ModalWindow})) {
+    m_paneManager.dismissPane(top);
+    gamepadClearHudFocus();
+    return true;
+  }
+  m_paneManager.toggleRegisteredPane(MainInterfacePanes::EscapeDialog);
+  gamepadClearHudFocus();
+  return true;
+}
+
+void MainInterface::gamepadClearHudFocus() {
+  if (m_gamepadFocusButton) {
+    m_gamepadFocusButton->mouseOut();
+    m_gamepadFocusButton->setHighlighted(false);
+    m_gamepadFocusButton->blur();
+    m_gamepadFocusButton = nullptr;
+  }
 }
 
 MerchantPanePtr MainInterface::activeMerchantPane() const {

@@ -326,11 +326,14 @@ String ClientCommandProcessor::sectors() {
 }
 
 String ClientCommandProcessor::gamepad() {
-  // Extra 5 — original gamepad play controls. OFF = baseline-only / no Extra
-  // aim-button-trigger path (persists via configuration controllerInput).
+  // Extra 5 preference only. Play/HUD Extra also need a connected gamepad.
   bool state = !GamepadExtra::enabled();
   GamepadExtra::setEnabled(state);
-  return strf("Gamepad Extra {}", state ? "enabled" : "disabled");
+  if (!state)
+    return "Gamepad Extra preference OFF (HUD normal)";
+  if (GamepadExtra::deviceConnected())
+    return "Gamepad Extra preference ON (pad connected — play/HUD Extra active)";
+  return "Gamepad Extra preference ON (no pad — HUD stays normal until connect)";
 }
 
 void ClientCommandProcessor::setAgentUiHandlers(

@@ -150,6 +150,7 @@ private:
   bool m_gamepadPrimaryFireHeld = false;
   bool m_gamepadAltFireHeld = false;
   bool m_gamepadInteractHeld = false;
+  bool m_gamepadMenuStickActive = false;
   List<KeyDownEvent> m_heldKeyEvents;
   List<KeyDownEvent> m_edgeKeyEvents;
 

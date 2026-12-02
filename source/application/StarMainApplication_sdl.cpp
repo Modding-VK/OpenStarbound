@@ -1288,6 +1288,7 @@ private:
         auto insertion = m_SdlControllers.insert_or_assign(event.gdevice.which, SDLGameControllerUPtr(SDL_OpenGamepad(event.gdevice.which), SDL_CloseGamepad));
         if (SDL_Gamepad* controller = insertion.first->second.get())
           Logger::info("Controller device '{}' added", SDL_GetGamepadName(controller));
+        starEvent.set(ControllerAddedEvent{(ControllerId)event.gdevice.which});
       } else if (event.type == SDL_EVENT_GAMEPAD_REMOVED) {
         auto find = m_SdlControllers.find(event.gdevice.which);
         if (find != m_SdlControllers.end()) {
@@ -1295,6 +1296,7 @@ private:
             Logger::info("Controller device '{}' removed", SDL_GetGamepadName(controller));
           m_SdlControllers.erase(event.gdevice.which);
         }
+        starEvent.set(ControllerRemovedEvent{(ControllerId)event.gdevice.which});
       } else if (event.type == SDL_EVENT_QUIT) {
         m_quitRequested = true;
         starEvent.reset();
