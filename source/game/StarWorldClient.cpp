@@ -62,6 +62,7 @@ WorldClient::WorldClient(PlayerPtr mainPlayer, LuaRootPtr luaRoot, UniverseClien
   m_parallaxFadeTimer.setDone();
 
   m_collisionDebug = false;
+  m_sectorGridDebug = false;
   m_inWorld = false;
 
   m_luaRoot = luaRoot;
@@ -125,6 +126,8 @@ WorldClient::WorldClient(ClientSubWorldId subWorldId, UniverseClient* universe) 
   m_expiryTimer = GameTimer(m_clientConfig.getFloat("idleSubWorldExpireTime"));
   
   m_headless = true;
+  m_collisionDebug = false;
+  m_sectorGridDebug = false;
 
   m_currentStep = 0;
   m_currentTime = 0;
@@ -946,6 +949,14 @@ void WorldClient::setCollisionDebug(bool collisionDebug) {
   m_collisionDebug = collisionDebug;
 }
 
+bool WorldClient::sectorGridDebug() const {
+  return m_sectorGridDebug;
+}
+
+void WorldClient::setSectorGridDebug(bool sectorGridDebug) {
+  m_sectorGridDebug = sectorGridDebug;
+}
+
 void WorldClient::handleIncomingPackets(List<PacketPtr> const& packets) {
   if (m_explorationProfile) {
     m_explorationProfile->report();
@@ -1582,6 +1593,8 @@ void WorldClient::update(float dt) {
 
   if (m_collisionDebug)
     renderCollisionDebug();
+  if (m_sectorGridDebug)
+    renderSectorGridDebug();
 
   LogMap::set(strf("client_{}_entities",m_subWorldId), m_entityMap->size());
   LogMap::set(strf("client_{}_sectors",m_subWorldId), toString(loadedSectors.size()));
@@ -2803,6 +2816,35 @@ void WorldClient::renderCollisionDebug() {
         logPoly(pmc->collision, pmc->position, 1.0f, 1.0f, 1.0f);
       }
     }
+  }
+}
+
+void WorldClient::renderSectorGridDebug() {
+  // Extra 2 S0: stub sector-boundary lines over the client viewport.
+  // OFF path never reaches here (m_sectorGridDebug gate). Visible with /debug ON
+  // (SpatialLogger observed). S1 can tighten to loadedSectors/sectorRegion.
+  RectI clientWindow = m_clientState.window();
+  if (clientWindow.isEmpty())
+    return;
+
+  int const sector = (int)WorldSectorSize;
+  Vec4B const color = {0, 255, 128, 255};
+
+  // Align down to WorldSectorSize using positive modulo (works for negatives).
+  int xStart = clientWindow.xMin() - (int)pmod(clientWindow.xMin(), sector);
+  int yStart = clientWindow.yMin() - (int)pmod(clientWindow.yMin(), sector);
+
+  for (int x = xStart; x <= clientWindow.xMax(); x += sector) {
+    SpatialLogger::logLine("world",
+        Vec2F((float)x, (float)clientWindow.yMin()),
+        Vec2F((float)x, (float)clientWindow.yMax()),
+        color);
+  }
+  for (int y = yStart; y <= clientWindow.yMax(); y += sector) {
+    SpatialLogger::logLine("world",
+        Vec2F((float)clientWindow.xMin(), (float)y),
+        Vec2F((float)clientWindow.xMax(), (float)y),
+        color);
   }
 }
 

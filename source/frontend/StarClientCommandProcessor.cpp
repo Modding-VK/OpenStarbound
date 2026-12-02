@@ -32,6 +32,7 @@ ClientCommandProcessor::ClientCommandProcessor(UniverseClientPtr universeClient,
     {"gravity", bind(&ClientCommandProcessor::gravity, this)},
     {"debug", bind(&ClientCommandProcessor::debug, this, _1)},
     {"boxes", bind(&ClientCommandProcessor::boxes, this)},
+    {"sectors", bind(&ClientCommandProcessor::sectors, this)},
     {"fullbright", bind(&ClientCommandProcessor::fullbright, this)},
     {"asyncLighting", bind(&ClientCommandProcessor::asyncLighting, this)},
     {"setGravity", bind(&ClientCommandProcessor::setGravity, this, _1)},
@@ -275,6 +276,13 @@ String ClientCommandProcessor::boxes() {
   bool state = !worldClient->collisionDebug();
   worldClient->setCollisionDebug(state);
   return strf("Geometry debug display {}", state ? "enabled" : "disabled");
+}
+
+String ClientCommandProcessor::sectors() {
+  auto worldClient = m_universeClient->worldClient();
+  bool state = !worldClient->sectorGridDebug();
+  worldClient->setSectorGridDebug(state);
+  return strf("Sector boundary grid {}", state ? "enabled" : "disabled");
 }
 
 String ClientCommandProcessor::fullbright() {

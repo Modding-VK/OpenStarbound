@@ -38,6 +38,7 @@ private:
   String gravity();
   String debug(String const& argumentsString);
   String boxes();
+  String sectors();
   String fullbright();
   String asyncLighting();
   String setGravity(String const& argumentsString);
