@@ -48,6 +48,7 @@ Inventory source: Project store `internal/extra4-ui-inventory-h4.md`.
 | `action.confirmation.accept` / `.deny` | World (G10) | `ConfirmationDialog::agentAccept/Deny` · also `world.pane.Confirmation` + action |
 | `action.join.accept` / `.deny` / `.ignore` | World (G10) | `JoinRequestDialog` · also `world.pane.JoinRequest` |
 | `action.httptrust.accept` / `.deny` | World (G10) | `HttpTrustDialog` · `args.remember` optional · also `world.pane.HttpTrustDialog` |
+| `action.escape.toggle` / `.open` / `.resume` / `.options` / `.quit` | World (G11) | EscapeDialog · also `world.pane.EscapeDialog` + action |
 
 ### Widget actions
 
@@ -151,6 +152,12 @@ Stub + smoke: `tools/agent-ui-mcp/` (`npm run smoke:dry`).
 - Pane aliases: `world.pane.Confirmation` / `JoinRequest` / `HttpTrustDialog` with action `accept`/`deny` (plus yes/no/ok/cancel/allow/reject; JoinRequest also `ignore`).
 - Idle (not displayed) → `confirmation_idle` / `join_idle` / `httptrust_idle`.
 - HttpTrust allow: optional `args.remember` (or `trust`) bool to persist domain in `safe.luaHttp.trustedSites`.
+
+## EscapeDialog (G11)
+
+- Catalog: `action.escape.toggle|open|resume|options|quit` (detail shows displayed/hidden).
+- Pane aliases: `world.pane.EscapeDialog` + action `toggle`/`open`/`resume`/`options`/`quit` (plus return/returnToGame/showOptions/saveAndQuit/dismiss/close/exit).
+- Behavior mirrors GUI callbacks: resume → dismiss; options → dismiss + Options; quit → `ReturnToTitle` + dismiss. Idle → `escape_idle`.
 
 ## Known limits
 

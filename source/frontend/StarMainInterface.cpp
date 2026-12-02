@@ -2453,6 +2453,14 @@ Json MainInterface::agentUiList(Maybe<String> context, Maybe<String> filter) con
   addItem("action.radio.dismiss", "action", strf("dismiss RadioMessagePopup · {}", radioStatus));
   addItem("action.radio.skip", "action", strf("alias interrupt · {}", radioStatus));
 
+  // G11: EscapeDialog semantic actions (resume / options / quit) without mouse
+  String escStatus = m_paneManager.registeredPaneIsDisplayed(MainInterfacePanes::EscapeDialog) ? "displayed" : "hidden";
+  addItem("action.escape.toggle", "action", strf("toggle EscapeDialog · {}", escStatus));
+  addItem("action.escape.open", "action", strf("display EscapeDialog · {}", escStatus));
+  addItem("action.escape.resume", "action", strf("returnToGame · dismiss · {}", escStatus));
+  addItem("action.escape.options", "action", strf("showOptions · dismiss→Options · {}", escStatus));
+  addItem("action.escape.quit", "action", strf("saveAndQuit · ReturnToTitle · {}", escStatus));
+
   auto addOptionsChild = [&](String const& name, String const& detail) {
     String status = "closed";
     if (m_optionsMenu && m_optionsMenu->agentChildDisplayed(name))
@@ -2804,6 +2812,50 @@ Json MainInterface::agentUiInvoke(String const& id, Maybe<String> action, Json c
       return fail("radio_idle");
     m_paneManager.dismissRegisteredPane(MainInterfacePanes::RadioMessagePopup);
     return ok("radio_dismiss");
+  }
+
+  // G11: EscapeDialog · mirrors returnToGame / showOptions / saveAndQuit
+  auto escapeDisplayed = [&]() {
+    return m_paneManager.registeredPaneIsDisplayed(MainInterfacePanes::EscapeDialog);
+  };
+  auto isEscapePaneId = [&]() {
+    return t.equalsIgnoreCase("world.pane.EscapeDialog");
+  };
+  if (t.equalsIgnoreCase("action.escape.toggle")
+      || (isEscapePaneId() && (act.equalsIgnoreCase("toggle") || act.equalsIgnoreCase("click")))) {
+    bool shown = m_paneManager.toggleRegisteredPane(MainInterfacePanes::EscapeDialog);
+    return ok(shown ? "escape_open" : "escape_closed");
+  }
+  if (t.equalsIgnoreCase("action.escape.open")
+      || (isEscapePaneId() && (act.equalsIgnoreCase("open") || act.equalsIgnoreCase("display") || act.equalsIgnoreCase("show")))) {
+    m_paneManager.displayRegisteredPane(MainInterfacePanes::EscapeDialog);
+    return ok("escape_open");
+  }
+  if (t.equalsIgnoreCase("action.escape.resume") || t.equalsIgnoreCase("action.escape.return")
+      || t.equalsIgnoreCase("action.escape.close")
+      || (isEscapePaneId()
+          && (act.equalsIgnoreCase("resume") || act.equalsIgnoreCase("return") || act.equalsIgnoreCase("returnToGame")
+              || act.equalsIgnoreCase("dismiss") || act.equalsIgnoreCase("close") || act.equalsIgnoreCase("cancel")))) {
+    if (!escapeDisplayed())
+      return fail("escape_idle");
+    m_paneManager.dismissRegisteredPane(MainInterfacePanes::EscapeDialog);
+    return ok("escape_resume");
+  }
+  if (t.equalsIgnoreCase("action.escape.options")
+      || (isEscapePaneId() && (act.equalsIgnoreCase("options") || act.equalsIgnoreCase("showOptions")))) {
+    if (!escapeDisplayed())
+      return fail("escape_idle");
+    m_paneManager.dismissRegisteredPane(MainInterfacePanes::EscapeDialog);
+    m_paneManager.displayRegisteredPane(MainInterfacePanes::Options);
+    return ok("escape_options");
+  }
+  if (t.equalsIgnoreCase("action.escape.quit") || t.equalsIgnoreCase("action.escape.saveAndQuit")
+      || (isEscapePaneId() && (act.equalsIgnoreCase("quit") || act.equalsIgnoreCase("saveAndQuit") || act.equalsIgnoreCase("exit")))) {
+    if (!escapeDisplayed())
+      return fail("escape_idle");
+    m_state = ReturnToTitle;
+    m_paneManager.dismissRegisteredPane(MainInterfacePanes::EscapeDialog);
+    return ok("escape_quit");
   }
 
   // CharacterSwap reuses CharSelectionPane — support plate/name/search in-world
