@@ -43,6 +43,8 @@ Inventory source: Project store `internal/extra4-ui-inventory-h4.md`.
 | `world.transient.NewQuestInterface` | World | G3 · `accept`/`decline`/`close` (+ aliases yes/no/cancel) |
 | `world.transient.QuestCompleteInterface` | World | G3 · `close` (completion cinema via pane close) |
 | `world.transient.QuestFailedInterface` | World | G3 · `close` |
+| `cinematic.overlay` / `action.cinematic.skip` | Client (G9) | `agentSkip()` · any app state |
+| `action.cinematic.next` | Client (G9) | `agentSkipSegment()` · else full skip |
 
 ### Widget actions
 
@@ -120,16 +122,21 @@ Stub + smoke: `tools/agent-ui-mcp/` (`npm run smoke:dry`).
 
 ## In-game chat (world)
 
-- `/ui list [filter]`
+- `/ui list [context|filter] [filter]` — contexts: `title|world|options|widgets|error|all|cinematic` (G7/G9)
 - `/ui invoke <id> [action] [key=value...]`
 - `/ui events <enable|disable|status|clear|tail> [limit]` — G4 · mirrors bridge `ui.events` (**default OFF**)
 - `/ui sectors <grid|heatmap|open|close|dock left|dock right|cpu|queue>`
 - Documented in `/help` (`openSbCommands.ui`) + Extra 3 autocomplete (`ui` public builtin)
 
+## Multi-host + cinematic (G7 / G9)
+
+- `ui.list` `context=all`: merges live host catalogs (`error` / `title` / `world`) into one `items` array; response includes `hosts`.
+- `ui.list` `context=cinematic` (or cinematic IDs under `all`): exposes `cinematic.overlay`, `action.cinematic.skip`, `action.cinematic.next` while a skippable overlay is playing.
+- Invoke: `action.cinematic.skip` / `cinematic.overlay` → `Cinematic::agentSkip()`; `action.cinematic.next` (or action `next`/`segment`) → `agentSkipSegment()`. Idle overlay → `cinematic_idle`; non-skippable → `cinematic_not_skippable`.
+
 ## Known limits
 
 - Cockpit/Tech: listed `reserved_unregistered`; invoke → `pane_reserved_dense_uint32_off` (F6 · DenseUint32 OFF)
-- Cinematic overlay: not an AgentUi host
 - ItemSlot/ItemGrid: typed + invoke (G1); shift uses `GuiContext::setShiftHeld` for inventory/merchant/container callbacks
 - `ui.list` context=`widgets`: G2 `widget.type.*` catalog + live instances with richer types (tabSet/stack/progress/portrait/fuel/layouts/itemSlot/itemGrid/…)
 - Native UI → `events.jsonl` (G8): only while `ui.events` enabled; agent invoke/focus/value suppress the native hook to avoid double-log

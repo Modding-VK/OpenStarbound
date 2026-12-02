@@ -392,7 +392,8 @@ String ClientCommandProcessor::ui(String const& argumentsString) {
     if (arguments.size() > 1) {
       String a1 = arguments.at(1);
       if (a1.equalsIgnoreCase("title") || a1.equalsIgnoreCase("world") || a1.equalsIgnoreCase("options")
-          || a1.equalsIgnoreCase("widgets") || a1.equalsIgnoreCase("error") || a1.equalsIgnoreCase("all")) {
+          || a1.equalsIgnoreCase("widgets") || a1.equalsIgnoreCase("error") || a1.equalsIgnoreCase("all")
+          || a1.equalsIgnoreCase("cinematic")) {
         context = a1;
         if (arguments.size() > 2)
           filter = arguments.at(2);

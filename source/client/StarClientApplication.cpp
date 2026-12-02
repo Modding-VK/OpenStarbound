@@ -1061,6 +1061,56 @@ void ClientApplication::pollAgentUiBridge() {
       return AgentUi::handleEventsRequest(params);
 
     if (method == "ui.list" || method == "list") {
+      String ctx = context.value("");
+      bool wantAll = ctx.equalsIgnoreCase("all");
+      bool wantCinematic = ctx.equalsIgnoreCase("cinematic");
+
+      // G7: context=all dual/multi dump from every live host · G9 cinematic overlay
+      if (wantAll || wantCinematic) {
+        JsonArray items;
+        JsonArray hosts;
+        auto appendItems = [&](Json const& hostResult) {
+          if (!hostResult.contains("items"))
+            return;
+          for (auto const& it : hostResult.getArray("items"))
+            items.append(it);
+        };
+        auto addId = [&](String const& itemId, String const& type, String const& detail) {
+          if (AgentUi::idMatchesFilter(itemId, filter))
+            items.append(JsonObject{{"id", itemId}, {"type", type}, {"detail", detail}});
+        };
+
+        if (wantAll) {
+          if (m_state == MainAppState::Error && m_errorScreen) {
+            appendItems(m_errorScreen->agentUiList(String("error"), filter));
+            hosts.append("error");
+          }
+          if (m_titleScreen) {
+            appendItems(m_titleScreen->agentUiList(String("title"), filter));
+            hosts.append("title");
+          }
+          if (m_mainInterface) {
+            appendItems(m_mainInterface->agentUiList(String("world"), filter));
+            hosts.append("world");
+          }
+        }
+
+        if (m_cinematicOverlay && !m_cinematicOverlay->completed()) {
+          addId("cinematic.overlay", "cinematic",
+              m_cinematicOverlay->skippable() ? "playing · skippable" : "playing · not skippable");
+          addId("action.cinematic.skip", "action", "Cinematic::agentSkip / stop");
+          addId("action.cinematic.next", "action", "Cinematic::agentSkipSegment (or skip)");
+          hosts.append("cinematic");
+        } else if (wantCinematic) {
+          addId("cinematic.overlay", "cinematic", "idle · completed/absent");
+        }
+
+        return JsonObject{{"ok", true},
+            {"result",
+                JsonObject{{"screen", wantAll ? "all" : "cinematic"}, {"context", wantAll ? "all" : "cinematic"},
+                    {"hosts", hosts}, {"items", items}}}};
+      }
+
       if (m_state == MainAppState::Error && m_errorScreen)
         return JsonObject{{"ok", true}, {"result", m_errorScreen->agentUiList(context.value("error"), filter)}};
       if (m_mainInterface)
@@ -1073,6 +1123,23 @@ void ClientApplication::pollAgentUiBridge() {
     if (method == "ui.invoke" || method == "invoke") {
       if (id.empty())
         return AgentUi::errorResult(Json(), "missing_id");
+
+      // G9 cinematic overlay actions (available in any app state)
+      if (id == "action.cinematic.skip" || id == "cinematic.overlay" || id == "action.cinematic.next") {
+        if (!m_cinematicOverlay || m_cinematicOverlay->completed())
+          return JsonObject{{"ok", false}, {"error", "cinematic_idle"}};
+        bool ok = false;
+        String act = action.value("skip");
+        if (id == "action.cinematic.next" || act.equalsIgnoreCase("next") || act.equalsIgnoreCase("segment"))
+          ok = m_cinematicOverlay->agentSkipSegment();
+        else
+          ok = m_cinematicOverlay->agentSkip();
+        if (!ok)
+          return JsonObject{{"ok", false}, {"error", "cinematic_not_skippable"}};
+        AgentUi::logUiEvent("click", id, JsonObject{{"cinematic", true}});
+        return JsonObject{{"ok", true}, {"result", JsonObject{{"id", id}, {"action", act}, {"detail", "cinematic"}}}};
+      }
+
       if (m_state == MainAppState::Error && m_errorScreen)
         return m_errorScreen->agentUiInvoke(id, action, args);
       if (m_mainInterface)
