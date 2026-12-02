@@ -2820,31 +2820,29 @@ void WorldClient::renderCollisionDebug() {
 }
 
 void WorldClient::renderSectorGridDebug() {
-  // Extra 2 S0: stub sector-boundary lines over the client viewport.
+  // Extra 2 S1: real sector borders via sectorFor/sectorRegion (WorldSectorSize).
   // OFF path never reaches here (m_sectorGridDebug gate). Visible with /debug ON
-  // (SpatialLogger observed). S1 can tighten to loadedSectors/sectorRegion.
+  // (SpatialLogger observed). Draw only loaded sectors intersecting the viewport.
   RectI clientWindow = m_clientState.window();
-  if (clientWindow.isEmpty())
+  if (clientWindow.isEmpty() || !m_tileArray)
     return;
 
-  int const sector = (int)WorldSectorSize;
   Vec4B const color = {0, 255, 128, 255};
+  for (auto const& sector : m_tileArray->validSectorsFor(clientWindow)) {
+    if (!m_tileArray->sectorLoaded(sector))
+      continue;
 
-  // Align down to WorldSectorSize using positive modulo (works for negatives).
-  int xStart = clientWindow.xMin() - (int)pmod(clientWindow.xMin(), sector);
-  int yStart = clientWindow.yMin() - (int)pmod(clientWindow.yMin(), sector);
+    RectI region = m_tileArray->sectorRegion(sector);
+    // Sanity: sectorRegion corner must map back through sectorFor.
+    if (m_tileArray->sectorFor(region.min()) != sector)
+      continue;
 
-  for (int x = xStart; x <= clientWindow.xMax(); x += sector) {
-    SpatialLogger::logLine("world",
-        Vec2F((float)x, (float)clientWindow.yMin()),
-        Vec2F((float)x, (float)clientWindow.yMax()),
-        color);
-  }
-  for (int y = yStart; y <= clientWindow.yMax(); y += sector) {
-    SpatialLogger::logLine("world",
-        Vec2F((float)clientWindow.xMin(), (float)y),
-        Vec2F((float)clientWindow.xMax(), (float)y),
-        color);
+    Vec2F const min = Vec2F(region.min());
+    Vec2F const max = Vec2F(region.max());
+    SpatialLogger::logLine("world", {min[0], min[1]}, {min[0], max[1]}, color);
+    SpatialLogger::logLine("world", {max[0], min[1]}, {max[0], max[1]}, color);
+    SpatialLogger::logLine("world", {min[0], min[1]}, {max[0], min[1]}, color);
+    SpatialLogger::logLine("world", {min[0], max[1]}, {max[0], max[1]}, color);
   }
 }
 
