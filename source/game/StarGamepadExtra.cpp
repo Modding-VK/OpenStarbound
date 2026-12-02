@@ -4,6 +4,8 @@
 #include "StarMathCommon.hpp"
 #include "StarRoot.hpp"
 
+// CI re-arm: keep Extra5 tips under source/** path filters for Win+Tracy gates.
+
 namespace Star {
 
 namespace {
