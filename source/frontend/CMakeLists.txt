@@ -34,6 +34,7 @@ SET (star_frontend_HEADERS
     StarCraftingInterface.hpp
     StarErrorScreen.hpp
     StarExplorationProfilingMenu.hpp
+    StarExtrasMenu.hpp
     StarGraphicsMenu.hpp
     StarInventory.hpp
     StarInterfaceCursor.hpp
@@ -92,6 +93,7 @@ SET (star_frontend_SOURCES
     StarCraftingInterface.cpp
     StarErrorScreen.cpp
     StarExplorationProfilingMenu.cpp
+    StarExtrasMenu.cpp
     StarGraphicsMenu.cpp
     StarInventory.cpp
     StarInterfaceCursor.cpp

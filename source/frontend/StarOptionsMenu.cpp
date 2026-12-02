@@ -11,6 +11,7 @@
 #include "StarBindingsMenu.hpp"
 #include "StarGraphicsMenu.hpp"
 #include "StarExplorationProfilingMenu.hpp"
+#include "StarExtrasMenu.hpp"
 #include "StarHumanoid.hpp"
 
 namespace Star {
@@ -82,6 +83,9 @@ OptionsMenu::OptionsMenu(PaneManager* manager, UniverseClientPtr client)
     });
   reader.registerCallback("showDiagnostics", [=](Widget*) {
       displayDiagnostics();
+    });
+  reader.registerCallback("showExtras", [=](Widget*) {
+      displayExtras();
     });
 
   Logger::info("[OptionsMenu] loading layout");
@@ -250,6 +254,12 @@ void OptionsMenu::displayDiagnostics() {
   m_paneManager->displayPane(PaneLayer::ModalWindow, m_explorationProfilingMenu);
 }
 
+void OptionsMenu::displayExtras() {
+  if (!m_extrasMenu)
+    m_extrasMenu = make_shared<ExtrasMenu>();
+  m_paneManager->displayPane(PaneLayer::ModalWindow, m_extrasMenu);
+}
+
 bool OptionsMenu::agentOpenChild(String const& childName) {
   String n = childName.trim();
   if (n.equalsIgnoreCase("GraphicsMenu") || n.equalsIgnoreCase("Graphics")) {
@@ -271,6 +281,10 @@ bool OptionsMenu::agentOpenChild(String const& childName) {
   if (n.equalsIgnoreCase("ExplorationProfilingMenu") || n.equalsIgnoreCase("Diagnostics")
       || n.equalsIgnoreCase("ExplorationProfiling")) {
     displayDiagnostics();
+    return true;
+  }
+  if (n.equalsIgnoreCase("ExtrasMenu") || n.equalsIgnoreCase("Extras")) {
+    displayExtras();
     return true;
   }
   if (n.equalsIgnoreCase("ShadersMenu") || n.equalsIgnoreCase("Shaders")) {
@@ -311,6 +325,8 @@ PanePtr OptionsMenu::agentChildPane(String const& childName) const {
   if (n.equalsIgnoreCase("ExplorationProfilingMenu") || n.equalsIgnoreCase("Diagnostics")
       || n.equalsIgnoreCase("ExplorationProfiling"))
     return m_explorationProfilingMenu;
+  if (n.equalsIgnoreCase("ExtrasMenu") || n.equalsIgnoreCase("Extras"))
+    return m_extrasMenu;
   if (n.equalsIgnoreCase("ShadersMenu") || n.equalsIgnoreCase("Shaders")) {
     if (m_graphicsMenu)
       return m_graphicsMenu->shadersMenu();
