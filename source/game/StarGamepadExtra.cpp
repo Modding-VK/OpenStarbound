@@ -113,7 +113,8 @@ Maybe<size_t> GamepadExtra::pickNeighborButton(List<Vec2F> const& centers, size_
     float dist = delta.magnitude();
     if (dist <= 0.5f)
       continue;
-    float forward = delta.normalized().dot(dir);
+    // Vector*Vector is the dot product in this codebase (no .dot()).
+    float forward = delta.normalized() * dir;
     // Must be mostly in the requested direction.
     if (forward < 0.35f)
       continue;
