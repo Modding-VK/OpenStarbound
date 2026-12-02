@@ -17,6 +17,7 @@ SET (star_frontend_HEADERS
     StarBindingsMenu.hpp
     StarBookmarkInterface.hpp
     StarChat.hpp
+    StarChatCommandAutocomplete.hpp
     StarCharCreation.hpp
     StarCharSelection.hpp
     StarChatBubbleSeparation.hpp
@@ -72,6 +73,7 @@ SET (star_frontend_SOURCES
     StarBindingsMenu.cpp
     StarBookmarkInterface.cpp
     StarChat.cpp
+    StarChatCommandAutocomplete.cpp
     StarCharCreation.cpp
     StarCharSelection.cpp
     StarChatBubbleSeparation.cpp

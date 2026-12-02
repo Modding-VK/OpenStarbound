@@ -14,6 +14,12 @@
 #include "StarInput.hpp"
 #include "StarWorldPerformance.hpp"
 #include "StarWorkerPool.hpp"
+#include "StarGlShareDonor.hpp"
+#include "StarWorldGenerationComputeGl.hpp"
+#include "StarWorldGenerationComputeRuntime.hpp"
+#include "StarSectorHeatMapExtra.hpp"
+#include "StarChatCommandAutocomplete.hpp"
+#include "StarRoot.hpp"
 
 namespace Star {
 
@@ -28,6 +34,7 @@ ClientCommandProcessor::ClientCommandProcessor(UniverseClientPtr universeClient,
     {"gravity", bind(&ClientCommandProcessor::gravity, this)},
     {"debug", bind(&ClientCommandProcessor::debug, this, _1)},
     {"boxes", bind(&ClientCommandProcessor::boxes, this)},
+    {"sectors", bind(&ClientCommandProcessor::sectors, this)},
     {"fullbright", bind(&ClientCommandProcessor::fullbright, this)},
     {"asyncLighting", bind(&ClientCommandProcessor::asyncLighting, this)},
     {"setGravity", bind(&ClientCommandProcessor::setGravity, this, _1)},
@@ -57,7 +64,8 @@ ClientCommandProcessor::ClientCommandProcessor(UniverseClientPtr universeClient,
     {"upgradeship", bind(&ClientCommandProcessor::upgradeShip, this, _1)},
     {"swap", bind(&ClientCommandProcessor::swap, this, _1)},
     {"respawnInWorld", bind(&ClientCommandProcessor::respawnInWorld, this, _1)},
-    {"render", bind(&ClientCommandProcessor::render, this, _1)}
+    {"render", bind(&ClientCommandProcessor::render, this, _1)},
+    {"worldgenShareSync", bind(&ClientCommandProcessor::worldgenShareSync, this)}
   };
 }
 
@@ -65,6 +73,8 @@ ClientCommandProcessor::~ClientCommandProcessor() {
   WorldPerformanceOverlay::setEnabled(false);
   WorldPerformanceOverlay::setDetailed(false);
   WorkerPool::setMonitoringEnabled(false);
+  SectorHeatMapExtra::setEnabled(false);
+  m_sectorHeatMapEnabled = false;
 }
 
 bool ClientCommandProcessor::adminCommandAllowed() const {
@@ -166,6 +176,44 @@ unsigned ClientCommandProcessor::threadPanelPage() const {
   return m_threadPanelPage;
 }
 
+bool ClientCommandProcessor::sectorHeatMapEnabled() const {
+  return m_sectorHeatMapEnabled;
+}
+
+StringList ClientCommandProcessor::allowedAutocompleteCommands() const {
+  bool isAdmin = adminCommandAllowed();
+  // Client builtins: public always; remainder only when admin.
+  static StringList const publicBuiltins = {
+    "whoami", "played", "deaths", "debug", "boxes", "sectors",
+    "fullbright", "asyncLighting", "fixedCamera", "monochromeLighting",
+    "reload", "hotReload", "worldgenShareSync"
+  };
+  StringList extras = publicBuiltins;
+  if (isAdmin) {
+    for (auto const& pair : m_builtinCommands) {
+      if (!extras.contains(pair.first.toLower()))
+        extras.append(pair.first.toLower());
+    }
+    for (auto const& pair : m_macroCommands)
+      extras.append(pair.first.toLower());
+  } else {
+    for (auto const& pair : m_macroCommands)
+      extras.append(pair.first.toLower());
+  }
+
+  Json help = JsonObject{};
+  try {
+    help = Root::singleton().assets()->json("/help.config");
+  } catch (...) {
+    // Assets may be unavailable in some harnesses; help tiers empty then.
+  }
+  return ChatCommandAutocomplete::allowedCommands(help, isAdmin, extras);
+}
+
+Maybe<String> ClientCommandProcessor::autocompleteCommand(String const& chatText, size_t& cycleIndex) const {
+  return ChatCommandAutocomplete::complete(chatText, allowedAutocompleteCommands(), cycleIndex);
+}
+
 void ClientCommandProcessor::setHudVisible(bool visible) {
   m_hudVisible = visible;
   updatePerformanceOverlay();
@@ -219,6 +267,29 @@ String ClientCommandProcessor::debug(String const& argumentsString) {
     updatePerformanceOverlay();
     return strf("Thread panel {}", m_debugThreadsEnabled ? "enabled" : "disabled");
   }
+  if (!arguments.empty() && (arguments.at(0).equalsIgnoreCase("heatmap")
+          || arguments.at(0).equalsIgnoreCase("sectorheatmap"))) {
+    // Extra 1: Sector heat map — ON opens panel; OFF closes + clears Extra state.
+    // Subcommands: cpu | queue|fila switch the grid view without reopening.
+    if (arguments.size() > 1) {
+      if (!m_sectorHeatMapEnabled) {
+        m_sectorHeatMapEnabled = true;
+        SectorHeatMapExtra::setEnabled(true);
+      }
+      if (arguments.at(1).equalsIgnoreCase("cpu")) {
+        SectorHeatMapExtra::setView(SectorHeatMapView::CpuTick);
+        return "Sector heat map view: CPU tick";
+      }
+      if (arguments.at(1).equalsIgnoreCase("queue") || arguments.at(1).equalsIgnoreCase("fila")) {
+        SectorHeatMapExtra::setView(SectorHeatMapView::Queue);
+        return "Sector heat map view: Fila";
+      }
+      return "Usage: /debug heatmap [cpu|queue]";
+    }
+    m_sectorHeatMapEnabled = !m_sectorHeatMapEnabled;
+    SectorHeatMapExtra::setEnabled(m_sectorHeatMapEnabled);
+    return strf("Sector heat map {}", m_sectorHeatMapEnabled ? "enabled" : "disabled");
+  }
   if (!arguments.empty() && arguments.at(0).equalsIgnoreCase("perf")) {
     m_debugPerformanceDetailed = !m_debugPerformanceDetailed;
     WorldPerformanceOverlay::setDetailed(m_debugPerformanceDetailed);
@@ -241,6 +312,13 @@ String ClientCommandProcessor::boxes() {
   bool state = !worldClient->collisionDebug();
   worldClient->setCollisionDebug(state);
   return strf("Geometry debug display {}", state ? "enabled" : "disabled");
+}
+
+String ClientCommandProcessor::sectors() {
+  auto worldClient = m_universeClient->worldClient();
+  bool state = !worldClient->sectorGridDebug();
+  worldClient->setSectorGridDebug(state);
+  return strf("Sector boundary grid {}", state ? "enabled" : "disabled");
 }
 
 String ClientCommandProcessor::fullbright() {
@@ -673,5 +751,16 @@ String ClientCommandProcessor::render(String const& path) {
   return strf("Saved '{}.png' ({}x{}) and copied to clipboard", outputName, image->width(), image->height());
 }
 
+String ClientCommandProcessor::worldgenShareSync() {
+  // Observation only — never activates rendererShareSupported / product share.
+  return strf(
+      "worldgenShareSync: share_sync={}; rendererShareSupported={}; "
+      "admission='{}'; donor='{}'; dual='{}'",
+      GlShareDonorRegistry::shareSyncClaimState(),
+      WorldGenerationComputeGlDevice::rendererShareSupported() ? 1 : 0,
+      WorldGenerationComputeRuntime::rendererShareAdmissionStatus(),
+      GlShareDonorRegistry::status(),
+      WorldGenerationComputeGlDevice::dualContextPrepStatus());
+}
 
 }

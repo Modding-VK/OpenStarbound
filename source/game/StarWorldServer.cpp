@@ -30,6 +30,7 @@
 #include "StarUniverseServerLuaBindings.hpp"
 #include "StarStoryTrace.hpp"
 #include "StarCelestialLuaBindings.hpp"
+#include "StarSectorHeatMapExtra.hpp"
 
 #include <atomic>
 #include <cmath>
@@ -1025,6 +1026,53 @@ void WorldServer::recordPerformanceTick(double busySeconds, double idleSeconds) 
     ++snapshot.overBudgetTicks;
     snapshot.excessTickMilliseconds += (busySeconds - ServerGlobalTimestep) * 1000.0;
   }
+}
+
+void WorldServer::recordSectorHeatMapTick(double busySeconds) {
+  // Extra 1 S1 — gated entirely by SectorHeatMapExtra::enabled (OFF = zero Extra sampling).
+  if (!SectorHeatMapExtra::enabled())
+    return;
+
+  float busyFraction = ServerGlobalTimestep > 0
+      ? clamp((float)(busySeconds / ServerGlobalTimestep), 0.0f, 1.0f) : 0.0f;
+  SectorHeatMapExtra::noteWorldThreadLoad(busyFraction);
+
+  Maybe<Vec2S> anchor;
+  size_t activeCount = 0;
+  for (auto const& pair : m_clientInfo) {
+    if (!pair.second->info || !pair.second->info->local)
+      continue;
+    for (auto const& sector : pair.second->activeSectors) {
+      SectorHeatMapExtra::noteSectorLoaded(sector[0], sector[1]);
+      ++activeCount;
+    }
+    if (!anchor) {
+      if (auto player = get<Player>(pair.second->clientState.playerId())) {
+        if (auto sector = m_worldStorage->sectorForPosition(Vec2I(player->position())))
+          anchor = *sector;
+      }
+    }
+  }
+
+  // Light proxy: distribute this tick's busy time across active sectors so the
+  // CPU view lights loaded cells even before generation hooks fire.
+  if (activeCount > 0 && busySeconds > 0) {
+    float share = (float)(busySeconds / activeCount);
+    for (auto const& pair : m_clientInfo) {
+      if (!pair.second->info || !pair.second->info->local)
+        continue;
+      for (auto const& sector : pair.second->activeSectors)
+        SectorHeatMapExtra::noteSectorCpuTick(sector[0], sector[1], share);
+    }
+  }
+
+  // S2: generation/prefetch queue weights per sector (gated inside).
+  m_worldStorage->sampleSectorHeatMapQueues();
+
+  if (anchor)
+    SectorHeatMapExtra::publishViewport((*anchor)[0], (*anchor)[1]);
+  else
+    SectorHeatMapExtra::publishViewport(0, 0);
 }
 
 bool WorldServer::performanceOverlayActive() const {
@@ -3547,20 +3595,21 @@ void WorldServer::readMetadata() {
   auto metadata = versioningDatabase->loadVersionedJson(m_worldStorage->worldMetadata(), "WorldMetadata");
 
   m_playerStart = jsonToVec2F(metadata.get("playerStart"));
-  m_respawnInWorld = metadata.getBool("respawnInWorld");
-  m_adjustPlayerStart = metadata.getBool("adjustPlayerStart");
+  // Null-safe defaults: explicit null must not throw Improper conversion to bool.
+  m_respawnInWorld = metadata.getBool("respawnInWorld", false);
+  m_adjustPlayerStart = metadata.getBool("adjustPlayerStart", true);
   m_worldTemplate = make_shared<WorldTemplate>(metadata.get("worldTemplate"));
   m_centralStructure = WorldStructure(metadata.get("centralStructure"));
   m_protectedDungeonIds = jsonToSet<StableHashSet<DungeonId>>(metadata.get("protectedDungeonIds"), mem_fn(&Json::toUInt));
   m_worldProperties = metadata.getObject("worldProperties");
-  m_spawner.setActive(metadata.getBool("spawningEnabled"));
+  m_spawner.setActive(metadata.getBool("spawningEnabled", true));
 
   m_dungeonIdGravity = transform<HashMap<DungeonId, float>>(metadata.getArray("dungeonIdGravity"), [](Json const& p) {
       return make_pair(p.getInt(0), p.getFloat(1));
     });
 
   m_dungeonIdBreathable = transform<HashMap<DungeonId, bool>>(metadata.getArray("dungeonIdBreathable"), [](Json const& p) {
-      return make_pair(p.getInt(0), p.getBool(1));
+      return make_pair(p.getInt(0), p.getBool(1, false));
     });
   
   m_scriptStorage = metadata.getObject("scriptStorage",{});

@@ -5,6 +5,7 @@
 #include "StarP2PNetworkingService.hpp"
 #include "StarUserGeneratedContentService.hpp"
 #include "StarDesktopService.hpp"
+#include "StarGlShareDonor.hpp"
 #include "StarImage.hpp"
 #include "StarRect.hpp"
 
@@ -81,6 +82,16 @@ public:
 
   // Signals the application to quit
   virtual void quit() = 0;
+
+  // H4 Gap-3: opt-in GL share *donor* registration (Application renderer context).
+  // Does NOT activate WorldThread SHARE_WITH / renderer share. Default = no-op.
+  virtual bool worldGenerationGlShareDonorHookImplemented() const {
+    return GlShareDonorRegistry::hookImplemented();
+  }
+  virtual Maybe<GlShareDonorToken> worldGenerationGlShareDonorToken() const {
+    return GlShareDonorRegistry::activeToken();
+  }
+  virtual void setWorldGenerationComputeShareRendererContext(bool /*enabled*/) {}
 };
 
 }

@@ -329,6 +329,17 @@ Uma cache não amplia a validade de um resultado. Conservar o output só é úti
 se sua identidade e seus inputs puderem ser verificados. Cache de terreno
 puro não pode substituir um setor salvo modificado pelo jogador.
 
+H2 em 50% sombra (`cursor/h2-products-prefetch-9f77`):
+`WorldGenerationProductRevisionCache` admite entradas por kind/setor/revisões/
+`worldId`, invalida por template/tile/asset, evicta sob capacidade, recusa
+placeholders de 0 bytes e retém payloads opacos com `contentToken`
+(`insertPayload`). Ver
+[relatório inicial](../sector-runtime-h2-product-revision-cache-2026-11-27.md),
+[retenção/prefetch/lote/IO](../sector-runtime-h2-resident-prefetch-batch-io-2026-11-27.md)
+e [50% além da sombra](../sector-runtime-h2-prefetch-cache-50-2026-11-28.md).
+`PreparedSector` amarra identidade/handle/`tryPreparePayload`/`tryShare` à
+cache. Install WorldStorage vivo permanece 75%.
+
 ## RAM-03 — Política de retenção
 
 Reter trabalho de maior benefício esperado: interesse visível, auxiliares
@@ -341,6 +352,11 @@ Limites soft/hard e histerese evitam oscilações. Estimar pressão externa com
 memória própria reclamável em conta: ocupar uma cache não deve disparar o
 esvaziamento da mesma cache numa sequência infinita. Expiração de cache e
 TTL de setor ativo são mecanismos distintos.
+
+50% sombra: demanda/benefício, soft drain só de `Speculative`, hard eviction
+ordenada, histerese até `resumeBytes`, fairness entre `worldId` acima da
+quota justa e `applyExternalPressure` (teto externo sem medir RSS). RSS real
+do processo permanece 75%.
 
 ## RAM-04 — Prefetch previsto e cobertura de dependências
 
@@ -358,6 +374,11 @@ O prefetch atual de `WorldStorage`, que efetivamente carrega Tiles, conserva
 seu lifecycle. A futura cache privada deve usar um estado distinto de carga;
 misturar ambos alteraria TTL, callbacks e número de regiões carregadas.
 
+50% sombra: `planWorldGenerationPrefetch` +
+`staleWorldGenerationPrefetchSectors` / `dropStalePrefetchFromCache` /
+`seedPrefetchPayloads` encolhem horizonte em mudança de rota e semeiam
+payloads especulativos. Não carrega Tiles nem altera `WorldStorage` (75%).
+
 ## RAM-05 — Cancelamento e reaproveitamento
 
 Retirar um consumidor não descarta um produto usado por outro pedido.
@@ -368,6 +389,10 @@ muda o input, recomputar ou revalidar apenas pelo contrato da camada.
 Definir política de limpeza no fechamento de mundo e processo. Contextos
 privados por worker precisam de teto e métricas de reconstrução para evitar
 reter todos os mundos já visitados indefinidamente.
+
+50% sombra: `acquireConsumer`/`releaseConsumer`, `closeWorld` e
+`flushProcess`; entradas com consumidores ativos sobrevivem a
+eviction/invalidação/clear parcial. Teardown acoplado ao WorldServer = 75%.
 
 ## Interfaces, métricas e aceitação
 

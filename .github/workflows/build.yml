@@ -109,6 +109,8 @@ jobs:
 
       - name: Assemble Files
         working-directory: ${{ github.workspace }}
+        env:
+          STAR_DIAGNOSTIC_TRACY: ${{ inputs.tracy && '1' || '0' }}
         run: |
           scripts/ci/windows/assemble.bat --skip-archives
 
@@ -432,7 +434,7 @@ jobs:
           VCPKG_BINARY_SOURCES: "clear;files,${{ steps.vcpkg-cache.outputs.path }},readwrite"
         with:
           cmakeListsTxtPath: '${{ github.workspace }}/source/CMakeLists.txt'
-          testPreset: 'linux-release'
+          testPreset: 'linux-release-clang'
 
       - name: Assemble Files
         working-directory: ${{ github.workspace }}
@@ -627,7 +629,7 @@ jobs:
           VCPKG_BINARY_SOURCES: "clear;files,${{ steps.vcpkg-cache.outputs.path }},readwrite"
         with:
           cmakeListsTxtPath: '${{ github.workspace }}/source/CMakeLists.txt'
-          testPreset: 'linux-arm-release'
+          testPreset: 'linux-arm-release-clang'
 
       - name: Assemble Files
         working-directory: ${{ github.workspace }}

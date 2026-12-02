@@ -23,8 +23,13 @@ public:
   bool debugHudEnabled() const;
   bool threadPanelEnabled() const;
   unsigned threadPanelPage() const;
+  bool sectorHeatMapEnabled() const;
   void setHudVisible(bool visible);
   bool fixedCameraEnabled() const;
+
+  // Extra 3: command names the local player may autocomplete (privilege-filtered).
+  StringList allowedAutocompleteCommands() const;
+  Maybe<String> autocompleteCommand(String const& chatText, size_t& cycleIndex) const;
 
 private:
   void updatePerformanceOverlay();
@@ -37,6 +42,7 @@ private:
   String gravity();
   String debug(String const& argumentsString);
   String boxes();
+  String sectors();
   String fullbright();
   String asyncLighting();
   String setGravity(String const& argumentsString);
@@ -67,6 +73,8 @@ private:
   String swap(String const& argumentsString);
   String respawnInWorld(String const& argumentsString);
   String render(String const& imagePath);
+  // Read-only GL share handoff status (no activation; agent/log inject without mouse).
+  String worldgenShareSync();
 
   UniverseClientPtr m_universeClient;
   CinematicPtr m_cinematicOverlay;
@@ -81,6 +89,7 @@ private:
   bool m_debugPerformanceDetailed = false;
   bool m_debugThreadsEnabled = false;
   unsigned m_threadPanelPage = 0;
+  bool m_sectorHeatMapEnabled = false;
   bool m_fixedCameraEnabled = false;
 };
 

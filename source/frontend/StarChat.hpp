@@ -47,7 +47,12 @@ public:
   void scrollDown();
   void scrollBottom();
 
+  // Extra 3: privilege-filtered `/` command Tab-complete. Provider returns
+  // allowed command names; empty provider disables autocomplete.
+  void setCommandAutocomplete(function<Maybe<String>(String const& text, size_t& cycle)> completer);
+
 private:
+  Maybe<String> tryAutocompleteCommand();
   struct LogMessage {
     MessageContext::Mode mode;
     String portrait;
@@ -95,6 +100,9 @@ private:
 
   Set<MessageContext::Mode> m_modeFilter;
   ChatSendMode m_sendMode;
+
+  function<Maybe<String>(String const& text, size_t& cycle)> m_commandAutocomplete;
+  size_t m_commandAutocompleteCycle = 0;
 };
 
 }

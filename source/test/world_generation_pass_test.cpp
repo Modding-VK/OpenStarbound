@@ -1,5 +1,6 @@
 #include "StarWorldGenerationPass.hpp"
 #include "StarWorldGenerationPassHarness.hpp"
+#include "StarWorldGenerationPassConclusionMailbox.hpp"
 
 #include "gtest/gtest.h"
 
@@ -217,6 +218,22 @@ TEST(WorldGenerationPassTest, StreamingPromotionGetsFirstOwnerAttempt) {
   auto result = harness.run(options);
   ASSERT_EQ(result.attempts.size(), 1u);
   EXPECT_EQ(result.attempts.front().first, 2u);
+}
+
+TEST(WorldGenerationPassTest, ConclusionMailboxReactsSamePassOnComplete) {
+  WorldGenerationPassConclusionMailbox mailbox(4);
+  WorldGenerationPassHarness harness;
+  harness.add(1);
+  harness.add(2);
+  WorldGenerationPassHarness::Options options;
+  options.conclusionMailbox = &mailbox;
+  options.budgetMilliseconds = 64;
+  auto result = harness.run(options);
+  EXPECT_GE(result.completed.size(), 1u);
+  EXPECT_EQ(result.conclusionPosted, result.completed.size());
+  EXPECT_EQ(result.conclusionReacted, result.completed.size());
+  EXPECT_EQ(mailbox.reactionCount(), result.conclusionReacted);
+  EXPECT_TRUE(mailbox.empty());
 }
 
 TEST(WorldGenerationPassTest, StreamingControlledRoutesMatchAcrossLimitsAndLegacyMode) {

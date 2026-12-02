@@ -10,6 +10,7 @@
 #include "StarNpcActorBridge.hpp"
 #include "StarTime.hpp"
 #include "StarStoryTrace.hpp"
+#include "StarSectorHeatMapExtra.hpp"
 
 namespace Star {
 
@@ -229,6 +230,25 @@ void WorldServerThread::unloadAll(bool force) {
   }
 }
 
+void WorldServerThread::setWorldThreadCalibratedGainSample(
+    WorldGenerationCalibratedGainSample sample) {
+  RecursiveMutexLocker locker(m_mutex);
+  if (sample.measuredGain())
+    m_worldThreadCalibratedGain = std::move(sample);
+  else
+    m_worldThreadCalibratedGain.reset();
+}
+
+WorldGenerationWorldThreadScaleSnapshot WorldServerThread::worldThreadScaleSnapshot() const {
+  RecursiveMutexLocker locker(m_mutex);
+  return m_worldThreadScale.snapshot();
+}
+
+WorldGenerationComputeSelectionRecord WorldServerThread::lastGpu05Selection() const {
+  RecursiveMutexLocker locker(m_mutex);
+  return m_lastGpu05Selection;
+}
+
 WorldChunks WorldServerThread::readChunks() {
   try {
     RecursiveMutexLocker locker(m_mutex);
@@ -259,12 +279,24 @@ void WorldServerThread::run() {
     double fidelityScore = 0.0;
     WorldServerFidelity automaticFidelity = WorldServerFidelity::Medium;
 
+    // GPU-02: adopt compute owners on this world thread only (opt-in config).
+    m_computeRuntime = make_unique<WorldGenerationComputeRuntime>();
+    m_computeRuntime->startOnWorldThread(
+        WorldGenerationComputeRuntime::optionsFromConfig(root.configuration()->currentConfiguration()));
+    // Path C: claim Application sibling on WorldServerThread (even if pump off).
+    // Observability via lastShareClaimObservation=claimed_worldserver; no GUI/mouse.
+    m_computeRuntime->claimShareSiblingOnWorldThread(
+        WorldGenerationComputeRuntime::ShareClaimSource::WorldServerThread);
+
     while (!m_stop && !m_errorOccurred) {
       STAR_TRACE_ZONE("WorldServerThread tick");
       STAR_TRACE_FRAME("WorldServerThread");
       int64_t threadWorkStart = WorkerPool::monitoring() ? Time::monotonicMicroseconds() : 0;
       bool performanceEnabled = m_worldServer->performanceOverlayActive();
-      double tickStart = performanceEnabled ? Time::monotonicTime() : 0;
+      // Extra heat map samples only when its own flag is ON (independent of perf overlay).
+      bool heatMapEnabled = SectorHeatMapExtra::enabled();
+      bool timeTick = performanceEnabled || heatMapEnabled;
+      double tickStart = timeTick ? Time::monotonicTime() : 0;
       auto fidelity = lockedFidelity.value(automaticFidelity);
       LogMap::set(strf("server_{}_fidelity", m_worldId), WorldServerFidelityNames.getRight(fidelity));
       LogMap::set(strf("server_{}_update", m_worldId), strf("{:4.2f}Hz", tickApproacher.rate()));
@@ -297,7 +329,7 @@ void WorldServerThread::run() {
       if (threadWorkStart)
         WorkerPool::recordDedicatedWork("World server " + printWorldId(m_worldId),
             Time::monotonicMicroseconds() - threadWorkStart);
-      double busySeconds = performanceEnabled ? Time::monotonicTime() - tickStart : 0;
+      double busySeconds = timeTick ? Time::monotonicTime() - tickStart : 0;
       double idleSeconds = 0;
       if (spareMilliseconds > 0) {
         STAR_TRACE_ZONE("WorldServerThread sleep");
@@ -313,10 +345,18 @@ void WorldServerThread::run() {
           m_worldServer->publishPerformanceSnapshot();
         }
       }
+      if (heatMapEnabled) {
+        RecursiveMutexLocker locker(m_mutex);
+        m_worldServer->recordSectorHeatMapTick(busySeconds);
+      }
     }
   } catch (std::exception const& e) {
     Logger::error("WorldServerThread exception caught: {}", outputException(e, true));
     m_errorOccurred = true;
+  }
+  if (m_computeRuntime) {
+    m_computeRuntime->stopOnWorldThread();
+    m_computeRuntime.reset();
   }
   if (m_npcActorBridge)
     m_npcActorBridge->stop();
@@ -345,6 +385,21 @@ void WorldServerThread::update(WorldServerFidelity fidelity) {
   m_worldServer->setFidelity(fidelity);
   if (dt > 0.0f && (!m_pause || *m_pause == false))
     m_worldServer->update(dt);
+
+  // Non-blocking GPU-02 fence pump after world update; never publishes GPU results.
+  // H5 observes active pumps; calibrated live pumps consume H4 SelectionQuery.
+  if (m_computeRuntime) {
+    m_computeRuntime->pumpUpdate();
+    if (m_computeRuntime->active()) {
+      auto observation = observeWorldGenerationComputeRuntime(*m_computeRuntime);
+      if (m_worldThreadCalibratedGain
+          && attachCalibratedGainSample(observation, *m_worldThreadCalibratedGain)) {
+        m_lastGpu05Selection = queryGpu05BackendSelection(
+            *m_worldThreadCalibratedGain, m_computeRuntime.get(), false);
+      }
+      m_worldThreadScale.recordPump(observation);
+    }
+  }
 
   if (m_npcActorBridge) {
     NpcActorBridge::WorldFrame frame;

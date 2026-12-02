@@ -1,0 +1,151 @@
+name: CI Tracy csvexport diagnostic
+permissions:
+  actions: read
+  contents: read
+
+concurrency:
+  group: ci-tracy-csvexport-diag-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+# H5 TD-04C: diagnostic-only tracy-csvexport over a controlled .tracy artifact.
+# Does NOT touch Normal builds (ci-integration / build.yml Tracy OFF).
+# Does NOT ship tracy-csvexport in game tips (shipsCsvExportBinary=false).
+# Does NOT commit .tracy/CSV (C3 out-of-git). DenseUint32 off.
+#
+# - pull_request/push on this workflow + script: build csvexport only (CI signal).
+# - workflow_dispatch with capture inputs: full Z1 export ACEITA path.
+on:
+  pull_request:
+    branches:
+      - cursor/integration-sector-runtime-7342
+    paths:
+      - '.github/workflows/ci-tracy-csvexport-diag.yml'
+      - 'scripts/ci/tracy-csvexport-z1.sh'
+  push:
+    branches:
+      - cursor/integration-sector-runtime-7342
+    paths:
+      - '.github/workflows/ci-tracy-csvexport-diag.yml'
+      - 'scripts/ci/tracy-csvexport-z1.sh'
+  workflow_dispatch:
+    inputs:
+      capture_sha256:
+        description: Expected SHA256 of the input .tracy (required for Z1 export job)
+        required: false
+        type: string
+      capture_url:
+        description: Controlled HTTPS URL to download .tracy (optional if artifact inputs set)
+        required: false
+        type: string
+      capture_artifact_run_id:
+        description: Actions run id that uploaded the .tracy artifact (optional)
+        required: false
+        type: string
+      capture_artifact_name:
+        description: Artifact name containing the .tracy (optional; with run id)
+        required: false
+        type: string
+      z1_literal:
+        description: Tracy zone filter literal for -f
+        required: false
+        default: WG L5 materializeServerTileThenInstallLive
+        type: string
+
+env:
+  TRACY_REV: b8c2e25c3d02009059e09f623072921677dd6bb4
+  TRACY_TARBALL_SHA256: f425f5006cf83159fb0b05e1540e865593e340460e295459a23790785d4a7410
+
+jobs:
+  build_csvexport:
+    name: Build tracy-csvexport @ b8c2e25
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Install CMake & Ninja
+        uses: lukka/get-cmake@da37b03df250c343a90268c30948f7814f31d88e # latest resolved 2026-10-25
+        with:
+          cmakeVersion: 3.29.2
+
+      - name: Fetch Tracy pin + build csvexport
+        run: |
+          set -euo pipefail
+          url="https://github.com/wolfpld/tracy/archive/${TRACY_REV}.tar.gz"
+          curl -fsSL -o tracy.tar.gz "$url"
+          echo "${TRACY_TARBALL_SHA256}  tracy.tar.gz" | sha256sum -c -
+          mkdir -p tracy-src
+          tar -xzf tracy.tar.gz -C tracy-src --strip-components=1
+          cmake -S tracy-src/csvexport -B tracy-csvexport-build \
+            -DNO_ISA_EXTENSIONS=ON -DNO_FILESELECTOR=ON -DCMAKE_BUILD_TYPE=Release
+          cmake --build tracy-csvexport-build --parallel "$(nproc)"
+          bin="$(find tracy-csvexport-build -type f \( -name tracy-csvexport -o -name csvexport \) -perm -111 | head -n1)"
+          test -n "$bin"
+          cp -a "$bin" "$GITHUB_WORKSPACE/tracy-csvexport"
+          chmod +x "$GITHUB_WORKSPACE/tracy-csvexport"
+          echo "csvexport_bin=$GITHUB_WORKSPACE/tracy-csvexport"
+          sha256sum "$GITHUB_WORKSPACE/tracy-csvexport"
+
+      - name: Upload tracy-csvexport binary
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: tracy-csvexport-linux-b8c2e25
+          path: tracy-csvexport
+          if-no-files-found: error
+
+  csvexport_z1:
+    name: Export Z1 from controlled .tracy
+    needs: build_csvexport
+    if: >-
+      github.event_name == 'workflow_dispatch' &&
+      inputs.capture_sha256 != '' &&
+      (inputs.capture_url != '' || (inputs.capture_artifact_run_id != '' && inputs.capture_artifact_name != ''))
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Download tracy-csvexport binary
+        uses: actions/download-artifact@95815c38cf2ff2164869cbab79da8d1f422bc89e # v4
+        with:
+          name: tracy-csvexport-linux-b8c2e25
+          path: tools
+
+      - name: Obtain controlled .tracy (URL or cross-run artifact)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p capture
+          if [[ -n "${{ inputs.capture_url }}" ]]; then
+            curl -fsSL -o capture/input.tracy "${{ inputs.capture_url }}"
+          else
+            gh run download "${{ inputs.capture_artifact_run_id }}" \
+              -R "${{ github.repository }}" \
+              -n "${{ inputs.capture_artifact_name }}" \
+              -D capture-dl
+            # Prefer a .tracy at top level or first match
+            f="$(find capture-dl -type f -name '*.tracy' | head -n1)"
+            test -n "$f"
+            cp -a "$f" capture/input.tracy
+          fi
+          ls -la capture/input.tracy
+          sha256sum capture/input.tracy
+
+      - name: Verify SHA + csvexport Z1
+        env:
+          TRACY_BIN: ${{ github.workspace }}/tools/tracy-csvexport
+          CAPTURE: ${{ github.workspace }}/capture/input.tracy
+          EXPECT_SHA: ${{ inputs.capture_sha256 }}
+          Z1_LITERAL: ${{ inputs.z1_literal }}
+          OUT_DIR: ${{ github.workspace }}/td04c-csv-out
+        run: |
+          set -euo pipefail
+          mkdir -p td04c-csv-out
+          chmod +x "$TRACY_BIN" scripts/ci/tracy-csvexport-z1.sh
+          scripts/ci/tracy-csvexport-z1.sh | tee td04c-csv-out/run.log
+
+      - name: Upload CSV outputs (not committed to git)
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: td04c-z1-csv
+          path: td04c-csv-out/
+          if-no-files-found: error

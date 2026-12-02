@@ -1,6 +1,7 @@
 #pragma once
 
 #include "StarWorldGenerationBaseTileLiquid.hpp"
+#include "StarWorldGenerationEffectCallSite.hpp"
 #include "StarWorldTiles.hpp"
 
 namespace Star {
@@ -54,6 +55,18 @@ void applyWorldGenerationBaseTile(ServerTile& tile, WorldGenerationBaseTileInput
   }
   applyWorldGenerationBaseTileLiquid(tile.liquid, {tile.foreground, tile.background,
       input.oceanLiquid, input.oceanLiquidLevel, input.encloseLiquids, input.y});
+}
+
+// MOD-01 m75: CallSite-gated BaseTiles producer entry. Classifies the apply
+// path without requiring a complete producer or default normalization.
+template <typename Resolver>
+Maybe<bool> tryApplyWorldGenerationBaseTile(ServerTile& tile, WorldGenerationBaseTileInput const& input,
+    Resolver const& resolver,
+    WorldGenerationEffectExecutionRole role = WorldGenerationEffectExecutionRole::Diagnostic) {
+  return worldGenerationEffectCallSite("base-tiles-apply", role, [&] {
+    applyWorldGenerationBaseTile(tile, input, resolver);
+    return true;
+  });
 }
 
 }

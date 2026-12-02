@@ -1,0 +1,4 @@
+dist\world_generation_gl_compute_probe.exe
+dist\world_generation_transport_wallclock_probe.exe
+dist\world_generation_sector_throughput_probe.exe
+dist\world_generation_a2_md02_vivo_probe.exe

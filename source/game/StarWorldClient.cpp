@@ -62,6 +62,7 @@ WorldClient::WorldClient(PlayerPtr mainPlayer, LuaRootPtr luaRoot, UniverseClien
   m_parallaxFadeTimer.setDone();
 
   m_collisionDebug = false;
+  m_sectorGridDebug = false;
   m_inWorld = false;
 
   m_luaRoot = luaRoot;
@@ -125,6 +126,8 @@ WorldClient::WorldClient(ClientSubWorldId subWorldId, UniverseClient* universe) 
   m_expiryTimer = GameTimer(m_clientConfig.getFloat("idleSubWorldExpireTime"));
   
   m_headless = true;
+  m_collisionDebug = false;
+  m_sectorGridDebug = false;
 
   m_currentStep = 0;
   m_currentTime = 0;
@@ -946,6 +949,14 @@ void WorldClient::setCollisionDebug(bool collisionDebug) {
   m_collisionDebug = collisionDebug;
 }
 
+bool WorldClient::sectorGridDebug() const {
+  return m_sectorGridDebug;
+}
+
+void WorldClient::setSectorGridDebug(bool sectorGridDebug) {
+  m_sectorGridDebug = sectorGridDebug;
+}
+
 void WorldClient::handleIncomingPackets(List<PacketPtr> const& packets) {
   if (m_explorationProfile) {
     m_explorationProfile->report();
@@ -1582,6 +1593,8 @@ void WorldClient::update(float dt) {
 
   if (m_collisionDebug)
     renderCollisionDebug();
+  if (m_sectorGridDebug)
+    renderSectorGridDebug();
 
   LogMap::set(strf("client_{}_entities",m_subWorldId), m_entityMap->size());
   LogMap::set(strf("client_{}_sectors",m_subWorldId), toString(loadedSectors.size()));
@@ -2803,6 +2816,33 @@ void WorldClient::renderCollisionDebug() {
         logPoly(pmc->collision, pmc->position, 1.0f, 1.0f, 1.0f);
       }
     }
+  }
+}
+
+void WorldClient::renderSectorGridDebug() {
+  // Extra 2 S1: real sector borders via sectorFor/sectorRegion (WorldSectorSize).
+  // OFF path never reaches here (m_sectorGridDebug gate). Visible with /debug ON
+  // (SpatialLogger observed). Draw only loaded sectors intersecting the viewport.
+  RectI clientWindow = m_clientState.window();
+  if (clientWindow.isEmpty() || !m_tileArray)
+    return;
+
+  Vec4B const color = {0, 255, 128, 255};
+  for (auto const& sector : m_tileArray->validSectorsFor(clientWindow)) {
+    if (!m_tileArray->sectorLoaded(sector))
+      continue;
+
+    RectI region = m_tileArray->sectorRegion(sector);
+    // Sanity: sectorRegion corner must map back through sectorFor.
+    if (m_tileArray->sectorFor(region.min()) != sector)
+      continue;
+
+    Vec2F const min = Vec2F(region.min());
+    Vec2F const max = Vec2F(region.max());
+    SpatialLogger::logLine("world", {min[0], min[1]}, {min[0], max[1]}, color);
+    SpatialLogger::logLine("world", {max[0], min[1]}, {max[0], max[1]}, color);
+    SpatialLogger::logLine("world", {min[0], min[1]}, {max[0], min[1]}, color);
+    SpatialLogger::logLine("world", {min[0], max[1]}, {max[0], max[1]}, color);
   }
 }
 

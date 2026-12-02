@@ -104,11 +104,50 @@ SET_TESTS_PROPERTIES(core_tests PROPERTIES
 ADD_EXECUTABLE(world_generation_contract_tests
   $<TARGET_OBJECTS:star_extern> $<TARGET_OBJECTS:star_core> $<TARGET_OBJECTS:star_base>
   ../game/StarWorldRegionPartition.cpp
+  ../game/StarWorldRegionOwner.cpp
+  ../game/StarWorldRegionBorder.cpp
+  ../game/StarWorldRegionRuntime.cpp
+  ../game/StarWorldRegionLocalState.cpp
+  ../game/StarWorldRegionCheckpoint.cpp
+  ../game/StarWorldRegionAuthority.cpp
+  ../game/StarWorldRegionThreadStub.cpp
   ../game/StarWorldGenerationDependency.cpp
+  ../game/StarWorldGenerationExecutiveShadow.cpp
+  ../game/StarWorldGenerationExecutivePriority.cpp
+  ../game/StarWorldGenerationExecutiveMailbox.cpp
+  ../game/StarWorldGenerationExecutiveScheduler.cpp
+  ../game/StarWorldGenerationPreparedSector.cpp
+  ../game/StarWorldGenerationLivePublishBridge.cpp
+  ../game/StarWorldGenerationLivePublishFakeStorage.cpp
+  ../game/StarWorldGenerationLivePublishWorldStorage.cpp
+  ../game/StarWorldGenerationLivePublishDecodeGlue.cpp
+  ../game/StarWorldGenerationPrivateComputeContext.cpp
+  ../game/StarWorldGenerationH1ShadowAdoption.cpp
+  ../game/StarWorldGenerationResourceGovernor.cpp
   ../game/StarWorldGenerationTasks.cpp
+  ../game/StarWorldGenerationCompute.cpp
+  ../game/StarWorldGenerationComputeGl.cpp
+  ../game/StarWorldGenerationComputePublish.cpp
+  ../game/StarWorldGenerationComputeAdmission.cpp
+  ../game/StarWorldGenerationComputeSectorAdopt.cpp
+  ../game/StarWorldGenerationComputeRendererShare.cpp
+  ../game/StarWorldGenerationComputeBaseTilesMapping.cpp
+  ../game/StarWorldGenerationComputeBaseTilesMaterialize.cpp
+  ../game/StarWorldGenerationComputeServerTileMaterialize.cpp
+  ../game/StarWorldGenerationComputeTransportCost.cpp
+  ../game/StarWorldGenerationComputeSelectionQuery.cpp
+  ../game/StarWorldGenerationComputeSectorThroughput.cpp
+  ../game/StarWorldGenerationComputeLiveInstall.cpp
+  ../game/StarWorldGenerationComputeRuntime.cpp
   ../game/StarWorldGenerationMemory.cpp
+  ../game/StarWorldGenerationPreparedSector.cpp
+  ../game/StarWorldGenerationLivePublishBridge.cpp
   ../game/StarLiquidTypes.cpp
   ../game/StarWorldGenerationBaseTiles.cpp
+  ../game/StarWorldGenerationCandidateSequence.cpp
+  ../game/StarWorldGenerationPlanetSnapshot.cpp
+  ../game/StarWorldGenerationEffectBoundary.cpp
+  ../game/StarWorldGenerationStreamingScenario.cpp
   ../game/StarWorldGenerationCustomTerrain.cpp
   ../game/StarTerrainSelector.cpp
   ../game/StarWorldGenerationBlockInfoStaticInputs.cpp
@@ -121,21 +160,155 @@ ADD_EXECUTABLE(world_generation_contract_tests
   ../game/StarBiomePlacementSampling.cpp
   ../game/StarBiomePlacementDefaults.cpp
   ../game/StarWorldRegionCoordinator.cpp
+  ../game/StarWorldRegionCrossOp.cpp
+  ../game/StarWorldRegionEntityHandoff.cpp
+  ../game/StarWorldRegionRecovery.cpp
+  ../game/StarWorldRegionOwner.cpp
+  ../game/StarWorldRegionAuthority.cpp
+  ../game/StarWorldRegionAuthoritativeOps.cpp
+  ../game/StarWorldRegionBorder.cpp
+  ../game/StarWorldRegionLocalState.cpp
+  ../game/StarWorldRegionCheckpoint.cpp
+  ../game/StarWorldRegionThreadStub.cpp
+  ../game/StarWorldRegionLocalShadow.cpp
+  ../game/StarWorldRegionRuntime.cpp
+  ../game/StarWorldRegionOpsLocalShadow.cpp
+  ../game/StarWorldRegionFakeJournal.cpp
+  ../game/StarWorldRegionFakeStorage.cpp
+  ../game/StarWorldRegionOpsM75.cpp
+  ../game/StarWorldRegionOpsM100.cpp
+  ../game/StarWorldRegionPersistedConfig.cpp
+  world_region_persisted_config_product_contract_stub.cpp
   gtest/gtest-all.cc
   core_tests_main.cpp
   world_region_partition_test.cpp
+  world_region_persisted_config_test.cpp
+  world_region_owner_test.cpp
+  world_region_border_test.cpp
+  world_region_runtime_test.cpp
+  world_region_local_state_test.cpp
+  world_region_checkpoint_test.cpp
+  world_region_authority_test.cpp
+  world_region_thread_stub_test.cpp
+  world_region_cross_op_test.cpp
+  world_region_entity_handoff_test.cpp
+  world_region_recovery_test.cpp
+  world_region_authoritative_ops_test.cpp
+  world_region_local_shadow_test.cpp
+  world_region_m75_test.cpp
+  world_region_m100_test.cpp
+  world_region_storage_load_shadow_test.cpp
+  world_region_interest_streaming_harness_test.cpp
+  world_region_regional_snapshot_shadow_test.cpp
+  world_region_fake_world_server_thread_test.cpp
+  world_region_br05_vivo_test.cpp
+  world_generation_prefetch_ws_vivo_test.cpp
+  world_generation_prefetch_servertile_test.cpp
+  world_generation_prefetch_l5_live_install_test.cpp
+  world_generation_prefetch_l5_ws_glue_test.cpp
+  world_generation_prefetch_l5_continuous_test.cpp
+  world_generation_l5_ws_probe_contract_test.cpp
+  world_region_ops_local_shadow_test.cpp
+  world_region_ops_m75_test.cpp
+  world_region_ops_m100_test.cpp
   world_generation_dependency_test.cpp
+  world_generation_executive_shadow_test.cpp
+  world_generation_executive_priority_test.cpp
+  world_generation_executive_mailbox_test.cpp
+  world_generation_executive_scheduler_test.cpp
+  world_generation_prepared_sector_test.cpp
+  world_generation_h1_prep_product_test.cpp
+  world_generation_live_publish_bridge_test.cpp
+  world_generation_live_publish_fakestorage_test.cpp
+  world_generation_live_publish_ws_install_test.cpp
+  world_generation_live_publish_runtime_wire_test.cpp
+  world_generation_live_publish_decode_glue_test.cpp
+  world_generation_private_compute_context_test.cpp
+  world_generation_h1_m75_shadow_test.cpp
+  world_generation_h1_m100_shadow_test.cpp
+  world_generation_resource_governor_test.cpp
   world_generation_pass_test.cpp
   StarWorldGenerationPassHarness.hpp
   world_generation_placement_queue_test.cpp
+  world_generation_candidate_sequence_test.cpp
+  world_generation_planet_snapshot_test.cpp
+  world_generation_effect_boundary_test.cpp
+  world_generation_effect_call_site_test.cpp
+  world_generation_streaming_scenario_test.cpp
+  world_generation_a2_r1_wallclock_test.cpp
+  world_generation_a2_r2_terrestrial_test.cpp
+  world_generation_a2_r3_ttl_gq_test.cpp
+  world_generation_a2_r4_fairness_gq_test.cpp
+  world_generation_a2_r5_servertile_live_test.cpp
+  world_generation_a2_r6_prepared_stream_test.cpp
+  world_generation_a2_md01_vivo_test.cpp
+  StarWorldGenerationStreamingPassDriver.hpp
   world_generation_tasks_test.cpp
+  world_generation_compute_test.cpp
   world_generation_memory_test.cpp
   world_generation_memory_envelope_test.cpp
   world_generation_memory_admission_test.cpp
   world_generation_memory_batch_test.cpp
   world_generation_memory_retry_test.cpp
   world_generation_memory_capacity_test.cpp
+  world_generation_product_revision_cache_test.cpp
+  world_generation_h2_ttl_product_cache_test.cpp
+  world_generation_prefetch_plan_test.cpp
+  world_generation_region_demand_batch_test.cpp
+  world_generation_decode_promotion_test.cpp
+  world_generation_hardware_selection_test.cpp
+  world_generation_delivery_metrics_test.cpp
+  world_generation_execution_profile_test.cpp
+  world_generation_scenario_matrix_test.cpp
+  world_generation_scenario_campaign_test.cpp
+  world_generation_scale_evidence_test.cpp
+  world_generation_world_thread_scale_test.cpp
+  world_generation_adoption_gates_test.cpp
+  world_generation_h5_m50_contracts_test.cpp
+  world_generation_h5_m75_contracts_test.cpp
+  world_generation_h5_m100_contracts_test.cpp
+  world_generation_h5_mod02_content_m25_test.cpp
+  world_generation_h5_val_str_bridge_m25_test.cpp
+  world_generation_h5_val_live_bridge_m25_test.cpp
+  world_generation_h5_td01_l5_tracy_zones_cite_m25_test.cpp
+  world_generation_h5_td02_diag_cite_delivery_bridge_m25_test.cpp
+  world_generation_h5_td06_ep_tracy_corr_m25_test.cpp
+  world_generation_h5_td_ep_s2_stdout_ep_corr_m25_test.cpp
+  world_generation_h5_td03_linux_tracy_diag_ci_m25_test.cpp
+  world_generation_h5_td04_csvexport_cite_m25_test.cpp
+  world_generation_equivalence_version_test.cpp
+  world_generation_platform_matrix_test.cpp
+  world_generation_h3_clang_ci_m25_test.cpp
+  world_generation_scale_metrics_test.cpp
+  world_generation_h2_m75_test.cpp
+  world_generation_h2_m100_test.cpp
+  world_generation_h2_streaming_prefetch_test.cpp
   world_generation_base_tile_liquid_test.cpp
+  world_generation_cave_liquid_plan_test.cpp
+  world_generation_finalize_plan_test.cpp
+  world_generation_flora_spawn_plan_test.cpp
+  world_generation_replace_biome_plan_test.cpp
+  world_generation_tmx_static_product_test.cpp
+  world_generation_tmx_static_decode_test.cpp
+  world_generation_tmx_shadow_assets_test.cpp
+  world_generation_tmx_root_assets_parity_test.cpp
+  world_generation_tmx_shadow_cache_test.cpp
+  world_generation_tmx_binding_plan_test.cpp
+  world_generation_structure_command_plan_test.cpp
+  world_generation_structure_batch_staging_test.cpp
+  world_generation_publication_pass_test.cpp
+  world_generation_prepared_sector_test.cpp
+  world_generation_live_publish_bridge_test.cpp
+  world_generation_publication_live_shadow_test.cpp
+  world_generation_h3_m75_test.cpp
+  world_generation_h3_m100_test.cpp
+  world_generation_h3_livedeferred_sandbox_test.cpp
+  world_generation_h3_os_ws_scratch_test.cpp
+  world_generation_shadow_db_test.cpp
+  world_generation_shadow_checkpoint_test.cpp
+  world_generation_shadow_unload_test.cpp
+  world_generation_shadow_packet_test.cpp
+  world_generation_shadow_integration_test.cpp
   world_generation_base_tiles_test.cpp
   world_generation_block_info_test.cpp
   world_generation_custom_terrain_test.cpp
@@ -170,16 +343,92 @@ ENDIF()
 # not consume the entire Actions job timeout.
 FOREACH(world_region_test_suite
     WorldRegionPartitionTest
+    WorldRegionOwnerTest
+    WorldRegionBorderTest
+    WorldRegionRuntimeTest
+    WorldRegionLocalStateTest
+    WorldRegionCheckpointTest
+    WorldRegionAuthorityTest
+    WorldRegionThreadStubTest
+    WorldRegionLocalShadowTest
+    WorldRegionM75Test
+    WorldRegionM100Test
+    WorldRegionPersistedConfigTest
     WorldGenerationDependencyTest
+    WorldGenerationExecutiveShadowTest
+    WorldGenerationExecutivePriorityTest
+    WorldGenerationExecutiveMailboxTest
+    WorldGenerationExecutiveSchedulerTest
+    WorldGenerationPreparedSectorTest
+    H1PrepProductTest
+    WorldGenerationLivePublishBridgeTest
+    WorldGenerationLivePublishFakeStorageTest
+    WorldGenerationLivePublishWsInstallTest
+    WorldGenerationLivePublishDecodeGlueTest
+    WorldGenerationPrivateComputeContextTest
+    WorldGenerationH1M75ShadowTest
+    WorldGenerationH1M100ShadowTest
+    WorldGenerationResourceGovernorTest
     WorldGenerationPassTest
+    WorldGenerationPublicationLiveShadowTest
+    WorldGenerationH3M75Test
+    WorldGenerationH3M100Test
+    WorldGenerationTmxBindingPlanTest
+    WorldGenerationStructureCommandPlanTest
+    WorldGenerationStructureBatchStagingTest
+    # MD06-PASS-BUDGET · OT-209 FOREACH wire · DenseUint32 OFF
+    WorldGenerationPublicationPassTest
+    WorldGenerationH3LiveDeferredSandboxTest
+    WorldGenerationH3OsWsScratchTest
     WorldGenerationPlacementQueueTest
+    WorldGenerationCandidateSequenceTest
+    WorldGenerationEffectBoundaryTest
+    WorldGenerationEffectCallSiteTest
+    WorldGenerationStreamingScenarioTest
+    WorldGenerationA2R3TtlGqTest
+    WorldGenerationA2R4FairnessGqTest
+    WorldGenerationA2R5ServerTileLiveTest
+    WorldGenerationA2R6PreparedStreamTest
     WorldGenerationTasksTest
+    WorldGenerationComputeTest
     WorldGenerationMemoryTest
     WorldGenerationMemoryEnvelopeTest
     WorldGenerationMemoryAdmissionTest
     WorldGenerationMemoryBatchTest
     WorldGenerationMemoryRetryTest
     WorldGenerationMemoryCapacityTest
+    WorldGenerationProductRevisionCacheTest
+    WorldGenerationH2TtlProductCacheTest
+    WorldGenerationPrefetchPlanTest
+    WorldGenerationRegionDemandBatchTest
+    WorldGenerationDecodePromotionTest
+    WorldGenerationHardwareSelectionTest
+    WorldGenerationDeliveryMetricsTest
+    WorldGenerationExecutionProfileTest
+    WorldGenerationScenarioMatrixTest
+    WorldGenerationScenarioCampaignTest
+    WorldGenerationScaleEvidenceTest
+    WorldGenerationWorldThreadScaleTest
+    WorldGenerationAdoptionGatesTest
+    WorldGenerationH5M50ContractsTest
+    WorldGenerationH5M75ContractsTest
+    WorldGenerationH5M100ContractsTest
+    WorldGenerationH5Mod02ContentM25Test
+    WorldGenerationH5ValStrBridgeM25Test
+    WorldGenerationH5ValLiveBridgeM25Test
+    WorldGenerationH5Td01L5TracyZonesCiteM25Test
+    WorldGenerationH5Td02DiagCiteDeliveryBridgeM25Test
+    WorldGenerationH5Td06EpTracyCorrM25Test
+    WorldGenerationH5TdEpS2StdoutEpCorrM25Test
+    WorldGenerationH5Td03LinuxTracyDiagCiM25Test
+    WorldGenerationH5Td04CsvExportCiteM25Test
+    WorldGenerationEquivalenceVersionTest
+    WorldGenerationPlatformMatrixTest
+    WorldGenerationH3ClangCiM25Test
+    WorldGenerationScaleMetricsTest
+    WorldGenerationH2M75Test
+    WorldGenerationH2M100Test
+    WorldGenerationH2StreamingPrefetchTest
     WorldGenerationBaseTileLiquidTest
     WorldGenerationBaseTilesTest
     WorldGenerationBlockInfoTest
@@ -211,6 +460,14 @@ FOREACH(world_region_test_suite
     WorldGenerationVariantJsonTest
     BlockAllocatorExceptionTest
     WorldRegionCoordinatorTest
+    WorldRegionCrossOpTest
+    WorldRegionEntityHandoffTest
+    WorldRegionRecoveryTest
+    WorldRegionAuthoritativeOpsTest
+    WorldRegionOpsLocalShadowTest
+    WorldRegionOpsM75Test
+    WorldRegionOpsM100Test
+    WorldRegionBr05VivoTest
     WorldRegionObservationTest)
   ADD_TEST(NAME world_generation_contract_${world_region_test_suite}
     COMMAND $<TARGET_FILE:world_generation_contract_tests>
@@ -218,6 +475,42 @@ FOREACH(world_region_test_suite
   SET_TESTS_PROPERTIES(world_generation_contract_${world_region_test_suite}
     PROPERTIES LABELS "NoAssets" TIMEOUT 120)
 ENDFOREACH()
+
+# Extra 1 S0 — Sector heat map flag/toggle (NoAssets; ¬sampling when OFF).
+ADD_EXECUTABLE(sector_heat_map_extra_tests
+  $<TARGET_OBJECTS:star_extern> $<TARGET_OBJECTS:star_core> $<TARGET_OBJECTS:star_base>
+  ../game/StarSectorHeatMapExtra.cpp
+  gtest/gtest-all.cc
+  core_tests_main.cpp
+  sector_heat_map_extra_test.cpp)
+IF(STAR_ENABLE_TRACY)
+  TARGET_LINK_LIBRARIES(sector_heat_map_extra_tests PRIVATE ${STAR_EXT_LIBS} Tracy::TracyClient)
+ELSE()
+  TARGET_LINK_LIBRARIES(sector_heat_map_extra_tests PRIVATE ${STAR_EXT_LIBS})
+ENDIF()
+ADD_TEST(NAME sector_heat_map_extra
+  COMMAND $<TARGET_FILE:sector_heat_map_extra_tests>
+    --gtest_filter=SectorHeatMapExtraTest.*)
+SET_TESTS_PROPERTIES(sector_heat_map_extra PROPERTIES LABELS "NoAssets" TIMEOUT 60)
+
+# Extra 3 — Chat command autocomplete privilege filter (NoAssets).
+ADD_EXECUTABLE(chat_command_autocomplete_tests
+  $<TARGET_OBJECTS:star_extern> $<TARGET_OBJECTS:star_core> $<TARGET_OBJECTS:star_base>
+  ../frontend/StarChatCommandAutocomplete.cpp
+  gtest/gtest-all.cc
+  core_tests_main.cpp
+  chat_command_autocomplete_test.cpp)
+# test/ is configured before STAR_FRONTEND_INCLUDES is set in source/CMakeLists.txt.
+TARGET_INCLUDE_DIRECTORIES(chat_command_autocomplete_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../frontend)
+IF(STAR_ENABLE_TRACY)
+  TARGET_LINK_LIBRARIES(chat_command_autocomplete_tests PRIVATE ${STAR_EXT_LIBS} Tracy::TracyClient)
+ELSE()
+  TARGET_LINK_LIBRARIES(chat_command_autocomplete_tests PRIVATE ${STAR_EXT_LIBS})
+ENDIF()
+ADD_TEST(NAME chat_command_autocomplete
+  COMMAND $<TARGET_FILE:chat_command_autocomplete_tests>
+    --gtest_filter=ChatCommandAutocompleteTest.*)
+SET_TESTS_PROPERTIES(chat_command_autocomplete PROPERTIES LABELS "NoAssets" TIMEOUT 60)
 
 # Full Root lifecycle, deliberately opt-in: uses real game methods plus minimal
 # first-party fixture files, not an installed Starbound asset package. Section

@@ -5,6 +5,7 @@
 #include "StarRandom.hpp"
 #include "StarWorldTemplateTypes.hpp"
 #include "gtest/gtest.h"
+#include "StarMaybeCompatTest.hpp"
 
 #include <type_traits>
 
@@ -59,7 +60,7 @@ TEST(WorldGenerationSectorShadowTest, TryAdmitHoldsPrivateArrayAgainstValidatedI
   auto before = ledger.snapshot();
   auto identity = baseTilesIdentity();
   auto shadow = WorldGenerationSectorShadow::tryAdmit(ledger, identity);
-  ASSERT_TRUE(shadow.has_value());
+  ASSERT_TRUE(wgHasValue(shadow));
   EXPECT_TRUE(shadow->active());
   EXPECT_TRUE(shadow->matches(identity));
   EXPECT_EQ(identity, shadow->identity());
@@ -75,11 +76,11 @@ TEST(WorldGenerationSectorShadowTest, InvalidIdentityAndRefusedAdmissionAllocate
   WorldGenerationMemoryLedger ledger;
   auto invalid = baseTilesIdentity();
   invalid.task.worldEpoch = 0;
-  EXPECT_FALSE(WorldGenerationSectorShadow::tryAdmit(ledger, invalid).has_value());
+  EXPECT_FALSE(wgHasValue(WorldGenerationSectorShadow::tryAdmit(ledger, invalid)));
   EXPECT_EQ(0u, ledger.snapshot().resources);
 
   WorldGenerationMemoryLedger tight(WorldGenerationSectorShadow::retainedBytes() - 1);
-  EXPECT_FALSE(WorldGenerationSectorShadow::tryAdmit(tight, baseTilesIdentity()).has_value());
+  EXPECT_FALSE(wgHasValue(WorldGenerationSectorShadow::tryAdmit(tight, baseTilesIdentity())));
   EXPECT_EQ(0u, tight.snapshot().resources);
 }
 
@@ -87,7 +88,7 @@ TEST(WorldGenerationSectorShadowTest, DiscardReleasesAdmissionWithoutPublication
   WorldGenerationMemoryLedger ledger;
   auto identity = baseTilesIdentity();
   auto shadow = WorldGenerationSectorShadow::tryAdmit(ledger, identity);
-  ASSERT_TRUE(shadow.has_value());
+  ASSERT_TRUE(wgHasValue(shadow));
   EXPECT_EQ(1u, ledger.snapshot().resources);
   shadow->discard();
   EXPECT_FALSE(shadow->active());
@@ -99,7 +100,7 @@ TEST(WorldGenerationSectorShadowTest, StaleExpectationFailsMatchesAndPrivatePayl
   WorldGenerationMemoryLedger ledger;
   auto identity = baseTilesIdentity();
   auto shadow = WorldGenerationSectorShadow::tryAdmit(ledger, identity);
-  ASSERT_TRUE(shadow.has_value());
+  ASSERT_TRUE(wgHasValue(shadow));
   shadow->tiles()(1, 1).foreground = MaterialId(33);
   auto stale = identity;
   ++stale.tileRevision;
@@ -118,10 +119,10 @@ TEST(WorldGenerationSectorShadowTest, TryAdmitFromCompositeReusesBaseTilesIdenti
   Random::init(918);
   auto composite = WorldGenerationCompositeContext::tryCapture(
       ledger, selectorIdentity(revision), baseTilesIdentity(revision), *world);
-  ASSERT_TRUE(composite.has_value());
+  ASSERT_TRUE(wgHasValue(composite));
   auto before = ledger.snapshot();
   auto shadow = WorldGenerationSectorShadow::tryAdmit(ledger, *composite);
-  ASSERT_TRUE(shadow.has_value());
+  ASSERT_TRUE(wgHasValue(shadow));
   EXPECT_TRUE(shadow->matches(composite->baseTilesIdentity()));
   EXPECT_EQ(before.reservedBytes + WorldGenerationSectorShadow::retainedBytes(),
       ledger.snapshot().reservedBytes);
@@ -145,7 +146,7 @@ TEST(WorldGenerationSectorShadowTest, ProducerFailureRetiresFailedAndDiscardsSha
   identity.tileRegion = RectI(0, 0, int(WorldSectorSize), int(WorldSectorSize));
 
   auto admitted = WorldGenerationSectorShadow::tryAdmit(ledger, identity);
-  ASSERT_TRUE(admitted.has_value());
+  ASSERT_TRUE(wgHasValue(admitted));
   auto shadow = std::make_shared<WorldGenerationSectorShadow>(std::move(*admitted));
   shadow->tiles()(0, 0).foreground = MaterialId(91);
 
@@ -181,7 +182,7 @@ TEST(WorldGenerationSectorShadowTest, AbandonedPreparationDiscardsShadowWithoutH
     identity.worldSize = {64, 64};
     identity.tileRegion = RectI(0, 0, int(WorldSectorSize), int(WorldSectorSize));
     shadow = WorldGenerationSectorShadow::tryAdmit(ledger, identity);
-    ASSERT_TRUE(shadow.has_value());
+    ASSERT_TRUE(wgHasValue(shadow));
     shadow->tiles()(0, 0).foreground = MaterialId(81);
     EXPECT_TRUE(shadow->matches(identity));
     EXPECT_EQ(1u, tasks.size());
@@ -209,7 +210,7 @@ TEST(WorldGenerationSectorShadowTest, TaskInvalidateDuringHandoffDiscardsWithout
   identity.tileRegion = RectI(0, 0, int(WorldSectorSize), int(WorldSectorSize));
 
   auto admitted = WorldGenerationSectorShadow::tryAdmit(ledger, identity);
-  ASSERT_TRUE(admitted.has_value());
+  ASSERT_TRUE(wgHasValue(admitted));
   auto shadow = std::make_shared<WorldGenerationSectorShadow>(std::move(*admitted));
   shadow->tiles()(0, 0).foreground = MaterialId(71);
 
@@ -262,8 +263,8 @@ TEST(WorldGenerationSectorShadowTest, ConcurrentTaskHandoffsRetireIndependentlyW
 
   auto originAdmitted = WorldGenerationSectorShadow::tryAdmit(ledger, originIdentity);
   auto adjacentAdmitted = WorldGenerationSectorShadow::tryAdmit(ledger, adjacentIdentity);
-  ASSERT_TRUE(originAdmitted.has_value());
-  ASSERT_TRUE(adjacentAdmitted.has_value());
+  ASSERT_TRUE(wgHasValue(originAdmitted));
+  ASSERT_TRUE(wgHasValue(adjacentAdmitted));
   auto originShadow = std::make_shared<WorldGenerationSectorShadow>(std::move(*originAdmitted));
   auto adjacentShadow = std::make_shared<WorldGenerationSectorShadow>(std::move(*adjacentAdmitted));
   originShadow->tiles()(0, 0).foreground = MaterialId(61);
@@ -317,7 +318,7 @@ TEST(WorldGenerationSectorShadowTest, TaskHandoffRetiresStaleWithoutPublishingSh
   WorkerPool pool("Sector shadow task handoff", 1);
   {
     auto admitted = WorldGenerationSectorShadow::tryAdmit(ledger, identity);
-    ASSERT_TRUE(admitted.has_value());
+    ASSERT_TRUE(wgHasValue(admitted));
     auto shadow = std::make_shared<WorldGenerationSectorShadow>(std::move(*admitted));
     shadow->tiles()(0, 0).foreground = MaterialId(55);
     auto promise = pool.addProducer<std::shared_ptr<WorldGenerationSectorShadow>>([task, shadow] {
@@ -357,7 +358,7 @@ TEST(WorldGenerationSectorShadowTest, TaskHandoffMatchesAndRetiresWithoutPublish
   WorkerPool pool("Sector shadow task commit path refused", 1);
   {
     auto admitted = WorldGenerationSectorShadow::tryAdmit(ledger, identity);
-    ASSERT_TRUE(admitted.has_value());
+    ASSERT_TRUE(wgHasValue(admitted));
     auto shadow = std::make_shared<WorldGenerationSectorShadow>(std::move(*admitted));
     auto promise = pool.addProducer<std::shared_ptr<WorldGenerationSectorShadow>>([task, shadow] {
       EXPECT_TRUE(task->start());
@@ -379,7 +380,7 @@ TEST(WorldGenerationSectorShadowTest, TemplateRevisionBumpFailsOwnerMatchesWitho
   WorldGenerationMemoryLedger ledger;
   auto identity = baseTilesIdentity(3, {64, 64});
   auto shadow = WorldGenerationSectorShadow::tryAdmit(ledger, identity);
-  ASSERT_TRUE(shadow.has_value());
+  ASSERT_TRUE(wgHasValue(shadow));
   shadow->tiles()(2, 2).foreground = MaterialId(44);
   auto live = identity;
   ++live.templateRevision;
@@ -400,12 +401,12 @@ TEST(WorldGenerationSectorShadowTest, TightLedgerAdmitsOneShadowAndRefusesTheSec
   adjacent.tileRegion = RectI(int(WorldSectorSize), 0, int(WorldSectorSize) * 2, int(WorldSectorSize));
 
   auto first = WorldGenerationSectorShadow::tryAdmit(ledger, origin);
-  ASSERT_TRUE(first.has_value());
-  EXPECT_FALSE(WorldGenerationSectorShadow::tryAdmit(ledger, adjacent).has_value());
+  ASSERT_TRUE(wgHasValue(first));
+  EXPECT_FALSE(wgHasValue(WorldGenerationSectorShadow::tryAdmit(ledger, adjacent)));
   EXPECT_EQ(1u, ledger.snapshot().resources);
   first->discard();
   auto resumed = WorldGenerationSectorShadow::tryAdmit(ledger, adjacent);
-  ASSERT_TRUE(resumed.has_value());
+  ASSERT_TRUE(wgHasValue(resumed));
   EXPECT_TRUE(resumed->matches(adjacent));
   resumed->discard();
   EXPECT_EQ(0u, ledger.snapshot().resources);
@@ -422,8 +423,8 @@ TEST(WorldGenerationSectorShadowTest, ConcurrentSectorShadowsReleaseIndependentl
 
   auto first = WorldGenerationSectorShadow::tryAdmit(ledger, origin);
   auto second = WorldGenerationSectorShadow::tryAdmit(ledger, adjacent);
-  ASSERT_TRUE(first.has_value());
-  ASSERT_TRUE(second.has_value());
+  ASSERT_TRUE(wgHasValue(first));
+  ASSERT_TRUE(wgHasValue(second));
   EXPECT_EQ(2u, ledger.snapshot().classResources[size_t(WorldGenerationMemoryClass::BaseTilesArray)]);
   first->tiles()(0, 0).foreground = MaterialId(21);
   second->tiles()(0, 0).foreground = MaterialId(22);

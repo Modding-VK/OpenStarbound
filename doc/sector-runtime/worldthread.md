@@ -46,6 +46,16 @@ de uma interrupção artificial.
 Aceitação: resultado já pronto não ganha uma rodada extra sem motivo; testes
 de completions fora de ordem conservam justiça e sequência dos efeitos.
 
+Primeiro recorte H1 sombra (27/11/2026):
+`WorldGenerationExecutiveScheduler::drainMailbox` consome a mailbox e aplica
+à sombra sem rodada artificial; `complete` separa término do worker da
+observação. Ver
+[cancel/mailbox/scheduler](../sector-runtime-h1-executive-cancel-mailbox-2026-11-27.md).
+
+Recorte 28/11/2026: `drainMailboxAt` (BeforeSelect/AfterCommit/BeforePackets)
+e ordenação OOO por `resultToken`. WT-01 **50%** local; WorldThread vivo = 75%.
+Ver [residual](../sector-runtime-h1-residual-47-2026-11-28.md).
+
 ## WT-02 — Orçamento produtivo e resposta do jogo
 
 Separar tempo de simulação, preparação, publicação e montagem de pacotes.
@@ -60,6 +70,15 @@ aplicar duas vezes a física ou Lua de uma entidade no mesmo passo.
 Aceitação: teto concedido, tempo gasto e causa de saída são comparáveis;
 ganho em entrega não vem de simulação acelerada ou pacotes contraditórios.
 
+Primeiro recorte H1 sombra (27/11/2026): `runPass` aplica tetos de starts/
+drain/deadline e devolve `WorldGenerationExecutivePassExitReason` com
+contagens e ticks began/ended. Não altera `dt` de simulação nem monta pacotes.
+Ver [cancel/mailbox/scheduler](../sector-runtime-h1-executive-cancel-mailbox-2026-11-27.md).
+
+Recorte 28/11/2026: phase budgets prep/publish + `IndivisibleOverrun` tipado.
+WT-02 **50%** local; frame vivo = 75%. Ver
+[residual](../sector-runtime-h1-residual-47-2026-11-28.md).
+
 ## WT-03 — Entrada síncrona em lote
 
 Gerar o plano de demanda da região inteira antes de aguardar sua conclusão.
@@ -71,7 +90,22 @@ Aceitação: entrada no planeta reproduz output e estado ativo, mas consegue
 executar vários produtores independentes antes da primeira espera. Benchmark
 de startup fica separado do streaming contínuo.
 
+50% sombra H2: `WorldGenerationRegionDemandBatch` planeja/admite/marca
+ready|failed|cancelled e `markAllAdmittedReady` (drain sync com ciclos). Sem
+WorldThread vivo nem bench de startup integrado (75%). Ver
+[relatório](../sector-runtime-h2-resident-prefetch-batch-io-2026-11-27.md) e
+[50%](../sector-runtime-h2-prefetch-cache-50-2026-11-28.md).
+
 ## WT-04 — Publicação mais barata
+
+Recortes em `cursor/h3-kernels-publication-9f77`:
+`WorldGenerationPublicationPass` avança staging invisível sob orçamento de
+passagem, confirma dirty diferido só na fronteira lógica e descarta stale
+sem publish vivo. `WorldGenerationPublicationLiveShadowHarness` consome a
+fronteira confirmada via H1 `live-publish-shadow` (`writesWorldStorage=false`)
+— **50% local**; WorldThread vivo = 75%. Ver
+[pass](../sector-runtime-h3-publication-pass-2026-11-27.md) e
+[live-shadow](../sector-runtime-h3-publication-live-shadow-2026-11-28.md).
 
 Receber deltas tipados e operações preparadas. Agrupar invalidação de colisão,
 marcações dirty e notificações somente quando a equivalência observável for
@@ -92,9 +126,21 @@ WorldThread central evolui para coordenação de relógio, identidade, operaçõ
 globais, transferências e checkpoint. A pool de cálculo auxilia as regiões;
 não executa alternadamente suas simulações como substituta da thread dedicada.
 
+**75% (sombra local cloud-safe):** dual-mode legado/regional, rejeição de pool
+auxiliar, interrupt de passo + FakeJournal, métricas e isolamento multi-epoch —
+suite `WorldRegionM75Test` (CLAIM 75%). Integração `WorldServerThread` viva = 100%.
+
 A migração preserva um caminho legado completo para mods sem contrato
 regional. Uma passagem de modo só ocorre numa fronteira consistente de mundo,
 nunca em meio a callback ou transação de estrutura.
+
+## GPU publish gate + prep admission (cloud-safe, 28/11/2026)
+
+`WorldGenerationComputeAdmission` admite só Terrain/Biome (DenseUint32
+recusado), escolhe backend por heurística e encaminha Ready ao
+`PublishGate` (`autoStageReady` opt-in). `applyToLiveWorld` sempre recusa.
+Dual-context: stubs (`renderer_share=unsupported`). Sem claim 50%.
+Relatório: [prep admission→staged](../sector-runtime-h4-gpu-m50-prep-admission-staged-2026-11-28.md).
 
 ## Dependências e métricas
 

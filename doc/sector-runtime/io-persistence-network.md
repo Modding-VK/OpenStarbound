@@ -31,7 +31,22 @@ executar callbacks. Revalidar antes de qualquer criação de entidade ou índice
 Aceitação: Tiles→Loaded, unload/reload, cancelamento e write posterior não
 duplicam decode nem instalam um resultado de uma solicitação velha.
 
+50% sombra H2: `WorldGenerationDecodePromotionTicket` /
+`WorldGenerationDecodePromotionRegistry` reutilizam decode Prefetch→Visible,
+expõem `contentToken` e ledger `completePromotion` sem install. Sem
+SQLite/`WorldStorage` (75%). Ver
+[relatório](../sector-runtime-h2-resident-prefetch-batch-io-2026-11-27.md) e
+[50%](../sector-runtime-h2-prefetch-cache-50-2026-11-28.md).
+
 ## IO-02 — Serviço de banco e transações
+
+Recorte sombra + publish-shadow (**50% local**) em
+`cursor/h3-kernels-publication-9f77`:
+`WorldGenerationShadowDbService` serializa ops in-memory, isola checkpoint de
+writes não commitados e versiona conteúdo separado do ticket; amarrado a
+PublicationLiveShadow pós-apply. Sem SQLite/`.world` (75%). Ver
+[DB](../sector-runtime-h3-shadow-db-2026-11-27.md) e
+[live-shadow](../sector-runtime-h3-publication-live-shadow-2026-11-28.md).
 
 O objetivo futuro é retirar espera bloqueante da dona através de um serviço
 que serialize operações do mesmo banco e devolva bytes/snapshots. A instância
@@ -47,6 +62,15 @@ Aceitação: histórias de operações concorrentes equivalem a uma sequência
 autorizada, sem leitura obsoleta aceita nem deadlock entre serviço e dona.
 
 ## IO-03 — Checkpoint e recuperação
+
+Recorte sombra + publish-shadow (**50% local**) em
+`cursor/h3-kernels-publication-9f77`:
+`WorldGenerationShadowCheckpointHarness` exige unidade lógica completa,
+journal de intenção selada, recovery idempotente ou rejeição de parcial, e
+bloqueia `stepEpoch` incompatível — tudo sobre o harness IO-02, sem
+`.world`/SQLite (disco/R1 = 75%). Ver
+[checkpoint](../sector-runtime-h3-shadow-checkpoint-2026-11-27.md) e
+[live-shadow](../sector-runtime-h3-publication-live-shadow-2026-11-28.md).
 
 Salvar apenas estado confirmado de uma fronteira consistente. Tiles,
 entidades, índices únicos, metadata e estado Lua exigem definição de alcance
@@ -67,6 +91,15 @@ estrutura parcial ou geração repetida de setor salvo.
 
 ## IO-04 — Unload, drain e retorno ao legado
 
+Recorte sombra + publish-shadow (**50% local**) em
+`cursor/h3-kernels-publication-9f77`:
+`WorldGenerationShadowUnloadHarness` revoga publish no unload, drena/descarta
+conclusões, protege `keepAlive`, bloqueia handoff parcial sem checkpoint e
+libera buffers só após drain — sobre o harness IO-03, sem `.world`/SQLite
+(GPU/donas = 75%). Ver
+[unload](../sector-runtime-h3-shadow-unload-2026-11-27.md) e
+[live-shadow](../sector-runtime-h3-publication-live-shadow-2026-11-28.md).
+
 Unload retira autorização de publicar, preserva reservas usadas e aguarda ou
 descarta conclusões pelo protocolo do produtor. Entidades `keepAlive`, índices
 únicos e referências de scripts conservam seus contratos.
@@ -77,6 +110,14 @@ Buffers privados tardios podem ser liberados após conclusão sem alcançar o
 mundo destruído. GPU precisa de conclusão física antes da reciclagem.
 
 ## IO-05 — Pacotes e aplicação no cliente
+
+Recorte sombra + publish-shadow (**50% local**) em
+`cursor/h3-kernels-publication-9f77`:
+`WorldGenerationShadowPacketHarness` monta pacotes só de checkpoint
+confirmado, exige `TileArrayInitial` antes de deltas, rastreia marcos até
+apply e separa relógios servidor/cliente — sem rede/`.world` (75%). Ver
+[packet](../sector-runtime-h3-shadow-packet-2026-11-27.md) e
+[live-shadow](../sector-runtime-h3-publication-live-shadow-2026-11-28.md).
 
 O protocolo atual pressupõe um `TileArrayUpdate` inicial antes de outros
 updates daquele setor. `sectorActive` exige carga e geração completas. O

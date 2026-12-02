@@ -115,12 +115,29 @@ revalidação/descarte, handoff e fronteiras hotReload/loadMods (família de som
 H0), com auditoria de defaults. Próximo: gates H0 restantes antes de H1. Não
 criar outro accessor isolado como substituto. Não otimizar consultas isoladas
 como fim em si mesmo.
-CPU-01 completo, contexto profundo e ganho de WorldTemplate seguem pendentes.
+
+Recorte H1 28/11/2026: `WorldGenerationPrivateComputeContext` aplica gates H0
+(identidade, revisão viva, assetGeneration) + sombra privada + handoff
+PreparedSector sem install. CPU-01 em **50%** local; 75% exige caminho vivo /
+WorldTemplate profundo. Ver
+[private context](../sector-runtime-h1-cpu01-private-context-2026-11-28.md).
 
 Aceitação: execução concorrente não alcança template vivo, callbacks ou RNG
 global; comparador de outputs cobre a mudança de contexto e de worker.
 
 ## CPU-02 — Produto `PreparedSector`
+
+Recorte em `cursor/h2-products-prefetch-9f77`:
+`WorldGenerationPreparedSectorIdentity` + `WorldGenerationPreparedSector`
+retêm chave/revisão na cache residente, com `tryConsume` só após
+revalidação do dono e sem publicação. O handle consome as formas H1
+`payloadView` / `worldStoragePath` / `probeHandoff` sem escrever
+WorldStorage (`writesWorldStorage=false`; BaseTiles sombra
+`NotAuthorized`). `tryPreparePayload` / `tryShare` retêm bytes opacos e
+compartilham consumidores ([50% H2](../sector-runtime-h2-prefetch-cache-50-2026-11-28.md)).
+Ver [identidade](../sector-runtime-h2-prepared-sector-2026-11-27.md)
+e [consumo](../sector-runtime-h2-prepared-sector-consume-2026-11-27.md).
+Install autorizado e store unificado H1+H2 continuam abertos (CPU-02 25%).
 
 Representar resultados independentes num produto versionado:
 
@@ -141,6 +158,19 @@ BaseTiles e seleção de candidatos percorrem dados semelhantes; compartilhar
 cálculo e cache local antes de criar mais produtores independentes. Finalize
 continua filtrando pelo `dungeonId` e pelos efeitos reais da geração anterior.
 
+Recorte H1 sombra (27/11/2026): `WorldGenerationPreparedSectorStore` guarda
+Empty/OrderedCandidates/BaseTilesPrivate/TerrainFields/StepDelta, expõe
+`payloadView` / `worldStoragePath` / `probeHandoff` sem escrever WorldStorage.
+Ver [prepared sector](../sector-runtime-h1-prepared-sector-2026-11-27.md).
+
+Recorte H1 28/11/2026: Terrain/Delta tipados, `stageHandoff` /
+`revalidateStaged` / `discardStaged`, `authorizeBaseTilesInstall` sem write.
+CPU-02 em **50%** local; 75% exige install vivo. Ver
+[stage path](../sector-runtime-h1-prepared-stage-path-2026-11-28.md).
+Bridge cloud-safe `LivePublishBridge` (`live-publish-shadow`) faz commit-prep
+sobre staged slots sem WorldStorage write; `LiveDeferred` recusado até Desktop.
+Ver [bridge](../sector-runtime-h1-live-publish-bridge-2026-11-28.md).
+
 ## CPU-03 — Executor processual e granularidade
 
 Coordenar a capacidade CPU usada pelos mundos, decode, compressão e tarefas
@@ -158,7 +188,31 @@ setor mantém identidade, seed, resultados e cancelamento individuais. Reduzir
 lote que atrase o setor urgente. Uma janela grande de jobs pode ocultar
 latência; uma janela excessiva pode apenas produzir resultados stale.
 
+Primeiro recorte H1 sombra (27/11/2026):
+`WorldGenerationExecutiveScheduler` escolhe um nó da frontier via
+`selectFair`, marca executing e completa via mailbox. Ver
+[cancel/mailbox/scheduler](../sector-runtime-h1-executive-cancel-mailbox-2026-11-27.md).
+
+Recorte 28/11/2026: `WorkClass`/affinity, `startBatch` multi-setor. CPU-03
+**50%** local; pool física = 75%. Ver
+[residual](../sector-runtime-h1-residual-47-2026-11-28.md).
+
 ## CPU-04 — Extração por etapa
+
+Recortes em `cursor/h3-kernels-publication-9f77`:
+`WorldGenerationCaveLiquidPlan` (seeds + delta de pressão),
+`WorldGenerationFinalizePlan` (normalização oceano/cores/`collisionCacheDirty`)
+`WorldGenerationFloraSpawnPlan` (grass-mod + spawn intents) e
+`WorldGenerationReplaceBiomePlan` (placeholders → materiais/hues) sobre
+amostras privadas, com `tryConsume` só após revalidação e sem publicação.
+PublicationLiveShadow leva StepDeltas desses estágios ao
+`live-publish-shadow` (`writesWorldStorage=false`) — **50% local**;
+collision/equivalência viva = 75%. Ver
+[CaveLiquid](../sector-runtime-h3-cave-liquid-plan-2026-11-27.md),
+[Finalize](../sector-runtime-h3-finalize-normalize-2026-11-27.md),
+[Flora/spawn](../sector-runtime-h3-flora-spawn-plan-2026-11-27.md),
+[ReplaceBiome](../sector-runtime-h3-replace-biome-plan-2026-11-27.md) e
+[live-shadow](../sector-runtime-h3-publication-live-shadow-2026-11-28.md).
 
 **BaseTiles:** preservar materiais preexistentes e regras de oceanos/bioma.
 O cálculo já é privado; reduzir cópias e publicação/invalidação de colisão
@@ -186,6 +240,12 @@ específica. Esta extração não declara resolvido o custo dos líquidos em ger
 
 ## CPU-05 — Governador de recursos e perfis
 
+Primeiro recorte (27/11/2026, `cursor/h5-hardware-scale-9f77`):
+[`adviseWorldGenerationResources`](../source/game/StarWorldGenerationResourceGovernor.hpp)
+produz advice local (hold/grow/drain/backend) a partir de perfil + seleção de
+hardware; ver [fundações H5](../sector-runtime-h5-scale-foundations-2026-11-27.md).
+Ainda não redimensiona WorkerPool nem governa tickets ao vivo.
+
 Observar demanda executável, custo por classe, ocupação das pools, resultados
 retidos, tempo de publicação e resposta do render/simulação. Crescer
 concorrência e antecipação enquanto isso melhorar entrega; estacionar/drainar
@@ -196,6 +256,14 @@ e manual. Nomes são conceitos de produto, não chaves atuais. Alto throughput
 aceita consumo elevado conforme alvos escolhidos, sem exigir mudança do
 `dt`. GPU integrada e render também disputam banda/memória; medir a carga
 combinada é parte do controle.
+
+Primeiro recorte H1 sombra (27/11/2026): `WorldGenerationResourceGovernor`
+mapeia observação → orçamento de passagem. Ver
+[resource governor](../sector-runtime-h1-resource-governor-2026-11-27.md).
+
+Recorte 28/11/2026: perfis Dynamic/Manual, contention render/GPU,
+`parkWorkers` em `suggestDetailed`. CPU-05 **50%** local; pools físicas = 75%.
+Ver [residual](../sector-runtime-h1-residual-47-2026-11-28.md).
 
 ## Melhorias esperadas e aceitação
 

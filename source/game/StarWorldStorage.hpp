@@ -224,6 +224,10 @@ public:
   // Fully load the given sector and reset its TTL without triggering any
   // generation.
   void loadSector(Sector sector);
+  // Harness/vivo: install default tiles + Tiles metadata without loadSector's
+  // DB/config path or unloadAll dirty/Entities side effects (Desktop FAIL
+  // JsonException @64a77b7b; 0xC0000409 @af659805). Enough for captureRegionalSnapshots.
+  void loadHarnessSector(Sector sector);
   // Fully load, reset the TTL, and if necessary, fully generate the given
   // sector. `initialRegionAsyncPreview` may use private worker calculations,
   // but this method still returns only after owner-thread publication.
@@ -271,6 +275,8 @@ public:
   // Owner-thread-only snapshot for the performance policy.  Unlike
   // generationQueueSnapshot, this does not reset performance-window counters.
   size_t generationQueueSize() const { return m_generationQueue.size(); }
+  // Extra 1 S2: push generation/prefetch queue weights into SectorHeatMapExtra (no-op if OFF).
+  void sampleSectorHeatMapQueues() const;
   void setPerformanceSamplingEnabled(bool enabled);
   void setExplorationProfile(ExplorationProfilePtr profile);
   ExplorationProfile* explorationProfile() const { return m_explorationProfile.get(); }

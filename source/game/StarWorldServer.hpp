@@ -140,6 +140,8 @@ public:
   Json updateProfilingData() const;
   // Called by the owning WorldServerThread after the update and optional sleep.
   void recordPerformanceTick(double busySeconds, double idleSeconds);
+  // Extra 1 heat map: sample worldThreadLoad + active sector cpu when ON.
+  void recordSectorHeatMapTick(double busySeconds);
   // Read by the owning WorldServerThread between updates.
   bool performanceOverlayActive() const;
   bool performanceSnapshotDue() const;

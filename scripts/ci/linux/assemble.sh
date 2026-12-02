@@ -5,6 +5,7 @@ mkdir client_distribution/assets
 mkdir client_distribution/assets/user
 
 ./dist/asset_packer -c scripts/packing.config assets/opensb client_distribution/assets/opensb.pak
+sh scripts/ci/assert_opensb_lightmap.sh ./dist/asset_unpacker client_distribution/assets/opensb.pak
 
 mkdir client_distribution/mods
 touch client_distribution/mods/mods_go_here
@@ -36,6 +37,7 @@ mkdir server_distribution/mods
 touch server_distribution/mods/mods_go_here
 
 ./dist/asset_packer -c scripts/packing.config -s assets/opensb server_distribution/assets/opensb.pak
+sh scripts/ci/assert_opensb_lightmap.sh ./dist/asset_unpacker server_distribution/assets/opensb.pak
 
 mkdir server_distribution/linux
 

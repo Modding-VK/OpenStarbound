@@ -7,7 +7,23 @@
 Usar GPU disponível para reduzir o tempo de kernels regulares em lotes e
 liberar CPU para outros produtores. O renderer atual negocia contexto OpenGL
 moderno quando disponível, mas não fornece uma API de compute de worldgen.
-Todo o backend deste módulo é proposto; não há geração GPU implementada.
+
+**Estado (28/11/2026, INT `cursor/integration-sector-runtime-7342`):**
+GPU-01/02/03/04 a **50%** (m50 claimed). **STOP** DenseUint32 horizontal.
+Desktop: `gain_pipeline` `gpu_faster=1` (NVIDIA + **AMD iGPU 2º vendor PASS**).
+WorldThread: `WorldGenerationComputeRuntime` opt-in (pump; rehearsal; publish
+stage; **admission** Terrain/Biome → staged; sector-adopt; BaseTiles
+materialize/mapping limited). `applyToLiveWorld` gated.
+Dual-context: WorldThreadHidden; share activation **opt-in default-off**.
+H4→H5: `SelectionQuery` + Runtime `queryBackendSelection` consumidos;
+GPU-05 **100% claimed** (m100 VAL-05 selection adopt; live WorldStorage GPU publish blocked)
+auto-liberado por checklist). Multi-driver **PASS**; H4 **100% claimed** ([claim 100%](../sector-runtime-h4-gpu-m100-claim-2026-11-28.md))
+([claim 100%](../sector-runtime-h5-gpu05-one-hundred-pct-claim-2026-11-28.md), [claim 75%](../sector-runtime-h5-gpu05-seventy-five-pct-claim-2026-11-28.md),
+[H5 SelectionQuery consume](../sector-runtime-h5-gpu05-selection-query-consume-2026-11-28.md),
+[m75 cloud gaps](../sector-runtime-h5-gpu05-m75-cloud-gaps-2026-11-28.md),
+[GPU-05 transport](../sector-runtime-h4-gpu-m50-gpu05-transport-cost-2026-11-28.md),
+[live-install blocked](../sector-runtime-h4-gpu-m50-live-install-blocked-2026-11-28.md),
+[ledger](../sector-runtime-h4-gpu-m50-criteria-ledger-nvidia-2026-11-28.md)).
 
 ## GPU-01 — Interface e capacidades
 
@@ -76,6 +92,18 @@ Um resultado GPU aprovado ainda precisa de revalidação do input no momento
 do commit; equivalência de kernel não substitui validade do ticket.
 
 ## GPU-05 — Seleção heterogênea e render
+
+**Estado: 100% claimed** (28/11/2026). Claim auto-liberado m100 VAL-05 selection adopt; live WorldStorage GPU publish blocked.
+evidence tip-final `09dbcfe3`). Claim auto-liberado por checklist m75.
+[`WorldGenerationHardwareSelector`](../source/game/StarWorldGenerationHardwareSelection.hpp)
++ [`WorldGenerationWorldThreadScale`](../source/game/StarWorldGenerationWorldThreadScale.hpp)
+consomem H4 `SelectionQuery` / `queryBackendSelection` com amostra Desktop
+`gain_pipeline` (histórico `509aaed0`; tip sob review carga alta ratio≈10.36).
+Evidence bundle inclui `worldThreadCalibratedGain`. Relatórios:
+[claim 75%](../sector-runtime-h5-gpu05-seventy-five-pct-claim-2026-11-28.md),
+[SelectionQuery consume](../sector-runtime-h5-gpu05-selection-query-consume-2026-11-28.md),
+[m75 cloud gaps](../sector-runtime-h5-gpu05-m75-cloud-gaps-2026-11-28.md).
+Sem DenseUint32. Share default-off. Adopt autoritativo = **100%** / VAL-05.
 
 Comparar custo CPU com espera GPU + upload + dispatch + fence + readback +
 materialização. Escolher backend por classe/tamanho e prazo, com histerese.

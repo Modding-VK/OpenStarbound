@@ -2,6 +2,7 @@
 
 #include "StarWorldGenerationTasks.hpp"
 #include "StarWorldGenerationBaseTileLiquid.hpp"
+#include "StarWorldGenerationEffectCallSite.hpp"
 #include "StarWorldTiles.hpp"
 
 namespace Star {
@@ -25,6 +26,14 @@ struct WorldGenerationBaseTilesIdentity {
   // Identity-only check, not permission to commit without live owner guards.
   bool matches(WorldGenerationBaseTilesIdentity const& result) const { return valid() && *this == result; }
 };
+
+// DAG-01 m75: CallSite-gated ticket validation before admitted composite use.
+// PreparedDependency + owner-thread — Worker refuses. Not commit authorization.
+inline Maybe<bool> worldGenerationValidateBaseTilesIdentityTicket(
+    WorldGenerationBaseTilesIdentity const& ticket,
+    WorldGenerationEffectExecutionRole role = WorldGenerationEffectExecutionRole::Owner) {
+  return worldGenerationEffectCallSite("base-tiles-identity-ticket", role, [&] { return ticket.valid(); });
+}
 
 enum class WorldGenerationBaseTileField : uint32_t {
   Foreground = 1u << 0, ForegroundHue = 1u << 1, ForegroundMod = 1u << 2,

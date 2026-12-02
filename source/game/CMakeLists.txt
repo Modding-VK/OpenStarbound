@@ -174,9 +174,41 @@ SET (star_game_HEADERS
     StarWorldClientState.hpp
     StarWorldGeneration.hpp
     StarWorldGenerationDependency.hpp
+    StarWorldGenerationExecutiveShadow.hpp
+    StarWorldGenerationExecutivePriority.hpp
+    StarWorldGenerationExecutiveMailbox.hpp
+    StarWorldGenerationExecutiveScheduler.hpp
+    StarWorldGenerationPreparedSector.hpp
+    StarWorldGenerationLivePublishBridge.hpp
+    StarWorldGenerationFakeStorage.hpp
+    StarWorldGenerationLivePublishFakeStorage.hpp
+    StarWorldGenerationLivePublishWorldStorage.hpp
+    StarWorldGenerationLivePublishRuntimeWire.hpp
+    StarWorldGenerationLivePublishOsStorage.hpp
+    StarWorldGenerationLivePublishOsWorldStorageHost.hpp
+    StarWorldGenerationDecodePromotion.hpp
+    StarWorldGenerationLivePublishDecodeGlue.hpp
+    StarWorldGenerationPrivateComputeContext.hpp
+    StarWorldGenerationH1ShadowAdoption.hpp
+    StarWorldGenerationResourceGovernor.hpp
     StarWorldGenerationMemory.hpp
     StarWorldGenerationMemoryEnvelope.hpp
     StarWorldGenerationMemoryPressure.hpp
+    StarWorldGenerationProductRevisionCache.hpp
+    StarWorldGenerationPrefetchPlan.hpp
+    StarWorldGenerationRegionDemandBatch.hpp
+    StarWorldGenerationDecodePromotion.hpp
+    StarWorldGenerationHardwareSelection.hpp
+    StarWorldGenerationDeliveryMetrics.hpp
+    StarWorldGenerationScaleMetrics.hpp
+    StarWorldGenerationExecutionProfile.hpp
+    StarWorldGenerationScenarioMatrix.hpp
+    StarWorldGenerationScenarioCampaign.hpp
+    StarWorldGenerationScaleEvidence.hpp
+    StarWorldGenerationWorldThreadScale.hpp
+    StarWorldGenerationAdoptionGates.hpp
+    StarWorldGenerationEquivalenceVersion.hpp
+    StarWorldGenerationPlatformMatrix.hpp
     StarWorldGenerationMemoryRetry.hpp
     StarWorldGenerationBaseTileLiquid.hpp
     StarWorldGenerationBaseTileInput.hpp
@@ -185,6 +217,35 @@ SET (star_game_HEADERS
     StarWorldGenerationLookupSources.hpp
     StarWorldGenerationLookupResolver.hpp
     StarWorldGenerationBaseTiles.hpp
+    StarWorldGenerationCandidateSequence.hpp
+    StarWorldGenerationPlanetSnapshot.hpp
+    StarWorldGenerationEffectBoundary.hpp
+    StarWorldGenerationCaveLiquidPlan.hpp
+    StarWorldGenerationFinalizePlan.hpp
+    StarWorldGenerationFloraSpawnPlan.hpp
+    StarWorldGenerationReplaceBiomePlan.hpp
+    StarWorldGenerationTmxStaticProduct.hpp
+    StarWorldGenerationTmxStaticDecode.hpp
+    StarWorldGenerationTmxShadowAssets.hpp
+    StarWorldGenerationTmxRootAssets.hpp
+    StarWorldGenerationA2Md02VivoHarness.hpp
+    StarWorldGenerationTmxShadowCache.hpp
+    StarWorldGenerationTmxBindingPlan.hpp
+    StarWorldGenerationStructureCommandPlan.hpp
+    StarWorldGenerationStructureBatchStaging.hpp
+    StarWorldGenerationPublicationPass.hpp
+    StarWorldGenerationPreparedSector.hpp
+    StarWorldGenerationLivePublishBridge.hpp
+    StarWorldGenerationLivePublishWorldStorage.hpp
+    StarWorldGenerationLivePublishRuntimeWire.hpp
+    StarWorldGenerationPublicationLiveShadow.hpp
+    StarWorldGenerationShadowDb.hpp
+    StarWorldGenerationShadowCheckpoint.hpp
+    StarWorldGenerationShadowUnload.hpp
+    StarWorldGenerationShadowPacket.hpp
+    StarWorldGenerationShadowIntegration.hpp
+    StarWorldGenerationEffectCallSite.hpp
+    StarWorldGenerationStreamingScenario.hpp
     StarWorldGenerationBlockInfo.hpp
     StarWorldGenerationCustomTerrain.hpp
     StarWorldGenerationBlockInfoStaticInputs.hpp
@@ -198,14 +259,70 @@ SET (star_game_HEADERS
     StarWorldGenerationMemoryEstimate.hpp
     StarWorldGenerationWorkerCache.hpp
     StarWorldGenerationPass.hpp
+    StarWorldGenerationPassConclusionMailbox.hpp
     StarWorldGenerationPlacementQueue.hpp
     StarWorldGenerationTasks.hpp
+    StarWorldGenerationCompute.hpp
+    StarWorldGenerationComputeGl.hpp
+    StarWorldGenerationComputePublish.hpp
+    StarWorldGenerationComputeAdmission.hpp
+    StarWorldGenerationComputeSectorAdopt.hpp
+    StarWorldGenerationComputeSectorAdoptWorldStorage.hpp
+    StarWorldGenerationComputeRendererShare.hpp
+    StarWorldGenerationComputeBaseTilesMapping.hpp
+    StarWorldGenerationComputeBaseTilesMaterialize.hpp
+    StarWorldGenerationComputeServerTileMaterialize.hpp
+    StarWorldGenerationComputeTransportCost.hpp
+    StarWorldGenerationComputeSelectionQuery.hpp
+    StarWorldGenerationComputeSectorThroughput.hpp
+    StarWorldGenerationComputeLiveInstall.hpp
+    StarWorldGenerationComputeLiveInstallWorldStorage.hpp
+    StarWorldGenerationComputeRuntime.hpp
     StarWorldRegionPartition.hpp
     StarWorldRegionCoordinator.hpp
+    StarWorldRegionOwner.hpp
+    StarWorldRegionBorder.hpp
+    StarWorldRegionRuntime.hpp
+    StarWorldRegionLocalState.hpp
+    StarWorldRegionCheckpoint.hpp
+    StarWorldRegionAuthority.hpp
+    StarWorldRegionThreadStub.hpp
+    StarWorldRegionCrossOp.hpp
+    StarWorldRegionEntityHandoff.hpp
+    StarWorldRegionRecovery.hpp
+    StarWorldRegionAuthoritativeOps.hpp
+    StarWorldRegionLocalShadow.hpp
+    StarWorldRegionFakeJournal.hpp
+    StarWorldRegionFakeStorage.hpp
+    StarWorldRegionStorageLoadShadow.hpp
+    StarWorldRegionInterestStreamingHarness.hpp
+    StarWorldRegionRegionalSnapshotShadow.hpp
+    StarWorldRegionFakeWorldServerThread.hpp
+    StarWorldRegionBr05VivoHarness.hpp
+    StarWorldRegionBr05VivoWorldStorageHost.hpp
+    StarWorldRegionBr05VivoWorldServerHost.hpp
+    StarWorldGenerationPrefetchWsVivoHarness.hpp
+    StarWorldGenerationPrefetchWsVivoWorldStorageHost.hpp
+    StarWorldGenerationPrefetchServerTileHarness.hpp
+    StarWorldGenerationPrefetchL5LiveInstallHarness.hpp
+    StarWorldGenerationPrefetchL5WsGlueHarness.hpp
+    StarWorldRegionAdoption.hpp
+    StarWorldRegionBorder.hpp
+    StarWorldRegionLocalState.hpp
+    StarWorldRegionCheckpoint.hpp
+    StarWorldRegionThreadStub.hpp
+    StarWorldRegionRuntime.hpp
+    StarWorldRegionOpsLocalShadow.hpp
+    StarWorldRegionFakeJournal.hpp
+    StarWorldRegionOpsM75.hpp
+    StarWorldRegionOpsM100.hpp
+    StarWorldRegionPersistedConfig.hpp
+    StarWorldRegionPersistedConfigProduct.hpp
     StarWorldImpl.hpp
     StarWorldLayout.hpp
     StarWorldParameters.hpp
     StarWorldPerformance.hpp
+    StarSectorHeatMapExtra.hpp
     StarWorldRenderData.hpp
     StarWorldServer.hpp
     StarWorldServerThread.hpp
@@ -485,19 +602,77 @@ SET (star_game_SOURCES
     StarWorldClientState.cpp
     StarWorldGeneration.cpp
     StarWorldGenerationDependency.cpp
+    StarWorldGenerationExecutiveShadow.cpp
+    StarWorldGenerationExecutivePriority.cpp
+    StarWorldGenerationExecutiveMailbox.cpp
+    StarWorldGenerationExecutiveScheduler.cpp
+    StarWorldGenerationPreparedSector.cpp
+    StarWorldGenerationLivePublishBridge.cpp
+    StarWorldGenerationLivePublishFakeStorage.cpp
+    StarWorldGenerationLivePublishWorldStorage.cpp
+    StarWorldGenerationLivePublishDecodeGlue.cpp
+    StarWorldGenerationPrivateComputeContext.cpp
+    StarWorldGenerationH1ShadowAdoption.cpp
+    StarWorldGenerationResourceGovernor.cpp
     StarWorldGenerationMemory.cpp
+    StarWorldGenerationPreparedSector.cpp
+    StarWorldGenerationLivePublishBridge.cpp
     StarWorldGenerationBaseTiles.cpp
+    StarWorldGenerationCandidateSequence.cpp
+    StarWorldGenerationPlanetSnapshot.cpp
+    StarWorldGenerationEffectBoundary.cpp
+    StarWorldGenerationStreamingScenario.cpp
     StarWorldGenerationCustomTerrain.cpp
     StarWorldGenerationBlockInfoStaticInputs.cpp
     StarTileDamageState.cpp
     StarWorldGenerationMemoryEnvelope.cpp
     StarWorldGenerationMemoryEstimate.cpp
     StarWorldGenerationTasks.cpp
+    StarWorldGenerationCompute.cpp
+    StarWorldGenerationComputeGl.cpp
+    StarWorldGenerationComputePublish.cpp
+    StarWorldGenerationComputeAdmission.cpp
+    StarWorldGenerationComputeSectorAdopt.cpp
+    StarWorldGenerationComputeRendererShare.cpp
+    StarWorldGenerationComputeBaseTilesMapping.cpp
+    StarWorldGenerationComputeBaseTilesMaterialize.cpp
+    StarWorldGenerationComputeServerTileMaterialize.cpp
+    StarWorldGenerationComputeTransportCost.cpp
+    StarWorldGenerationComputeSelectionQuery.cpp
+    StarWorldGenerationComputeSectorThroughput.cpp
+    StarWorldGenerationComputeLiveInstall.cpp
+    StarWorldGenerationComputeRuntime.cpp
     StarWorldRegionPartition.cpp
     StarWorldRegionCoordinator.cpp
+    StarWorldRegionOwner.cpp
+    StarWorldRegionBorder.cpp
+    StarWorldRegionRuntime.cpp
+    StarWorldRegionLocalState.cpp
+    StarWorldRegionCheckpoint.cpp
+    StarWorldRegionAuthority.cpp
+    StarWorldRegionThreadStub.cpp
+    StarWorldRegionCrossOp.cpp
+    StarWorldRegionEntityHandoff.cpp
+    StarWorldRegionRecovery.cpp
+    StarWorldRegionAuthoritativeOps.cpp
+    StarWorldRegionLocalShadow.cpp
+    StarWorldRegionFakeJournal.cpp
+    StarWorldRegionFakeStorage.cpp
+    StarWorldRegionBorder.cpp
+    StarWorldRegionLocalState.cpp
+    StarWorldRegionCheckpoint.cpp
+    StarWorldRegionThreadStub.cpp
+    StarWorldRegionRuntime.cpp
+    StarWorldRegionOpsLocalShadow.cpp
+    StarWorldRegionFakeJournal.cpp
+    StarWorldRegionOpsM75.cpp
+    StarWorldRegionOpsM100.cpp
+    StarWorldRegionPersistedConfig.cpp
+    StarWorldRegionPersistedConfigProduct.cpp
     StarWorldLayout.cpp
     StarWorldParameters.cpp
     StarWorldPerformance.cpp
+    StarSectorHeatMapExtra.cpp
     StarWorldServer.cpp
     StarWorldServerThread.cpp
     StarWorldStorage.cpp

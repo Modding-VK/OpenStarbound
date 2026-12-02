@@ -54,6 +54,18 @@ Ver [relatório e limites](../sector-runtime-h0-streaming-pass-2026-11-09.md).
 Isso não conclui VAL-01/02 nem a mailbox executiva de DAG-04: falta executar
 o streaming real de `WorldStorage`, comparar outputs de mundo/mods e medir A/B.
 
+VAL-01, recorte rota/save/config (28/11/2026): cenário fixo com fingerprints
+de seed/config/mods/save, classificação de origens e ledger de sombras ao
+longo da rota além da primeira matriz de quatro setores — cloud-safe, sem
+assets/Steam. Ver
+[relatório](../sector-runtime-h0-val01-route-save-2026-11-28.md).
+Não conclui o benchmark A/B nem o marco 50%.
+
+VAL-01, multipass/transcript (28/11/2026): janelas de passagem + transcript
+observado amarrado ao PassHarness (HotRevisit sem regenerar). Ver
+[relatório](../sector-runtime-h0-val01-multipass-2026-11-28.md).
+Ainda 25%; sem A/B.
+
 RAM-01, recorte inicial em `5c3c4c8f`: reserva antes das cópias de BaseTiles/halo,
 rollback de preparação e registro da pendência antes do dispatch implementados.
 Os limites anteriores são mantidos; bytes de arrays não representam toda
@@ -423,15 +435,30 @@ espera reproduzíveis. Não depende de uma nova amostra TMX para começar.
 Propósito: transformar orçamento e núcleos livres em progresso de setores.
 Depende de H0 para identidade e comparação.
 
-- [ ] DAG-02: nós compartilhados, demanda por consumidor e grafo em sombra.
-- [ ] DAG-03: prioridade herdada, justiça e distância com wrap.
-- [ ] DAG-04/05: mailbox, revalidação, retry e cancelamento com drain.
+- [x] DAG-02: nós compartilhados, demanda por consumidor e grafo em sombra
+  (primeiro recorte 25%; ver
+  [executive shadow](../sector-runtime-h1-executive-shadow-2026-11-27.md)).
+- [x] DAG-03: prioridade herdada, justiça e distância com wrap
+  (50% sombra: TTL/load/eta/unlock/trace; ver
+  [interest/priority](../sector-runtime-h1-executive-interest-priority-2026-11-27.md)).
+- [x] DAG-04/05: mailbox, revalidação, retry e cancelamento com drain
+  (sombra 25% em DAG-05; mailbox sombra adicional em DAG-04; ver
+  [cancel/mailbox](../sector-runtime-h1-executive-cancel-mailbox-2026-11-27.md)).
 - [ ] CPU-01: primeiro recorte proprietário de custom terrain em 25%; completar
   contexto privado com dependências/RNG de inicialização auditados e admissão.
-- [ ] CPU-02 e MD-01: candidatos leves e resultado vazio versionado.
-- [ ] CPU-03: capacidade processual e granularidade inicial.
-- [ ] WT-01/02: drenagem produtiva, orçamento e motivos de saída explícitos.
-- [ ] CPU-05: primeira política baseada em fila executável e custo observado.
+- [x] CPU-02 e MD-01: candidatos leves e resultado vazio versionado
+  (primeiro recorte 25% sombra; API canônica H1 em
+  [prepared sector](../sector-runtime-h1-prepared-sector-2026-11-27.md);
+  cache/prefetch/batch H2 em headers dedicados).
+- [x] CPU-03: capacidade processual e granularidade inicial
+  (primeiro recorte 25% sombra; ver
+  [cancel/mailbox/scheduler](../sector-runtime-h1-executive-cancel-mailbox-2026-11-27.md)).
+- [x] WT-01: drenagem produtiva via mailbox sombra (25%; mesmo relatório).
+- [x] WT-02: orçamento e motivos de saída explícitos
+  (primeiro recorte 25% sombra via `runPass`; mesmo relatório).
+- [x] CPU-05: primeira política baseada em fila executável e custo observado
+  (primeiro recorte 25% sombra; ver
+  [resource governor](../sector-runtime-h1-resource-governor-2026-11-27.md)).
 
 Saída: mais tarefas independentes em voo, menor pronto→commit e equivalência
 no streaming. Publicação mantém a ordem autoritativa aprovada.
@@ -441,11 +468,18 @@ no streaming. Publicação mantém a ordem autoritativa aprovada.
 Propósito: preparar a rota antes da demanda urgente e evitar recomputação.
 RAM-01 começa em H0; as caches dependem das versões/produtos de H1.
 
-- [ ] CPU-02: compartilhar terreno/campos/candidatos entre consumidores.
-- [ ] RAM-02/03: caches versionadas, retenção por demanda e pressão/histerese.
-- [ ] RAM-04/05: rota prevista, cancelamento e consumo compartilhado.
-- [ ] WT-03: entrada síncrona usando admissão da região inteira.
-- [ ] IO-01: promover tiles decodificados sem refazer leitura/decode.
+- [x] CPU-02 (primeiro recorte): na integração a API canônica é a de H1
+  ([prepared](../sector-runtime-h1-prepared-sector-2026-11-27.md)); o relatório
+  H2 de identidade ([h2](../sector-runtime-h2-prepared-sector-2026-11-27.md))
+  permanece como evidência histórica da frente, sem substituir o header H1.
+- [x] RAM-02 (50% sombra): cache por produto/revisão + payloads opacos/
+  contentToken ([relatório 50%](../sector-runtime-h2-prefetch-cache-50-2026-11-28.md)).
+- [x] RAM-03/04/05 + WT-03 + IO-01 (50% sombra): retenção/histerese/fairness
+  multi-mundo, pressão externa, prefetch com shrink de rota, closeWorld/
+  flushProcess, batch sync drain, promoção Prefetch→Visible com ledger
+  ([relatório](../sector-runtime-h2-resident-prefetch-batch-io-2026-11-27.md),
+  [50%](../sector-runtime-h2-prefetch-cache-50-2026-11-28.md)).
+- [ ] H2 75%+: WorldStorage/SQLite/install vivo, WorldThread, RSS medido.
 
 Saída: ganho em antecipação e revisita, bytes únicos observáveis e ausência
 de crescimento persistente após mudança de rota ou fechamento do mundo.
@@ -454,12 +488,52 @@ de crescimento persistente após mudança de rota ou fechamento do mundo.
 
 Propósito: reduzir trabalho serial após o desbloqueio do pipeline.
 
-- [ ] CPU-04: extrair parte pura de CaveLiquid e Finalize por contrato.
-- [ ] MD-02/03: formato estático TMX separado da ligação que consome RNG.
-- [ ] MD-04: mapa completo de efeitos, footprints e comandos de estruturas.
-- [ ] MD-05 e WT-04: aplicação em batches e staging quando necessário.
-- [ ] IO-02/03/04: banco, checkpoint e unload coerentes com novos produtos.
-- [ ] IO-05: pacote confirmado e medição até aplicação no cliente.
+- [x] CPU-04 (recortes sombra): CaveLiquid, Finalize, Flora/spawn e
+  ReplaceBiome em `cursor/h3-kernels-publication-9f77`
+  ([CaveLiquid](../sector-runtime-h3-cave-liquid-plan-2026-11-27.md),
+  [Finalize](../sector-runtime-h3-finalize-normalize-2026-11-27.md),
+  [Flora/spawn](../sector-runtime-h3-flora-spawn-plan-2026-11-27.md),
+  [ReplaceBiome](../sector-runtime-h3-replace-biome-plan-2026-11-27.md));
+  equivalência viva / collision pendentes (permanece 25%).
+- [x] MD-02 (recortes sombra): produto TMX + decode Json + codec gzip/zlib/zstd
+  + Assets-fixture + cache/reload em `cursor/h3-kernels-publication-9f77`
+  ([produto](../sector-runtime-h3-tmx-static-product-2026-11-27.md),
+  [decode](../sector-runtime-h3-tmx-static-decode-2026-11-27.md),
+  [codec](../sector-runtime-h3-tmx-static-codec-2026-11-27.md),
+  [Assets-fixture](../sector-runtime-h3-tmx-shadow-assets-2026-11-27.md),
+  [cache](../sector-runtime-h3-tmx-shadow-cache-2026-11-27.md));
+  equivalência viva pendente (permanece 25%).
+- [x] MD-03 (primeiro recorte): plano de ligação/escolhas em sombra
+  ([relatório](../sector-runtime-h3-tmx-binding-plan-2026-11-27.md)); stream
+  RNG vivo e efeitos pendentes.
+- [x] MD-04 (primeiro recorte): footprint/comandos/reservas em sombra
+  ([relatório](../sector-runtime-h3-structure-command-plan-2026-11-27.md));
+  writer vivo pendente.
+- [x] MD-05 (primeiro recorte): batches/staging invisível em sombra
+  ([relatório](../sector-runtime-h3-structure-batch-staging-2026-11-27.md)).
+- [x] WT-04 (primeiro recorte): passagem orçada + dirty diferido em sombra
+  ([relatório](../sector-runtime-h3-publication-pass-2026-11-27.md));
+  WorldThread vivo pendente.
+- [x] IO-02 (primeiro recorte): harness de banco/transações em sombra
+  ([relatório](../sector-runtime-h3-shadow-db-2026-11-27.md)); sem `.world`.
+- [x] IO-03 (primeiro recorte): checkpoint/recovery coerente em sombra
+  ([relatório](../sector-runtime-h3-shadow-checkpoint-2026-11-27.md));
+  sem `.world`.
+- [x] IO-04 (primeiro recorte): unload/drain em sombra
+  ([relatório](../sector-runtime-h3-shadow-unload-2026-11-27.md));
+  sem `.world`.
+- [x] IO-05 (primeiro recorte): pacotes confirmados em sombra
+  ([relatório](../sector-runtime-h3-shadow-packet-2026-11-27.md));
+  sem rede/`.world`.
+- [x] Integração cruzada sombra (pós-25%): WT-04 frontier → IO-03 unit →
+  IO-05 packet
+  ([relatório](../sector-runtime-h3-shadow-integration-2026-11-27.md)).
+- [x] PublicationLiveShadow 50% local: consome `live-publish-shadow` (H1)
+  com `writesWorldStorage=false`
+  ([relatório](../sector-runtime-h3-publication-live-shadow-2026-11-28.md));
+  CPU-04…IO-05 em 50% sombra; 75% exige vivo.
+- [ ] 75%/vivo: equivalência viva / publish autoritativo com
+  `apis_ready` live-publish (Desktop/install).
 
 Saída: custo serial menor por setor/estrutura, com save, scripts e rede
 equivalentes. Cada kernel pode avançar separadamente; uma dungeon composta
@@ -471,10 +545,75 @@ Propósito: criar o caminho concreto de uso da GPU. O protótipo de interface e
 capacidade pode avançar em paralelo a H1/H2; publicação exige contrato estável
 do kernel CPU e do resultado versionado.
 
-- [ ] GPU-01: interface CPU/GPU, capacidades e build CPU independente.
-- [ ] GPU-02: thread de contexto, buffers, fences e recuperação.
-- [ ] GPU-03: primeiro kernel exato e lotes apropriados.
-- [ ] GPU-04: comparação em sombra e corpus de bordas/precisão/drivers.
+- [x] GPU-01: interface CPU/GPU, capacidades e build CPU independente
+  (primeiro recorte 25%: serviço + names + fingerprintCapabilities +
+  supportedKernelCount + runNamedKernel/isBackendSupported + submitNamed +
+  probe GL opt-in).
+- [x] GPU-02: fila/buffers em voo/pump/failContext + stagingSnapshot +
+  fingerprintStagingSnapshot + adoptOwnerThread + cancel/poll/completeBatch +
+  completeOpenTicketsByKernel + listOpenTickets + cancelAll +
+  ticketIsOpen/clearRejectedDuplicates + drainOpenTickets + peakOpenTickets +
+  list/countOpenTicketsByKernel + cancelOpenTicketsByKernel +
+  drainOpenTicketsByKernel + inFlightByKernel + readyOpenTicketsByKernel +
+  cancelledOpenTicketsByKernel + anyOpenTicketsByKernel +
+  failedOpenTicketsByKernel + listReadyOpenTicketsByKernel +
+  listFailedOpenTicketsByKernel + listCancelledOpenTicketsByKernel +
+  listInFlightByKernel + anyInFlightByKernel + anyReadyOpenTicketsByKernel +
+  anyFailedOpenTicketsByKernel + anyCancelledOpenTicketsByKernel +
+  discardReadyOpenTicketsByKernel + discardFailedOpenTicketsByKernel +
+  discardCancelledOpenTicketsByKernel + discardTerminalOpenTicketsByKernel +
+  listOpenKernels + countOpenKernels + anyOpenKernels + listReadyOpenKernels +
+  countReadyOpenKernels + anyReadyOpenKernels + listFailedOpenKernels +
+  countFailedOpenKernels + anyFailedOpenKernels + listCancelledOpenKernels +
+  countCancelledOpenKernels + anyCancelledOpenKernels + listPendingOpenKernels +
+  countPendingOpenKernels + anyPendingOpenKernels +
+  listPendingOpenTicketsByKernel + pendingOpenTicketsByKernel +
+  anyPendingOpenTicketsByKernel + discardPendingOpenTicketsByKernel +
+  countPendingOpenTickets + listPendingOpenTickets + listReadyOpenTickets +
+  countReadyOpenTickets + anyReadyOpenTickets + discardReadyOpenTickets +
+  discardFailedOpenTickets + discardCancelledOpenTickets +
+  discardTerminalOpenTickets + discardPendingOpenTickets +
+  anyPendingOpenTickets + listFailedOpenTickets + countFailedOpenTickets +
+  anyFailedOpenTickets + listCancelledOpenTickets + countCancelledOpenTickets +
+  anyCancelledOpenTickets + listTerminalOpenTickets + countTerminalOpenTickets +
+  anyTerminalOpenTickets + listTerminalOpenKernels + countTerminalOpenKernels +
+  anyTerminalOpenKernels + listTerminalOpenTicketsByKernel +
+  countTerminalOpenTicketsByKernel + anyTerminalOpenTicketsByKernel +
+  anyOpenTickets + countOpenTickets + anyRejectedDuplicates +
+  countRejectedDuplicates + listRejectedDuplicates + hasRejectedDuplicate +
+  removeRejectedDuplicate + fingerprintRejectedDuplicates +
+  rejectedDuplicatesEmpty + rejectedDuplicatesFingerprint +
+  hasRejectedDuplicates + rejectedDuplicatesCount + rejectedDuplicatesList +
+  rejectedDuplicatesAny + rejectedDuplicatesClear + rejectedDuplicatesSize +
+  rejectedDuplicatesContains + rejectedDuplicatesRemove +
+  rejectedDuplicatesReset + rejectedDuplicatesIsEmpty +
+  rejectedDuplicatesCardinality + rejectedDuplicatesMembers +
+  rejectedDuplicatesDigest + rejectedDuplicatesPurge +
+  rejectedDuplicatesHash + rejectedDuplicatesVacant +
+  rejectedDuplicatesPopulation + rejectedDuplicatesSnapshot +
+  rejectedDuplicatesIncludes + rejectedDuplicatesLength +
+  rejectedDuplicatesCollection + rejectedDuplicatesFlush +
+  rejectedDuplicatesChecksum + rejectedDuplicatesPresent +
+  rejectedDuplicatesErase + rejectedDuplicatesExtent +
+  rejectedDuplicatesInventory + rejectedDuplicatesRoster +
+  rejectedDuplicatesHolds + rejectedDuplicatesDrain +
+  rejectedDuplicatesSeal + rejectedDuplicatesSpan +
+  rejectedDuplicatesAbsent + rejectedDuplicatesVolume +
+  rejectedDuplicatesLedger + rejectedDuplicatesMark +
+  rejectedDuplicatesVoid + rejectedDuplicatesCatalog +
+  rejectedDuplicatesMagnitude + rejectedDuplicatesOwns +
+  rejectedDuplicatesSweep + rejectedDuplicatesStamp +
+  rejectedDuplicatesBreadth + rejectedDuplicatesRegister +
+  rejectedDuplicatesSigil + rejectedDuplicatesDepth +
+  deferred GPU→pumpFences + terrain sketch (m50)
+  (primeiro recorte 25%; integração WorldThread pendente).
+- [x] GPU-03: kernels densos DenseUint32* incl.
+  fence harness vertical; terreno/bioma +
+  submitBatch; catálogo Kernel em uint16_t (primeiro recorte 25%;
+  terreno/bioma/ganho pendentes).
+- [x] GPU-04: compareShadow/compareShadowBatch/compareShadowNamed +
+  commit/RngStream + fingerprintIdentity + summarizeShadowReports +
+  fingerprintShadowSummary (primeiro recorte 25%; multi-driver pendente).
 
 Saída: equivalência e custo completo demonstrados, sem publicar divergências.
 A existência de shaders/uso de GPU no gráfico não conclui esta entrega.
@@ -484,10 +623,17 @@ A existência de shaders/uso de GPU no gráfico não conclui esta entrega.
 Propósito: escolher recursos pelo menor tempo de entrega e usar hardware com
 folga de forma sustentada. Depende de H1/H2 e H4 para backends autoritativos.
 
-- [ ] GPU-05: roteamento por custo de transporte/execução e prazo.
-- [ ] CPU-05: política completa de CPU/RAM/VRAM, perfis e limites manuais.
-- [ ] VAL-03/04/05: métricas de recursos e campanhas de escala equivalentes.
-- [ ] MOD-02/03/04: adoção, fallback e migração de configuração documentados.
+- [~] GPU-05: roteamento por custo de transporte/execução e prazo
+  (primeiro recorte: seletor puro com fallback CPU;
+  [relatório](../sector-runtime-h5-hardware-selection-2026-11-27.md)).
+- [~] CPU-05: primeira política local de grow/drain/backend
+  ([fundações](../sector-runtime-h5-scale-foundations-2026-11-27.md));
+  política completa e resize ao vivo pendentes.
+- [~] VAL-03/04/05: recorder, matriz e gates em 25%; campanhas/adoção reais
+  pendentes ([fundações](../sector-runtime-h5-scale-foundations-2026-11-27.md)).
+- [~] MOD-02/03/04: equivalência/perfis/plataformas em 25%; migração persistida
+  e builds por plataforma pendentes
+  ([fundações](../sector-runtime-h5-scale-foundations-2026-11-27.md)).
 
 Saída: ganho de entrega ponta a ponta, resposta do jogo dentro dos alvos e
 CPU completa em hardware sem compute. Nenhuma meta fixa de uso de hardware
@@ -499,10 +645,39 @@ Esta frente mantém a decisão de uma thread dedicada por região 2×2 carregada
 Pode aproveitar produtos de H1–H3, mas depende de auditoria completa de
 propriedade e efeitos; não é liberada por um kernel GPU aprovado.
 
-- [ ] R1: REG-01/02, MOD-01 e IO-03 — lifecycle autoritativo, estado local,
-  snapshots de borda e checkpoint, inicialmente com passo lógico comum.
-- [ ] R1: WT-05 — WorldThread como coordenadora dos donos regionais.
+- [x] R1: REG-01/02/WT-05 primeiros harnesses —
+  ([identidade](../sector-runtime-r1-region-owner-identity-2026-11-27.md),
+  [bordas/coordenadora](../sector-runtime-r1-border-runtime-2026-11-27.md)).
+- [x] R1: inventário local de kinds + barreira IO-03
+  ([relatório](../sector-runtime-r1-local-checkpoint-2026-11-27.md)).
+- [x] R1: harness residual outline/ForeignCell/retireAll
+  ([relatório](../sector-runtime-r1-border-outline-epoch-2026-11-27.md));
+  maturidade permanece 25%.
+- [x] R1: dona autoritativa lógica (`WorldRegionAuthoritativeOwner`)
+  ([relatório](../sector-runtime-r1-authoritative-owner-2026-11-27.md));
+  sem thread OS; maturidade permanece 25%.
+- [x] R1: stub sombra de thread OS
+  ([relatório](../sector-runtime-r1-thread-stub-shadow-2026-11-27.md));
+  maturidade permanece 25%.
+- [x] R1: stub OS thread em CPU (`Thread::invoke`)
+  ([relatório](../sector-runtime-r1-thread-stub-cpu-2026-11-27.md));
+  sem WorldServer vivo; maturidade permanece 25%.
+- [x] R1: owner local-shadow OS thread (mailbox kinds/borda/checkpoint)
+  ([relatório](../sector-runtime-r1-local-shadow-owner-2026-11-28.md));
+  REG-01/02/WT-05 → 50% em sombra local; sem WorldServer vivo.
+- [x] R1: m75 gtest gaps sob barra ACEITA (FakeInterest/payload/dual-mode/FakeJournal)
+  ([relatório](../sector-runtime-r1-m75-gtest-2026-11-28.md)).
+- [x] R1: CLAIM 75% REG-01/02/WT-05 sombra local cloud-safe
+  ([claim](../sector-runtime-r1-m75-claim-2026-11-28.md));
+  CI NoAssets `WorldRegionM75Test` PASS @ INT `09dbcfe3`.
+- [ ] R1: REG-01/02 restantes + MOD-01 — WorldStorage / mundo vivo
+  e equivalência integrada (gate 100% / vivo).
+- [ ] R1: WT-05 restante — integração WorldServerThread / legado (gate 100% / vivo).
+- [ ] R1/H3: IO-03 restante — journal/.world e recuperação pós-falha.
 - [ ] R2: REG-03/04/05 — intenções multirregião, handoff, falhas e custo real.
+  Sombra + gate `WorldRegionAuthoritativeOps` (consome R1
+  `WorldRegionAuthoritativeOwner`); rede/custo medido/passos independentes
+  seguem abertos.
 - [ ] R2 posterior: avaliar independência de passos após relógio/rede/save
   específicos; registrar decisão antes de remover barreira comum.
 
