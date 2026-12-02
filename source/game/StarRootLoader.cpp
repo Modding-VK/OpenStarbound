@@ -114,6 +114,7 @@ R"JSON(
 
       "opensbOverwriteTitleLogo" : true,
       "opensbShowSaveIndicator" : true,
+      "opensbChatCommandAutocomplete" : true,
       "opensbSyncCloud" : false,
 
       "safe" : {
