@@ -1,10 +1,10 @@
 #!/usr/bin/env node
 /**
- * Extra 4 — OpenStarbound Agent UI MCP stub (Desktop).
- * Tools: ui.list, ui.invoke, screenshot, ui.events
+ * Extra 4 — OpenStarbound Agent UI + Play MCP stub (Desktop).
+ * Tools: ui.* + world_query, sectors_list, tile_get, play_*, inventory_snapshot
  * Bridge: <storage>/agent-ui/inbox|outbox (F8 queue) + legacy request/response.json
  * Event log: events.jsonl (toggle default OFF)
- * DenseUint32 OFF.
+ * DenseUint32 OFF · ¬mouse (play coords = world/tile).
  *
  * Env:
  *   OSB_STORAGE_DIR  — game storage directory (required for bridge)
@@ -136,6 +136,109 @@ const TOOLS = [
       required: ["action"],
     },
   },
+  {
+    name: "world_query",
+    description:
+      "P0 play: query player/aim/camera/worldId (in-world). include array optional. DenseUint32 OFF · ¬mouse.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        include: {
+          type: "array",
+          items: { type: "string" },
+          description: "player | aim | camera | worldId | time | planet",
+        },
+      },
+    },
+  },
+  {
+    name: "sectors_list",
+    description: "P0 play: list loaded client tile sectors (thin WorldClient::loadedSectors).",
+    inputSchema: {
+      type: "object",
+      properties: {
+        radius: { type: "number", description: "world units from player; omit = all (cap)" },
+        detail: { type: "string", description: "ids | bounds (default)" },
+        limit: { type: "number", description: "max sectors (default 256)" },
+      },
+    },
+  },
+  {
+    name: "tile_get",
+    description: "P0 play: material/mod/liquid at tile x,y (world/tile coords). not_loaded if unloaded.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        x: { type: "number" },
+        y: { type: "number" },
+        layer: { type: "string", description: "foreground | background" },
+        radius: { type: "number", description: "Chebyshev half-extent ≤7" },
+        include: { type: "array", items: { type: "string" } },
+      },
+      required: ["x", "y"],
+    },
+  },
+  {
+    name: "play_move",
+    description: "P0 play: arm move intents for N ticks (dir or dx,dy). No mouse.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        dir: { type: "string", description: "left|right|up|down|jump" },
+        dx: { type: "number" },
+        dy: { type: "number" },
+        ticks: { type: "number" },
+        shift: { type: "boolean" },
+      },
+    },
+  },
+  {
+    name: "play_aim",
+    description: "P0 play: set aim to world x,y or relative dx,dy.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        x: { type: "number" },
+        y: { type: "number" },
+        dx: { type: "number" },
+        dy: { type: "number" },
+      },
+    },
+  },
+  {
+    name: "play_use",
+    description: "P0 play: primary/alt fire or trigger. action=fire|end|trigger|endTrigger.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        hand: { type: "string" },
+        action: { type: "string" },
+        holdTicks: { type: "number" },
+      },
+    },
+  },
+  {
+    name: "play_interact",
+    description: "P0 play: interact with best nearby entity (or entityId).",
+    inputSchema: {
+      type: "object",
+      properties: {
+        entityId: { type: "number" },
+      },
+    },
+  },
+  {
+    name: "inventory_snapshot",
+    description: "P0 play: read-only inventory slots/hands/swap/currency.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        bag: { type: "string" },
+        limit: { type: "number" },
+        include: { type: "array", items: { type: "string" } },
+      },
+    },
+  },
 ];
 
 function send(msg) {
@@ -173,6 +276,19 @@ async function handleToolCall(name, args) {
       action: args?.action || "status",
       limit: args?.limit,
     });
+  }
+  const playMap = {
+    world_query: "world.query",
+    sectors_list: "sectors.list",
+    tile_get: "tile.get",
+    play_move: "play.move",
+    play_aim: "play.aim",
+    play_use: "play.use",
+    play_interact: "play.interact",
+    inventory_snapshot: "inventory.snapshot",
+  };
+  if (playMap[name]) {
+    return await callGame(playMap[name], args || {});
   }
   throw new Error(`unknown tool ${name}`);
 }

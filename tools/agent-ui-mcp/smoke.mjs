@@ -198,6 +198,15 @@ function dryProtocol() {
         args: { delta: 40 },
       },
     },
+    // Play / world P0 (agent-play) — shapes only; live may return not_in_world
+    { id: "p1", method: "world.query", params: { include: ["player", "aim", "worldId"] } },
+    { id: "p2", method: "sectors.list", params: { detail: "bounds", limit: 64 } },
+    { id: "p3", method: "tile.get", params: { x: 0, y: 0, radius: 0 } },
+    { id: "p4", method: "play.aim", params: { dx: 3, dy: 0 } },
+    { id: "p5", method: "play.use", params: { hand: "primary", action: "fire" } },
+    { id: "p6", method: "play.move", params: { dir: "left", ticks: 5 } },
+    { id: "p7", method: "play.interact", params: {} },
+    { id: "p8", method: "inventory.snapshot", params: { limit: 32 } },
   ];
 
   for (const req of samples) {
@@ -231,8 +240,21 @@ function dryProtocol() {
     }
   }
 
-  // Tool catalog expected by Desktop MCP
-  const tools = ["ui.list", "ui.invoke", "screenshot", "ui.events"];
+  // Tool catalog expected by Desktop MCP (ui + play P0)
+  const tools = [
+    "ui.list",
+    "ui.invoke",
+    "screenshot",
+    "ui.events",
+    "world_query",
+    "sectors_list",
+    "tile_get",
+    "play_move",
+    "play_aim",
+    "play_use",
+    "play_interact",
+    "inventory_snapshot",
+  ];
   pass(`tool catalog: ${tools.join(", ")}`);
 
   // G14 coverage markers (ids / contexts present in dry samples)
@@ -256,12 +278,27 @@ function dryProtocol() {
     else pass(`G14 marker ${label}`);
   }
 
+  const playMarkers = [
+    ["world.query", "world.query"],
+    ["sectors.list", "sectors.list"],
+    ["tile.get", "tile.get"],
+    ["play.aim", "play.aim"],
+    ["play.use", "play.use"],
+    ["play.move", "play.move"],
+    ["play.interact", "play.interact"],
+    ["inventory.snapshot", "inventory.snapshot"],
+  ];
+  for (const [needle, label] of playMarkers) {
+    if (!blob.includes(needle)) fail(`play P0 dry missing marker: ${label}`);
+    else pass(`play P0 marker ${label}`);
+  }
+
   console.log(
     JSON.stringify(
       {
         mode: "dry-protocol",
         denseUint32: "OFF",
-        coverage: "G7-G13",
+        coverage: "G7-G13+play-P0",
         tools,
         samples: samples.length,
         exitCode: process.exitCode || 0,
