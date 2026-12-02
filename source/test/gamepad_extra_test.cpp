@@ -215,6 +215,24 @@ TEST_F(GamepadExtraTest, AimModeDefaultsOff) {
   EXPECT_FALSE(GamepadExtra::moveStickAim());
 }
 
+TEST_F(GamepadExtraTest, EssentialCycleAndAutoBeamDefaults) {
+  EXPECT_FALSE(GamepadExtra::autoSelectBeam());
+  EXPECT_FALSE(GamepadExtra::nextEssentialIndex({}, 0u));
+
+  unsigned mask = (1u << 0) | (1u << 2); // BeamAxe + Paint
+  auto first = GamepadExtra::nextEssentialIndex({}, mask);
+  ASSERT_TRUE(first);
+  EXPECT_EQ(*first, 0u);
+
+  auto next = GamepadExtra::nextEssentialIndex(0u, mask);
+  ASSERT_TRUE(next);
+  EXPECT_EQ(*next, 2u);
+
+  auto wrap = GamepadExtra::nextEssentialIndex(2u, mask);
+  ASSERT_TRUE(wrap);
+  EXPECT_EQ(*wrap, 0u);
+}
+
 TEST_F(GamepadExtraTest, SmartSurfaceEmptyOnPath) {
   auto path = GamepadExtra::tilesAlongAim(Vec2I(0, 0), Vec2I(5, 0), 12u);
   HashSet<Vec2I> occupied;

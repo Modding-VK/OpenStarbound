@@ -61,6 +61,11 @@
         "group": "play",
         "default": [{ "type": "controller", "value": "DPadDown" }]
       },
+      "essentialCycle": {
+        "name": "Cycle Essential Tools",
+        "group": "play",
+        "default": []
+      },
       "menuUp": {
         "name": "Menu Up",
         "group": "menus",

@@ -97,6 +97,12 @@ public:
   static bool aimUseWhileAiming(); // controllerAimUseWhileAiming
   static bool moveStickAim();      // controllerMoveStickAim
 
+  // G-T7 essential helpers (defaults conservative).
+  // autoSelectBeam: temporarily select BeamAxe while stick-aiming occupied FG.
+  // nextEssentialIndex: cycle 0..3 among bits set in hasMask (bit0=BeamAxe …).
+  static bool autoSelectBeam(); // controllerAutoSelectBeam, default false
+  static Maybe<unsigned> nextEssentialIndex(Maybe<unsigned> current, unsigned hasMask);
+
   static Maybe<size_t> pickNeighborButton(List<Vec2F> const& centers, size_t current, Vec2F direction);
 };
 

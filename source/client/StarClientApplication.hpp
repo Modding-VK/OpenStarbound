@@ -11,6 +11,7 @@
 #include "StarCinematic.hpp"
 #include "StarKeyBindings.hpp"
 #include "StarMainApplication.hpp"
+#include "StarInventoryTypes.hpp"
 
 namespace Star {
 
@@ -153,6 +154,9 @@ private:
   bool m_gamepadAltFireHeld = false;
   bool m_gamepadInteractHeld = false;
   bool m_gamepadMenuStickActive = false;
+  // Extra 5 G-T7: restore action bar after auto-select BeamAxe.
+  bool m_gamepadAutoBeamLatched = false;
+  Maybe<SelectedActionBarLocation> m_gamepadAutoBeamRestore;
   List<KeyDownEvent> m_heldKeyEvents;
   List<KeyDownEvent> m_edgeKeyEvents;
 

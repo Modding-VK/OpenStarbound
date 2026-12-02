@@ -367,6 +367,22 @@ bool GamepadExtra::moveStickAim() {
   return configBool("controllerMoveStickAim", false);
 }
 
+bool GamepadExtra::autoSelectBeam() {
+  return configBool("controllerAutoSelectBeam", false);
+}
+
+Maybe<unsigned> GamepadExtra::nextEssentialIndex(Maybe<unsigned> current, unsigned hasMask) {
+  if (hasMask == 0)
+    return {};
+  unsigned start = current ? ((*current + 1u) % 4u) : 0u;
+  for (unsigned i = 0; i < 4; ++i) {
+    unsigned idx = (start + i) % 4u;
+    if (hasMask & (1u << idx))
+      return idx;
+  }
+  return {};
+}
+
 Maybe<size_t> GamepadExtra::pickNeighborButton(List<Vec2F> const& centers, size_t current, Vec2F direction) {
   if (centers.empty() || current >= centers.size())
     return {};
