@@ -2504,6 +2504,15 @@ Json MainInterface::agentUiList(Maybe<String> context, Maybe<String> filter) con
   }
   addItem("action.songbook.play", "action", strf("SongbookInterface::agentPlay · {} · args.index|group", songStatus));
 
+  // G19: ActionBar select / swap group / deselect / cycle without mouse
+  String barStatus = m_actionBar ? "ready" : "unavailable";
+  addItem("action.actionbar.swap", "action", strf("ActionBar::agentSwapGroup · {}", barStatus));
+  addItem("action.actionbar.select", "action", strf("ActionBar::agentSelectCustom · {} · args.index", barStatus));
+  addItem("action.actionbar.essential", "action", strf("ActionBar::agentSelectEssential · {} · args.index", barStatus));
+  addItem("action.actionbar.deselect", "action", strf("ActionBar::agentDeselect · {}", barStatus));
+  addItem("action.actionbar.next", "action", strf("ActionBar::agentCycle(+1) · {}", barStatus));
+  addItem("action.actionbar.prev", "action", strf("ActionBar::agentCycle(-1) · {}", barStatus));
+
 
   auto addOptionsChild = [&](String const& name, String const& detail) {
     String status = "closed";
@@ -2951,6 +2960,57 @@ Json MainInterface::agentUiInvoke(String const& id, Maybe<String> action, Json c
       return fail("songbook_play_failed");
     return ok("songbook_play");
   }
+
+  // G19: ActionBar · swap group / select custom|essential / deselect / cycle
+  auto isActionBarPaneId = [&]() {
+    return t.equalsIgnoreCase("world.pane.ActionBar");
+  };
+  if (!m_actionBar
+      && (t.beginsWith("action.actionbar.") || isActionBarPaneId()))
+    return fail("actionbar_unavailable");
+  if (t.equalsIgnoreCase("action.actionbar.swap") || t.equalsIgnoreCase("action.actionbar.swapGroup")
+      || (isActionBarPaneId()
+          && (act.equalsIgnoreCase("swap") || act.equalsIgnoreCase("swapCustomBar")
+              || act.equalsIgnoreCase("swapGroup")))) {
+    m_actionBar->agentSwapGroup();
+    return ok("actionbar_swap");
+  }
+  if (t.equalsIgnoreCase("action.actionbar.select") || t.equalsIgnoreCase("action.actionbar.custom")
+      || (isActionBarPaneId()
+          && (act.equalsIgnoreCase("select") || act.equalsIgnoreCase("custom") || act.equalsIgnoreCase("slot")))) {
+    size_t index = (size_t)args.getUInt("index", args.getUInt("slot", args.getUInt("bar", 0)));
+    if (!m_actionBar->agentSelectCustom((uint8_t)index))
+      return fail("actionbar_bad_index");
+    return ok("actionbar_select");
+  }
+  if (t.equalsIgnoreCase("action.actionbar.essential")
+      || (isActionBarPaneId() && act.equalsIgnoreCase("essential"))) {
+    size_t index = (size_t)args.getUInt("index", args.getUInt("slot", args.getUInt("essential", 0)));
+    if (!m_actionBar->agentSelectEssential((uint8_t)index))
+      return fail("actionbar_bad_essential");
+    return ok("actionbar_essential");
+  }
+  if (t.equalsIgnoreCase("action.actionbar.deselect") || t.equalsIgnoreCase("action.actionbar.empty")
+      || (isActionBarPaneId()
+          && (act.equalsIgnoreCase("deselect") || act.equalsIgnoreCase("empty")
+              || act.equalsIgnoreCase("emptyHands")))) {
+    m_actionBar->agentDeselect();
+    return ok("actionbar_deselect");
+  }
+  if (t.equalsIgnoreCase("action.actionbar.next")
+      || (isActionBarPaneId() && (act.equalsIgnoreCase("next") || act.equalsIgnoreCase("cycleNext")))) {
+    if (!m_actionBar->agentCycle(1))
+      return fail("actionbar_cycle_failed");
+    return ok("actionbar_next");
+  }
+  if (t.equalsIgnoreCase("action.actionbar.prev") || t.equalsIgnoreCase("action.actionbar.previous")
+      || (isActionBarPaneId() && (act.equalsIgnoreCase("prev") || act.equalsIgnoreCase("previous")
+                                     || act.equalsIgnoreCase("cyclePrev")))) {
+    if (!m_actionBar->agentCycle(-1))
+      return fail("actionbar_cycle_failed");
+    return ok("actionbar_prev");
+  }
+
 
   // CharacterSwap reuses CharSelectionPane — support plate/name/search in-world
 

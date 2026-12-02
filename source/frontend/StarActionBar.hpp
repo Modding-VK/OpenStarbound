@@ -25,6 +25,13 @@ public:
 
   Maybe<String> cursorOverride(Vec2I const& screenPosition) override;
 
+  // Extra 4 — agent-stable ActionBar (no mouse coords).
+  void agentSwapGroup();
+  bool agentSelectCustom(uint8_t index);
+  bool agentSelectEssential(uint8_t index);
+  void agentDeselect();
+  bool agentCycle(int delta);
+
 private:
   struct CustomBarEntry {
     ItemSlotWidgetPtr left;
