@@ -85,7 +85,15 @@ struct WorldGenerationProductCacheEntry {
   ByteArray payload;
   uint64_t contentToken = 0;
   bool hasPayload = false;
+  // 0 = no clock TTL. When expiresAtMs != 0, offer is expired at nowMs >= expiresAtMs.
+  uint64_t expiresAtMs = 0;
 };
+
+inline bool productCacheOfferExpired(WorldGenerationProductCacheEntry const& entry, uint64_t nowMs) {
+  if (entry.expiresAtMs == 0)
+    return false;
+  return nowMs >= entry.expiresAtMs;
+}
 
 // Opt-in private product/revision cache with retention (RAM-03), consumer reuse
 // (RAM-05), opaque payloads (RAM-02), multi-world fairness and external pressure.
@@ -169,23 +177,63 @@ public:
     return std::nullopt;
   }
 
+  // Clock TTL purge-on-access (fake nowMs; expiresAtMs==0 never expires).
+  std::optional<WorldGenerationProductCacheEntry> find(WorldGenerationProductRevisionKey const& key,
+      uint64_t nowMs) {
+    if (auto* entry = m_entries.ptr(key)) {
+      if (productCacheOfferExpired(*entry, nowMs)) {
+        if (entry->activeConsumers == 0) {
+          m_retainedBytes -= entry->retainedBytes;
+          m_entries.remove(key);
+          ++m_invalidations;
+          updateSoftLatch();
+        }
+        ++m_misses;
+        return std::nullopt;
+      }
+      entry->lastAccessSequence = ++m_sequence;
+      ++m_hits;
+      return *entry;
+    }
+    ++m_misses;
+    return std::nullopt;
+  }
+
   // Size-only resident (first milestone). Prefer insertPayload when bytes exist.
   bool insert(WorldGenerationProductRevisionKey const& key, size_t retainedBytes,
       WorldGenerationMemoryDemand demand = WorldGenerationMemoryDemand::Speculative,
-      uint32_t benefit = 0) {
+      uint32_t benefit = 0, uint64_t expiresAtMs = 0) {
     ByteArray empty;
-    return insertInternal(key, retainedBytes, demand, benefit, std::move(empty), false, 0);
+    return insertInternal(key, retainedBytes, demand, benefit, std::move(empty), false, 0, expiresAtMs);
   }
 
   // RAM-02 beyond first shadow: retain opaque product bytes with a content token.
   bool insertPayload(WorldGenerationProductRevisionKey const& key, ByteArray payload,
       WorldGenerationMemoryDemand demand = WorldGenerationMemoryDemand::Speculative,
-      uint32_t benefit = 0) {
+      uint32_t benefit = 0, uint64_t expiresAtMs = 0) {
     size_t bytes = payload.size();
     if (bytes == 0)
       return false;
     uint64_t token = hashPayload(payload);
-    return insertInternal(key, bytes, demand, benefit, std::move(payload), true, token);
+    return insertInternal(key, bytes, demand, benefit, std::move(payload), true, token, expiresAtMs);
+  }
+
+  // Drop expired unreferenced offers at nowMs. Active consumers KEEP (RAM-05).
+  size_t drainExpiredOffers(uint64_t nowMs) {
+    size_t drained = 0;
+    List<WorldGenerationProductRevisionKey> doomed;
+    for (auto const& pair : m_entries) {
+      if (!productCacheOfferExpired(pair.second, nowMs))
+        continue;
+      if (pair.second.activeConsumers != 0)
+        continue;
+      doomed.append(pair.first);
+    }
+    for (auto const& key : doomed) {
+      if (erase(key))
+        ++drained;
+    }
+    return drained;
   }
 
   std::optional<ByteArray> payload(WorldGenerationProductRevisionKey const& key) const {
@@ -331,7 +379,7 @@ public:
 private:
   bool insertInternal(WorldGenerationProductRevisionKey const& key, size_t retainedBytes,
       WorldGenerationMemoryDemand demand, uint32_t benefit, ByteArray payload, bool hasPayload,
-      uint64_t contentToken) {
+      uint64_t contentToken, uint64_t expiresAtMs = 0) {
     if (retainedBytes == 0)
       return false;
     if (auto* existing = m_entries.ptr(key)) {
@@ -344,6 +392,7 @@ private:
       existing->hasPayload = hasPayload;
       existing->payload = std::move(payload);
       existing->contentToken = contentToken;
+      existing->expiresAtMs = expiresAtMs;
       m_retainedBytes += retainedBytes;
       drainToLimits();
       return true;
@@ -377,6 +426,7 @@ private:
     entry.hasPayload = hasPayload;
     entry.payload = std::move(payload);
     entry.contentToken = contentToken;
+    entry.expiresAtMs = expiresAtMs;
     m_entries.add(key, entry);
     m_retainedBytes += retainedBytes;
     drainToLimits();
