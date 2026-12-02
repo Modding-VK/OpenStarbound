@@ -800,11 +800,36 @@ Json TitleScreen::agentUiList(Maybe<String> context, Maybe<String> filter) const
 
   JsonArray items;
   List<AgentUi::WidgetInfo> widgets;
+  bool widgetsOnly = ctx.equalsIgnoreCase("widgets");
 
   auto addItem = [&](String const& id, String const& type, String const& detail) {
     if (AgentUi::idMatchesFilter(id, filter))
       items.append(JsonObject{{"id", id}, {"type", type}, {"detail", detail}});
   };
+
+  // G2: widget.type.* catalog (primary for context=widgets; also on title/all)
+  AgentUi::appendWidgetTypeCatalog(items, filter);
+  if (widgetsOnly) {
+    // Still emit live widget instances from registered panes for discovery
+    auto* panes = const_cast<TitleScreen*>(this)->paneManager();
+    for (auto const& paneId : panes->registeredPaneIds()) {
+      if (auto pane = panes->maybeRegisteredPane(paneId))
+        AgentUi::collectWidgets(pane.get(), "title", paneId, widgets, filter);
+    }
+    JsonArray widgetJson;
+    for (auto const& w : widgets) {
+      JsonObject o{{"id", w.id}, {"type", w.type}, {"visible", w.visible}, {"interactive", w.interactive}};
+      if (w.text)
+        o["text"] = *w.text;
+      widgetJson.append(o);
+    }
+    return JsonObject{
+        {"screen", agentUiScreenId()},
+        {"context", "widgets"},
+        {"titleState", TitleStateNames.getRight(m_titleState)},
+        {"items", items},
+        {"widgets", widgetJson}};
+  }
 
   // H4: title.state.<TitleState>
   for (auto const& stateName : TitleStateNames.rightValues())

@@ -42,6 +42,8 @@ void collectWidgets(Widget* root, String const& context, String const& paneName,
 // Prefix form for options.child.* / world.transient.* (ids: <prefix>.widget.<path>).
 void collectWidgetsPrefixed(Widget* root, String const& idPrefix, List<WidgetInfo>& out,
     Maybe<String> const& filter = {});
+// G2: H4 widget.type.* discovery catalog (ui.list context=widgets).
+void appendWidgetTypeCatalog(JsonArray& items, Maybe<String> const& filter = {});
 
 WidgetPtr findByPath(Widget* root, String const& dottedPath);
 // Optional eventId: when event log enabled, successful ops append focus/click/value lines.

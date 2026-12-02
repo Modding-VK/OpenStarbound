@@ -35,6 +35,62 @@ bool idMatchesFilter(String const& id, Maybe<String> const& filter) {
   return id.toLower().contains(filter->toLower());
 }
 
+void appendWidgetTypeCatalog(JsonArray& items, Maybe<String> const& filter) {
+  // H4 §5 / §6 — stable type ids for discovery (list leaf types AgentUi recognizes).
+  static StringList const kTypes = {
+      "ButtonWidget",
+      "LabelWidget",
+      "TextBoxWidget",
+      "ListWidget",
+      "SliderBarWidget",
+      "ScrollArea",
+      "ImageWidget",
+      "ImageStretchWidget",
+      "CanvasWidget",
+      "Pane",
+      "LargeCharPlateWidget",
+      "ItemSlotWidget",
+      "ItemGridWidget",
+      "TabSetWidget",
+      "StackWidget",
+      "ProgressWidget",
+      "PortraitWidget",
+      "FuelWidget",
+      "FlowLayout",
+      "VerticalLayout",
+      "Layout",
+  };
+  static StringList const kDetails = {
+      "click/activate · checkable setChecked",
+      "label text",
+      "setText/focus",
+      "setSelected index",
+      "setVal",
+      "container",
+      "image",
+      "image stretch",
+      "canvas",
+      "pane root",
+      "char plate · ButtonWidget activate",
+      "G1 firePrimary/Right/Middle · shift",
+      "G1 fire*At(index) · shift",
+      "tabs",
+      "stack pages",
+      "progress bar",
+      "portrait",
+      "fuel gauge",
+      "flow layout",
+      "vertical layout",
+      "layout base",
+  };
+  for (size_t i = 0; i < kTypes.size(); ++i) {
+    String id = strf("widget.type.{}", kTypes[i]);
+    if (!idMatchesFilter(id, filter))
+      continue;
+    items.append(JsonObject{{"id", id}, {"type", "widgetType"}, {"detail", kDetails[i]}});
+  }
+}
+
 Maybe<ParsedId> parseId(String const& id) {
   String t = id.trim();
   if (t.empty())

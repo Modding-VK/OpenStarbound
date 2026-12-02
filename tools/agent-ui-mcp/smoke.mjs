@@ -109,6 +109,7 @@ function dryProtocol() {
       method: "ui.invoke",
       params: { id: "world.transient.NewQuestInterface", action: "accept" },
     },
+    { id: "9", method: "ui.list", params: { context: "widgets", filter: "ItemGrid" } },
   ];
 
   for (const req of samples) {

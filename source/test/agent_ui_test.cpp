@@ -134,6 +134,34 @@ TEST(AgentUiTest, MissingMethodErrors) {
   EXPECT_EQ(response.getString("error"), "missing_method");
 }
 
+TEST(AgentUiTest, WidgetTypeCatalogG2) {
+  JsonArray items;
+  AgentUi::appendWidgetTypeCatalog(items, {});
+  EXPECT_GE(items.size(), 15u);
+  bool sawButton = false;
+  bool sawItemGrid = false;
+  bool sawTabSet = false;
+  for (auto const& it : items) {
+    String id = it.getString("id");
+    EXPECT_TRUE(id.beginsWith("widget.type."));
+    EXPECT_EQ(it.getString("type"), "widgetType");
+    if (id == "widget.type.ButtonWidget")
+      sawButton = true;
+    if (id == "widget.type.ItemGridWidget")
+      sawItemGrid = true;
+    if (id == "widget.type.TabSetWidget")
+      sawTabSet = true;
+  }
+  EXPECT_TRUE(sawButton);
+  EXPECT_TRUE(sawItemGrid);
+  EXPECT_TRUE(sawTabSet);
+
+  JsonArray filtered;
+  AgentUi::appendWidgetTypeCatalog(filtered, String("ItemSlot"));
+  EXPECT_EQ(filtered.size(), 1u);
+  EXPECT_EQ(filtered.get(0).getString("id"), "widget.type.ItemSlotWidget");
+}
+
 TEST(AgentUiTest, EventLogToggleDefaultOff) {
   String dir = File::temporaryDirectory();
   String bridge = AgentUi::bridgeDirectory(dir);

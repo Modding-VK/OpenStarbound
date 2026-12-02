@@ -14,6 +14,15 @@
 #include "StarItem.hpp"
 #include "StarGuiContext.hpp"
 #include "StarLexicalCast.hpp"
+#include "StarTabSet.hpp"
+#include "StarStackWidget.hpp"
+#include "StarProgressWidget.hpp"
+#include "StarPortraitWidget.hpp"
+#include "StarFuelWidget.hpp"
+#include "StarFlowLayout.hpp"
+#include "StarVerticalLayout.hpp"
+#include "StarImageStretchWidget.hpp"
+#include "StarLayout.hpp"
 
 namespace Star {
 namespace AgentUi {
@@ -27,6 +36,22 @@ String widgetTypeName(Widget* widget) {
     return "itemSlot";
   if (as<LargeCharPlateWidget>(widget))
     return "largeCharPlate";
+  if (as<TabSetWidget>(widget))
+    return "tabSet";
+  if (as<StackWidget>(widget))
+    return "stack";
+  if (as<ProgressWidget>(widget))
+    return "progress";
+  if (as<PortraitWidget>(widget))
+    return "portrait";
+  if (as<FuelWidget>(widget))
+    return "fuel";
+  if (as<FlowLayout>(widget))
+    return "flowLayout";
+  if (as<VerticalLayout>(widget))
+    return "verticalLayout";
+  if (as<Layout>(widget))
+    return "layout";
   if (as<ButtonWidget>(widget))
     return "button";
   if (as<TextBoxWidget>(widget))
@@ -41,6 +66,8 @@ String widgetTypeName(Widget* widget) {
     return "canvas";
   if (as<ScrollArea>(widget))
     return "scrollArea";
+  if (as<ImageStretchWidget>(widget))
+    return "imageStretch";
   if (as<ImageWidget>(widget))
     return "image";
   if (as<Pane>(widget))

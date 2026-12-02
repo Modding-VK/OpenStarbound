@@ -18,6 +18,7 @@ DenseUint32 **OFF**.
 | `world.transient.ScriptPane.<entityId>` | live script UI |
 | `options.child.<Name>` | `options.child.GraphicsMenu` · `…KeybindingsMenu` · `…VoiceSettingsMenu` · `…BindingsMenu` · `…ExplorationProfilingMenu` · `…ShadersMenu` |
 | `options.child.<Name>.widget.<path>` | widgets inside open options child |
+| `widget.type.<WidgetClass>` | G2 discovery catalog (context=`widgets`) |
 | `action.*` | see actions below |
 
 Inventory source: Project store `internal/extra4-ui-inventory-h4.md`.
@@ -122,4 +123,4 @@ Stub + smoke: `tools/agent-ui-mcp/` (`npm run smoke:dry`).
 - Cockpit/Tech: listed `reserved_unregistered`; invoke → `pane_reserved_dense_uint32_off` (F6 · DenseUint32 OFF)
 - Cinematic overlay: not an AgentUi host
 - ItemSlot/ItemGrid: typed + invoke (G1); shift uses `GuiContext::setShiftHeld` for inventory/merchant/container callbacks
-- TabSet/Progress/Portrait specialty catalog: still generic (`widget.type.*` backlog G2)
+- `ui.list` context=`widgets`: G2 `widget.type.*` catalog + live instances with richer types (tabSet/stack/progress/portrait/fuel/layouts/itemSlot/itemGrid/…)

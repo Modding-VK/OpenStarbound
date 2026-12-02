@@ -2368,11 +2368,38 @@ Json MainInterface::agentUiList(Maybe<String> context, Maybe<String> filter) con
 
   JsonArray items;
   List<AgentUi::WidgetInfo> widgets;
+  bool widgetsOnly = ctx.equalsIgnoreCase("widgets");
 
   auto addItem = [&](String const& id, String const& type, String const& detail) {
     if (AgentUi::idMatchesFilter(id, filter))
       items.append(JsonObject{{"id", id}, {"type", type}, {"detail", detail}});
   };
+
+  // G2: widget.type.* catalog
+  AgentUi::appendWidgetTypeCatalog(items, filter);
+  if (widgetsOnly) {
+    auto* panes = const_cast<MainInterface*>(this)->paneManager();
+    for (auto const& paneName : MainInterfacePanesNames.rightValues()) {
+      try {
+        auto paneId = MainInterfacePanesNames.getLeft(paneName);
+        if (auto pane = m_paneManager.maybeRegisteredPane(paneId))
+          AgentUi::collectWidgets(pane.get(), "world", paneName, widgets, filter);
+      } catch (...) {
+      }
+    }
+    JsonArray widgetJson;
+    for (auto const& w : widgets) {
+      JsonObject o{{"id", w.id}, {"type", w.type}, {"visible", w.visible}, {"interactive", w.interactive}};
+      if (w.text)
+        o["text"] = *w.text;
+      widgetJson.append(o);
+    }
+    return JsonObject{
+        {"screen", agentUiScreenId()},
+        {"context", "widgets"},
+        {"items", items},
+        {"widgets", widgetJson}};
+  }
 
   addItem("action.sectors.grid", "action", "Toggle /sectors boundary grid");
   addItem("action.sectors.heatmap", "action", "Toggle sector heat map panel");
