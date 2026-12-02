@@ -8,48 +8,63 @@
 
 namespace Star {
 
-// Extra 5 — original joystick/gamepad play controls (Sector Runtime).
-// Builds on the OSB baseline already in-tree (SDL gamepad events + left-stick
-// move via `controllerInput`). Does NOT import third-party fork code.
+// Extra 5 G-T0 — Hybrid-Deck shell (Sector Runtime, first-party).
+// Builds on OSB baseline SDL gamepad + Extra 5 #148. Does NOT import fork code.
 //
-// Preference flag OFF by default. Play + HUD adaptations require both the
-// preference ON and at least one SDL gamepad currently connected; without a
-// device the HUD stays normal (keyboard/mouse).
+// Modes: Off (default) | HybridDeck (ORDER Focus Q1 = B+B1).
+// HybridDeck: R stick tilt = world aim; trackpad/mouse = UI cursor; camera pan
+// only while R3 (cameraClick) held. Primary device lock for Deck dual-pad.
+enum class GamepadExtraMode : uint8_t {
+  Off = 0,
+  HybridDeck = 1
+};
+
 class GamepadExtra {
 public:
+  static GamepadExtraMode mode();
+  static void setMode(GamepadExtraMode mode);
+
+  // Preference: Off ↔ HybridDeck. Keeps /gamepad + controllerInput compatibility.
   static bool enabled();
   static void setEnabled(bool enabled);
 
-  // Real device presence (SDL GAMEPAD_ADDED / REMOVED).
   static bool deviceConnected();
   static size_t connectedDeviceCount();
   static void notifyDeviceAdded(ControllerId id);
   static void notifyDeviceRemoved(ControllerId id);
   static void clearConnectedDevices();
 
-  // Preference ON and ≥1 gamepad connected. Gate for play + HUD changes.
+  // mode≠Off and ≥1 pad connected.
   static bool active();
 
-  // Tunables (config keys, with defaults). Safe to call when OFF.
+  // HybridDeck (and future stick-aim modes): R stick drives aim, not UI cursor.
+  static bool usesStickAim();
+  // Always false in G-T0 (no virtual cursor). Trackpad/mouse own the UI pointer.
+  static bool usesStickForUiCursor();
+
+  // Primary device lock (Steam Deck Neptune + Steam Virtual Gamepad).
+  static Maybe<ControllerId> primaryDevice();
+  // Significant axis activity from `id`: acquire/refresh primary; return whether
+  // this device may update stick/trigger state.
+  static bool acceptAxisFrom(ControllerId id, float axisMagnitude);
+  // Advance idle counter once per frame; release primary after idle timeout.
+  static void tickPrimaryIdle();
+  static unsigned primaryIdleFrames(); // controllerPrimaryIdleFrames, default 120
+
   static float deadzone();          // controllerDeadzone, default 0.20
   static float aimRange();          // controllerAimRange, default 8.0 world u
   static float verticalThreshold(); // controllerVerticalMoveThreshold, default 0.55
   static float triggerThreshold();  // controllerTriggerThreshold, default 0.50
+  static float primaryAcquireThreshold(); // significant axis to lock primary
 
-  // Radial deadzone: zero inside radius; rescale remainder to 0..1 outside.
   static Vec2F applyDeadzone(Vec2F stick, float deadzoneRadius);
 
-  // Right-stick direction after deadzone (Control / CameraShift pan vector).
-  // Callers must gate with R3/`cameraClick` held — tilt alone must not pan.
-  // SDL Y+ is down; world/camera Y+ is up, so Y is negated. nullopt inside
-  // deadzone.
+  // Camera pan direction (Y inverted). Callers gate with R3 held (B1).
   static Maybe<Vec2F> cameraPanDirection(Vec2F rightStick, float deadzoneRadius);
 
-  // Aim offset = cameraPanDirection * range. Used when R3 is NOT held.
+  // Aim offset = direction * range. HybridDeck B1: apply on tilt even if R3 held.
   static Maybe<Vec2F> aimOffset(Vec2F rightStick, float deadzoneRadius, float range);
 
-  // Menu focus: pick nearest neighbor in `direction` (unit-ish vector) among
-  // screen-space button centers. Returns nullopt if none is forward of current.
   static Maybe<size_t> pickNeighborButton(List<Vec2F> const& centers, size_t current, Vec2F direction);
 };
 

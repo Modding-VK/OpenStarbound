@@ -361,18 +361,21 @@ void ClientApplication::processInput(InputEvent const& event) {
       });
   }
   else if (auto cAxis = event.ptr<ControllerAxisEvent>()) {
-    if (cAxis->controllerAxis == ControllerAxis::LeftX)
-      m_controllerLeftStick[0] = cAxis->controllerAxisValue;
-    else if (cAxis->controllerAxis == ControllerAxis::LeftY)
-      m_controllerLeftStick[1] = cAxis->controllerAxisValue;
-    else if (cAxis->controllerAxis == ControllerAxis::RightX)
-      m_controllerRightStick[0] = cAxis->controllerAxisValue;
-    else if (cAxis->controllerAxis == ControllerAxis::RightY)
-      m_controllerRightStick[1] = cAxis->controllerAxisValue;
-    else if (cAxis->controllerAxis == ControllerAxis::TriggerLeft)
-      m_controllerTriggerLeft = cAxis->controllerAxisValue;
-    else if (cAxis->controllerAxis == ControllerAxis::TriggerRight)
-      m_controllerTriggerRight = cAxis->controllerAxisValue;
+    // G-T0: primary device lock — ignore axes from non-primary pads (Deck dual-pad).
+    if (GamepadExtra::acceptAxisFrom(cAxis->controller, cAxis->controllerAxisValue)) {
+      if (cAxis->controllerAxis == ControllerAxis::LeftX)
+        m_controllerLeftStick[0] = cAxis->controllerAxisValue;
+      else if (cAxis->controllerAxis == ControllerAxis::LeftY)
+        m_controllerLeftStick[1] = cAxis->controllerAxisValue;
+      else if (cAxis->controllerAxis == ControllerAxis::RightX)
+        m_controllerRightStick[0] = cAxis->controllerAxisValue;
+      else if (cAxis->controllerAxis == ControllerAxis::RightY)
+        m_controllerRightStick[1] = cAxis->controllerAxisValue;
+      else if (cAxis->controllerAxis == ControllerAxis::TriggerLeft)
+        m_controllerTriggerLeft = cAxis->controllerAxisValue;
+      else if (cAxis->controllerAxis == ControllerAxis::TriggerRight)
+        m_controllerTriggerRight = cAxis->controllerAxisValue;
+    }
   } else if (auto added = event.ptr<ControllerAddedEvent>()) {
     GamepadExtra::notifyDeviceAdded(added->controller);
   } else if (auto removed = event.ptr<ControllerRemovedEvent>()) {
@@ -1384,6 +1387,8 @@ void ClientApplication::updateRunning(float dt) {
     // Preference alone (`/gamepad` / controllerInput) does not change HUD.
     bool wasControllerInput = m_controllerInput;
     m_controllerInput = GamepadExtra::active();
+    if (m_controllerInput)
+      GamepadExtra::tickPrimaryIdle();
     if (wasControllerInput && !m_controllerInput && m_mainInterface)
       m_mainInterface->gamepadClearHudFocus();
 
@@ -1585,11 +1590,12 @@ void ClientApplication::updateRunning(float dt) {
 
     m_mainInterface->preUpdate(dt);
 
-    // Extra 5: right-stick alone aims; camera pan only when R3 (cameraClick) held.
+    // Extra 5 G-T0 HybridDeck B1 (Focus): R3 hold mirrors KBM Ctrl — keep aiming
+    // while camera-shifting. Stick tilt always updates aim; R3 only gates camera
+    // (same CameraShift path below). Stick never drives UI cursor (trackpad/mouse).
     if (m_controllerInput && m_player && !m_mainInterface->inputFocus()
         && !m_cinematicOverlay->suppressInput() && !m_mainInterface->gamepadMenusOpen()) {
-      bool cameraClick = m_input->bindHeld("gamepad", "cameraClick");
-      if (!cameraClick) {
+      if (GamepadExtra::usesStickAim()) {
         if (auto offset = GamepadExtra::aimOffset(
                 m_controllerRightStick, GamepadExtra::deadzone(), GamepadExtra::aimRange())) {
           m_player->aim(m_player->position() + *offset);
@@ -1751,9 +1757,11 @@ void ClientApplication::updateCamera(float dt) {
 
   auto playerCameraPosition = m_player->cameraPosition();
 
-  // Extra 5: R3 (cameraClick) held = Control/CameraShift; stick tilt alone does
-  // NOT pan. Stick direction while R3 held drives the pan vector.
+  // Extra 5 G-T0 B1: R3/`cameraClick` = Control/CameraShift. Same pan block as
+  // KBM Ctrl — tilt alone never pans; stick direction while R3 held is the pan
+  // vector (Ctrl uses cursor−camera). Aim continues independently (above).
   bool gamepadCamera = m_controllerInput && m_input
+      && GamepadExtra::usesStickAim()
       && m_input->bindHeld("gamepad", "cameraClick");
   Maybe<Vec2F> gamepadPan = gamepadCamera
       ? GamepadExtra::cameraPanDirection(m_controllerRightStick, GamepadExtra::deadzone())
