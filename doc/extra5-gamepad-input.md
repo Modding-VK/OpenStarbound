@@ -38,7 +38,8 @@ project store `internal/extra5-joystick-forks-inventory.md`):
 | Shoulders + LT/RT | Primary/alt fire (triggers use axis threshold) |
 | Y / Start | Inventory / escape menu |
 | Back | Close top Window/Modal, else toggle Escape (Esc / GuiClose) |
-| D-Pad (menus open) | Navigate ButtonWidgets on top Window/Modal; A confirms (HUD highlight only while pad connected) |
+| D-Pad / left stick (menus open) | Navigate ButtonWidgets on top Window/Modal; A confirms |
+| Keyboard (menus open) | **Arrows** spatial nav · **Tab** / **Shift+Tab** cycle · **Enter** confirm · **Esc** / GuiClose dismiss-top (works **without** pad) |
 | D-Pad L/R (play) | Hotbar cycle |
 | Unplug | Clears Extra stick/trigger state and gamepad HUD focus → normal HUD |
 
@@ -51,7 +52,7 @@ Tunables (configuration): `controllerDeadzone` (0.20), `controllerAimRange` (8),
 - `source/core/StarInputEvent.hpp` — `ControllerAddedEvent` / `ControllerRemovedEvent`
 - `source/application/StarMainApplication_sdl.cpp` — emit add/remove
 - `source/client/StarClientApplication.*` — Extra play + R3 camera + menu wiring; disconnect cleanup
-- `source/frontend/StarMainInterface.*` — menu focus / confirm / close / clear HUD focus
+- `source/frontend/StarMainInterface.*` — menu focus / cycle / confirm / close (gamepad + keyboard)
 - `source/frontend/StarClientCommandProcessor.*` — `/gamepad`
 - `assets/opensb/binds/gamepad.binds` — default controller binds (`cameraClick` = RightStick)
 - `source/test/gamepad_extra_test.cpp` — NoAssets unit tests
@@ -59,7 +60,8 @@ Tunables (configuration): `controllerDeadzone` (0.20), `controllerAimRange` (8),
 
 ## Compatibility
 
-- Keyboard/mouse path unchanged when Extra preference is OFF **or** no pad is connected.
+- Keyboard/mouse play path unchanged when Extra preference is OFF **or** no pad is connected.
+- Keyboard **menu** navigation (arrows/Tab/Enter/Esc) works whenever a Window/Modal is open, independent of pad/preference.
 - Existing `controllerInput` config is the preference key (same as baseline).
 - Binds are remappable through the OpenSB Mod Binds UI (`gamepad` category).
 - No DenseUint32 / GPU / regional-runtime changes.

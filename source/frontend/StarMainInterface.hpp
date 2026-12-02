@@ -160,13 +160,15 @@ public:
 
   // Extra 5 — Window/Modal open (inventory, options, escape, etc.).
   bool gamepadMenusOpen() const;
-  // D-pad / directional focus among ButtonWidgets on the top Window/Modal.
-  // HUD focus/highlight only while a gamepad is connected (caller-gated).
+  // Directional focus among ButtonWidgets on the top Window/Modal.
+  // Used by gamepad (D-pad/stick) and keyboard (arrows). Caller gates pad.
   bool gamepadNavigateButtons(Vec2F direction);
+  // Tab / Shift+Tab: cycle focus by button list order (delta +1 / -1).
+  bool menuCycleFocus(int delta);
   bool gamepadConfirmFocusedButton();
-  // Esc / GuiClose: dismiss top Window/Modal, else toggle escape dialog.
+  // Esc / GuiClose / Back: dismiss top Window/Modal, else toggle escape dialog.
   bool gamepadCloseOrEscape();
-  // Clear Extra focus/highlight so HUD returns to normal (e.g. pad unplug).
+  // Clear Extra focus/highlight (pad unplug or preference OFF).
   void gamepadClearHudFocus();
 
   struct ScriptPaneInfo {

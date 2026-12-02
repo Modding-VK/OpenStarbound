@@ -303,29 +303,16 @@ void collectButtons(Widget* root, List<ButtonWidget*>& out) {
 }
 }
 
-bool MainInterface::gamepadNavigateButtons(Vec2F direction) {
-  if (!GamepadExtra::deviceConnected()) {
-    gamepadClearHudFocus();
-    return false;
-  }
-  auto top = m_paneManager.topPane({PaneLayer::Window, PaneLayer::ModalWindow});
-  if (!top)
-    return false;
-
-  List<ButtonWidget*> buttons;
-  collectButtons(top.get(), buttons);
-  if (buttons.empty())
-    return false;
-
+namespace {
+size_t resolveMenuFocusIndex(List<ButtonWidget*> const& buttons, ButtonWidget* focus) {
   size_t current = NPos;
   for (size_t i = 0; i < buttons.size(); ++i) {
-    if (buttons[i] == m_gamepadFocusButton) {
+    if (buttons[i] == focus) {
       current = i;
       break;
     }
   }
   if (current == NPos) {
-    // Prefer a hovered/highlighted button, else first.
     for (size_t i = 0; i < buttons.size(); ++i) {
       if (buttons[i]->isHovered() || buttons[i]->isHighlighted() || buttons[i]->hasFocus()) {
         current = i;
@@ -335,6 +322,34 @@ bool MainInterface::gamepadNavigateButtons(Vec2F direction) {
     if (current == NPos)
       current = 0;
   }
+  return current;
+}
+
+void applyMenuFocus(ButtonWidget*& focusSlot, ButtonWidget* next) {
+  if (focusSlot && focusSlot != next) {
+    focusSlot->mouseOut();
+    focusSlot->setHighlighted(false);
+    focusSlot->blur();
+  }
+  focusSlot = next;
+  focusSlot->focus();
+  focusSlot->setHighlighted(true);
+  focusSlot->mouseOver();
+}
+}
+
+bool MainInterface::gamepadNavigateButtons(Vec2F direction) {
+  // Shared by gamepad and keyboard arrows — no device gate here.
+  auto top = m_paneManager.topPane({PaneLayer::Window, PaneLayer::ModalWindow});
+  if (!top)
+    return false;
+
+  List<ButtonWidget*> buttons;
+  collectButtons(top.get(), buttons);
+  if (buttons.empty())
+    return false;
+
+  size_t current = resolveMenuFocusIndex(buttons, m_gamepadFocusButton);
 
   List<Vec2F> centers;
   centers.reserve(buttons.size());
@@ -347,20 +362,33 @@ bool MainInterface::gamepadNavigateButtons(Vec2F direction) {
   if (auto picked = GamepadExtra::pickNeighborButton(centers, current, direction))
     next = *picked;
 
-  if (m_gamepadFocusButton && m_gamepadFocusButton != buttons[next]) {
-    m_gamepadFocusButton->mouseOut();
-    m_gamepadFocusButton->setHighlighted(false);
-    m_gamepadFocusButton->blur();
-  }
-  m_gamepadFocusButton = buttons[next];
-  m_gamepadFocusButton->focus();
-  m_gamepadFocusButton->setHighlighted(true);
-  m_gamepadFocusButton->mouseOver();
+  applyMenuFocus(m_gamepadFocusButton, buttons[next]);
+  return true;
+}
+
+bool MainInterface::menuCycleFocus(int delta) {
+  if (delta == 0)
+    return false;
+  auto top = m_paneManager.topPane({PaneLayer::Window, PaneLayer::ModalWindow});
+  if (!top)
+    return false;
+
+  List<ButtonWidget*> buttons;
+  collectButtons(top.get(), buttons);
+  if (buttons.empty())
+    return false;
+
+  size_t current = resolveMenuFocusIndex(buttons, m_gamepadFocusButton);
+  int n = (int)buttons.size();
+  int next = ((int)current + delta) % n;
+  if (next < 0)
+    next += n;
+  applyMenuFocus(m_gamepadFocusButton, buttons[(size_t)next]);
   return true;
 }
 
 bool MainInterface::gamepadConfirmFocusedButton() {
-  if (!GamepadExtra::deviceConnected() || !gamepadMenusOpen())
+  if (!gamepadMenusOpen())
     return false;
   if (!m_gamepadFocusButton) {
     // Seed focus then confirm.
@@ -416,6 +444,48 @@ bool MainInterface::handleInputEvent(InputEvent const& event) {
   if (auto mouseMove = event.ptr<MouseMoveEvent>())
     m_cursorScreenIPos = Vec2I::round(m_cursorScreenPos = mouseMove->mousePosition);
 
+  // Extra 5: keyboard menu nav (arrows / Tab / Enter / Esc) before panes eat keys.
+  // Works with or without a gamepad. Skip while chat/text capture owns the keyboard.
+  if (auto keyDown = event.ptr<KeyDownEvent>()) {
+    bool textCapture = m_chat->hasFocus() || (bool)m_paneManager.keyboardCapturedWidget()
+        || textInputActive();
+    if (!textCapture && gamepadMenusOpen()) {
+      Key key = keyDown->key;
+      if (key == Key::Up) {
+        gamepadNavigateButtons(Vec2F(0, 1));
+        return true;
+      }
+      if (key == Key::Down) {
+        gamepadNavigateButtons(Vec2F(0, -1));
+        return true;
+      }
+      if (key == Key::Left) {
+        gamepadNavigateButtons(Vec2F(-1, 0));
+        return true;
+      }
+      if (key == Key::Right) {
+        gamepadNavigateButtons(Vec2F(1, 0));
+        return true;
+      }
+      if (key == Key::Tab) {
+        bool shift = (keyDown->mods & KeyMod::LShift) != KeyMod::NoMod
+            || (keyDown->mods & KeyMod::RShift) != KeyMod::NoMod
+            || m_guiContext->shiftHeld();
+        menuCycleFocus(shift ? -1 : 1);
+        return true;
+      }
+      if (key == Key::Return || key == Key::KeypadEnter) {
+        gamepadConfirmFocusedButton();
+        return true;
+      }
+      if (key == Key::Escape
+          || m_guiContext->actions(event).contains(InterfaceAction::GuiClose)) {
+        gamepadCloseOrEscape();
+        return true;
+      }
+    }
+  }
+
   if (m_paneManager.sendInputEvent(event)) {
     if (!event.is<MouseButtonUpEvent>() && !event.is<KeyUpEvent>())
       return true;
@@ -469,7 +539,15 @@ bool MainInterface::handleInputEvent(InputEvent const& event) {
             break;
 
           case InterfaceAction::InterfaceEscapeMenu:
-            m_paneManager.toggleRegisteredPane(MainInterfacePanes::EscapeDialog);
+            // Prefer dismiss-top / Esc semantics when a Window is already open.
+            if (gamepadMenusOpen())
+              gamepadCloseOrEscape();
+            else
+              m_paneManager.toggleRegisteredPane(MainInterfacePanes::EscapeDialog);
+            break;
+
+          case InterfaceAction::GuiClose:
+            gamepadCloseOrEscape();
             break;
 
           case InterfaceAction::InterfaceInventory:
