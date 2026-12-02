@@ -133,3 +133,42 @@ TEST(AgentUiTest, MissingMethodErrors) {
   EXPECT_FALSE(response.getBool("ok"));
   EXPECT_EQ(response.getString("error"), "missing_method");
 }
+
+TEST(AgentUiTest, EventLogToggleDefaultOff) {
+  String dir = File::temporaryDirectory();
+  String bridge = AgentUi::bridgeDirectory(dir);
+  File::makeDirectoryRecursive(bridge);
+  AgentUi::bindEventLogBridge(bridge);
+  AgentUi::setEventLogEnabled(false);
+  AgentUi::clearEventLog();
+
+  EXPECT_FALSE(AgentUi::eventLogEnabled());
+  auto status = AgentUi::handleEventsRequest(JsonObject{{"action", "status"}});
+  EXPECT_TRUE(status.getBool("ok"));
+  EXPECT_FALSE(status.get("result").getBool("enabled"));
+  EXPECT_FALSE(status.get("result").getBool("default"));
+
+  AgentUi::logUiEvent("click", "title.pane.demo.widget.btn");
+  EXPECT_FALSE(File::isFile(File::relativeTo(bridge, AgentUi::EventsFileName)));
+
+  auto en = AgentUi::handleEventsRequest(JsonObject{{"action", "enable"}});
+  EXPECT_TRUE(en.getBool("ok"));
+  EXPECT_TRUE(AgentUi::eventLogEnabled());
+
+  AgentUi::logUiEvent("focus", "title.pane.demo.widget.input");
+  AgentUi::logUiEvent("click", "title.pane.demo.widget.btn");
+  AgentUi::logUiEvent("value", "title.pane.demo.widget.slider", JsonObject{{"value", 3}});
+  EXPECT_TRUE(File::isFile(File::relativeTo(bridge, AgentUi::EventsFileName)));
+
+  auto tail = AgentUi::handleEventsRequest(JsonObject{{"action", "tail"}, {"limit", 10}});
+  EXPECT_TRUE(tail.getBool("ok"));
+  EXPECT_EQ(tail.get("result").getArray("events").size(), 3u);
+  EXPECT_EQ(tail.get("result").getArray("events").get(0).getString("kind"), "focus");
+  EXPECT_EQ(tail.get("result").getArray("events").get(1).getString("kind"), "click");
+  EXPECT_EQ(tail.get("result").getArray("events").get(2).getString("kind"), "value");
+
+  AgentUi::handleEventsRequest(JsonObject{{"action", "disable"}});
+  EXPECT_FALSE(AgentUi::eventLogEnabled());
+  AgentUi::clearEventLog();
+  File::removeDirectoryRecursive(dir);
+}

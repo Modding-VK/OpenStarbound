@@ -142,9 +142,10 @@ Json ErrorScreen::agentUiInvoke(String const& id, Maybe<String> action, Json con
       || t.equalsIgnoreCase("error.pane.error.widget.btnOk")) {
     if (!m_errorPane)
       return fail("error_pane_missing");
-    if (!AgentUi::invokeWidget(m_errorPane.get(), "btnOk")) {
+    if (!AgentUi::invokeWidget(m_errorPane.get(), "btnOk", String("error.pane.error.widget.btnOk"))) {
       // Fallback: mark accepted directly
       m_accepted = true;
+      AgentUi::logUiEvent("click", "action.error.ok");
     }
     return ok("accepted");
   }
@@ -155,13 +156,14 @@ Json ErrorScreen::agentUiInvoke(String const& id, Maybe<String> action, Json con
     String path = t.equalsIgnoreCase("error.pane.error") ? "" : t.substr(String("error.pane.error.widget.").size());
     if (path.empty())
       return ok("error_pane");
+    Maybe<String> eid = t;
     if (act.equalsIgnoreCase("setText") || act.equalsIgnoreCase("set")) {
       String text = args.optString("text").value(args.optString("value").value(""));
-      if (!AgentUi::setWidgetText(m_errorPane.get(), path, text))
+      if (!AgentUi::setWidgetText(m_errorPane.get(), path, text, eid))
         return fail("setText_failed");
       return ok("setText");
     }
-    if (!AgentUi::invokeWidget(m_errorPane.get(), path))
+    if (!AgentUi::invokeWidget(m_errorPane.get(), path, eid))
       return fail("widget_invoke_failed");
     return ok("widget_click");
   }

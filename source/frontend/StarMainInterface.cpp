@@ -2643,14 +2643,15 @@ Json MainInterface::agentUiInvoke(String const& id, Maybe<String> action, Json c
   auto runWidgetActions = [&](Widget* root) -> Json {
     if (!root || !parsed->widgetPath)
       return fail("widget_path_missing");
+    Maybe<String> eid = t;
     if (act.equalsIgnoreCase("setText") || act.equalsIgnoreCase("set")) {
       String text = args.optString("text").value(args.optString("value").value(""));
-      if (!AgentUi::setWidgetText(root, *parsed->widgetPath, text))
+      if (!AgentUi::setWidgetText(root, *parsed->widgetPath, text, eid))
         return fail("setText_failed");
       return ok("setText");
     }
     if (act.equalsIgnoreCase("focus")) {
-      if (!AgentUi::focusWidget(root, *parsed->widgetPath))
+      if (!AgentUi::focusWidget(root, *parsed->widgetPath, eid))
         return fail("focus_failed");
       return ok("focus");
     }
@@ -2659,11 +2660,11 @@ Json MainInterface::agentUiInvoke(String const& id, Maybe<String> action, Json c
       Json value = args.get("value", args.get("index", args.get("checked", Json())));
       if (value.isNull())
         return fail("missing_value");
-      if (!AgentUi::setWidgetValue(root, *parsed->widgetPath, value))
+      if (!AgentUi::setWidgetValue(root, *parsed->widgetPath, value, eid))
         return fail("setValue_failed");
       return ok("setValue");
     }
-    if (!AgentUi::invokeWidget(root, *parsed->widgetPath))
+    if (!AgentUi::invokeWidget(root, *parsed->widgetPath, eid))
       return fail("widget_invoke_failed");
     return ok("widget_click");
   };

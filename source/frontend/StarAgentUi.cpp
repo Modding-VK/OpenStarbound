@@ -1,9 +1,23 @@
 #include "StarAgentUi.hpp"
 #include "StarFile.hpp"
 #include "StarLogging.hpp"
+#include "StarTime.hpp"
 
 namespace Star {
 namespace AgentUi {
+
+namespace {
+
+bool g_eventLogEnabled = false; // default OFF
+String g_eventLogBridge;
+
+String eventsPath() {
+  if (g_eventLogBridge.empty())
+    return {};
+  return File::relativeTo(g_eventLogBridge, EventsFileName);
+}
+
+} // namespace
 
 String paneId(String const& context, String const& paneName) {
   return strf("{}.pane.{}", context, paneName);
@@ -189,6 +203,123 @@ Json handleRequest(Json const& request, function<Json(String const& method, Json
   } catch (std::exception const& e) {
     return errorResult(id, "host_exception", String(e.what()));
   }
+}
+
+bool eventLogEnabled() {
+  return g_eventLogEnabled;
+}
+
+void setEventLogEnabled(bool enabled) {
+  g_eventLogEnabled = enabled;
+}
+
+void bindEventLogBridge(String const& bridgeDir) {
+  g_eventLogBridge = bridgeDir;
+}
+
+String eventLogPath() {
+  return eventsPath();
+}
+
+void clearEventLog() {
+  String path = eventsPath();
+  if (path.empty())
+    return;
+  try {
+    if (File::isFile(path))
+      File::remove(path);
+  } catch (std::exception const& e) {
+    Logger::warn("AgentUi: failed to clear event log: {}", e.what());
+  }
+}
+
+void logUiEvent(String const& kind, String const& id, Json const& fields) {
+  if (!g_eventLogEnabled || kind.empty() || id.empty())
+    return;
+  String path = eventsPath();
+  if (path.empty())
+    return;
+  try {
+    if (!File::isDirectory(g_eventLogBridge))
+      File::makeDirectoryRecursive(g_eventLogBridge);
+    JsonObject row{{"t", Time::millisecondsSinceEpoch()}, {"kind", kind}, {"id", id}};
+    if (fields.type() == Json::Type::Object) {
+      for (auto const& p : fields.toObject())
+        row[p.first] = p.second;
+    }
+    String line = Json(row).printJson(0, true) + "\n";
+    auto file = File::open(path, IOMode::Write | IOMode::Append);
+    file->writeFull(line.utf8Ptr(), line.utf8Size());
+    file->close();
+  } catch (std::exception const& e) {
+    Logger::warn("AgentUi: failed to append event log: {}", e.what());
+  }
+}
+
+Json handleEventsRequest(Json const& params) {
+  String action = params.getString("action", params.getString("op", "status"));
+  if (action.equalsIgnoreCase("enable") || action.equalsIgnoreCase("on")) {
+    setEventLogEnabled(true);
+    return JsonObject{{"ok", true},
+        {"result", JsonObject{{"enabled", true}, {"path", eventLogPath()}, {"default", false}}}};
+  }
+  if (action.equalsIgnoreCase("disable") || action.equalsIgnoreCase("off")) {
+    setEventLogEnabled(false);
+    return JsonObject{{"ok", true}, {"result", JsonObject{{"enabled", false}, {"path", eventLogPath()}}}};
+  }
+  if (action.equalsIgnoreCase("clear")) {
+    clearEventLog();
+    return JsonObject{{"ok", true},
+        {"result", JsonObject{{"enabled", g_eventLogEnabled}, {"cleared", true}, {"path", eventLogPath()}}}};
+  }
+  if (action.equalsIgnoreCase("tail") || action.equalsIgnoreCase("read")) {
+    size_t limit = (size_t)params.getUInt("limit", 50);
+    if (limit == 0)
+      limit = 50;
+    if (limit > 500)
+      limit = 500;
+    JsonArray events;
+    String path = eventsPath();
+    if (!path.empty() && File::isFile(path)) {
+      try {
+        String raw = File::readFileString(path);
+        auto lines = raw.split("\n");
+        List<String> nonempty;
+        for (auto const& line : lines) {
+          if (!line.trim().empty())
+            nonempty.append(line);
+        }
+        size_t start = nonempty.size() > limit ? nonempty.size() - limit : 0;
+        for (size_t i = start; i < nonempty.size(); ++i) {
+          try {
+            events.append(Json::parseJson(nonempty[i]));
+          } catch (...) {
+          }
+        }
+      } catch (std::exception const& e) {
+        return errorResult(Json(), "events_read_failed", String(e.what()));
+      }
+    }
+    return JsonObject{{"ok", true},
+        {"result",
+            JsonObject{{"enabled", g_eventLogEnabled}, {"path", eventLogPath()}, {"events", std::move(events)}}}};
+  }
+  // status (default)
+  size_t count = 0;
+  String path = eventsPath();
+  if (!path.empty() && File::isFile(path)) {
+    try {
+      String raw = File::readFileString(path);
+      for (auto const& line : raw.split("\n")) {
+        if (!line.trim().empty())
+          ++count;
+      }
+    } catch (...) {
+    }
+  }
+  return JsonObject{{"ok", true},
+      {"result",
+          JsonObject{{"enabled", g_eventLogEnabled}, {"path", eventLogPath()}, {"count", count}, {"default", false}}}};
 }
 
 } // namespace AgentUi

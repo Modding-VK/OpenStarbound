@@ -93,6 +93,8 @@ function dryProtocol() {
       params: { id: "action.char.selectByName", args: { name: "demo" } },
     },
     { id: "4", method: "screenshot", params: {} },
+    { id: "5", method: "ui.events", params: { action: "status" } },
+    { id: "6", method: "ui.events", params: { action: "enable" } },
   ];
 
   for (const req of samples) {
@@ -107,18 +109,27 @@ function dryProtocol() {
       error: "screenshot_unavailable",
       hint: "agent-ui/screenshot.png",
     };
-    const mock = req.method === "screenshot" ? mockErr : mockOk;
+    const mockEvents = {
+      id: req.id,
+      ok: true,
+      result: { enabled: false, default: false, path: "agent-ui/events.jsonl", count: 0 },
+    };
+    const mock =
+      req.method === "screenshot" ? mockErr : req.method === "ui.events" ? mockEvents : mockOk;
     if (!assertShape(`dry ${req.method}`, mock)) continue;
     if (req.method === "screenshot") {
       if (mock.error !== "screenshot_unavailable") fail("dry screenshot expected typed error");
       else pass(`dry ${req.method} typed unavailable`);
+    } else if (req.method === "ui.events") {
+      if (mock.result?.default !== false) fail("dry ui.events expected default OFF");
+      else pass(`dry ${req.method} default OFF`);
     } else {
       pass(`dry ${req.method} shape ok`);
     }
   }
 
   // Tool catalog expected by Desktop MCP
-  const tools = ["ui.list", "ui.invoke", "screenshot"];
+  const tools = ["ui.list", "ui.invoke", "screenshot", "ui.events"];
   pass(`tool catalog: ${tools.join(", ")}`);
   console.log(
     JSON.stringify(

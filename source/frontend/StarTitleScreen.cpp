@@ -934,7 +934,7 @@ Json TitleScreen::agentUiInvoke(String const& id, Maybe<String> action, Json con
       || t.equalsIgnoreCase("title.pane.charSelectionMenu.widget.createCharButton")) {
     if (!charPane)
       return fail("charselect_unavailable");
-    if (!AgentUi::invokeWidget(charPane.get(), "createCharButton"))
+    if (!AgentUi::invokeWidget(charPane.get(), "createCharButton", t))
       return fail("create_button_missing");
     return ok("create");
   }
@@ -966,6 +966,7 @@ Json TitleScreen::agentUiInvoke(String const& id, Maybe<String> action, Json con
         return fail("charselect_unavailable");
       if (!charPane->selectCharacterPlate(plate))
         return fail("bad_plate");
+      AgentUi::logUiEvent("click", t);
       return ok(strf("plate:{}", plate));
     }
   }
@@ -986,37 +987,45 @@ Json TitleScreen::agentUiInvoke(String const& id, Maybe<String> action, Json con
   if (t.equalsIgnoreCase("action.charcreate.save") || t.equalsIgnoreCase("action.char.save")) {
     if (!createPane)
       return fail("charcreate_unavailable");
-    if (!AgentUi::invokeWidget(createPane.get(), "saveChar"))
+    if (!AgentUi::invokeWidget(createPane.get(), "saveChar", t))
       return fail("save_button_missing");
     return ok("save");
   }
   if (t.equalsIgnoreCase("action.charcreate.cancel")) {
     if (!createPane)
       return fail("charcreate_unavailable");
-    if (!AgentUi::invokeWidget(createPane.get(), "cancel"))
+    if (!AgentUi::invokeWidget(createPane.get(), "cancel", t))
       return fail("cancel_button_missing");
     return ok("cancel");
   }
 
   if (t.equalsIgnoreCase("action.multiplayer.setAddress")) {
-    setMultiPlayerAddress(args.optString("text").value(args.optString("value").value("")));
+    String v = args.optString("text").value(args.optString("value").value(""));
+    setMultiPlayerAddress(v);
+    AgentUi::logUiEvent("value", t, JsonObject{{"value", v}});
     return ok("setAddress");
   }
   if (t.equalsIgnoreCase("action.multiplayer.setPort")) {
-    setMultiPlayerPort(args.optString("text").value(args.optString("value").value("")));
+    String v = args.optString("text").value(args.optString("value").value(""));
+    setMultiPlayerPort(v);
+    AgentUi::logUiEvent("value", t, JsonObject{{"value", v}});
     return ok("setPort");
   }
   if (t.equalsIgnoreCase("action.multiplayer.setAccount")) {
-    setMultiPlayerAccount(args.optString("text").value(args.optString("value").value("")));
+    String v = args.optString("text").value(args.optString("value").value(""));
+    setMultiPlayerAccount(v);
+    AgentUi::logUiEvent("value", t, JsonObject{{"value", v}});
     return ok("setAccount");
   }
   if (t.equalsIgnoreCase("action.multiplayer.setPassword")) {
-    setMultiPlayerPassword(args.optString("text").value(args.optString("value").value("")));
+    String v = args.optString("text").value(args.optString("value").value(""));
+    setMultiPlayerPassword(v);
+    AgentUi::logUiEvent("value", t, JsonObject{{"value", "***"}});
     return ok("setPassword");
   }
   if (t.equalsIgnoreCase("action.multiplayer.connect")
       || t.equalsIgnoreCase("title.pane.multiplayerMenu.widget.connect")) {
-    if (!AgentUi::invokeWidget(m_multiPlayerMenu.get(), "connect"))
+    if (!AgentUi::invokeWidget(m_multiPlayerMenu.get(), "connect", t))
       return fail("connect_button_missing");
     return ok("connect");
   }
@@ -1028,14 +1037,15 @@ Json TitleScreen::agentUiInvoke(String const& id, Maybe<String> action, Json con
   auto runWidgetActions = [&](Widget* root) -> Json {
     if (!root || !parsed->widgetPath)
       return fail("widget_path_missing");
+    Maybe<String> eid = t;
     if (act.equalsIgnoreCase("setText") || act.equalsIgnoreCase("set")) {
       String text = args.optString("text").value(args.optString("value").value(""));
-      if (!AgentUi::setWidgetText(root, *parsed->widgetPath, text))
+      if (!AgentUi::setWidgetText(root, *parsed->widgetPath, text, eid))
         return fail("setText_failed");
       return ok("setText");
     }
     if (act.equalsIgnoreCase("focus")) {
-      if (!AgentUi::focusWidget(root, *parsed->widgetPath))
+      if (!AgentUi::focusWidget(root, *parsed->widgetPath, eid))
         return fail("focus_failed");
       return ok("focus");
     }
@@ -1046,11 +1056,11 @@ Json TitleScreen::agentUiInvoke(String const& id, Maybe<String> action, Json con
         value = args.get("index", Json());
       if (value.isNull())
         return fail("missing_value");
-      if (!AgentUi::setWidgetValue(root, *parsed->widgetPath, value))
+      if (!AgentUi::setWidgetValue(root, *parsed->widgetPath, value, eid))
         return fail("setValue_failed");
       return ok("setValue");
     }
-    if (!AgentUi::invokeWidget(root, *parsed->widgetPath))
+    if (!AgentUi::invokeWidget(root, *parsed->widgetPath, eid))
       return fail("widget_invoke_failed");
     return ok("widget_click");
   };

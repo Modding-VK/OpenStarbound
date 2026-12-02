@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 /**
  * Extra 4 — OpenStarbound Agent UI MCP stub (Desktop).
- * Tools: ui.list, ui.invoke, screenshot
+ * Tools: ui.list, ui.invoke, screenshot, ui.events
  * Bridge: <storage>/agent-ui/inbox|outbox (F8 queue) + legacy request/response.json
+ * Event log: events.jsonl (toggle default OFF)
  * DenseUint32 OFF.
  *
  * Env:
@@ -119,6 +120,22 @@ const TOOLS = [
       },
     },
   },
+  {
+    name: "ui.events",
+    description:
+      "Toggle/read agent-ui event log (focus/click/value → events.jsonl). Default OFF. action=enable|disable|status|clear|tail.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        action: {
+          type: "string",
+          description: "enable | disable | status | clear | tail",
+        },
+        limit: { type: "number", description: "tail limit (default 50, max 500)" },
+      },
+      required: ["action"],
+    },
+  },
 ];
 
 function send(msg) {
@@ -150,6 +167,12 @@ async function handleToolCall(name, args) {
         hint: `Desktop OS-capture the game window; optional path ${hint}. ${e.message}`,
       };
     }
+  }
+  if (name === "ui.events") {
+    return await callGame("ui.events", {
+      action: args?.action || "status",
+      limit: args?.limit,
+    });
   }
   throw new Error(`unknown tool ${name}`);
 }

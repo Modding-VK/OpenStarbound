@@ -1043,6 +1043,7 @@ void ClientApplication::pollAgentUiBridge() {
     return;
 
   String bridgeDir = m_root->toStoragePath(AgentUi::BridgeDirName);
+  AgentUi::bindEventLogBridge(bridgeDir);
   // F8: process one queued request per tick (inbox then legacy request.json).
   auto request = AgentUi::takeRequest(bridgeDir);
   if (!request)
@@ -1054,6 +1055,10 @@ void ClientApplication::pollAgentUiBridge() {
     String id = params.getString("id", params.getString("target", ""));
     Maybe<String> action = params.optString("action");
     Json args = params.get("args", JsonObject{});
+
+    // Event log toggle (default OFF) — no UI host required.
+    if (method == "ui.events" || method == "events")
+      return AgentUi::handleEventsRequest(params);
 
     if (method == "ui.list" || method == "list") {
       if (m_state == MainAppState::Error && m_errorScreen)

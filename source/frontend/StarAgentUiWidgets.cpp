@@ -139,44 +139,52 @@ WidgetPtr findByPath(Widget* root, String const& dottedPath) {
   return current;
 }
 
-bool invokeWidget(Widget* root, String const& dottedPath) {
+bool invokeWidget(Widget* root, String const& dottedPath, Maybe<String> const& eventId) {
   auto widget = findByPath(root, dottedPath);
   if (!widget)
     return false;
   // LargeCharPlateWidget is a ButtonWidget — activate covers plates.
   if (auto button = as<ButtonWidget>(widget.get())) {
     button->activate();
+    if (eventId)
+      logUiEvent("click", *eventId);
     return true;
   }
   return false;
 }
 
-bool setWidgetText(Widget* root, String const& dottedPath, String const& text) {
+bool setWidgetText(Widget* root, String const& dottedPath, String const& text, Maybe<String> const& eventId) {
   auto widget = findByPath(root, dottedPath);
   if (!widget)
     return false;
   if (auto box = as<TextBoxWidget>(widget.get())) {
     box->setText(text, true, true);
+    if (eventId)
+      logUiEvent("value", *eventId, JsonObject{{"value", text}});
     return true;
   }
   return false;
 }
 
-bool focusWidget(Widget* root, String const& dottedPath) {
+bool focusWidget(Widget* root, String const& dottedPath, Maybe<String> const& eventId) {
   auto widget = findByPath(root, dottedPath);
   if (!widget || !widget->visibility())
     return false;
   widget->focus();
+  if (eventId)
+    logUiEvent("focus", *eventId);
   return true;
 }
 
-bool setWidgetValue(Widget* root, String const& dottedPath, Json const& value) {
+bool setWidgetValue(Widget* root, String const& dottedPath, Json const& value, Maybe<String> const& eventId) {
   auto widget = findByPath(root, dottedPath);
   if (!widget)
     return false;
   if (auto slider = as<SliderBarWidget>(widget.get())) {
     if (value.isType(Json::Type::Int) || value.isType(Json::Type::Float)) {
       slider->setVal((int)value.toDouble(), true);
+      if (eventId)
+        logUiEvent("value", *eventId, JsonObject{{"value", value}});
       return true;
     }
     return false;
@@ -187,10 +195,15 @@ bool setWidgetValue(Widget* root, String const& dottedPath, Json const& value) {
       if (button->isCheckable()) {
         if (button->isChecked() != want)
           button->activate();
-        return button->isChecked() == want;
+        bool ok = button->isChecked() == want;
+        if (ok && eventId)
+          logUiEvent("value", *eventId, JsonObject{{"value", want}});
+        return ok;
       }
       if (want)
         button->activate();
+      if (eventId)
+        logUiEvent("click", *eventId, JsonObject{{"value", want}});
       return true;
     }
   }
@@ -200,13 +213,15 @@ bool setWidgetValue(Widget* root, String const& dottedPath, Json const& value) {
       if (idx >= list->listSize())
         return false;
       list->setSelected(idx);
+      if (eventId)
+        logUiEvent("value", *eventId, JsonObject{{"value", value}});
       return true;
     }
   }
   return false;
 }
 
-bool setListSelected(Widget* root, String const& dottedPath, size_t index) {
+bool setListSelected(Widget* root, String const& dottedPath, size_t index, Maybe<String> const& eventId) {
   auto widget = findByPath(root, dottedPath);
   if (!widget)
     return false;
@@ -214,6 +229,8 @@ bool setListSelected(Widget* root, String const& dottedPath, size_t index) {
     if (index >= list->listSize())
       return false;
     list->setSelected(index);
+    if (eventId)
+      logUiEvent("value", *eventId, JsonObject{{"value", index}});
     return true;
   }
   return false;

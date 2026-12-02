@@ -23,6 +23,7 @@ String const RequestFileName = "request.json";
 String const ResponseFileName = "response.json";
 String const InboxDirName = "inbox"; // F8 queue: inbox/<id>.json
 String const OutboxDirName = "outbox"; // F8: outbox/<id>.json (+ legacy response.json)
+String const EventsFileName = "events.jsonl"; // focus/click/value log (toggle default OFF)
 
 struct WidgetInfo {
   String id;
@@ -43,11 +44,21 @@ void collectWidgetsPrefixed(Widget* root, String const& idPrefix, List<WidgetInf
     Maybe<String> const& filter = {});
 
 WidgetPtr findByPath(Widget* root, String const& dottedPath);
-bool invokeWidget(Widget* root, String const& dottedPath);
-bool setWidgetText(Widget* root, String const& dottedPath, String const& text);
-bool focusWidget(Widget* root, String const& dottedPath);
-bool setWidgetValue(Widget* root, String const& dottedPath, Json const& value);
-bool setListSelected(Widget* root, String const& dottedPath, size_t index);
+// Optional eventId: when event log enabled, successful ops append focus/click/value lines.
+bool invokeWidget(Widget* root, String const& dottedPath, Maybe<String> const& eventId = {});
+bool setWidgetText(Widget* root, String const& dottedPath, String const& text, Maybe<String> const& eventId = {});
+bool focusWidget(Widget* root, String const& dottedPath, Maybe<String> const& eventId = {});
+bool setWidgetValue(Widget* root, String const& dottedPath, Json const& value, Maybe<String> const& eventId = {});
+bool setListSelected(Widget* root, String const& dottedPath, size_t index, Maybe<String> const& eventId = {});
+
+// UI event log on bridge (events.jsonl). Toggle habilitável; default OFF.
+bool eventLogEnabled();
+void setEventLogEnabled(bool enabled);
+void bindEventLogBridge(String const& bridgeDir);
+String eventLogPath();
+void clearEventLog();
+void logUiEvent(String const& kind, String const& id, Json const& fields = JsonObject{});
+Json handleEventsRequest(Json const& params);
 
 struct ParsedId {
   String context;

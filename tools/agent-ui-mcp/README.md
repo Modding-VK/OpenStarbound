@@ -10,7 +10,7 @@ node tools/agent-ui-mcp/server.mjs
 # or: npm run mcp --prefix tools/agent-ui-mcp
 ```
 
-Point an MCP client at this stdio server. Tools: `ui.list`, `ui.invoke`, `screenshot`.
+Point an MCP client at this stdio server. Tools: `ui.list`, `ui.invoke`, `screenshot`, `ui.events` (event log toggle, **default OFF**).
 
 ## Smoke (pós-absorb INT)
 

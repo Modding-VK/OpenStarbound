@@ -49,6 +49,7 @@ Directory: `<storage>/agent-ui/` (`Root::toStoragePath("agent-ui")`).
 1. MCP writes `inbox/<id>.json` (F8 queue; also legacy `request.json`)
 2. Client polls each Title/World/Error tick, consumes **one** request, writes `response.json` + `outbox/<id>.json`
 3. `screenshot`: deferred until after `render()` · PNG path under `agent-ui/` (F3)
+4. `ui.events`: toggleable **event log** → `events.jsonl` (focus / click / value). **Default OFF.**
 
 ## Error host
 
@@ -63,6 +64,18 @@ When `MainAppState::Error`: `error.pane.error` · `action.error.ok` · widgets u
 {"id":"4","method":"ui.invoke","params":{"id":"action.char.selectByName","args":{"name":"arrowspear"}}}
 {"id":"5","method":"ui.invoke","params":{"id":"action.chat.send","args":{"text":"/ui list"}}}
 {"id":"6","method":"screenshot","params":{}}
+{"id":"7","method":"ui.events","params":{"action":"enable"}}
+{"id":"8","method":"ui.events","params":{"action":"tail","limit":20}}
+```
+
+### UI event log (`events.jsonl`)
+
+Toggle via `ui.events` (`enable` / `disable` / `status` / `clear` / `tail`). **Default OFF** — complements MCP without mouse by recording successful focus/click/value ops as JSONL lines:
+
+```json
+{"t":1733145600123,"kind":"focus","id":"title.pane.charSelectionMenu.widget.search"}
+{"t":1733145600456,"kind":"click","id":"title.pane.charSelectionMenu.widget.charSelector1"}
+{"t":1733145600789,"kind":"value","id":"options.child.GraphicsMenu.widget.resSlider","value":2}
 ```
 
 ### Response
@@ -79,6 +92,7 @@ When `MainAppState::Error`: `error.pane.error` · `action.error.ok` · widgets u
 | `ui.list` | `method=ui.list` · params `context`, `filter` |
 | `ui.invoke` | `method=ui.invoke` · params `id`, `action`, `args` |
 | `screenshot` | `method=screenshot` (game may return `screenshot_unavailable`; Desktop stub can OS-capture) |
+| `ui.events` | `method=ui.events` · params `action`=`enable\|disable\|status\|clear\|tail` (+ `limit`) · **default OFF** |
 
 Stub + smoke: `tools/agent-ui-mcp/` (`npm run smoke:dry`).
 
