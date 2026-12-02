@@ -889,6 +889,7 @@ Json TitleScreen::agentUiList(Maybe<String> context, Maybe<String> filter) const
   addOptionsChild("VoiceSettingsMenu", "OptionsMenu::displayVoiceSettings");
   addOptionsChild("BindingsMenu", "OptionsMenu::displayModBindings");
   addOptionsChild("ExplorationProfilingMenu", "OptionsMenu::displayDiagnostics");
+  addOptionsChild("ExtrasMenu", "OptionsMenu::displayExtras");
   addOptionsChild("ShadersMenu", "GraphicsMenu::displayShaders");
 
   auto* panes = const_cast<TitleScreen*>(this)->paneManager();
@@ -902,7 +903,7 @@ Json TitleScreen::agentUiList(Maybe<String> context, Maybe<String> filter) const
   // Live options children widget trees when open
   if (m_optionsMenu) {
     for (auto const& childName : StringList{"GraphicsMenu", "KeybindingsMenu", "VoiceSettingsMenu",
-             "BindingsMenu", "ExplorationProfilingMenu", "ShadersMenu"}) {
+             "BindingsMenu", "ExplorationProfilingMenu", "ExtrasMenu", "ShadersMenu"}) {
       if (auto child = m_optionsMenu->agentChildPane(childName)) {
         if (m_optionsMenu->agentChildDisplayed(childName))
           AgentUi::collectWidgetsPrefixed(child.get(), strf("options.child.{}", childName), widgets, filter);
