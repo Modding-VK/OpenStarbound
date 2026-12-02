@@ -53,6 +53,7 @@ private:
   String boxes();
   String sectors();
   String gamepad();
+  String gamepadsmart();
   String ui(String const& argumentsString);
   String fullbright();
   String asyncLighting();

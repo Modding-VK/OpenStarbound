@@ -1590,14 +1590,32 @@ void ClientApplication::updateRunning(float dt) {
 
     m_mainInterface->preUpdate(dt);
 
-    // Extra 5 G-T0…G-T2 HybridDeck B1: R3 = Ctrl (cam while aiming). Stick aim
-    // uses hybridAimOffset then optional G-T2 tile snap; never drives UI cursor.
+    // Extra 5 G-T0…G-T4 HybridDeck B1: R3 = Ctrl (cam while aiming). Stick aim
+    // uses hybridAimOffset → optional snap → optional Smart-ish surface; never UI cursor.
     if (m_controllerInput && m_player && !m_mainInterface->inputFocus()
         && !m_cinematicOverlay->suppressInput() && !m_mainInterface->gamepadMenusOpen()) {
       if (GamepadExtra::usesStickAim()) {
         if (auto offset = GamepadExtra::hybridAimOffset(m_controllerRightStick, dt)) {
-          Vec2F worldAim = m_player->position() + *offset;
-          m_player->aim(GamepadExtra::maybeSnapAim(worldAim));
+          Vec2F worldAim = GamepadExtra::maybeSnapAim(m_player->position() + *offset);
+          if (GamepadExtra::aimSmartAssist()) {
+            if (auto* world = m_player->world()) {
+              HashSet<Vec2I> occupied;
+              auto path = GamepadExtra::tilesAlongAim(
+                  Vec2I::floor(m_player->position()), Vec2I::floor(worldAim), GamepadExtra::aimSmartMaxSteps());
+              static Vec2I const neighbors[4] = {Vec2I(1, 0), Vec2I(-1, 0), Vec2I(0, 1), Vec2I(0, -1)};
+              for (auto const& tile : path) {
+                if (world->tileIsOccupied(tile, TileLayer::Foreground))
+                  occupied.add(tile);
+                for (auto const& d : neighbors) {
+                  Vec2I n = tile + d;
+                  if (world->tileIsOccupied(n, TileLayer::Foreground))
+                    occupied.add(n);
+                }
+              }
+              worldAim = GamepadExtra::maybeSmartAim(m_player->position(), worldAim, occupied);
+            }
+          }
+          m_player->aim(worldAim);
         }
       } else {
         GamepadExtra::resetAimAssistState();

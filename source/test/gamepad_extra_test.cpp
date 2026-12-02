@@ -202,3 +202,29 @@ TEST_F(GamepadExtraTest, SnapAimToTileFloor) {
   EXPECT_NEAR(pass[0], raw[0], 1e-5f);
   EXPECT_NEAR(pass[1], raw[1], 1e-5f);
 }
+
+TEST_F(GamepadExtraTest, TilesAlongAimHorizontal) {
+  auto path = GamepadExtra::tilesAlongAim(Vec2I(0, 0), Vec2I(5, 0), 12u);
+  ASSERT_GE(path.size(), 6u);
+  EXPECT_EQ(path[0], Vec2I(0, 0));
+  EXPECT_EQ(path[path.size() - 1], Vec2I(5, 0));
+}
+
+TEST_F(GamepadExtraTest, SmartSurfaceEmptyOnPath) {
+  auto path = GamepadExtra::tilesAlongAim(Vec2I(0, 0), Vec2I(5, 0), 12u);
+  HashSet<Vec2I> occupied;
+  occupied.add(Vec2I(2, 0));
+  auto surface = GamepadExtra::firstSurfaceEmptyOnPath(path, occupied);
+  ASSERT_TRUE(surface);
+  // (1,0) is empty with neighbor (2,0) and appears before (3,0)
+  EXPECT_EQ(*surface, Vec2I(1, 0));
+
+  HashSet<Vec2I> empty;
+  EXPECT_FALSE(GamepadExtra::firstSurfaceEmptyOnPath(path, empty));
+
+  EXPECT_FALSE(GamepadExtra::aimSmartAssist());
+  auto raw = Vec2F(4.2f, 0.4f);
+  auto pass = GamepadExtra::maybeSmartAim(Vec2F(0.1f, 0.1f), raw, occupied);
+  EXPECT_NEAR(pass[0], raw[0], 1e-5f);
+  EXPECT_NEAR(pass[1], raw[1], 1e-5f);
+}

@@ -290,6 +290,75 @@ Vec2F GamepadExtra::maybeSnapAim(Vec2F worldAim) {
   return snapAimToTile(worldAim);
 }
 
+bool GamepadExtra::aimSmartAssist() {
+  return configBool("controllerAimSmartAssist", false);
+}
+
+void GamepadExtra::setAimSmartAssist(bool enabled) {
+  if (auto root = Root::singletonPtr()) {
+    if (auto configuration = root->configuration())
+      configuration->set("controllerAimSmartAssist", enabled);
+  }
+}
+
+unsigned GamepadExtra::aimSmartMaxSteps() {
+  return configUnsigned("controllerAimSmartMaxSteps", 12u);
+}
+
+List<Vec2I> GamepadExtra::tilesAlongAim(Vec2I fromTile, Vec2I toTile, unsigned maxSteps) {
+  List<Vec2I> path;
+  if (maxSteps == 0)
+    return path;
+
+  int x0 = fromTile[0];
+  int y0 = fromTile[1];
+  int x1 = toTile[0];
+  int y1 = toTile[1];
+  int dx = abs(x1 - x0);
+  int dy = abs(y1 - y0);
+  int sx = x0 < x1 ? 1 : -1;
+  int sy = y0 < y1 ? 1 : -1;
+  int err = dx - dy;
+
+  for (unsigned n = 0; n < maxSteps; ++n) {
+    path.append(Vec2I(x0, y0));
+    if (x0 == x1 && y0 == y1)
+      break;
+    int e2 = 2 * err;
+    if (e2 > -dy) {
+      err -= dy;
+      x0 += sx;
+    }
+    if (e2 < dx) {
+      err += dx;
+      y0 += sy;
+    }
+  }
+  return path;
+}
+
+Maybe<Vec2I> GamepadExtra::firstSurfaceEmptyOnPath(List<Vec2I> const& path, HashSet<Vec2I> const& occupiedForeground) {
+  static Vec2I const neighbors[4] = {Vec2I(1, 0), Vec2I(-1, 0), Vec2I(0, 1), Vec2I(0, -1)};
+  for (auto const& tile : path) {
+    if (occupiedForeground.contains(tile))
+      continue;
+    for (auto const& d : neighbors) {
+      if (occupiedForeground.contains(tile + d))
+        return tile;
+    }
+  }
+  return {};
+}
+
+Vec2F GamepadExtra::maybeSmartAim(Vec2F playerPos, Vec2F worldAim, HashSet<Vec2I> const& occupiedForeground) {
+  if (!aimSmartAssist())
+    return worldAim;
+  auto path = tilesAlongAim(Vec2I::floor(playerPos), Vec2I::floor(worldAim), aimSmartMaxSteps());
+  if (auto surface = firstSurfaceEmptyOnPath(path, occupiedForeground))
+    return Vec2F(*surface) + Vec2F(0.5f, 0.5f);
+  return worldAim;
+}
+
 Maybe<size_t> GamepadExtra::pickNeighborButton(List<Vec2F> const& centers, size_t current, Vec2F direction) {
   if (centers.empty() || current >= centers.size())
     return {};

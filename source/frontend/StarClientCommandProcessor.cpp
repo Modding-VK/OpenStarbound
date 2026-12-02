@@ -38,6 +38,7 @@ ClientCommandProcessor::ClientCommandProcessor(UniverseClientPtr universeClient,
     {"boxes", bind(&ClientCommandProcessor::boxes, this)},
     {"sectors", bind(&ClientCommandProcessor::sectors, this)},
     {"gamepad", bind(&ClientCommandProcessor::gamepad, this)},
+    {"gamepadsmart", bind(&ClientCommandProcessor::gamepadsmart, this)},
     {"ui", bind(&ClientCommandProcessor::ui, this, _1)},
     {"fullbright", bind(&ClientCommandProcessor::fullbright, this)},
     {"asyncLighting", bind(&ClientCommandProcessor::asyncLighting, this)},
@@ -188,7 +189,7 @@ StringList ClientCommandProcessor::allowedAutocompleteCommands() const {
   bool isAdmin = adminCommandAllowed();
   // Client builtins: public always; remainder only when admin.
   static StringList const publicBuiltins = {
-    "whoami", "played", "deaths", "debug", "boxes", "sectors", "gamepad", "ui",
+    "whoami", "played", "deaths", "debug", "boxes", "sectors", "gamepad", "gamepadsmart", "ui",
     "fullbright", "asyncLighting", "fixedCamera", "monochromeLighting",
     "reload", "hotReload", "worldgenShareSync"
   };
@@ -334,6 +335,15 @@ String ClientCommandProcessor::gamepad() {
   if (GamepadExtra::deviceConnected())
     return "Gamepad Extra HybridDeck ON (pad connected — stick aim ≠ UI trackpad; R3=camera)";
   return "Gamepad Extra HybridDeck ON (no pad — HUD stays normal until connect)";
+}
+
+String ClientCommandProcessor::gamepadsmart() {
+  // Extra 5 G-T4: opt-in Smart-ish surface place-assist (¬R3/L3 bind).
+  bool state = !GamepadExtra::aimSmartAssist();
+  GamepadExtra::setAimSmartAssist(state);
+  return state
+      ? "Gamepad Smart-ish place-assist ON (HybridDeck stick → surface empty tile)"
+      : "Gamepad Smart-ish place-assist OFF";
 }
 
 void ClientCommandProcessor::setAgentUiHandlers(
