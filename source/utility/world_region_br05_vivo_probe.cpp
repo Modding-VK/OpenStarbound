@@ -240,7 +240,8 @@ int main(int argc, char** argv) {
         return 1;
       }
       WorldRegionBr05OwnersVivoRequest req;
-      req.interest = tilesBatch({0, 0}, {2, 2});
+      // SectorsPerRegion=2: {0..1}×{0..1} → one region; Path_B needs {4,2} to span next region (match FakeHost MultiRegion).
+      req.interest = tilesBatch({0, 0}, {4, 2});
       req.ticks = 4;
       req.dt = 1.f / 60.f;
       req.requireLiveWorldServer = true;
