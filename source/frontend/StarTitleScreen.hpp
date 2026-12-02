@@ -22,6 +22,7 @@ STAR_CLASS(Mixer);
 STAR_CLASS(EnvironmentPainter);
 STAR_CLASS(CelestialMasterDatabase);
 STAR_CLASS(ButtonWidget);
+STAR_CLASS(Widget);
 
 STAR_CLASS(TitleScreen);
 
@@ -51,6 +52,14 @@ public:
   void update(float dt);
 
   bool textInputActive() const;
+
+  // Extra 5 — title/menu focus (ButtonWidgets on top Hud/Modal panes).
+  bool gamepadNavigateButtons(Vec2F direction);
+  bool menuCycleFocus(int delta);
+  bool gamepadConfirmFocusedButton();
+  void gamepadClearHudFocus();
+  // Back / Esc equivalent for pad (reuses private back()).
+  void gamepadBack();
 
   typedef RegisteredPaneManager<String> TitlePaneManager;
   TitlePaneManager* paneManager();
@@ -150,6 +159,9 @@ private:
   AmbientNoisesDescriptionPtr m_musicTrack;
   AudioInstancePtr m_currentMusicTrack;
   AmbientManager m_musicTrackManager;
+
+  // Extra 5 — weak focus for title pad/keyboard nav.
+  Widget* m_gamepadFocusWidget = nullptr;
 };
 
 }

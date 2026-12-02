@@ -1050,6 +1050,48 @@ void ClientApplication::updateTitle(float dt) {
   m_mainMixer->update(dt);
   m_mainMixer->setSpeed(GlobalTimescale);
 
+  // Extra 5 — title pane nav with pad when Extra active (keyboard handled in TitleScreen).
+  m_controllerInput = GamepadExtra::active();
+  if (m_controllerInput && !m_titleScreen->textInputActive()) {
+    float vertThresh = GamepadExtra::verticalThreshold();
+    float dz = GamepadExtra::deadzone();
+    Vec2F left = GamepadExtra::applyDeadzone(m_controllerLeftStick, dz);
+
+    if (m_input->bindDown("gamepad", "close"))
+      m_titleScreen->gamepadBack();
+
+    Vec2F navDir;
+    if (m_input->bindDown("gamepad", "menuUp"))
+      navDir[1] += 1.0f;
+    if (m_input->bindDown("gamepad", "menuDown"))
+      navDir[1] -= 1.0f;
+    if (m_input->bindDown("gamepad", "menuLeft"))
+      navDir[0] -= 1.0f;
+    if (m_input->bindDown("gamepad", "menuRight"))
+      navDir[0] += 1.0f;
+
+    Vec2F stickNav;
+    if (left[1] <= -vertThresh)
+      stickNav[1] += 1.0f;
+    if (left[1] >= vertThresh)
+      stickNav[1] -= 1.0f;
+    if (left[0] <= -vertThresh)
+      stickNav[0] -= 1.0f;
+    if (left[0] >= vertThresh)
+      stickNav[0] += 1.0f;
+    bool stickActive = stickNav != Vec2F();
+    if (stickActive && !m_gamepadMenuStickActive)
+      navDir += stickNav;
+    m_gamepadMenuStickActive = stickActive;
+
+    if (navDir != Vec2F())
+      m_titleScreen->gamepadNavigateButtons(navDir);
+    if (m_input->bindDown("gamepad", "jump"))
+      m_titleScreen->gamepadConfirmFocusedButton();
+  } else {
+    m_gamepadMenuStickActive = false;
+  }
+
   auto& app = appController();
   bool inputActive = m_titleScreen->textInputActive();
   m_input->setTextInputActive(inputActive);

@@ -42,6 +42,7 @@ project store `internal/extra5-joystick-forks-inventory.md`):
 | Keyboard (menus open) | **Arrows** spatial nav · **Tab** / **Shift+Tab** cycle · **Enter** confirm · **Esc** / GuiClose dismiss-top (works **without** pad) |
 | D-Pad L/R (play) | Hotbar cycle |
 | D-Pad Down (play) | **Chat toggle** (`chat` bind); menus open → D-Pad Down drives menu nav instead |
+| Title screen | D-pad/stick + A + Back (when Extra active); keyboard arrows/Tab/Enter/Esc always |
 | Unplug | Clears Extra stick/trigger state and gamepad HUD focus → normal HUD |
 
 Tunables (configuration): `controllerDeadzone` (0.20), `controllerAimRange` (8),
