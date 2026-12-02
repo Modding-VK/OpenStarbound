@@ -2439,6 +2439,20 @@ Json MainInterface::agentUiList(Maybe<String> context, Maybe<String> filter) con
   addItem("action.httptrust.accept", "action", strf("HttpTrustDialog::agentAccept · {} · args.remember", httpStatus));
   addItem("action.httptrust.deny", "action", strf("HttpTrustDialog::agentDeny · {}", httpStatus));
 
+  // G16: RadioMessagePopup interrupt / dismiss without mouse
+  String radioStatus = "unavailable";
+  if (m_radioMessagePopup) {
+    if (m_radioMessagePopup->messageActive())
+      radioStatus = "active";
+    else if (m_paneManager.registeredPaneIsDisplayed(MainInterfacePanes::RadioMessagePopup))
+      radioStatus = "displayed";
+    else
+      radioStatus = "idle";
+  }
+  addItem("action.radio.interrupt", "action", strf("RadioMessagePopup::interrupt · {}", radioStatus));
+  addItem("action.radio.dismiss", "action", strf("dismiss RadioMessagePopup · {}", radioStatus));
+  addItem("action.radio.skip", "action", strf("alias interrupt · {}", radioStatus));
+
   auto addOptionsChild = [&](String const& name, String const& detail) {
     String status = "closed";
     if (m_optionsMenu && m_optionsMenu->agentChildDisplayed(name))
@@ -2763,6 +2777,34 @@ Json MainInterface::agentUiInvoke(String const& id, Maybe<String> action, Json c
           && (act.equalsIgnoreCase("deny") || act.equalsIgnoreCase("no") || act.equalsIgnoreCase("reject")
               || act.equalsIgnoreCase("cancel"))))
     return g10Deny("httptrust");
+
+
+  // G16: RadioMessagePopup · interrupt (AnimateOut) / dismiss without mouse
+  auto isRadioPaneId = [&]() {
+    return t.equalsIgnoreCase("world.pane.RadioMessagePopup");
+  };
+  if (t.equalsIgnoreCase("action.radio.interrupt") || t.equalsIgnoreCase("action.radio.skip")
+      || (isRadioPaneId()
+          && (act.equalsIgnoreCase("interrupt") || act.equalsIgnoreCase("skip") || act.equalsIgnoreCase("next")))) {
+    if (!m_radioMessagePopup)
+      return fail("radio_unavailable");
+    if (!m_radioMessagePopup->messageActive())
+      return fail("radio_idle");
+    m_radioMessagePopup->interrupt();
+    return ok("radio_interrupt");
+  }
+  if (t.equalsIgnoreCase("action.radio.dismiss")
+      || (isRadioPaneId()
+          && (act.equalsIgnoreCase("dismiss") || act.equalsIgnoreCase("close") || act.equalsIgnoreCase("hide")
+              || act.equalsIgnoreCase("cancel")))) {
+    if (!m_radioMessagePopup)
+      return fail("radio_unavailable");
+    if (!m_paneManager.registeredPaneIsDisplayed(MainInterfacePanes::RadioMessagePopup)
+        && !m_radioMessagePopup->messageActive())
+      return fail("radio_idle");
+    m_paneManager.dismissRegisteredPane(MainInterfacePanes::RadioMessagePopup);
+    return ok("radio_dismiss");
+  }
 
   // CharacterSwap reuses CharSelectionPane — support plate/name/search in-world
   if (t.beginsWith("action.char.") || t.contains("CharacterSwap.widget.charSelector")) {
