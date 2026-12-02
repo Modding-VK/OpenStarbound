@@ -175,14 +175,14 @@ bool setWidgetValue(Widget* root, String const& dottedPath, Json const& value) {
   if (!widget)
     return false;
   if (auto slider = as<SliderBarWidget>(widget.get())) {
-    if (value.isInt() || value.isFloat() || value.isUInt()) {
+    if (value.isType(Json::Type::Int) || value.isType(Json::Type::Float)) {
       slider->setVal((int)value.toDouble(), true);
       return true;
     }
     return false;
   }
   if (auto button = as<ButtonWidget>(widget.get())) {
-    if (value.isBool()) {
+    if (value.isType(Json::Type::Bool)) {
       bool want = value.toBool();
       if (button->isCheckable()) {
         if (button->isChecked() != want)
@@ -195,7 +195,7 @@ bool setWidgetValue(Widget* root, String const& dottedPath, Json const& value) {
     }
   }
   if (auto list = as<ListWidget>(widget.get())) {
-    if (value.isUInt() || value.isInt()) {
+    if (value.isType(Json::Type::Int) || value.isType(Json::Type::Float)) {
       size_t idx = (size_t)value.toUInt();
       if (idx >= list->listSize())
         return false;
