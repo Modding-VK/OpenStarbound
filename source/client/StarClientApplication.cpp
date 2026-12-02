@@ -1590,13 +1590,14 @@ void ClientApplication::updateRunning(float dt) {
 
     m_mainInterface->preUpdate(dt);
 
-    // Extra 5 G-T0…G-T4 HybridDeck B1: R3 = Ctrl (cam while aiming). Stick aim
-    // uses hybridAimOffset → optional snap → optional Smart-ish surface; never UI cursor.
+    // Extra 5 G-T0…G-T6 HybridDeck B1: R3 = Ctrl (cam while aiming). Stick aim
+    // pipeline + optional G-T6 AimUse / MoveStickAim (defaults OFF).
     if (m_controllerInput && m_player && !m_mainInterface->inputFocus()
         && !m_cinematicOverlay->suppressInput() && !m_mainInterface->gamepadMenusOpen()) {
+      bool stickAiming = false;
       if (GamepadExtra::usesStickAim()) {
-        if (auto offset = GamepadExtra::hybridAimOffset(m_controllerRightStick, dt)) {
-          Vec2F worldAim = GamepadExtra::maybeSnapAim(m_player->position() + *offset);
+        auto applyWorldAim = [&](Vec2F worldAim) {
+          worldAim = GamepadExtra::maybeSnapAim(worldAim);
           if (GamepadExtra::aimSmartAssist()) {
             if (auto* world = m_player->world()) {
               HashSet<Vec2I> occupied;
@@ -1616,6 +1617,21 @@ void ClientApplication::updateRunning(float dt) {
             }
           }
           m_player->aim(worldAim);
+          stickAiming = true;
+        };
+
+        if (auto offset = GamepadExtra::hybridAimOffset(m_controllerRightStick, dt)) {
+          applyWorldAim(m_player->position() + *offset);
+        } else if (GamepadExtra::moveStickAim()) {
+          // Pure aimOffset — do not reuse hybrid retain/accel state from R stick.
+          if (auto leftOff = GamepadExtra::aimOffset(
+                  m_controllerLeftStick, GamepadExtra::deadzone(), GamepadExtra::aimRange())) {
+            applyWorldAim(m_player->position() + *leftOff);
+          } else {
+            GamepadExtra::resetAimAssistState();
+          }
+        } else {
+          GamepadExtra::resetAimAssistState();
         }
       } else {
         GamepadExtra::resetAimAssistState();
@@ -1623,7 +1639,8 @@ void ClientApplication::updateRunning(float dt) {
 
       float trig = GamepadExtra::triggerThreshold();
       bool wantPrimary = m_input->bindHeld("gamepad", "primaryFire")
-          || m_controllerTriggerRight >= trig;
+          || m_controllerTriggerRight >= trig
+          || (GamepadExtra::aimUseWhileAiming() && stickAiming);
       bool wantAlt = m_input->bindHeld("gamepad", "altFire")
           || m_controllerTriggerLeft >= trig;
       if (wantPrimary && !m_gamepadPrimaryFireHeld)

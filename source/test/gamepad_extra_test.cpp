@@ -210,6 +210,11 @@ TEST_F(GamepadExtraTest, TilesAlongAimHorizontal) {
   EXPECT_EQ(path[path.size() - 1], Vec2I(5, 0));
 }
 
+TEST_F(GamepadExtraTest, AimModeDefaultsOff) {
+  EXPECT_FALSE(GamepadExtra::aimUseWhileAiming());
+  EXPECT_FALSE(GamepadExtra::moveStickAim());
+}
+
 TEST_F(GamepadExtraTest, SmartSurfaceEmptyOnPath) {
   auto path = GamepadExtra::tilesAlongAim(Vec2I(0, 0), Vec2I(5, 0), 12u);
   HashSet<Vec2I> occupied;
