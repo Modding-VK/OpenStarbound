@@ -116,6 +116,8 @@ public:
     mix(pass.stats().deferredDirtyCells);
     mix((uint64_t)pass.deferredDirty().collisionDirty.size());
     mix((uint64_t)pass.deferredDirty().notificationCells.size());
+    // A2-MD-07 MD07-PASS-SHADOW-PHASE-TOKEN: compact phaseIndex enters shadow writeSetToken.
+    mix(pass.stats().phaseIndex);
 
     return publishStepDelta(worldEpoch, identity,
         WorldGenerationPublicationLiveShadowStage::PublicationPass,
@@ -236,6 +238,8 @@ public:
     mix(pass.stats().batchesApplied);
     mix(pass.stats().commandsApplied);
     mix(pass.stats().deferredDirtyCells);
+    // A2-MD-07 MD07-PASS-SHADOW-PHASE-TOKEN: keep AuthorizedSandbox token in lockstep.
+    mix(pass.stats().phaseIndex);
 
     WorldGenerationPreparedStepDeltaPayload payload;
     payload.stageCode = (uint8_t)WorldGenerationPublicationLiveShadowStage::PublicationPass;
