@@ -116,6 +116,13 @@ Maybe<String> widgetText(Widget* widget) {
   if (auto list = as<ListWidget>(widget)) {
     return String(strf("items:{}", list->listSize()));
   }
+  if (auto tabs = as<TabSetWidget>(widget)) {
+    return String(strf("tab:{}/{}", tabs->selectedTab(), tabs->tabCount()));
+  }
+  if (auto scroll = as<ScrollArea>(widget)) {
+    auto off = scroll->scrollOffset();
+    return String(strf("scroll:{},{}", off[0], off[1]));
+  }
   // Prefer first non-empty label under a list item / composite
   for (size_t i = 0; i < widget->numChildren(); ++i) {
     if (auto label = as<LabelWidget>(widget->getChildNum(i).get())) {
@@ -395,6 +402,58 @@ bool invokeWidget(Widget* root, String const& dottedPath, Maybe<String> const& e
       ok = true;
       eventFields = JsonObject{{"item", "list"}, {"index", index}};
     }
+  } else if (auto tabs = as<TabSetWidget>(widget.get())) {
+    // G13: select tab by index / next / prev without mouse
+    String a = action.value("select").toLower();
+    size_t index = tabs->selectedTab();
+    if (args.contains("index") || args.contains("tab") || args.contains("value")) {
+      index = (size_t)args.getUInt("index", args.getUInt("tab", args.getUInt("value", 0)));
+    } else if (a == "next" || a == "right") {
+      index = tabs->selectedTab() + 1;
+    } else if (a == "prev" || a == "previous" || a == "left") {
+      index = tabs->selectedTab() == 0 ? 0 : tabs->selectedTab() - 1;
+    } else if (a == "click" || a == "activate" || a == "select" || a == "set" || a == "setselected") {
+      index = (size_t)args.getUInt("index", args.getUInt("tab", tabs->selectedTab()));
+    }
+    if (index < tabs->tabCount()) {
+      tabs->tabSelect(index);
+      ok = true;
+      eventFields = JsonObject{{"item", "tabSet"}, {"index", index}};
+    }
+  } else if (auto scroll = as<ScrollArea>(widget.get())) {
+    // G13: scrollAreaBy without mouse — args.dx/dy or directional action
+    String a = action.value("scroll").toLower();
+    int step = args.getInt("delta", args.getInt("step", 40));
+    int dx = args.getInt("dx", args.getInt("x", 0));
+    int dy = args.getInt("dy", args.getInt("y", 0));
+    if (dx == 0 && dy == 0) {
+      if (a == "up" || a == "scrollup")
+        dy = step;
+      else if (a == "down" || a == "scrolldown")
+        dy = -step;
+      else if (a == "left" || a == "scrollleft")
+        dx = -step;
+      else if (a == "right" || a == "scrollright")
+        dx = step;
+      else if (a == "pageup")
+        dy = std::max(1, scroll->areaSize()[1]);
+      else if (a == "pagedown")
+        dy = -std::max(1, scroll->areaSize()[1]);
+      else if (args.contains("offset") && args.get("offset").isType(Json::Type::Object)) {
+        auto o = args.get("offset");
+        Vec2I want{(int)o.getInt("x", 0), (int)o.getInt("y", 0)};
+        auto cur = scroll->scrollOffset();
+        dx = want[0] - cur[0];
+        dy = want[1] - cur[1];
+      } else {
+        // default click/scroll → small down step for discovery
+        dy = -step;
+      }
+    }
+    scroll->scrollAreaBy({dx, dy});
+    ok = true;
+    auto off = scroll->scrollOffset();
+    eventFields = JsonObject{{"item", "scrollArea"}, {"dx", dx}, {"dy", dy}, {"scrollX", off[0]}, {"scrollY", off[1]}};
   } else if (auto button = as<ButtonWidget>(widget.get())) {
     // LargeCharPlateWidget is a ButtonWidget — activate covers plates.
     button->activate();
@@ -482,6 +541,40 @@ bool setWidgetValue(Widget* root, String const& dottedPath, Json const& value, M
       list->setSelected(idx);
       if (eventId)
         logUiEvent("value", *eventId, JsonObject{{"value", value}});
+      return true;
+    }
+  }
+  // G13 TabSet select by index
+  if (auto tabs = as<TabSetWidget>(widget.get())) {
+    if (value.isType(Json::Type::Int) || value.isType(Json::Type::Float)) {
+      size_t idx = (size_t)value.toUInt();
+      if (idx >= tabs->tabCount())
+        return false;
+      tabs->tabSelect(idx);
+      if (eventId)
+        logUiEvent("value", *eventId, JsonObject{{"value", value}});
+      return true;
+    }
+  }
+  // G13 ScrollArea absolute offset {x,y} or relative {dx,dy}
+  if (auto scroll = as<ScrollArea>(widget.get())) {
+    if (value.isType(Json::Type::Object)) {
+      int dx = 0;
+      int dy = 0;
+      if (value.contains("dx") || value.contains("dy")) {
+        dx = (int)value.getInt("dx", 0);
+        dy = (int)value.getInt("dy", 0);
+      } else {
+        Vec2I want{(int)value.getInt("x", 0), (int)value.getInt("y", 0)};
+        auto cur = scroll->scrollOffset();
+        dx = want[0] - cur[0];
+        dy = want[1] - cur[1];
+      }
+      scroll->scrollAreaBy({dx, dy});
+      if (eventId) {
+        auto off = scroll->scrollOffset();
+        logUiEvent("value", *eventId, JsonObject{{"scrollX", off[0]}, {"scrollY", off[1]}});
+      }
       return true;
     }
   }
