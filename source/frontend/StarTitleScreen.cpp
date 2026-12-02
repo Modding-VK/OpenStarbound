@@ -820,6 +820,29 @@ Json TitleScreen::agentUiList(Maybe<String> context, Maybe<String> filter) const
   addItem("action.char.selectByName", "action", "args.name substring");
   addItem("action.char.search", "action", "args.text search filter");
   addItem("action.char.create", "action", "createCharButton");
+  addItem("action.charcreate.randomize", "action", "CharCreationPane::randomize");
+  addItem("action.charcreate.randomizeName", "action", "CharCreationPane::randomizeName");
+  addItem("action.charcreate.save", "action", "widget saveChar");
+  addItem("action.charcreate.cancel", "action", "widget cancel");
+  addItem("action.multiplayer.connect", "action", "MP connect button");
+  addItem("action.multiplayer.setAddress", "action", "args.text → setMultiPlayerAddress");
+  addItem("action.multiplayer.setPort", "action", "args.text");
+  addItem("action.multiplayer.setAccount", "action", "args.text");
+  addItem("action.multiplayer.setPassword", "action", "args.text");
+
+  auto addOptionsChild = [&](String const& name, String const& detail) {
+    String id = strf("options.child.{}", name);
+    String status = "closed";
+    if (m_optionsMenu && m_optionsMenu->agentChildDisplayed(name))
+      status = "open";
+    addItem(id, "options", strf("{} · {}", detail, status));
+  };
+  addOptionsChild("GraphicsMenu", "OptionsMenu::displayGraphics");
+  addOptionsChild("KeybindingsMenu", "OptionsMenu::displayControls");
+  addOptionsChild("VoiceSettingsMenu", "OptionsMenu::displayVoiceSettings");
+  addOptionsChild("BindingsMenu", "OptionsMenu::displayModBindings");
+  addOptionsChild("ExplorationProfilingMenu", "OptionsMenu::displayDiagnostics");
+  addOptionsChild("ShadersMenu", "GraphicsMenu::displayShaders");
 
   auto* panes = const_cast<TitleScreen*>(this)->paneManager();
   for (auto const& paneId : panes->registeredPaneIds()) {
@@ -827,6 +850,17 @@ Json TitleScreen::agentUiList(Maybe<String> context, Maybe<String> filter) const
         panes->registeredPaneIsDisplayed(paneId) ? "displayed" : "hidden");
     if (auto pane = panes->maybeRegisteredPane(paneId))
       AgentUi::collectWidgets(pane.get(), "title", paneId, widgets, filter);
+  }
+
+  // Live options children widget trees when open
+  if (m_optionsMenu) {
+    for (auto const& childName : StringList{"GraphicsMenu", "KeybindingsMenu", "VoiceSettingsMenu",
+             "BindingsMenu", "ExplorationProfilingMenu", "ShadersMenu"}) {
+      if (auto child = m_optionsMenu->agentChildPane(childName)) {
+        if (m_optionsMenu->agentChildDisplayed(childName))
+          AgentUi::collectWidgetsPrefixed(child.get(), strf("options.child.{}", childName), widgets, filter);
+      }
+    }
   }
 
   JsonArray widgetJson;
@@ -936,32 +970,120 @@ Json TitleScreen::agentUiInvoke(String const& id, Maybe<String> action, Json con
     }
   }
 
+  auto createPane = as<CharCreationPane>(m_paneManager.maybeRegisteredPane("charCreationMenu"));
+  if (t.equalsIgnoreCase("action.charcreate.randomize") || t.equalsIgnoreCase("action.char.randomize")) {
+    if (!createPane)
+      return fail("charcreate_unavailable");
+    createPane->randomize();
+    return ok("randomize");
+  }
+  if (t.equalsIgnoreCase("action.charcreate.randomizeName") || t.equalsIgnoreCase("action.char.randomizeName")) {
+    if (!createPane)
+      return fail("charcreate_unavailable");
+    createPane->randomizeName();
+    return ok("randomizeName");
+  }
+  if (t.equalsIgnoreCase("action.charcreate.save") || t.equalsIgnoreCase("action.char.save")) {
+    if (!createPane)
+      return fail("charcreate_unavailable");
+    if (!AgentUi::invokeWidget(createPane.get(), "saveChar"))
+      return fail("save_button_missing");
+    return ok("save");
+  }
+  if (t.equalsIgnoreCase("action.charcreate.cancel")) {
+    if (!createPane)
+      return fail("charcreate_unavailable");
+    if (!AgentUi::invokeWidget(createPane.get(), "cancel"))
+      return fail("cancel_button_missing");
+    return ok("cancel");
+  }
+
+  if (t.equalsIgnoreCase("action.multiplayer.setAddress")) {
+    setMultiPlayerAddress(args.optString("text").value(args.optString("value").value("")));
+    return ok("setAddress");
+  }
+  if (t.equalsIgnoreCase("action.multiplayer.setPort")) {
+    setMultiPlayerPort(args.optString("text").value(args.optString("value").value("")));
+    return ok("setPort");
+  }
+  if (t.equalsIgnoreCase("action.multiplayer.setAccount")) {
+    setMultiPlayerAccount(args.optString("text").value(args.optString("value").value("")));
+    return ok("setAccount");
+  }
+  if (t.equalsIgnoreCase("action.multiplayer.setPassword")) {
+    setMultiPlayerPassword(args.optString("text").value(args.optString("value").value("")));
+    return ok("setPassword");
+  }
+  if (t.equalsIgnoreCase("action.multiplayer.connect")
+      || t.equalsIgnoreCase("title.pane.multiplayerMenu.widget.connect")) {
+    if (!AgentUi::invokeWidget(m_multiPlayerMenu.get(), "connect"))
+      return fail("connect_button_missing");
+    return ok("connect");
+  }
+
   auto parsed = AgentUi::parseId(t);
   if (!parsed)
     return fail("bad_id");
+
+  auto runWidgetActions = [&](Widget* root) -> Json {
+    if (!root || !parsed->widgetPath)
+      return fail("widget_path_missing");
+    if (act.equalsIgnoreCase("setText") || act.equalsIgnoreCase("set")) {
+      String text = args.optString("text").value(args.optString("value").value(""));
+      if (!AgentUi::setWidgetText(root, *parsed->widgetPath, text))
+        return fail("setText_failed");
+      return ok("setText");
+    }
+    if (act.equalsIgnoreCase("focus")) {
+      if (!AgentUi::focusWidget(root, *parsed->widgetPath))
+        return fail("focus_failed");
+      return ok("focus");
+    }
+    if (act.equalsIgnoreCase("setVal") || act.equalsIgnoreCase("setValue") || act.equalsIgnoreCase("setSelected")
+        || act.equalsIgnoreCase("setChecked")) {
+      Json value = args.get("value", args.get("index", args.get("checked", Json())));
+      if (act.equalsIgnoreCase("setSelected") && (value.isNull()))
+        value = args.get("index", Json());
+      if (value.isNull())
+        return fail("missing_value");
+      if (!AgentUi::setWidgetValue(root, *parsed->widgetPath, value))
+        return fail("setValue_failed");
+      return ok("setValue");
+    }
+    if (!AgentUi::invokeWidget(root, *parsed->widgetPath))
+      return fail("widget_invoke_failed");
+    return ok("widget_click");
+  };
+
+  // options.child.*
+  if ((parsed->context == "options" && parsed->kind == "child") || t.beginsWith("options.child.")) {
+    String childName = (parsed->context == "options" && parsed->kind == "child") ? parsed->name
+                                                                                 : t.substr(String("options.child.").size());
+    if (!m_optionsMenu)
+      return fail("options_unavailable");
+    if (parsed->widgetPath) {
+      auto child = m_optionsMenu->agentChildPane(childName);
+      if (!child)
+        return fail("options_child_not_found");
+      return runWidgetActions(child.get());
+    }
+    if (act.equalsIgnoreCase("dismiss") || act.equalsIgnoreCase("close") || act.equalsIgnoreCase("hide")) {
+      if (!m_optionsMenu->agentDismissChild(childName))
+        return fail("options_child_not_displayed");
+      return ok("dismiss");
+    }
+    if (!m_optionsMenu->agentOpenChild(childName))
+      return fail("unknown_options_child");
+    return ok(strf("open:{}", childName));
+  }
 
   if (parsed->context == "title" && parsed->kind == "pane") {
     auto pane = m_paneManager.maybeRegisteredPane(parsed->name);
     if (!pane)
       return fail("pane_not_found");
 
-    if (parsed->widgetPath) {
-      if (act.equalsIgnoreCase("setText") || act.equalsIgnoreCase("set")) {
-        String text = args.optString("text").value(args.optString("value").value(""));
-        if (!AgentUi::setWidgetText(pane.get(), *parsed->widgetPath, text))
-          return fail("setText_failed");
-        return ok("setText");
-      }
-      if (act.equalsIgnoreCase("focus")) {
-        if (!AgentUi::focusWidget(pane.get(), *parsed->widgetPath))
-          return fail("focus_failed");
-        return ok("focus");
-      }
-      // click / activate / invoke
-      if (!AgentUi::invokeWidget(pane.get(), *parsed->widgetPath))
-        return fail("widget_invoke_failed");
-      return ok("widget_click");
-    }
+    if (parsed->widgetPath)
+      return runWidgetActions(pane.get());
 
     // Pane-level: display | dismiss | toggle
     if (act.equalsIgnoreCase("display") || act.equalsIgnoreCase("open") || act.equalsIgnoreCase("show")) {

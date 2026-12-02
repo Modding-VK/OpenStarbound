@@ -36,11 +36,16 @@ bool idMatchesFilter(String const& id, Maybe<String> const& filter);
 
 void collectWidgets(Widget* root, String const& context, String const& paneName,
     List<WidgetInfo>& out, Maybe<String> const& filter = {});
+// Prefix form for options.child.* / world.transient.* (ids: <prefix>.widget.<path>).
+void collectWidgetsPrefixed(Widget* root, String const& idPrefix, List<WidgetInfo>& out,
+    Maybe<String> const& filter = {});
 
 WidgetPtr findByPath(Widget* root, String const& dottedPath);
 bool invokeWidget(Widget* root, String const& dottedPath);
 bool setWidgetText(Widget* root, String const& dottedPath, String const& text);
 bool focusWidget(Widget* root, String const& dottedPath);
+bool setWidgetValue(Widget* root, String const& dottedPath, Json const& value);
+bool setListSelected(Widget* root, String const& dottedPath, size_t index);
 
 struct ParsedId {
   String context;

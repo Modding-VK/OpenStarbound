@@ -3,6 +3,12 @@
 #include "StarTextBoxWidget.hpp"
 #include "StarLabelWidget.hpp"
 #include "StarPane.hpp"
+#include "StarListWidget.hpp"
+#include "StarSliderBar.hpp"
+#include "StarLargeCharPlateWidget.hpp"
+#include "StarImageWidget.hpp"
+#include "StarCanvasWidget.hpp"
+#include "StarScrollArea.hpp"
 
 namespace Star {
 namespace AgentUi {
@@ -10,12 +16,24 @@ namespace AgentUi {
 namespace {
 
 String widgetTypeName(Widget* widget) {
+  if (as<LargeCharPlateWidget>(widget))
+    return "largeCharPlate";
   if (as<ButtonWidget>(widget))
     return "button";
   if (as<TextBoxWidget>(widget))
     return "textbox";
   if (as<LabelWidget>(widget))
     return "label";
+  if (as<ListWidget>(widget))
+    return "list";
+  if (as<SliderBarWidget>(widget))
+    return "slider";
+  if (as<CanvasWidget>(widget))
+    return "canvas";
+  if (as<ScrollArea>(widget))
+    return "scrollArea";
+  if (as<ImageWidget>(widget))
+    return "image";
   if (as<Pane>(widget))
     return "pane";
   return "widget";
@@ -66,6 +84,29 @@ void collectRecursive(Widget* widget, String const& context, String const& paneN
   }
 }
 
+void collectPrefixedRecursive(Widget* widget, String const& idPrefix, String const& relPath,
+    List<WidgetInfo>& out, Maybe<String> const& filter) {
+  if (!widget)
+    return;
+  if (!relPath.empty()) {
+    WidgetInfo info;
+    info.id = strf("{}.widget.{}", idPrefix, relPath);
+    info.type = widgetTypeName(widget);
+    info.visible = widget->visibility();
+    info.interactive = widget->interactive() && widget->active();
+    info.text = widgetText(widget);
+    if (idMatchesFilter(info.id, filter))
+      out.append(std::move(info));
+  }
+  for (size_t i = 0; i < widget->numChildren(); ++i) {
+    auto child = widget->getChildNum(i);
+    if (!child)
+      continue;
+    String childRel = relPath.empty() ? child->name() : relPath + "." + child->name();
+    collectPrefixedRecursive(child.get(), idPrefix, childRel, out, filter);
+  }
+}
+
 } // namespace
 
 void collectWidgets(Widget* root, String const& context, String const& paneName, List<WidgetInfo>& out,
@@ -73,6 +114,13 @@ void collectWidgets(Widget* root, String const& context, String const& paneName,
   if (!root)
     return;
   collectRecursive(root, context, paneName, "", out, filter);
+}
+
+void collectWidgetsPrefixed(Widget* root, String const& idPrefix, List<WidgetInfo>& out,
+    Maybe<String> const& filter) {
+  if (!root || idPrefix.empty())
+    return;
+  collectPrefixedRecursive(root, idPrefix, "", out, filter);
 }
 
 WidgetPtr findByPath(Widget* root, String const& dottedPath) {
@@ -95,6 +143,7 @@ bool invokeWidget(Widget* root, String const& dottedPath) {
   auto widget = findByPath(root, dottedPath);
   if (!widget)
     return false;
+  // LargeCharPlateWidget is a ButtonWidget — activate covers plates.
   if (auto button = as<ButtonWidget>(widget.get())) {
     button->activate();
     return true;
@@ -119,6 +168,55 @@ bool focusWidget(Widget* root, String const& dottedPath) {
     return false;
   widget->focus();
   return true;
+}
+
+bool setWidgetValue(Widget* root, String const& dottedPath, Json const& value) {
+  auto widget = findByPath(root, dottedPath);
+  if (!widget)
+    return false;
+  if (auto slider = as<SliderBarWidget>(widget.get())) {
+    if (value.isInt() || value.isFloat() || value.isUInt()) {
+      slider->setVal((int)value.toDouble(), true);
+      return true;
+    }
+    return false;
+  }
+  if (auto button = as<ButtonWidget>(widget.get())) {
+    if (value.isBool()) {
+      bool want = value.toBool();
+      if (button->isCheckable()) {
+        if (button->isChecked() != want)
+          button->activate();
+        return button->isChecked() == want;
+      }
+      if (want)
+        button->activate();
+      return true;
+    }
+  }
+  if (auto list = as<ListWidget>(widget.get())) {
+    if (value.isUInt() || value.isInt()) {
+      size_t idx = (size_t)value.toUInt();
+      if (idx >= list->listSize())
+        return false;
+      list->setSelected(idx);
+      return true;
+    }
+  }
+  return false;
+}
+
+bool setListSelected(Widget* root, String const& dottedPath, size_t index) {
+  auto widget = findByPath(root, dottedPath);
+  if (!widget)
+    return false;
+  if (auto list = as<ListWidget>(widget.get())) {
+    if (index >= list->listSize())
+      return false;
+    list->setSelected(index);
+    return true;
+  }
+  return false;
 }
 
 } // namespace AgentUi

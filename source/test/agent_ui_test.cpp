@@ -41,6 +41,30 @@ TEST(AgentUiTest, ParseId) {
   ASSERT_TRUE(action);
   EXPECT_EQ(action->kind, "action");
   EXPECT_EQ(action->name, "sectors.heatmap.open");
+
+  auto child = AgentUi::parseId("options.child.GraphicsMenu");
+  ASSERT_TRUE(child);
+  EXPECT_EQ(child->context, "options");
+  EXPECT_EQ(child->kind, "child");
+  EXPECT_EQ(child->name, "GraphicsMenu");
+  EXPECT_FALSE(child->widgetPath);
+
+  auto childWidget = AgentUi::parseId("options.child.GraphicsMenu.widget.apply");
+  ASSERT_TRUE(childWidget);
+  EXPECT_EQ(childWidget->name, "GraphicsMenu");
+  ASSERT_TRUE(childWidget->widgetPath);
+  EXPECT_EQ(*childWidget->widgetPath, "apply");
+
+  auto transient = AgentUi::parseId("world.transient.MerchantPane");
+  ASSERT_TRUE(transient);
+  EXPECT_EQ(transient->kind, "transient");
+  EXPECT_EQ(transient->name, "MerchantPane");
+
+  auto scriptPane = AgentUi::parseId("world.transient.ScriptPane.42.widget.close");
+  ASSERT_TRUE(scriptPane);
+  EXPECT_EQ(scriptPane->name, "ScriptPane.42");
+  ASSERT_TRUE(scriptPane->widgetPath);
+  EXPECT_EQ(*scriptPane->widgetPath, "close");
 }
 
 TEST(AgentUiTest, FilterMatch) {

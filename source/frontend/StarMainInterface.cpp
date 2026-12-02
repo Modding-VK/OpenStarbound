@@ -2382,14 +2382,99 @@ Json MainInterface::agentUiList(Maybe<String> context, Maybe<String> filter) con
   addItem("action.sectors.view.queue", "action", "Heat map view Fila");
   addItem("action.sectors.dock.right", "action", "Dock sectors panel right");
   addItem("action.sectors.dock.left", "action", "Dock sectors panel left");
-  addItem("world.transient.MerchantPane", "transient", "interact merchant");
-  addItem("world.transient.ContainerPane", "transient", "interact container");
-  addItem("world.transient.CraftingPane", "transient", "interact crafting");
-  addItem("world.transient.TeleportDialog", "transient", "teleport dialog");
-  addItem("world.transient.ScriptPane", "transient", "script UI");
-  addItem("options.child.GraphicsMenu", "options", "from Options");
-  addItem("options.child.KeybindingsMenu", "options", "from Options");
-  addItem("options.child.VoiceSettingsMenu", "options", "from Options");
+  addItem("action.char.plate.1", "action", "CharacterSwap plate 1");
+  addItem("action.char.plate.2", "action", "CharacterSwap plate 2");
+  addItem("action.char.plate.3", "action", "CharacterSwap plate 3");
+  addItem("action.char.plate.4", "action", "CharacterSwap plate 4");
+  addItem("action.char.selectByName", "action", "CharacterSwap args.name");
+  addItem("action.char.search", "action", "CharacterSwap search filter");
+  addItem("action.chat.send", "action", "args.text → doChat");
+  addItem("action.chat.set", "action", "args.text → Chat::setCurrentChat");
+
+  auto addOptionsChild = [&](String const& name, String const& detail) {
+    String status = "closed";
+    if (m_optionsMenu && m_optionsMenu->agentChildDisplayed(name))
+      status = "open";
+    addItem(strf("options.child.{}", name), "options", strf("{} · {}", detail, status));
+  };
+  addOptionsChild("GraphicsMenu", "OptionsMenu::displayGraphics");
+  addOptionsChild("KeybindingsMenu", "OptionsMenu::displayControls");
+  addOptionsChild("VoiceSettingsMenu", "OptionsMenu::displayVoiceSettings");
+  addOptionsChild("BindingsMenu", "OptionsMenu::displayModBindings");
+  addOptionsChild("ExplorationProfilingMenu", "OptionsMenu::displayDiagnostics");
+  addOptionsChild("ShadersMenu", "GraphicsMenu::displayShaders");
+
+  auto addTransient = [&](String const& className, PanePtr const& pane, String const& detail) {
+    String id = strf("world.transient.{}", className);
+    bool live = (bool)pane;
+    bool shown = live && m_paneManager.isDisplayed(pane);
+    String status = !live ? "absent" : (shown ? "displayed" : "hidden");
+    addItem(id, "transient", strf("{} · {}", detail, status));
+    if (shown)
+      AgentUi::collectWidgetsPrefixed(pane.get(), id, widgets, filter);
+  };
+  addTransient("MerchantPane", m_merchantWindow, "interact merchant");
+  addTransient("ContainerPane", m_containerPane, "interact container");
+  addTransient("CraftingPane", m_craftingWindow, "interact crafting");
+  addTransient("TeleportDialog", m_teleportDialog, "teleport dialog");
+  // Script panes: list each live interaction script UI
+  if (m_interactionScriptPanes.size()) {
+    for (auto const& pair : m_interactionScriptPanes) {
+      auto const& pane = pair.second;
+      bool shown = pane && m_paneManager.isDisplayed(pane);
+      String id = strf("world.transient.ScriptPane.{}", pair.first);
+      addItem(id, "transient", shown ? "displayed" : "hidden");
+      if (shown)
+        AgentUi::collectWidgetsPrefixed(pane.get(), id, widgets, filter);
+    }
+  } else {
+    addItem("world.transient.ScriptPane", "transient", "script UI · absent");
+  }
+
+  // Also catalog remaining displayed non-registered panes (quest/bookmark/team, etc.)
+  for (auto const& pane : const_cast<MainInterface*>(this)->paneManager()->getAllPanes()) {
+    if (!pane)
+      continue;
+    bool isRegistered = false;
+    for (auto const& paneId : m_paneManager.registeredPaneIds()) {
+      if (m_paneManager.maybeRegisteredPane(paneId) == pane) {
+        isRegistered = true;
+        break;
+      }
+    }
+    if (isRegistered)
+      continue;
+    if (pane == m_merchantWindow || pane == m_containerPane || pane == m_craftingWindow || pane == m_teleportDialog
+        || pane == m_optionsMenu)
+      continue;
+    bool knownChild = false;
+    if (m_optionsMenu) {
+      for (auto const& childName : StringList{"GraphicsMenu", "KeybindingsMenu", "VoiceSettingsMenu",
+               "BindingsMenu", "ExplorationProfilingMenu", "ShadersMenu"}) {
+        if (pane == m_optionsMenu->agentChildPane(childName)) {
+          knownChild = true;
+          break;
+        }
+      }
+    }
+    if (knownChild)
+      continue;
+    bool scripted = false;
+    for (auto const& pair : m_interactionScriptPanes) {
+      if (pair.second == pane) {
+        scripted = true;
+        break;
+      }
+    }
+    if (scripted)
+      continue;
+    String name = pane->name();
+    if (name.empty())
+      name = "Anonymous";
+    String id = strf("world.transient.{}", name);
+    addItem(id, "transient", "live displayed");
+    AgentUi::collectWidgetsPrefixed(pane.get(), id, widgets, filter);
+  }
 
   // H4: all MainInterfacePanesNames (including reserved Cockpit/Tech)
   for (auto const& paneName : MainInterfacePanesNames.rightValues()) {
@@ -2410,6 +2495,16 @@ Json MainInterface::agentUiList(Maybe<String> context, Maybe<String> filter) con
     if (auto pane = panes->maybeRegisteredPane(paneId)) {
       String paneName = MainInterfacePanesNames.getRight(paneId);
       AgentUi::collectWidgets(pane.get(), "world", paneName, widgets, filter);
+    }
+  }
+
+  if (m_optionsMenu) {
+    for (auto const& childName : StringList{"GraphicsMenu", "KeybindingsMenu", "VoiceSettingsMenu",
+             "BindingsMenu", "ExplorationProfilingMenu", "ShadersMenu"}) {
+      if (auto child = m_optionsMenu->agentChildPane(childName)) {
+        if (m_optionsMenu->agentChildDisplayed(childName))
+          AgentUi::collectWidgetsPrefixed(child.get(), strf("options.child.{}", childName), widgets, filter);
+      }
     }
   }
 
@@ -2489,7 +2584,29 @@ Json MainInterface::agentUiInvoke(String const& id, Maybe<String> action, Json c
     return ok("dock_left");
   }
 
-  // CharacterSwap reuses CharSelectionPane — support plate/name actions in-world
+  if (t.equalsIgnoreCase("action.chat.send") || t.equalsIgnoreCase("action.chat.say")) {
+    String text = args.optString("text").value(args.optString("value").value(""));
+    if (text.empty() && m_chat)
+      text = m_chat->currentChat();
+    if (text.empty())
+      return fail("empty_chat");
+    doChat(text, true);
+    if (m_chat) {
+      m_chat->clearCurrentChat();
+      m_chat->stopChat();
+    }
+    return ok("chat_sent");
+  }
+  if (t.equalsIgnoreCase("action.chat.set")) {
+    if (!m_chat)
+      return fail("chat_unavailable");
+    String text = args.optString("text").value(args.optString("value").value(""));
+    m_chat->startChat();
+    m_chat->setCurrentChat(text, true);
+    return ok("chat_set");
+  }
+
+  // CharacterSwap reuses CharSelectionPane — support plate/name/search in-world
   if (t.beginsWith("action.char.") || t.contains("CharacterSwap.widget.charSelector")) {
     auto swapPane = as<CharSelectionPane>(m_paneManager.maybeRegisteredPane(MainInterfacePanes::CharacterSwap));
     if (!swapPane)
@@ -2501,6 +2618,13 @@ Json MainInterface::agentUiInvoke(String const& id, Maybe<String> action, Json c
       if (!swapPane->selectCharacterByName(name))
         return fail("character_not_found");
       return ok(strf("selected:{}", name));
+    }
+    if (t.equalsIgnoreCase("action.char.search") || t.beginsWith("action.char.search:")) {
+      String q = args.optString("text").value("");
+      if (q.empty() && t.contains(":"))
+        q = t.split(":", 1).get(1);
+      swapPane->setSearchFilter(q);
+      return ok(strf("search:{}", q));
     }
     for (unsigned plate = 1; plate <= 4; ++plate) {
       if (t.equalsIgnoreCase(strf("action.char.plate.{}", plate))
@@ -2516,6 +2640,117 @@ Json MainInterface::agentUiInvoke(String const& id, Maybe<String> action, Json c
   if (!parsed)
     return fail("bad_id");
 
+  auto runWidgetActions = [&](Widget* root) -> Json {
+    if (!root || !parsed->widgetPath)
+      return fail("widget_path_missing");
+    if (act.equalsIgnoreCase("setText") || act.equalsIgnoreCase("set")) {
+      String text = args.optString("text").value(args.optString("value").value(""));
+      if (!AgentUi::setWidgetText(root, *parsed->widgetPath, text))
+        return fail("setText_failed");
+      return ok("setText");
+    }
+    if (act.equalsIgnoreCase("focus")) {
+      if (!AgentUi::focusWidget(root, *parsed->widgetPath))
+        return fail("focus_failed");
+      return ok("focus");
+    }
+    if (act.equalsIgnoreCase("setVal") || act.equalsIgnoreCase("setValue") || act.equalsIgnoreCase("setSelected")
+        || act.equalsIgnoreCase("setChecked")) {
+      Json value = args.get("value", args.get("index", args.get("checked", Json())));
+      if (value.isNull())
+        return fail("missing_value");
+      if (!AgentUi::setWidgetValue(root, *parsed->widgetPath, value))
+        return fail("setValue_failed");
+      return ok("setValue");
+    }
+    if (!AgentUi::invokeWidget(root, *parsed->widgetPath))
+      return fail("widget_invoke_failed");
+    return ok("widget_click");
+  };
+
+  auto resolveTransientPane = [&](String const& name) -> PanePtr {
+    if (name.equalsIgnoreCase("MerchantPane"))
+      return m_merchantWindow;
+    if (name.equalsIgnoreCase("ContainerPane"))
+      return m_containerPane;
+    if (name.equalsIgnoreCase("CraftingPane"))
+      return m_craftingWindow;
+    if (name.equalsIgnoreCase("TeleportDialog"))
+      return m_teleportDialog;
+    if (name.beginsWith("ScriptPane.")) {
+      String idStr = name.substr(String("ScriptPane.").size());
+      try {
+        EntityId eid = lexicalCast<EntityId>(idStr);
+        if (auto p = m_interactionScriptPanes.maybe(eid))
+          return *p;
+      } catch (...) {
+      }
+      return {};
+    }
+    if (name.equalsIgnoreCase("ScriptPane")) {
+      for (auto const& pair : m_interactionScriptPanes) {
+        if (pair.second && m_paneManager.isDisplayed(pair.second))
+          return pair.second;
+      }
+      return {};
+    }
+    // Fallback: match displayed pane by widget name
+    for (auto const& pane : m_paneManager.getAllPanes()) {
+      if (pane && pane->name().equalsIgnoreCase(name))
+        return pane;
+    }
+    return {};
+  };
+
+  // options.child.*
+  if ((parsed->context == "options" && parsed->kind == "child") || t.beginsWith("options.child.")) {
+    String childName = (parsed->context == "options" && parsed->kind == "child") ? parsed->name
+                                                                                 : t.substr(String("options.child.").size());
+    if (childName.contains(".widget."))
+      childName = childName.split(".widget.").get(0);
+    if (!m_optionsMenu)
+      return fail("options_unavailable");
+    if (parsed->widgetPath) {
+      auto child = m_optionsMenu->agentChildPane(childName);
+      if (!child)
+        return fail("options_child_not_found");
+      return runWidgetActions(child.get());
+    }
+    if (act.equalsIgnoreCase("dismiss") || act.equalsIgnoreCase("close") || act.equalsIgnoreCase("hide")) {
+      if (!m_optionsMenu->agentDismissChild(childName))
+        return fail("options_child_not_displayed");
+      return ok("dismiss");
+    }
+    // Ensure Options pane is up, then open child
+    m_paneManager.displayRegisteredPane(MainInterfacePanes::Options);
+    if (!m_optionsMenu->agentOpenChild(childName))
+      return fail("unknown_options_child");
+    return ok(strf("open:{}", childName));
+  }
+
+  // world.transient.*
+  if (parsed->context == "world" && parsed->kind == "transient") {
+    auto pane = resolveTransientPane(parsed->name);
+    if (!pane)
+      return fail("transient_not_found");
+    if (parsed->widgetPath)
+      return runWidgetActions(pane.get());
+    if (act.equalsIgnoreCase("dismiss") || act.equalsIgnoreCase("close") || act.equalsIgnoreCase("hide")) {
+      if (!m_paneManager.isDisplayed(pane))
+        return fail("transient_not_displayed");
+      m_paneManager.dismissPane(pane);
+      return ok("dismiss");
+    }
+    if (act.equalsIgnoreCase("focus") || act.equalsIgnoreCase("display") || act.equalsIgnoreCase("open")
+        || act.equalsIgnoreCase("show") || act.equalsIgnoreCase("click") || act.equalsIgnoreCase("invoke")) {
+      if (!m_paneManager.isDisplayed(pane))
+        return fail("transient_not_displayed");
+      m_paneManager.bringToTop(pane);
+      return ok("focus");
+    }
+    return fail("unsupported_transient_action");
+  }
+
   if (parsed->context == "world" && parsed->kind == "pane") {
     auto paneId = paneFromName(parsed->name);
     if (!paneId)
@@ -2524,22 +2759,8 @@ Json MainInterface::agentUiInvoke(String const& id, Maybe<String> action, Json c
     if (!pane)
       return fail("pane_unregistered");
 
-    if (parsed->widgetPath) {
-      if (act.equalsIgnoreCase("setText") || act.equalsIgnoreCase("set")) {
-        String text = args.optString("text").value(args.optString("value").value(""));
-        if (!AgentUi::setWidgetText(pane.get(), *parsed->widgetPath, text))
-          return fail("setText_failed");
-        return ok("setText");
-      }
-      if (act.equalsIgnoreCase("focus")) {
-        if (!AgentUi::focusWidget(pane.get(), *parsed->widgetPath))
-          return fail("focus_failed");
-        return ok("focus");
-      }
-      if (!AgentUi::invokeWidget(pane.get(), *parsed->widgetPath))
-        return fail("widget_invoke_failed");
-      return ok("widget_click");
-    }
+    if (parsed->widgetPath)
+      return runWidgetActions(pane.get());
 
     if (act.equalsIgnoreCase("display") || act.equalsIgnoreCase("open") || act.equalsIgnoreCase("show")
         || act.equalsIgnoreCase("click") || act.equalsIgnoreCase("invoke")) {

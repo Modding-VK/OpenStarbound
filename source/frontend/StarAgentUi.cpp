@@ -45,7 +45,24 @@ Maybe<ParsedId> parseId(String const& id) {
   if (p.kind == "state" || p.kind == "transient" || p.kind == "child" || p.kind == "type") {
     if (parts.size() < 3)
       return {};
-    p.name = parts.slice(2).join(".");
+    // Support options.child.Name.widget.path and world.transient.Name.widget.path
+    // (and ScriptPane.entityId forms: world.transient.ScriptPane.123.widget.x)
+    Maybe<size_t> widgetIdx;
+    for (size_t i = 2; i < parts.size(); ++i) {
+      if (parts.get(i) == "widget") {
+        widgetIdx = i;
+        break;
+      }
+    }
+    if (widgetIdx && *widgetIdx + 1 < parts.size()) {
+      StringList nameParts;
+      for (size_t i = 2; i < *widgetIdx; ++i)
+        nameParts.append(parts.get(i));
+      p.name = nameParts.join(".");
+      p.widgetPath = parts.slice(*widgetIdx + 1).join(".");
+    } else {
+      p.name = parts.slice(2).join(".");
+    }
     return p;
   }
 
