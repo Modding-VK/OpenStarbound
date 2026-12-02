@@ -592,7 +592,11 @@ bool MainInterface::handleInputEvent(InputEvent const& event) {
             break;
 
           case InterfaceAction::GuiClose:
-            gamepadCloseOrEscape();
+            // Esc is also InterfaceEscapeMenu. GuiClose runs first (enum order);
+            // only dismiss when a Window/Modal is open — idle Esc must reach
+            // EscapeMenu to open pause (OT-285 / Extra5 double-fire).
+            if (gamepadMenusOpen())
+              gamepadCloseOrEscape();
             break;
 
           case InterfaceAction::InterfaceInventory:
