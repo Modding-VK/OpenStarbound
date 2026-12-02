@@ -75,6 +75,12 @@ public:
   static Maybe<Vec2F> hybridAimOffset(Vec2F rightStick, float dt);
   static void resetAimAssistState();
 
+  // G-T2 optional tile snap (default OFF). Quantize world aim to floor tile.
+  static bool aimGridSnap(); // controllerAimGridSnap
+  static Vec2F snapAimToTile(Vec2F worldAim);
+  // Passthrough when snap OFF; floor tile when ON.
+  static Vec2F maybeSnapAim(Vec2F worldAim);
+
   static Maybe<size_t> pickNeighborButton(List<Vec2F> const& centers, size_t current, Vec2F direction);
 };
 
