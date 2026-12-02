@@ -26,7 +26,8 @@ unsigned configUnsigned(char const* key, unsigned fallback) {
   if (auto root = Root::singletonPtr()) {
     if (auto configuration = root->configuration()) {
       if (auto v = configuration->get(key))
-        return (unsigned)max(1, v.toInt());
+        // MSVC/clang-cl: toInt() is int64_t; plain max(1, …) is int vs int64_t.
+        return (unsigned)max<int64_t>(1, v.toInt());
     }
   }
   return fallback;
