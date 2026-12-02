@@ -2415,6 +2415,16 @@ Json MainInterface::agentUiList(Maybe<String> context, Maybe<String> filter) con
   addItem("action.char.plate.4", "action", "CharacterSwap plate 4");
   addItem("action.char.selectByName", "action", "CharacterSwap args.name");
   addItem("action.char.search", "action", "CharacterSwap search filter");
+  // G12 CharacterSwap deepen
+  String charSwapStatus =
+      m_paneManager.registeredPaneIsDisplayed(MainInterfacePanes::CharacterSwap) ? "displayed" : "hidden";
+  addItem("action.char.open", "action", strf("display CharacterSwap · {}", charSwapStatus));
+  addItem("action.char.close", "action", strf("dismiss CharacterSwap · {}", charSwapStatus));
+  addItem("action.char.toggle", "action", strf("toggle CharacterSwap · {}", charSwapStatus));
+  addItem("action.char.page.up", "action", "CharSelectionPane::agentShiftPage(-1)");
+  addItem("action.char.page.down", "action", "CharSelectionPane::agentShiftPage(+1)");
+  addItem("action.char.clearSearch", "action", "CharSelectionPane::agentClearSearch");
+  addItem("action.char.list", "action", "visible plate names + scroll offset");
   addItem("action.chat.send", "action", "args.text → doChat");
   addItem("action.chat.set", "action", "args.text → Chat::setCurrentChat");
 
@@ -2859,6 +2869,25 @@ Json MainInterface::agentUiInvoke(String const& id, Maybe<String> action, Json c
   }
 
   // CharacterSwap reuses CharSelectionPane — support plate/name/search in-world
+
+  // CharacterSwap reuses CharSelectionPane — plate/name/search + G12 page/open/list
+  if (t.equalsIgnoreCase("action.char.open")
+      || (t.equalsIgnoreCase("world.pane.CharacterSwap")
+          && (act.equalsIgnoreCase("open") || act.equalsIgnoreCase("display") || act.equalsIgnoreCase("show")))) {
+    m_paneManager.displayRegisteredPane(MainInterfacePanes::CharacterSwap);
+    return ok("char_open");
+  }
+  if (t.equalsIgnoreCase("action.char.close")
+      || (t.equalsIgnoreCase("world.pane.CharacterSwap")
+          && (act.equalsIgnoreCase("close") || act.equalsIgnoreCase("dismiss") || act.equalsIgnoreCase("hide")))) {
+    m_paneManager.dismissRegisteredPane(MainInterfacePanes::CharacterSwap);
+    return ok("char_close");
+  }
+  if (t.equalsIgnoreCase("action.char.toggle")
+      || (t.equalsIgnoreCase("world.pane.CharacterSwap") && (act.equalsIgnoreCase("toggle") || act.equalsIgnoreCase("click")))) {
+    bool shown = m_paneManager.toggleRegisteredPane(MainInterfacePanes::CharacterSwap);
+    return ok(shown ? "char_open" : "char_closed");
+  }
   if (t.beginsWith("action.char.") || t.contains("CharacterSwap.widget.charSelector")) {
     auto swapPane = as<CharSelectionPane>(m_paneManager.maybeRegisteredPane(MainInterfacePanes::CharacterSwap));
     if (!swapPane)
@@ -2877,6 +2906,32 @@ Json MainInterface::agentUiInvoke(String const& id, Maybe<String> action, Json c
         q = t.split(":", 1).get(1);
       swapPane->setSearchFilter(q);
       return ok(strf("search:{}", q));
+    }
+    if (t.equalsIgnoreCase("action.char.clearSearch")) {
+      swapPane->agentClearSearch();
+      return ok("clearSearch");
+    }
+    if (t.equalsIgnoreCase("action.char.page.up") || t.equalsIgnoreCase("action.char.pageUp")
+        || t.equalsIgnoreCase("action.char.shift.up")) {
+      swapPane->agentShiftPage(-1);
+      return ok(strf("page_up:{}", swapPane->agentScrollOffset()));
+    }
+    if (t.equalsIgnoreCase("action.char.page.down") || t.equalsIgnoreCase("action.char.pageDown")
+        || t.equalsIgnoreCase("action.char.shift.down")) {
+      int delta = 1;
+      if (args.contains("delta"))
+        delta = args.getInt("delta");
+      swapPane->agentShiftPage(delta);
+      return ok(strf("page_down:{}", swapPane->agentScrollOffset()));
+    }
+    if (t.equalsIgnoreCase("action.char.list")) {
+      JsonArray names;
+      for (auto const& n : swapPane->visibleCharacterNames())
+        names.append(n);
+      return JsonObject{{"ok", true},
+          {"result",
+              JsonObject{{"id", t}, {"action", act}, {"detail", "char_list"}, {"scroll", swapPane->agentScrollOffset()},
+                  {"names", names}}}};
     }
     for (unsigned plate = 1; plate <= 4; ++plate) {
       if (t.equalsIgnoreCase(strf("action.char.plate.{}", plate))

@@ -27,6 +27,11 @@ public:
   bool selectCharacterByName(String const& nameSubstring);
   StringList visibleCharacterNames() const;
 
+  // Extra4 G12 — page / clearSearch without mouse
+  void agentShiftPage(int delta);
+  void agentClearSearch();
+  unsigned agentScrollOffset() const;
+
 private:
   void shiftCharacters(int movement);
   void selectCharacter(unsigned buttonIndex);
