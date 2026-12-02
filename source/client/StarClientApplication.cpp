@@ -1590,16 +1590,16 @@ void ClientApplication::updateRunning(float dt) {
 
     m_mainInterface->preUpdate(dt);
 
-    // Extra 5 G-T0 HybridDeck B1 (Focus): R3 hold mirrors KBM Ctrl — keep aiming
-    // while camera-shifting. Stick tilt always updates aim; R3 only gates camera
-    // (same CameraShift path below). Stick never drives UI cursor (trackpad/mouse).
+    // Extra 5 G-T0/G-T1 HybridDeck B1: R3 = Ctrl (cam while aiming). Stick aim
+    // uses G-T1 hybridAimOffset (sens/accel/retain); never drives UI cursor.
     if (m_controllerInput && m_player && !m_mainInterface->inputFocus()
         && !m_cinematicOverlay->suppressInput() && !m_mainInterface->gamepadMenusOpen()) {
       if (GamepadExtra::usesStickAim()) {
-        if (auto offset = GamepadExtra::aimOffset(
-                m_controllerRightStick, GamepadExtra::deadzone(), GamepadExtra::aimRange())) {
+        if (auto offset = GamepadExtra::hybridAimOffset(m_controllerRightStick, dt)) {
           m_player->aim(m_player->position() + *offset);
         }
+      } else {
+        GamepadExtra::resetAimAssistState();
       }
 
       float trig = GamepadExtra::triggerThreshold();

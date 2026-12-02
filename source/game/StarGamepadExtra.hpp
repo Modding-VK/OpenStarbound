@@ -52,18 +52,28 @@ public:
   static unsigned primaryIdleFrames(); // controllerPrimaryIdleFrames, default 120
 
   static float deadzone();          // controllerDeadzone, default 0.20
-  static float aimRange();          // controllerAimRange, default 8.0 world u
+  static float aimRange();          // controllerAimRange, default 12.0 world u (G-T1)
+  static float aimSensitivity();    // controllerAimSensitivity, default 1.0 (power curve)
+  static float aimAccel();          // controllerAimAccel, default 0.0 (OFF)
+  static unsigned aimRetainFrames(); // controllerAimRetainFrames, default 0
   static float verticalThreshold(); // controllerVerticalMoveThreshold, default 0.55
   static float triggerThreshold();  // controllerTriggerThreshold, default 0.50
   static float primaryAcquireThreshold(); // significant axis to lock primary
 
   static Vec2F applyDeadzone(Vec2F stick, float deadzoneRadius);
+  // Remap deadzoned magnitude 0..1 with sensitivity (1 = linear).
+  static float applyAimSensitivity(float magnitude01, float sensitivity);
 
   // Camera pan direction (Y inverted). Callers gate with R3 held (B1).
   static Maybe<Vec2F> cameraPanDirection(Vec2F rightStick, float deadzoneRadius);
 
-  // Aim offset = direction * range. HybridDeck B1: apply on tilt even if R3 held.
+  // Pure aim offset = direction * range (no sens/accel/retain). Tests / camera.
   static Maybe<Vec2F> aimOffset(Vec2F rightStick, float deadzoneRadius, float range);
+
+  // G-T1 HybridDeck placement aim: deadzone → sens → accel → range → retain.
+  // B1: still runs while R3 held (Ctrl-mirror — aim continues during cam).
+  static Maybe<Vec2F> hybridAimOffset(Vec2F rightStick, float dt);
+  static void resetAimAssistState();
 
   static Maybe<size_t> pickNeighborButton(List<Vec2F> const& centers, size_t current, Vec2F direction);
 };

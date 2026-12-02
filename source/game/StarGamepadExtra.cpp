@@ -33,6 +33,21 @@ unsigned configUnsigned(char const* key, unsigned fallback) {
   return fallback;
 }
 
+unsigned configUnsignedAllowZero(char const* key, unsigned fallback) {
+  if (auto root = Root::singletonPtr()) {
+    if (auto configuration = root->configuration()) {
+      if (auto v = configuration->get(key))
+        return (unsigned)max(0, v.toInt());
+    }
+  }
+  return fallback;
+}
+
+// G-T1 aim assist state (HybridDeck placement).
+float s_aimHoldSeconds = 0.0f;
+Maybe<Vec2F> s_retainedAimOffset;
+unsigned s_retainFramesLeft = 0;
+
 void persistEnabledFlag() {
   if (auto root = Root::singletonPtr()) {
     if (auto configuration = root->configuration())
@@ -51,6 +66,7 @@ void GamepadExtra::setMode(GamepadExtraMode mode) {
   if (s_mode == GamepadExtraMode::Off) {
     s_primary = {};
     s_framesSincePrimaryInput = 0;
+    resetAimAssistState();
   }
 }
 
@@ -80,12 +96,15 @@ void GamepadExtra::notifyDeviceRemoved(ControllerId id) {
     s_primary = {};
     s_framesSincePrimaryInput = 0;
   }
+  if (s_connected.empty())
+    resetAimAssistState();
 }
 
 void GamepadExtra::clearConnectedDevices() {
   s_connected.clear();
   s_primary = {};
   s_framesSincePrimaryInput = 0;
+  resetAimAssistState();
 }
 
 bool GamepadExtra::active() {
@@ -152,7 +171,19 @@ float GamepadExtra::deadzone() {
 }
 
 float GamepadExtra::aimRange() {
-  return max(0.5f, configFloat("controllerAimRange", 8.0f));
+  return max(0.5f, configFloat("controllerAimRange", 12.0f));
+}
+
+float GamepadExtra::aimSensitivity() {
+  return clamp(configFloat("controllerAimSensitivity", 1.0f), 0.25f, 4.0f);
+}
+
+float GamepadExtra::aimAccel() {
+  return max(0.0f, configFloat("controllerAimAccel", 0.0f));
+}
+
+unsigned GamepadExtra::aimRetainFrames() {
+  return configUnsignedAllowZero("controllerAimRetainFrames", 0u);
 }
 
 float GamepadExtra::verticalThreshold() {
@@ -183,6 +214,53 @@ Maybe<Vec2F> GamepadExtra::aimOffset(Vec2F rightStick, float deadzoneRadius, flo
   if (auto dir = cameraPanDirection(rightStick, deadzoneRadius))
     return *dir * range;
   return {};
+}
+
+float GamepadExtra::applyAimSensitivity(float magnitude01, float sensitivity) {
+  float mag = clamp(magnitude01, 0.0f, 1.0f);
+  if (mag <= 0.0f)
+    return 0.0f;
+  // sensitivity 1 = linear; >1 reaches farther at mid-stick; <1 compresses.
+  float exp = 1.0f / max(0.25f, sensitivity);
+  return pow(mag, exp);
+}
+
+void GamepadExtra::resetAimAssistState() {
+  s_aimHoldSeconds = 0.0f;
+  s_retainedAimOffset = {};
+  s_retainFramesLeft = 0;
+}
+
+Maybe<Vec2F> GamepadExtra::hybridAimOffset(Vec2F rightStick, float dt) {
+  float dz = deadzone();
+  float range = aimRange();
+  Vec2F filtered = applyDeadzone(rightStick, dz);
+  if (filtered == Vec2F()) {
+    if (s_retainFramesLeft > 0 && s_retainedAimOffset) {
+      --s_retainFramesLeft;
+      s_aimHoldSeconds = 0.0f;
+      return s_retainedAimOffset;
+    }
+    resetAimAssistState();
+    return {};
+  }
+
+  float mag = filtered.magnitude();
+  Vec2F dir = filtered / mag;
+  // SDL Y+ down → world Y up
+  dir = Vec2F(dir[0], -dir[1]);
+
+  float magSens = applyAimSensitivity(mag, aimSensitivity());
+  float accel = aimAccel();
+  s_aimHoldSeconds += max(0.0f, dt);
+  float magAcc = magSens;
+  if (accel > 0.0f)
+    magAcc = min(1.0f, magSens * (1.0f + accel * s_aimHoldSeconds));
+
+  Vec2F offset = dir * (range * magAcc);
+  s_retainedAimOffset = offset;
+  s_retainFramesLeft = aimRetainFrames();
+  return offset;
 }
 
 Maybe<size_t> GamepadExtra::pickNeighborButton(List<Vec2F> const& centers, size_t current, Vec2F direction) {

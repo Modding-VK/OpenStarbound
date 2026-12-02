@@ -9,11 +9,13 @@ protected:
   void SetUp() override {
     GamepadExtra::setMode(GamepadExtraMode::Off);
     GamepadExtra::clearConnectedDevices();
+    GamepadExtra::resetAimAssistState();
   }
 
   void TearDown() override {
     GamepadExtra::setMode(GamepadExtraMode::Off);
     GamepadExtra::clearConnectedDevices();
+    GamepadExtra::resetAimAssistState();
   }
 };
 
@@ -153,4 +155,33 @@ TEST_F(GamepadExtraTest, ToggleEnabled) {
   EXPECT_TRUE(GamepadExtra::enabled());
   GamepadExtra::setEnabled(false);
   EXPECT_FALSE(GamepadExtra::enabled());
+}
+
+TEST_F(GamepadExtraTest, AimSensitivityLinearAndBoost) {
+  EXPECT_NEAR(GamepadExtra::applyAimSensitivity(0.0f, 1.0f), 0.0f, 1e-5f);
+  EXPECT_NEAR(GamepadExtra::applyAimSensitivity(0.5f, 1.0f), 0.5f, 1e-5f);
+  EXPECT_NEAR(GamepadExtra::applyAimSensitivity(1.0f, 1.0f), 1.0f, 1e-5f);
+  // sensitivity > 1 → larger mid-stick response
+  EXPECT_GT(GamepadExtra::applyAimSensitivity(0.5f, 2.0f), 0.5f);
+  EXPECT_LT(GamepadExtra::applyAimSensitivity(0.5f, 0.5f), 0.5f);
+}
+
+TEST_F(GamepadExtraTest, HybridAimOffsetDefaults) {
+  GamepadExtra::setMode(GamepadExtraMode::HybridDeck);
+  EXPECT_FALSE(GamepadExtra::hybridAimOffset(Vec2F(0.05f, 0.0f), 0.016f));
+
+  auto aim = GamepadExtra::hybridAimOffset(Vec2F(1.0f, 0.0f), 0.016f);
+  ASSERT_TRUE(aim);
+  EXPECT_NEAR((*aim)[0], GamepadExtra::aimRange(), 1e-3f);
+  EXPECT_NEAR((*aim)[1], 0.0f, 1e-3f);
+
+  // Enter deadzone with default retain=0 → immediate nullopt
+  EXPECT_FALSE(GamepadExtra::hybridAimOffset(Vec2F(0.0f, 0.0f), 0.016f));
+}
+
+TEST_F(GamepadExtraTest, DefaultAimRangeIsTwelve) {
+  EXPECT_NEAR(GamepadExtra::aimRange(), 12.0f, 1e-5f);
+  EXPECT_NEAR(GamepadExtra::aimSensitivity(), 1.0f, 1e-5f);
+  EXPECT_NEAR(GamepadExtra::aimAccel(), 0.0f, 1e-5f);
+  EXPECT_EQ(GamepadExtra::aimRetainFrames(), 0u);
 }
