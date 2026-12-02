@@ -86,6 +86,8 @@ private:
   void updateError(float dt);
   void updateTitle(float dt);
   void updateRunning(float dt);
+  // Extra 4 — poll <storage>/agent-ui/request.json for Desktop MCP bridge.
+  void pollAgentUiBridge();
 
   bool isActionTaken(InterfaceAction action) const;
   bool isActionTakenEdge(InterfaceAction action) const;

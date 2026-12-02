@@ -12,6 +12,7 @@ namespace {
 
 std::atomic<bool> heatMapEnabled{false};
 std::atomic<uint8_t> heatMapView{static_cast<uint8_t>(SectorHeatMapView::CpuTick)};
+std::atomic<uint8_t> heatMapDock{static_cast<uint8_t>(SectorHeatMapDock::Right)};
 std::atomic<uint64_t> heatMapSampleCount{0};
 
 // World-thread accumulators (single writer). Published under snapshotMutex.
@@ -56,8 +57,17 @@ void SectorHeatMapExtra::setView(SectorHeatMapView view) {
   heatMapView.store(static_cast<uint8_t>(view), std::memory_order_relaxed);
 }
 
+SectorHeatMapDock SectorHeatMapExtra::dock() {
+  return static_cast<SectorHeatMapDock>(heatMapDock.load(std::memory_order_relaxed));
+}
+
+void SectorHeatMapExtra::setDock(SectorHeatMapDock dock) {
+  heatMapDock.store(static_cast<uint8_t>(dock), std::memory_order_relaxed);
+}
+
 void SectorHeatMapExtra::clear() {
   heatMapView.store(static_cast<uint8_t>(SectorHeatMapView::CpuTick), std::memory_order_relaxed);
+  heatMapDock.store(static_cast<uint8_t>(SectorHeatMapDock::Right), std::memory_order_relaxed);
   heatMapSampleCount.store(0, std::memory_order_relaxed);
   clearAccumulators();
   std::lock_guard<std::mutex> lock(snapshotMutex);

@@ -1,5 +1,7 @@
 #pragma once
 
+#include <functional>
+
 #include "StarShellParser.hpp"
 #include "StarLuaComponents.hpp"
 #include "StarLuaRoot.hpp"
@@ -31,6 +33,13 @@ public:
   StringList allowedAutocompleteCommands() const;
   Maybe<String> autocompleteCommand(String const& chatText, size_t& cycleIndex) const;
 
+  // Extra 4 — wire MainInterface agent UI handlers for /ui chat + MCP bridge.
+  void setAgentUiHandlers(
+      function<Json(Maybe<String>, Maybe<String>)> listHandler,
+      function<Json(String const&, Maybe<String>, Json const&)> invokeHandler);
+  Json agentUiList(Maybe<String> context = {}, Maybe<String> filter = {}) const;
+  Json agentUiInvoke(String const& id, Maybe<String> action = {}, Json const& args = JsonObject{}) const;
+
 private:
   void updatePerformanceOverlay();
   bool adminCommandAllowed() const;
@@ -43,6 +52,7 @@ private:
   String debug(String const& argumentsString);
   String boxes();
   String sectors();
+  String ui(String const& argumentsString);
   String fullbright();
   String asyncLighting();
   String setGravity(String const& argumentsString);
@@ -91,6 +101,8 @@ private:
   unsigned m_threadPanelPage = 0;
   bool m_sectorHeatMapEnabled = false;
   bool m_fixedCameraEnabled = false;
+  function<Json(Maybe<String>, Maybe<String>)> m_agentUiList;
+  function<Json(String const&, Maybe<String>, Json const&)> m_agentUiInvoke;
 };
 
 }

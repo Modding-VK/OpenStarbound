@@ -512,6 +512,25 @@ ADD_TEST(NAME chat_command_autocomplete
     --gtest_filter=ChatCommandAutocompleteTest.*)
 SET_TESTS_PROPERTIES(chat_command_autocomplete PROPERTIES LABELS "NoAssets" TIMEOUT 60)
 
+# Extra 4 — Agent UI ids/protocol (NoAssets; H4 inventory scheme + MCP bridge).
+# Protocol-only TU (StarAgentUi.cpp); widget walk lives in StarAgentUiWidgets.cpp.
+ADD_EXECUTABLE(agent_ui_tests
+  $<TARGET_OBJECTS:star_extern> $<TARGET_OBJECTS:star_core> $<TARGET_OBJECTS:star_base>
+  ../frontend/StarAgentUi.cpp
+  gtest/gtest-all.cc
+  core_tests_main.cpp
+  agent_ui_test.cpp)
+TARGET_INCLUDE_DIRECTORIES(agent_ui_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../frontend)
+IF(STAR_ENABLE_TRACY)
+  TARGET_LINK_LIBRARIES(agent_ui_tests PRIVATE ${STAR_EXT_LIBS} Tracy::TracyClient)
+ELSE()
+  TARGET_LINK_LIBRARIES(agent_ui_tests PRIVATE ${STAR_EXT_LIBS})
+ENDIF()
+ADD_TEST(NAME agent_ui
+  COMMAND $<TARGET_FILE:agent_ui_tests>
+    --gtest_filter=AgentUiTest.*)
+SET_TESTS_PROPERTIES(agent_ui PROPERTIES LABELS "NoAssets" TIMEOUT 60)
+
 # Full Root lifecycle, deliberately opt-in: uses real game methods plus minimal
 # first-party fixture files, not an installed Starbound asset package. Section
 # GC drops unrelated services; it does not substitute symbols or sanitizers.

@@ -19,6 +19,8 @@
 #include "StarAssets.hpp"
 #include "StarCelestialDatabase.hpp"
 #include "StarEnvironmentPainter.hpp"
+#include "StarAgentUi.hpp"
+#include "StarBiMap.hpp"
 
 namespace Star {
 
@@ -570,6 +572,224 @@ unsigned TitleScreen::windowHeight() const {
 
 unsigned TitleScreen::windowWidth() const {
   return m_guiContext->windowWidth();
+}
+
+namespace {
+
+EnumMap<TitleState> const TitleStateNames{
+  {TitleState::Main, "Main"},
+  {TitleState::Options, "Options"},
+  {TitleState::Mods, "Mods"},
+  {TitleState::SinglePlayerSelectCharacter, "SinglePlayerSelectCharacter"},
+  {TitleState::SinglePlayerCreateCharacter, "SinglePlayerCreateCharacter"},
+  {TitleState::MultiPlayerSelectCharacter, "MultiPlayerSelectCharacter"},
+  {TitleState::MultiPlayerCreateCharacter, "MultiPlayerCreateCharacter"},
+  {TitleState::MultiPlayerConnect, "MultiPlayerConnect"},
+  {TitleState::StartSinglePlayer, "StartSinglePlayer"},
+  {TitleState::StartMultiPlayer, "StartMultiPlayer"},
+  {TitleState::Quit, "Quit"}
+};
+
+} // namespace
+
+String TitleScreen::agentUiScreenId() const {
+  return "title";
+}
+
+Json TitleScreen::agentUiList(Maybe<String> context, Maybe<String> filter) const {
+  String ctx = context.value("title");
+  if (!ctx.empty() && !ctx.equalsIgnoreCase("title") && !ctx.equalsIgnoreCase("all")
+      && !ctx.equalsIgnoreCase("widgets") && !ctx.equalsIgnoreCase("options")) {
+    return JsonObject{{"screen", agentUiScreenId()}, {"context", ctx}, {"items", JsonArray{}}};
+  }
+
+  JsonArray items;
+  List<AgentUi::WidgetInfo> widgets;
+
+  auto addItem = [&](String const& id, String const& type, String const& detail) {
+    if (AgentUi::idMatchesFilter(id, filter))
+      items.append(JsonObject{{"id", id}, {"type", type}, {"detail", detail}});
+  };
+
+  // H4: title.state.<TitleState>
+  for (auto const& stateName : TitleStateNames.rightValues())
+    addItem(strf("title.state.{}", stateName), "state", "TitleScreen::switchState");
+  addItem(strf("title.state.{}", TitleStateNames.getRight(m_titleState)), "stateCurrent", "current TitleState");
+
+  // Convenience actions (smoke without mouse)
+  addItem("action.title.back", "action", "TitleScreen::back");
+  addItem("action.char.plate.1", "action", "CharSelect plate 1");
+  addItem("action.char.plate.2", "action", "CharSelect plate 2");
+  addItem("action.char.plate.3", "action", "CharSelect plate 3");
+  addItem("action.char.plate.4", "action", "CharSelect plate 4");
+  addItem("action.char.selectByName", "action", "args.name substring");
+  addItem("action.char.search", "action", "args.text search filter");
+  addItem("action.char.create", "action", "createCharButton");
+
+  auto* panes = const_cast<TitleScreen*>(this)->paneManager();
+  for (auto const& paneId : panes->registeredPaneIds()) {
+    addItem(AgentUi::paneId("title", paneId), "pane",
+        panes->registeredPaneIsDisplayed(paneId) ? "displayed" : "hidden");
+    if (auto pane = panes->maybeRegisteredPane(paneId))
+      AgentUi::collectWidgets(pane.get(), "title", paneId, widgets, filter);
+  }
+
+  JsonArray widgetJson;
+  for (auto const& w : widgets) {
+    JsonObject o{{"id", w.id}, {"type", w.type}, {"visible", w.visible}, {"interactive", w.interactive}};
+    if (w.text)
+      o["text"] = *w.text;
+    widgetJson.append(o);
+  }
+
+  return JsonObject{
+      {"screen", agentUiScreenId()},
+      {"context", "title"},
+      {"titleState", TitleStateNames.getRight(m_titleState)},
+      {"items", items},
+      {"widgets", widgetJson}};
+}
+
+Json TitleScreen::agentUiInvoke(String const& id, Maybe<String> action, Json const& args) {
+  String t = id.trim();
+  String act = action.value("").trim();
+  if (act.empty())
+    act = "click";
+
+  auto fail = [&](String const& err) {
+    return JsonObject{{"ok", false}, {"error", err}};
+  };
+  auto ok = [&](String const& detail) {
+    return JsonObject{{"ok", true}, {"result", JsonObject{{"id", t}, {"action", act}, {"detail", detail}}}};
+  };
+
+  if (t.empty())
+    return fail("empty_id");
+
+  // Legacy / convenience action.* aliases
+  if (t.equalsIgnoreCase("action.title.back") || (t.equalsIgnoreCase("title.state.back"))) {
+    back();
+    return ok("back");
+  }
+  if (t.beginsWith("action.title.") || t.beginsWith("title.state.")) {
+    String stateName = t.beginsWith("title.state.") ? t.substr(String("title.state.").size())
+                                                    : t.substr(String("action.title.").size());
+    if (stateName.equalsIgnoreCase("singleplayer"))
+      stateName = "SinglePlayerSelectCharacter";
+    else if (stateName.equalsIgnoreCase("multiplayer"))
+      stateName = "MultiPlayerSelectCharacter";
+    else if (stateName.equalsIgnoreCase("main"))
+      stateName = "Main";
+    else if (stateName.equalsIgnoreCase("options"))
+      stateName = "Options";
+    else if (stateName.equalsIgnoreCase("mods"))
+      stateName = "Mods";
+    else if (stateName.equalsIgnoreCase("quit"))
+      stateName = "Quit";
+
+    if (!act.empty() && !act.equalsIgnoreCase("switchState") && !act.equalsIgnoreCase("click")
+        && !act.equalsIgnoreCase("invoke")) {
+      // allow default
+    }
+    try {
+      switchState(TitleStateNames.getLeft(stateName));
+      return ok(strf("switchState:{}", stateName));
+    } catch (...) {
+      return fail("unknown_title_state");
+    }
+  }
+
+  auto charPane = as<CharSelectionPane>(m_paneManager.maybeRegisteredPane("charSelectionMenu"));
+
+  if (t.equalsIgnoreCase("action.char.create")
+      || t.equalsIgnoreCase("title.pane.charSelectionMenu.widget.createCharButton")) {
+    if (!charPane)
+      return fail("charselect_unavailable");
+    if (!AgentUi::invokeWidget(charPane.get(), "createCharButton"))
+      return fail("create_button_missing");
+    return ok("create");
+  }
+
+  if (t.equalsIgnoreCase("action.char.selectByName") || t.beginsWith("action.char.selectByName:")) {
+    String name = args.optString("name").value("");
+    if (name.empty() && t.contains(":"))
+      name = t.split(":", 1).get(1);
+    if (!charPane)
+      return fail("charselect_unavailable");
+    if (!charPane->selectCharacterByName(name))
+      return fail("character_not_found");
+    return ok(strf("selected:{}", name));
+  }
+  if (t.equalsIgnoreCase("action.char.search") || t.beginsWith("action.char.search:")) {
+    String q = args.optString("text").value("");
+    if (q.empty() && t.contains(":"))
+      q = t.split(":", 1).get(1);
+    if (!charPane)
+      return fail("charselect_unavailable");
+    charPane->setSearchFilter(q);
+    return ok(strf("search:{}", q));
+  }
+  for (unsigned plate = 1; plate <= 4; ++plate) {
+    String plateAction = strf("action.char.plate.{}", plate);
+    String plateWidget = strf("title.pane.charSelectionMenu.widget.charSelector{}", plate);
+    if (t.equalsIgnoreCase(plateAction) || t.equalsIgnoreCase(plateWidget)) {
+      if (!charPane)
+        return fail("charselect_unavailable");
+      if (!charPane->selectCharacterPlate(plate))
+        return fail("bad_plate");
+      return ok(strf("plate:{}", plate));
+    }
+  }
+
+  auto parsed = AgentUi::parseId(t);
+  if (!parsed)
+    return fail("bad_id");
+
+  if (parsed->context == "title" && parsed->kind == "pane") {
+    auto pane = m_paneManager.maybeRegisteredPane(parsed->name);
+    if (!pane)
+      return fail("pane_not_found");
+
+    if (parsed->widgetPath) {
+      if (act.equalsIgnoreCase("setText") || act.equalsIgnoreCase("set")) {
+        String text = args.optString("text").value(args.optString("value").value(""));
+        if (!AgentUi::setWidgetText(pane.get(), *parsed->widgetPath, text))
+          return fail("setText_failed");
+        return ok("setText");
+      }
+      if (act.equalsIgnoreCase("focus")) {
+        if (!AgentUi::focusWidget(pane.get(), *parsed->widgetPath))
+          return fail("focus_failed");
+        return ok("focus");
+      }
+      // click / activate / invoke
+      if (!AgentUi::invokeWidget(pane.get(), *parsed->widgetPath))
+        return fail("widget_invoke_failed");
+      return ok("widget_click");
+    }
+
+    // Pane-level: display | dismiss | toggle
+    if (act.equalsIgnoreCase("display") || act.equalsIgnoreCase("open") || act.equalsIgnoreCase("show")) {
+      m_paneManager.displayRegisteredPane(parsed->name);
+      return ok("display");
+    }
+    if (act.equalsIgnoreCase("dismiss") || act.equalsIgnoreCase("close") || act.equalsIgnoreCase("hide")) {
+      m_paneManager.dismissRegisteredPane(parsed->name);
+      return ok("dismiss");
+    }
+    if (act.equalsIgnoreCase("toggle")) {
+      bool shown = m_paneManager.toggleRegisteredPane(parsed->name);
+      return ok(shown ? "open" : "closed");
+    }
+    // default click on pane = display
+    if (act.equalsIgnoreCase("click") || act.equalsIgnoreCase("invoke")) {
+      m_paneManager.displayRegisteredPane(parsed->name);
+      return ok("display");
+    }
+    return fail("unsupported_pane_action");
+  }
+
+  return fail("unknown_target");
 }
 
 }

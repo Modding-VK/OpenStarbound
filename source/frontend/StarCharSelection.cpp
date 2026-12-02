@@ -134,4 +134,56 @@ void CharSelectionPane::setReadOnly(bool readOnly) {
   findChild("createCharButton")->setVisibility(!(m_readOnly = readOnly));
 }
 
+void CharSelectionPane::setSearchFilter(String const& search) {
+  m_downScroll = 0;
+  m_search = search.trim().toLower();
+  if (auto box = fetchChild<TextBoxWidget>("searchCharacter"))
+    box->setText(search, false, true);
+  updateCharacterPlates();
+}
+
+bool CharSelectionPane::selectCharacterPlate(unsigned plateIndex1Based) {
+  if (plateIndex1Based < 1 || plateIndex1Based > 4)
+    return false;
+  selectCharacter(plateIndex1Based - 1);
+  return true;
+}
+
+bool CharSelectionPane::selectCharacterByName(String const& nameSubstring) {
+  String needle = nameSubstring.trim().toLower();
+  if (needle.empty())
+    return false;
+
+  m_filteredList = m_playerStorage->playerUuidListByName(m_search);
+  for (size_t i = 0; i < m_filteredList.size(); ++i) {
+    auto player = m_playerStorage->loadPlayer(m_filteredList.get(i));
+    if (!player)
+      continue;
+    if (player->name().toLower().contains(needle)) {
+      // Scroll plate window so target is visible, then select by plate slot.
+      if (i + 1 <= 3)
+        m_downScroll = 0;
+      else
+        m_downScroll = (unsigned)std::max<int>(0, (int)i - 2);
+      updateCharacterPlates();
+      unsigned plate = (unsigned)(i - m_downScroll);
+      selectCharacter(plate);
+      return true;
+    }
+  }
+  return false;
+}
+
+StringList CharSelectionPane::visibleCharacterNames() const {
+  StringList names;
+  for (unsigned plate = 0; plate < 4; ++plate) {
+    size_t index = m_downScroll + plate;
+    if (index >= m_filteredList.size())
+      break;
+    if (auto player = m_playerStorage->loadPlayer(m_filteredList.get(index)))
+      names.append(player->name());
+  }
+  return names;
+}
+
 }

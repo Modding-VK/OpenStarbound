@@ -189,6 +189,15 @@ void ButtonWidget::setCallback(WidgetCallbackFunc callback) {
   m_callback = callback;
 }
 
+void ButtonWidget::activate() {
+  if (!m_visible || m_disabled || !m_callback)
+    return;
+  // Reuse the human click release path (fires callback once).
+  if (!isPressed())
+    setPressed(true);
+  setPressed(false);
+}
+
 ButtonGroupPtr ButtonWidget::buttonGroup() const {
   return m_buttonGroup;
 }

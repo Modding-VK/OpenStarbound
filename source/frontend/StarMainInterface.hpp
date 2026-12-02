@@ -152,6 +152,11 @@ public:
 
   ClientCommandProcessorPtr commandProcessor() const;
 
+  // Extra 4 — agent UI surface (H4 IDs: world.pane.* / .widget.* / sectors actions).
+  Json agentUiList(Maybe<String> context = {}, Maybe<String> filter = {}) const;
+  Json agentUiInvoke(String const& id, Maybe<String> action = {}, Json const& args = JsonObject{});
+  String agentUiScreenId() const;
+
   struct ScriptPaneInfo {
     ScriptPanePtr scriptPane;
     Json config;

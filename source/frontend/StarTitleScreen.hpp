@@ -83,6 +83,11 @@ public:
   bool multiPlayerForceLegacy() const;
   void setMultiPlayerForceLegacy(bool const& forceLegacy);
 
+  // Extra 4 — agent UI surface (H4 IDs: title.state.* / title.pane.* / .widget.*).
+  Json agentUiList(Maybe<String> context = {}, Maybe<String> filter = {}) const;
+  Json agentUiInvoke(String const& id, Maybe<String> action = {}, Json const& args = JsonObject{});
+  String agentUiScreenId() const;
+
 private:
   void initMainMenu();
   void initCharSelectionMenu();

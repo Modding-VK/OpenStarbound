@@ -1,0 +1,63 @@
+#pragma once
+
+#include <functional>
+
+#include "StarJson.hpp"
+#include "StarList.hpp"
+#include "StarMaybe.hpp"
+#include "StarString.hpp"
+#include "StarMemory.hpp"
+
+namespace Star {
+
+STAR_CLASS(Widget);
+
+// Extra 4 — stable agent UI + Desktop MCP bridge.
+// ID scheme (H4 inventory): title.state.* · title.pane.* · world.pane.* ·
+// title.pane.<id>.widget.<path> · world.pane.<id>.widget.<path> · action.*
+// DenseUint32 OFF.
+namespace AgentUi {
+
+String const BridgeDirName = "agent-ui";
+String const RequestFileName = "request.json";
+String const ResponseFileName = "response.json";
+
+struct WidgetInfo {
+  String id;
+  String type;
+  bool visible = false;
+  bool interactive = false;
+  Maybe<String> text;
+};
+
+String paneId(String const& context, String const& paneName);
+String widgetId(String const& context, String const& paneName, String const& widgetPath);
+bool idMatchesFilter(String const& id, Maybe<String> const& filter);
+
+void collectWidgets(Widget* root, String const& context, String const& paneName,
+    List<WidgetInfo>& out, Maybe<String> const& filter = {});
+
+WidgetPtr findByPath(Widget* root, String const& dottedPath);
+bool invokeWidget(Widget* root, String const& dottedPath);
+bool setWidgetText(Widget* root, String const& dottedPath, String const& text);
+bool focusWidget(Widget* root, String const& dottedPath);
+
+struct ParsedId {
+  String context;
+  String kind;
+  String name;
+  Maybe<String> widgetPath;
+};
+Maybe<ParsedId> parseId(String const& id);
+
+String bridgeDirectory(String const& storageDirectory);
+Maybe<Json> takeRequest(String const& bridgeDir);
+void writeResponse(String const& bridgeDir, Json const& response);
+
+Json handleRequest(Json const& request, function<Json(String const& method, Json const& params)> const& hostHandle);
+Json okResult(Json id, Json result);
+Json errorResult(Json id, String const& error, Maybe<String> hint = {});
+
+} // namespace AgentUi
+
+}

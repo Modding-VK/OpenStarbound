@@ -15,6 +15,12 @@ enum class SectorHeatMapView : uint8_t {
   Queue = 1
 };
 
+// Extra 4 — sectors panel dock without mouse coords.
+enum class SectorHeatMapDock : uint8_t {
+  Right = 0,
+  Left = 1
+};
+
 enum class SectorHeatMapCellState : uint8_t {
   Missing = 0,
   Unloaded = 1,
@@ -46,6 +52,8 @@ public:
   static void setEnabled(bool enabled);
   static SectorHeatMapView view();
   static void setView(SectorHeatMapView view);
+  static SectorHeatMapDock dock();
+  static void setDock(SectorHeatMapDock dock);
   static void clear();
 
   // Returns false when OFF (never increments). When ON, reserved for callers
