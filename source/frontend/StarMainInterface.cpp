@@ -2504,7 +2504,7 @@ Json MainInterface::agentUiList(Maybe<String> context, Maybe<String> filter) con
   }
   addItem("action.songbook.play", "action", strf("SongbookInterface::agentPlay · {} · args.index|group", songStatus));
 
-  // G19: ActionBar select / swap group / deselect / cycle without mouse
+  // G19+G20: ActionBar select/swap/cycle + link/clear without mouse
   String barStatus = m_actionBar ? "ready" : "unavailable";
   addItem("action.actionbar.swap", "action", strf("ActionBar::agentSwapGroup · {}", barStatus));
   addItem("action.actionbar.select", "action", strf("ActionBar::agentSelectCustom · {} · args.index", barStatus));
@@ -2512,7 +2512,8 @@ Json MainInterface::agentUiList(Maybe<String> context, Maybe<String> filter) con
   addItem("action.actionbar.deselect", "action", strf("ActionBar::agentDeselect · {}", barStatus));
   addItem("action.actionbar.next", "action", strf("ActionBar::agentCycle(+1) · {}", barStatus));
   addItem("action.actionbar.prev", "action", strf("ActionBar::agentCycle(-1) · {}", barStatus));
-
+  addItem("action.actionbar.link", "action", strf("ActionBar::agentLink · {} · args.index · primary", barStatus));
+  addItem("action.actionbar.clear", "action", strf("ActionBar::agentClear · {} · args.index · primary", barStatus));
 
   auto addOptionsChild = [&](String const& name, String const& detail) {
     String status = "closed";
@@ -2961,12 +2962,23 @@ Json MainInterface::agentUiInvoke(String const& id, Maybe<String> action, Json c
     return ok("songbook_play");
   }
 
-  // G19: ActionBar · swap group / select custom|essential / deselect / cycle
+  // G19+G20: ActionBar · swap/select/cycle + link/clear without mouse
   auto isActionBarPaneId = [&]() {
     return t.equalsIgnoreCase("world.pane.ActionBar");
   };
-  if (!m_actionBar
-      && (t.beginsWith("action.actionbar.") || isActionBarPaneId()))
+  auto parseBarPrimary = [&]() -> bool {
+    if (args.contains("primary"))
+      return args.getBool("primary");
+    if (args.contains("side") && args.get("side").isType(Json::Type::String)) {
+      String side = args.getString("side").toLower();
+      return !(side == "right" || side == "r" || side == "secondary");
+    }
+    if (act.equalsIgnoreCase("linkRight") || act.equalsIgnoreCase("clearRight")
+        || act.equalsIgnoreCase("secondary"))
+      return false;
+    return true;
+  };
+  if (!m_actionBar && (t.beginsWith("action.actionbar.") || isActionBarPaneId()))
     return fail("actionbar_unavailable");
   if (t.equalsIgnoreCase("action.actionbar.swap") || t.equalsIgnoreCase("action.actionbar.swapGroup")
       || (isActionBarPaneId()
@@ -3004,14 +3016,32 @@ Json MainInterface::agentUiInvoke(String const& id, Maybe<String> action, Json c
     return ok("actionbar_next");
   }
   if (t.equalsIgnoreCase("action.actionbar.prev") || t.equalsIgnoreCase("action.actionbar.previous")
-      || (isActionBarPaneId() && (act.equalsIgnoreCase("prev") || act.equalsIgnoreCase("previous")
-                                     || act.equalsIgnoreCase("cyclePrev")))) {
+      || (isActionBarPaneId()
+          && (act.equalsIgnoreCase("prev") || act.equalsIgnoreCase("previous")
+              || act.equalsIgnoreCase("cyclePrev")))) {
     if (!m_actionBar->agentCycle(-1))
       return fail("actionbar_cycle_failed");
     return ok("actionbar_prev");
   }
-
-
+  if (t.equalsIgnoreCase("action.actionbar.link")
+      || (isActionBarPaneId()
+          && (act.equalsIgnoreCase("link") || act.equalsIgnoreCase("linkRight")))) {
+    size_t index = (size_t)args.getUInt("index", args.getUInt("slot", args.getUInt("bar", 0)));
+    bool primary = parseBarPrimary();
+    if (!m_actionBar->agentLink((uint8_t)index, primary))
+      return fail("actionbar_link_failed");
+    return ok("actionbar_link");
+  }
+  if (t.equalsIgnoreCase("action.actionbar.clear")
+      || (isActionBarPaneId()
+          && (act.equalsIgnoreCase("clear") || act.equalsIgnoreCase("unlink")
+              || act.equalsIgnoreCase("clearRight")))) {
+    size_t index = (size_t)args.getUInt("index", args.getUInt("slot", args.getUInt("bar", 0)));
+    bool primary = parseBarPrimary();
+    if (!m_actionBar->agentClear((uint8_t)index, primary))
+      return fail("actionbar_clear_failed");
+    return ok("actionbar_clear");
+  }
   // CharacterSwap reuses CharSelectionPane — support plate/name/search in-world
 
   // CharacterSwap reuses CharSelectionPane — plate/name/search + G12 page/open/list
