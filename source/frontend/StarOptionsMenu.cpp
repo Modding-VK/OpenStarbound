@@ -250,4 +250,73 @@ void OptionsMenu::displayDiagnostics() {
   m_paneManager->displayPane(PaneLayer::ModalWindow, m_explorationProfilingMenu);
 }
 
+bool OptionsMenu::agentOpenChild(String const& childName) {
+  String n = childName.trim();
+  if (n.equalsIgnoreCase("GraphicsMenu") || n.equalsIgnoreCase("Graphics")) {
+    displayGraphics();
+    return true;
+  }
+  if (n.equalsIgnoreCase("KeybindingsMenu") || n.equalsIgnoreCase("Keybindings") || n.equalsIgnoreCase("Controls")) {
+    displayControls();
+    return true;
+  }
+  if (n.equalsIgnoreCase("VoiceSettingsMenu") || n.equalsIgnoreCase("Voice")) {
+    displayVoiceSettings();
+    return true;
+  }
+  if (n.equalsIgnoreCase("BindingsMenu") || n.equalsIgnoreCase("ModBindings") || n.equalsIgnoreCase("Bindings")) {
+    displayModBindings();
+    return true;
+  }
+  if (n.equalsIgnoreCase("ExplorationProfilingMenu") || n.equalsIgnoreCase("Diagnostics")
+      || n.equalsIgnoreCase("ExplorationProfiling")) {
+    displayDiagnostics();
+    return true;
+  }
+  if (n.equalsIgnoreCase("ShadersMenu") || n.equalsIgnoreCase("Shaders")) {
+    displayGraphics();
+    if (m_graphicsMenu)
+      m_graphicsMenu->displayShaders();
+    return (bool)m_graphicsMenu;
+  }
+  return false;
+}
+
+bool OptionsMenu::agentDismissChild(String const& childName) {
+  if (auto pane = agentChildPane(childName)) {
+    if (m_paneManager->isDisplayed(pane)) {
+      m_paneManager->dismissPane(pane);
+      return true;
+    }
+  }
+  return false;
+}
+
+bool OptionsMenu::agentChildDisplayed(String const& childName) const {
+  if (auto pane = agentChildPane(childName))
+    return m_paneManager->isDisplayed(pane);
+  return false;
+}
+
+PanePtr OptionsMenu::agentChildPane(String const& childName) const {
+  String n = childName.trim();
+  if (n.equalsIgnoreCase("GraphicsMenu") || n.equalsIgnoreCase("Graphics"))
+    return m_graphicsMenu;
+  if (n.equalsIgnoreCase("KeybindingsMenu") || n.equalsIgnoreCase("Keybindings") || n.equalsIgnoreCase("Controls"))
+    return m_keybindingsMenu;
+  if (n.equalsIgnoreCase("VoiceSettingsMenu") || n.equalsIgnoreCase("Voice"))
+    return m_voiceSettingsMenu;
+  if (n.equalsIgnoreCase("BindingsMenu") || n.equalsIgnoreCase("ModBindings") || n.equalsIgnoreCase("Bindings"))
+    return m_modBindingsMenu;
+  if (n.equalsIgnoreCase("ExplorationProfilingMenu") || n.equalsIgnoreCase("Diagnostics")
+      || n.equalsIgnoreCase("ExplorationProfiling"))
+    return m_explorationProfilingMenu;
+  if (n.equalsIgnoreCase("ShadersMenu") || n.equalsIgnoreCase("Shaders")) {
+    if (m_graphicsMenu)
+      return m_graphicsMenu->shadersMenu();
+    return {};
+  }
+  return {};
+}
+
 }

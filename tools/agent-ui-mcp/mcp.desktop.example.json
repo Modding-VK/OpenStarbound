@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "openstarbound-agent-ui": {
+      "command": "node",
+      "args": ["${workspaceFolder}/tools/agent-ui-mcp/server.mjs"],
+      "env": {
+        "OSB_STORAGE_DIR": "${env:OSB_STORAGE_DIR}",
+        "OSB_AGENT_UI_TIMEOUT_MS": "5000"
+      }
+    }
+  }
+}

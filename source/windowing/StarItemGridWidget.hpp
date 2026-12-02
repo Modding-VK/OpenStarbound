@@ -42,6 +42,10 @@ public:
   void setCallback(WidgetCallbackFunc callback);
   void setRightClickCallback(WidgetCallbackFunc callback);
   void setMiddleClickCallback(WidgetCallbackFunc callback);
+  // Extra4 Agent UI — invoke grid slot without mouse (G1). index = grid-relative (child name).
+  bool firePrimaryAt(size_t index);
+  bool fireRightAt(size_t index);
+  bool fireMiddleAt(size_t index);
   void setItemBag(ItemBagConstPtr bag);
   void setProgress(float progress);
 

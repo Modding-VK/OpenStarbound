@@ -88,6 +88,8 @@ private:
   void updateRunning(float dt);
   // Extra 4 — poll <storage>/agent-ui/request.json for Desktop MCP bridge.
   void pollAgentUiBridge();
+  // F3: flush deferred GL screenshot after render.
+  void flushPendingAgentScreenshot();
 
   bool isActionTaken(InterfaceAction action) const;
   bool isActionTakenEdge(InterfaceAction action) const;
@@ -161,6 +163,10 @@ private:
   ByteArray m_immediateFont;
 
   bool m_loggedUGCCheck;
+
+  // Extra 4 F3 — path for deferred screenshot after render()
+  Maybe<String> m_pendingAgentScreenshotPath;
+  Maybe<String> m_pendingAgentScreenshotId;
 };
 
 }

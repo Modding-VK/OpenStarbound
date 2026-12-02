@@ -1,9 +1,24 @@
 #include "StarAgentUi.hpp"
 #include "StarFile.hpp"
 #include "StarLogging.hpp"
+#include "StarTime.hpp"
 
 namespace Star {
 namespace AgentUi {
+
+namespace {
+
+bool g_eventLogEnabled = false; // default OFF
+String g_eventLogBridge;
+void (*g_nativeHookRegistrar)(bool) = nullptr;
+
+String eventsPath() {
+  if (g_eventLogBridge.empty())
+    return {};
+  return File::relativeTo(g_eventLogBridge, EventsFileName);
+}
+
+} // namespace
 
 String paneId(String const& context, String const& paneName) {
   return strf("{}.pane.{}", context, paneName);
@@ -19,6 +34,62 @@ bool idMatchesFilter(String const& id, Maybe<String> const& filter) {
   if (!filter || filter->empty())
     return true;
   return id.toLower().contains(filter->toLower());
+}
+
+void appendWidgetTypeCatalog(JsonArray& items, Maybe<String> const& filter) {
+  // H4 §5 / §6 — stable type ids for discovery (list leaf types AgentUi recognizes).
+  static StringList const kTypes = {
+      "ButtonWidget",
+      "LabelWidget",
+      "TextBoxWidget",
+      "ListWidget",
+      "SliderBarWidget",
+      "ScrollArea",
+      "ImageWidget",
+      "ImageStretchWidget",
+      "CanvasWidget",
+      "Pane",
+      "LargeCharPlateWidget",
+      "ItemSlotWidget",
+      "ItemGridWidget",
+      "TabSetWidget",
+      "StackWidget",
+      "ProgressWidget",
+      "PortraitWidget",
+      "FuelWidget",
+      "FlowLayout",
+      "VerticalLayout",
+      "Layout",
+  };
+  static StringList const kDetails = {
+      "click/activate · checkable setChecked",
+      "label text",
+      "setText/focus",
+      "setSelected index",
+      "setVal",
+      "container",
+      "image",
+      "image stretch",
+      "canvas",
+      "pane root",
+      "char plate · ButtonWidget activate",
+      "G1 firePrimary/Right/Middle · shift",
+      "G1 fire*At(index) · shift",
+      "tabs",
+      "stack pages",
+      "progress bar",
+      "portrait",
+      "fuel gauge",
+      "flow layout",
+      "vertical layout",
+      "layout base",
+  };
+  for (size_t i = 0; i < kTypes.size(); ++i) {
+    String id = strf("widget.type.{}", kTypes[i]);
+    if (!idMatchesFilter(id, filter))
+      continue;
+    items.append(JsonObject{{"id", id}, {"type", "widgetType"}, {"detail", kDetails[i]}});
+  }
 }
 
 Maybe<ParsedId> parseId(String const& id) {
@@ -45,7 +116,24 @@ Maybe<ParsedId> parseId(String const& id) {
   if (p.kind == "state" || p.kind == "transient" || p.kind == "child" || p.kind == "type") {
     if (parts.size() < 3)
       return {};
-    p.name = parts.slice(2).join(".");
+    // Support options.child.Name.widget.path and world.transient.Name.widget.path
+    // (and ScriptPane.entityId forms: world.transient.ScriptPane.123.widget.x)
+    Maybe<size_t> widgetIdx;
+    for (size_t i = 2; i < parts.size(); ++i) {
+      if (parts.get(i) == "widget") {
+        widgetIdx = i;
+        break;
+      }
+    }
+    if (widgetIdx && *widgetIdx + 1 < parts.size()) {
+      StringList nameParts;
+      for (size_t i = 2; i < *widgetIdx; ++i)
+        nameParts.append(parts.get(i));
+      p.name = nameParts.join(".");
+      p.widgetPath = parts.slice(*widgetIdx + 1).join(".");
+    } else {
+      p.name = parts.slice(2).join(".");
+    }
     return p;
   }
 
@@ -69,6 +157,31 @@ String bridgeDirectory(String const& storageDirectory) {
 }
 
 Maybe<Json> takeRequest(String const& bridgeDir) {
+  // F8: drain oldest inbox/*.json first (stable multi-request queue).
+  String inbox = File::relativeTo(bridgeDir, InboxDirName);
+  if (File::isDirectory(inbox)) {
+    List<String> files;
+    for (auto const& entry : File::dirList(inbox)) {
+      if (!entry.second && entry.first.endsWith(".json"))
+        files.append(entry.first);
+    }
+    files.sort();
+    for (auto const& name : files) {
+      String path = File::relativeTo(inbox, name);
+      try {
+        Json request = Json::parseJson(File::readFileString(path));
+        File::remove(path);
+        return request;
+      } catch (std::exception const& e) {
+        Logger::warn("AgentUi: failed to read inbox {}: {}", path, e.what());
+        try {
+          File::remove(path);
+        } catch (...) {
+        }
+      }
+    }
+  }
+
   String path = File::relativeTo(bridgeDir, RequestFileName);
   if (!File::isFile(path))
     return {};
@@ -92,6 +205,28 @@ void writeResponse(String const& bridgeDir, Json const& response) {
       File::makeDirectoryRecursive(bridgeDir);
     String path = File::relativeTo(bridgeDir, ResponseFileName);
     File::writeFile(response.printJson(2, true), path);
+
+    // F8: also write outbox/<id>.json when id is a non-empty string
+    String idStr;
+    if (response.contains("id") && response.get("id").isType(Json::Type::String))
+      idStr = response.getString("id");
+    if (!idStr.empty()) {
+      String outbox = File::relativeTo(bridgeDir, OutboxDirName);
+      if (!File::isDirectory(outbox))
+        File::makeDirectoryRecursive(outbox);
+      // Sanitize path segment
+      String safe;
+      for (char c : idStr.utf8()) {
+        char buf[2] = {(c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-'
+                || c == '_' || c == '.'
+            ? c
+            : '_',
+            0};
+        safe.append(buf);
+      }
+      if (!safe.empty())
+        File::writeFile(response.printJson(2, true), File::relativeTo(outbox, safe + ".json"));
+    }
   } catch (std::exception const& e) {
     Logger::warn("AgentUi: failed to write response: {}", e.what());
   }
@@ -125,6 +260,131 @@ Json handleRequest(Json const& request, function<Json(String const& method, Json
   } catch (std::exception const& e) {
     return errorResult(id, "host_exception", String(e.what()));
   }
+}
+
+bool eventLogEnabled() {
+  return g_eventLogEnabled;
+}
+
+void setEventLogNativeHookRegistrar(void (*registrar)(bool enabled)) {
+  g_nativeHookRegistrar = registrar;
+  if (g_nativeHookRegistrar)
+    g_nativeHookRegistrar(g_eventLogEnabled);
+}
+
+void setEventLogEnabled(bool enabled) {
+  g_eventLogEnabled = enabled;
+  if (g_nativeHookRegistrar)
+    g_nativeHookRegistrar(enabled);
+}
+
+void bindEventLogBridge(String const& bridgeDir) {
+  g_eventLogBridge = bridgeDir;
+}
+
+String eventLogPath() {
+  return eventsPath();
+}
+
+void clearEventLog() {
+  String path = eventsPath();
+  if (path.empty())
+    return;
+  try {
+    if (File::isFile(path))
+      File::remove(path);
+  } catch (std::exception const& e) {
+    Logger::warn("AgentUi: failed to clear event log: {}", e.what());
+  }
+}
+
+void logUiEvent(String const& kind, String const& id, Json const& fields) {
+  if (!g_eventLogEnabled || kind.empty() || id.empty())
+    return;
+  String path = eventsPath();
+  if (path.empty())
+    return;
+  try {
+    if (!File::isDirectory(g_eventLogBridge))
+      File::makeDirectoryRecursive(g_eventLogBridge);
+    JsonObject row{{"t", Time::millisecondsSinceEpoch()}, {"kind", kind}, {"id", id}};
+    if (fields.type() == Json::Type::Object) {
+      for (auto const& p : fields.toObject())
+        row[p.first] = p.second;
+    }
+    String line = Json(row).printJson(0, true) + "\n";
+    auto file = File::open(path, IOMode::Write | IOMode::Append);
+    file->writeFull(line.utf8Ptr(), line.utf8Size());
+    file->close();
+  } catch (std::exception const& e) {
+    Logger::warn("AgentUi: failed to append event log: {}", e.what());
+  }
+}
+
+Json handleEventsRequest(Json const& params) {
+  String action = params.getString("action", params.getString("op", "status"));
+  if (action.equalsIgnoreCase("enable") || action.equalsIgnoreCase("on")) {
+    setEventLogEnabled(true);
+    return JsonObject{{"ok", true},
+        {"result", JsonObject{{"enabled", true}, {"path", eventLogPath()}, {"default", false}}}};
+  }
+  if (action.equalsIgnoreCase("disable") || action.equalsIgnoreCase("off")) {
+    setEventLogEnabled(false);
+    return JsonObject{{"ok", true}, {"result", JsonObject{{"enabled", false}, {"path", eventLogPath()}}}};
+  }
+  if (action.equalsIgnoreCase("clear")) {
+    clearEventLog();
+    return JsonObject{{"ok", true},
+        {"result", JsonObject{{"enabled", g_eventLogEnabled}, {"cleared", true}, {"path", eventLogPath()}}}};
+  }
+  if (action.equalsIgnoreCase("tail") || action.equalsIgnoreCase("read")) {
+    size_t limit = (size_t)params.getUInt("limit", 50);
+    if (limit == 0)
+      limit = 50;
+    if (limit > 500)
+      limit = 500;
+    JsonArray events;
+    String path = eventsPath();
+    if (!path.empty() && File::isFile(path)) {
+      try {
+        String raw = File::readFileString(path);
+        auto lines = raw.split("\n");
+        List<String> nonempty;
+        for (auto const& line : lines) {
+          if (!line.trim().empty())
+            nonempty.append(line);
+        }
+        size_t start = nonempty.size() > limit ? nonempty.size() - limit : 0;
+        for (size_t i = start; i < nonempty.size(); ++i) {
+          try {
+            events.append(Json::parseJson(nonempty[i]));
+          } catch (...) {
+          }
+        }
+      } catch (std::exception const& e) {
+        return errorResult(Json(), "events_read_failed", String(e.what()));
+      }
+    }
+    return JsonObject{{"ok", true},
+        {"result",
+            JsonObject{{"enabled", g_eventLogEnabled}, {"path", eventLogPath()}, {"events", std::move(events)}}}};
+  }
+  // status (default)
+  size_t count = 0;
+  String path = eventsPath();
+  if (!path.empty() && File::isFile(path)) {
+    try {
+      String raw = File::readFileString(path);
+      for (auto const& line : raw.split("\n")) {
+        if (!line.trim().empty())
+          ++count;
+      }
+    } catch (...) {
+    }
+  }
+  return JsonObject{{"ok", true},
+      {"result",
+          JsonObject{{"enabled", g_eventLogEnabled}, {"path", eventLogPath()}, {"count", count}, {"default", false}}}};
 }
 
 } // namespace AgentUi

@@ -240,6 +240,105 @@ void CharCreationPane::randomizeName() {
   changed();
 }
 
+StringList CharCreationPane::agentSpeciesList() const {
+  return m_speciesList;
+}
+
+Json CharCreationPane::agentState() const {
+  String speciesName;
+  if (m_speciesChoice < m_speciesList.size())
+    speciesName = m_speciesList[m_speciesChoice];
+  JsonArray speciesArr;
+  for (auto const& s : m_speciesList)
+    speciesArr.append(s);
+  return JsonObject{
+      {"speciesIndex", m_speciesChoice},
+      {"species", speciesName},
+      {"genderIndex", m_genderChoice},
+      {"modeIndex", m_modeChoice},
+      {"bodyColor", m_bodyColor},
+      {"alty", m_alty},
+      {"hair", m_hairChoice},
+      {"heady", m_heady},
+      {"shirt", m_shirtChoice},
+      {"shirtColor", m_shirtColor},
+      {"pants", m_pantsChoice},
+      {"pantsColor", m_pantsColor},
+      {"personality", m_personality},
+      {"speciesList", speciesArr},
+  };
+}
+
+bool CharCreationPane::agentSetSpecies(size_t index) {
+  if (index >= m_speciesList.size())
+    return false;
+  if (index == m_speciesChoice)
+    return true;
+  m_speciesChoice = index;
+  randomize();
+  randomizeName();
+  return true;
+}
+
+bool CharCreationPane::agentSetSpeciesByName(String const& name) {
+  String n = name.trim();
+  for (size_t i = 0; i < m_speciesList.size(); ++i) {
+    if (m_speciesList[i].equalsIgnoreCase(n))
+      return agentSetSpecies(i);
+  }
+  return false;
+}
+
+bool CharCreationPane::agentSetGender(size_t index) {
+  m_genderChoice = index;
+  changed();
+  return true;
+}
+
+bool CharCreationPane::agentSetMode(size_t index) {
+  m_modeChoice = index;
+  changed();
+  return true;
+}
+
+bool CharCreationPane::agentSpinner(String const& spinnerName, int direction) {
+  if (direction == 0)
+    return false;
+  int step = direction > 0 ? 1 : -1;
+  String s = spinnerName.trim().toLower();
+  auto bumpClothing = [&]() {
+    if (auto btn = fetchChild<ButtonWidget>("btnToggleClothing"))
+      btn->setChecked(true);
+  };
+  if (s == "mainskincolor" || s == "bodycolor" || s == "skin") {
+    m_bodyColor += step;
+  } else if (s == "alty") {
+    m_alty += step;
+  } else if (s == "hairstyle" || s == "hair") {
+    m_hairChoice += step;
+  } else if (s == "shirt") {
+    m_shirtChoice += step;
+    bumpClothing();
+  } else if (s == "pants") {
+    m_pantsChoice += step;
+    bumpClothing();
+  } else if (s == "heady") {
+    m_heady += step;
+  } else if (s == "shirtcolor") {
+    m_shirtColor += step;
+    bumpClothing();
+  } else if (s == "pantscolor") {
+    m_pantsColor += step;
+    bumpClothing();
+  } else if (s == "personality") {
+    m_personality += step;
+  } else {
+    return false;
+  }
+  changed();
+  return true;
+}
+
 void CharCreationPane::changed() {
   auto& root = Root::singleton();
 

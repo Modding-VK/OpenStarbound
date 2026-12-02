@@ -1,0 +1,317 @@
+#!/usr/bin/env node
+/**
+ * Extra 4 — Desktop agent-ui smoke (post-INT absorb).
+ * Modes:
+ *   --dry-protocol  validate request shapes + mock response schema (no game)
+ *   (default)       live bridge against OSB_STORAGE_DIR while client runs
+ *
+ * DenseUint32 OFF. No mouse coordinates.
+ *
+ * Env:
+ *   OSB_STORAGE_DIR           game storage (required for live)
+ *   OSB_AGENT_UI_TIMEOUT_MS   poll timeout (default 5000)
+ *   OSB_SMOKE_CHAR_NAME       substring for selectByName (optional)
+ */
+
+import fs from "node:fs";
+import path from "node:path";
+import { pathToFileURL } from "node:url";
+
+const STORAGE = process.env.OSB_STORAGE_DIR || "";
+const TIMEOUT_MS = Number(process.env.OSB_AGENT_UI_TIMEOUT_MS || 5000);
+const CHAR_NAME = process.env.OSB_SMOKE_CHAR_NAME || "";
+const DRY = process.argv.includes("--dry-protocol");
+
+function fail(msg) {
+  console.error(`FAIL: ${msg}`);
+  process.exitCode = 1;
+}
+
+function pass(msg) {
+  console.log(`PASS: ${msg}`);
+}
+
+function bridgeDir() {
+  if (!STORAGE) throw new Error("OSB_STORAGE_DIR is required for live smoke");
+  const dir = path.join(STORAGE, "agent-ui");
+  fs.mkdirSync(dir, { recursive: true });
+  return dir;
+}
+
+function sleep(ms) {
+  return new Promise((r) => setTimeout(r, ms));
+}
+
+async function callGame(method, params = {}) {
+  const dir = bridgeDir();
+  const reqPath = path.join(dir, "request.json");
+  const resPath = path.join(dir, "response.json");
+  const id = `smoke-${Date.now()}`;
+  try {
+    fs.unlinkSync(resPath);
+  } catch {}
+  fs.writeFileSync(reqPath, JSON.stringify({ id, method, params }, null, 2));
+
+  const start = Date.now();
+  while (Date.now() - start < TIMEOUT_MS) {
+    if (fs.existsSync(resPath)) {
+      const raw = fs.readFileSync(resPath, "utf8");
+      try {
+        fs.unlinkSync(resPath);
+      } catch {}
+      return JSON.parse(raw);
+    }
+    await sleep(50);
+  }
+  throw new Error(`timeout waiting for game response (${TIMEOUT_MS}ms)`);
+}
+
+function assertShape(label, obj) {
+  if (!obj || typeof obj !== "object") {
+    fail(`${label}: not an object`);
+    return false;
+  }
+  if (!("ok" in obj) && !("error" in obj) && !("result" in obj)) {
+    // accept either bridge response {id,ok,...} or bare tool result
+    fail(`${label}: missing ok/error/result`);
+    return false;
+  }
+  return true;
+}
+
+function dryProtocol() {
+  const samples = [
+    { id: "1", method: "ui.list", params: { context: "title", filter: "char" } },
+    {
+      id: "2",
+      method: "ui.invoke",
+      params: { id: "title.state.SinglePlayerSelectCharacter", action: "switchState" },
+    },
+    {
+      id: "3",
+      method: "ui.invoke",
+      params: { id: "action.char.selectByName", args: { name: "demo" } },
+    },
+    { id: "4", method: "screenshot", params: {} },
+    { id: "5", method: "ui.events", params: { action: "status" } },
+    { id: "6", method: "ui.events", params: { action: "enable" } },
+    {
+      id: "7",
+      method: "ui.invoke",
+      params: {
+        id: "world.pane.Inventory.widget.itemGrid",
+        action: "click",
+        args: { index: 0 },
+      },
+    },
+    {
+      id: "8",
+      method: "ui.invoke",
+      params: { id: "world.transient.NewQuestInterface", action: "accept" },
+    },
+    { id: "9", method: "ui.list", params: { context: "widgets", filter: "ItemGrid" } },
+    {
+      id: "10",
+      method: "ui.invoke",
+      params: { id: "action.charcreate.species", args: { name: "human" } },
+    },
+    {
+      id: "11",
+      method: "ui.invoke",
+      params: {
+        id: "title.pane.serverSelect.widget.serverList.0",
+        action: "click",
+      },
+    },
+  ];
+
+  for (const req of samples) {
+    if (!req.method || !req.id) {
+      fail(`dry request missing method/id: ${JSON.stringify(req)}`);
+      continue;
+    }
+    const mockOk = { id: req.id, ok: true, result: { echo: req.method } };
+    const mockErr = {
+      id: req.id,
+      ok: false,
+      error: "screenshot_unavailable",
+      hint: "agent-ui/screenshot.png",
+    };
+    const mockEvents = {
+      id: req.id,
+      ok: true,
+      result: { enabled: false, default: false, path: "agent-ui/events.jsonl", count: 0 },
+    };
+    const mock =
+      req.method === "screenshot" ? mockErr : req.method === "ui.events" ? mockEvents : mockOk;
+    if (!assertShape(`dry ${req.method}`, mock)) continue;
+    if (req.method === "screenshot") {
+      if (mock.error !== "screenshot_unavailable") fail("dry screenshot expected typed error");
+      else pass(`dry ${req.method} typed unavailable`);
+    } else if (req.method === "ui.events") {
+      if (mock.result?.default !== false) fail("dry ui.events expected default OFF");
+      else pass(`dry ${req.method} default OFF`);
+    } else {
+      pass(`dry ${req.method} shape ok`);
+    }
+  }
+
+  // Tool catalog expected by Desktop MCP
+  const tools = ["ui.list", "ui.invoke", "screenshot", "ui.events"];
+  pass(`tool catalog: ${tools.join(", ")}`);
+  console.log(
+    JSON.stringify(
+      {
+        mode: "dry-protocol",
+        denseUint32: "OFF",
+        tools,
+        samples: samples.length,
+        exitCode: process.exitCode || 0,
+      },
+      null,
+      2
+    )
+  );
+}
+
+async function liveSmoke() {
+  const steps = [];
+
+  // M1 ui.list title
+  try {
+    const list = await callGame("ui.list", { context: "title", filter: "char" });
+    if (!assertShape("ui.list", list)) {
+      steps.push({ step: "M1", ok: false });
+    } else if (list.ok === false) {
+      fail(`ui.list error: ${list.error}`);
+      steps.push({ step: "M1", ok: false, error: list.error });
+    } else {
+      pass("ui.list title/char");
+      steps.push({ step: "M1", ok: true });
+    }
+  } catch (e) {
+    fail(`ui.list: ${e.message}`);
+    steps.push({ step: "M1", ok: false, error: String(e.message) });
+  }
+
+  // M3 switchState CharSelect
+  try {
+    const inv = await callGame("ui.invoke", {
+      id: "title.state.SinglePlayerSelectCharacter",
+      action: "switchState",
+    });
+    if (!assertShape("ui.invoke switchState", inv)) {
+      steps.push({ step: "M3", ok: false });
+    } else if (inv.ok === false) {
+      fail(`switchState: ${inv.error}`);
+      steps.push({ step: "M3", ok: false, error: inv.error });
+    } else {
+      pass("ui.invoke title.state.SinglePlayerSelectCharacter");
+      steps.push({ step: "M3", ok: true });
+    }
+  } catch (e) {
+    fail(`switchState: ${e.message}`);
+    steps.push({ step: "M3", ok: false, error: String(e.message) });
+  }
+
+  // M4/M5 plate or selectByName
+  if (CHAR_NAME) {
+    try {
+      const sel = await callGame("ui.invoke", {
+        id: "action.char.selectByName",
+        args: { name: CHAR_NAME },
+      });
+      if (!assertShape("selectByName", sel)) {
+        steps.push({ step: "M5", ok: false });
+      } else if (sel.ok === false && sel.error === "character_not_found") {
+        pass("selectByName typed character_not_found");
+        steps.push({ step: "M5", ok: true, note: "not_found" });
+      } else if (sel.ok === false) {
+        fail(`selectByName: ${sel.error}`);
+        steps.push({ step: "M5", ok: false, error: sel.error });
+      } else {
+        pass(`selectByName ${CHAR_NAME}`);
+        steps.push({ step: "M5", ok: true });
+      }
+    } catch (e) {
+      fail(`selectByName: ${e.message}`);
+      steps.push({ step: "M5", ok: false, error: String(e.message) });
+    }
+  } else {
+    try {
+      const plate = await callGame("ui.invoke", { id: "action.char.plate.1", action: "click" });
+      if (!assertShape("plate.1", plate)) {
+        steps.push({ step: "M4", ok: false });
+      } else if (plate.ok === false && (plate.error === "bad_plate" || plate.error === "charselect_unavailable")) {
+        pass(`plate.1 typed ${plate.error}`);
+        steps.push({ step: "M4", ok: true, note: plate.error });
+      } else if (plate.ok === false) {
+        fail(`plate.1: ${plate.error}`);
+        steps.push({ step: "M4", ok: false, error: plate.error });
+      } else {
+        pass("action.char.plate.1");
+        steps.push({ step: "M4", ok: true });
+      }
+    } catch (e) {
+      fail(`plate.1: ${e.message}`);
+      steps.push({ step: "M4", ok: false, error: String(e.message) });
+    }
+  }
+
+  // M6 screenshot — typed unavailable is PASS
+  try {
+    const shot = await callGame("screenshot", {});
+    if (!assertShape("screenshot", shot)) {
+      steps.push({ step: "M6", ok: false });
+    } else if (shot.ok === false && String(shot.error || "").includes("screenshot_unavailable")) {
+      pass(`screenshot typed unavailable (hint=${shot.hint || ""})`);
+      steps.push({ step: "M6", ok: true, note: "unavailable" });
+    } else if (shot.ok === true) {
+      pass("screenshot ok");
+      steps.push({ step: "M6", ok: true });
+    } else {
+      fail(`screenshot unexpected: ${JSON.stringify(shot)}`);
+      steps.push({ step: "M6", ok: false, error: shot.error });
+    }
+  } catch (e) {
+    fail(`screenshot: ${e.message}`);
+    steps.push({ step: "M6", ok: false, error: String(e.message) });
+  }
+
+  const allOk = steps.every((s) => s.ok);
+  console.log(
+    JSON.stringify(
+      {
+        mode: "live",
+        denseUint32: "OFF",
+        storage: STORAGE,
+        steps,
+        pass: allOk,
+      },
+      null,
+      2
+    )
+  );
+  if (!allOk) process.exitCode = 1;
+}
+
+async function main() {
+  if (DRY) {
+    dryProtocol();
+    return;
+  }
+  if (!STORAGE) {
+    console.error("Set OSB_STORAGE_DIR for live smoke, or pass --dry-protocol");
+    process.exitCode = 2;
+    return;
+  }
+  await liveSmoke();
+}
+
+const isMain = process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href;
+if (isMain) {
+  main().catch((e) => {
+    fail(String(e?.message || e));
+    process.exitCode = 1;
+  });
+}

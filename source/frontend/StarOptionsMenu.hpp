@@ -25,6 +25,14 @@ public:
 
   void toggleFullscreen();
 
+  // Extra 4 Agent UI — open/dismiss options children without mouse.
+  // Names: GraphicsMenu | KeybindingsMenu | VoiceSettingsMenu | BindingsMenu |
+  // ExplorationProfilingMenu | ShadersMenu
+  bool agentOpenChild(String const& childName);
+  bool agentDismissChild(String const& childName);
+  bool agentChildDisplayed(String const& childName) const;
+  PanePtr agentChildPane(String const& childName) const;
+
 private:
   static StringList const ConfigKeys;
 

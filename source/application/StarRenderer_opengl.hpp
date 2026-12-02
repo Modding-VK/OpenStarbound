@@ -63,6 +63,8 @@ public:
   void startFrame();
   void finishFrame();
 
+  ImagePtr captureScreenshot() const override;
+
 private:
   struct GlTextureAtlasSet : public TextureAtlasSet<GLuint> {
   public:

@@ -1,13 +1,14 @@
 #!/usr/bin/env node
 /**
  * Extra 4 — OpenStarbound Agent UI MCP stub (Desktop).
- * Tools: ui.list, ui.invoke, screenshot
- * Bridge: <storage>/agent-ui/{request,response}.json
+ * Tools: ui.list, ui.invoke, screenshot, ui.events
+ * Bridge: <storage>/agent-ui/inbox|outbox (F8 queue) + legacy request/response.json
+ * Event log: events.jsonl (toggle default OFF)
  * DenseUint32 OFF.
  *
  * Env:
  *   OSB_STORAGE_DIR  — game storage directory (required for bridge)
- *   OSB_AGENT_UI_TIMEOUT_MS — poll timeout (default 5000)
+ *   OSB_AGENT_UI_TIMEOUT_MS — poll timeout (default 8000; screenshots need a frame)
  */
 
 import fs from "node:fs";
@@ -15,7 +16,7 @@ import path from "node:path";
 import readline from "node:readline";
 
 const STORAGE = process.env.OSB_STORAGE_DIR || "";
-const TIMEOUT_MS = Number(process.env.OSB_AGENT_UI_TIMEOUT_MS || 5000);
+const TIMEOUT_MS = Number(process.env.OSB_AGENT_UI_TIMEOUT_MS || 8000);
 
 function bridgeDir() {
   if (!STORAGE) throw new Error("OSB_STORAGE_DIR is required (OpenStarbound storage path)");
@@ -32,24 +33,49 @@ function sleep(ms) {
   return new Promise((r) => setTimeout(r, ms));
 }
 
+function sanitizeId(id) {
+  return String(id).replace(/[^a-zA-Z0-9._-]/g, "_");
+}
+
 async function callGame(method, params = {}) {
   const dir = ensureBridge();
-  const reqPath = path.join(dir, "request.json");
-  const resPath = path.join(dir, "response.json");
-  const id = `mcp-${Date.now()}`;
+  const inbox = path.join(dir, "inbox");
+  const outbox = path.join(dir, "outbox");
+  fs.mkdirSync(inbox, { recursive: true });
+  fs.mkdirSync(outbox, { recursive: true });
+
+  const id = `mcp-${Date.now()}-${Math.random().toString(16).slice(2, 8)}`;
+  const safe = sanitizeId(id);
+  const inboxPath = path.join(inbox, `${safe}.json`);
+  const outPath = path.join(outbox, `${safe}.json`);
+  const legacyRes = path.join(dir, "response.json");
   try {
-    fs.unlinkSync(resPath);
+    fs.unlinkSync(outPath);
   } catch {}
-  fs.writeFileSync(reqPath, JSON.stringify({ id, method, params }, null, 2));
+  try {
+    fs.unlinkSync(legacyRes);
+  } catch {}
+
+  // F8: prefer inbox queue (concurrent-safe); also write legacy request.json for older builds.
+  const body = JSON.stringify({ id, method, params }, null, 2);
+  fs.writeFileSync(inboxPath, body);
+  fs.writeFileSync(path.join(dir, "request.json"), body);
 
   const start = Date.now();
   while (Date.now() - start < TIMEOUT_MS) {
-    if (fs.existsSync(resPath)) {
-      const raw = fs.readFileSync(resPath, "utf8");
+    for (const candidate of [outPath, legacyRes]) {
+      if (!fs.existsSync(candidate)) continue;
+      let parsed;
       try {
-        fs.unlinkSync(resPath);
+        parsed = JSON.parse(fs.readFileSync(candidate, "utf8"));
+      } catch {
+        continue;
+      }
+      if (parsed?.id && parsed.id !== id) continue;
+      try {
+        fs.unlinkSync(candidate);
       } catch {}
-      return JSON.parse(raw);
+      return parsed;
     }
     await sleep(50);
   }
@@ -94,6 +120,22 @@ const TOOLS = [
       },
     },
   },
+  {
+    name: "ui.events",
+    description:
+      "Toggle/read agent-ui event log (focus/click/value → events.jsonl). Default OFF. action=enable|disable|status|clear|tail.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        action: {
+          type: "string",
+          description: "enable | disable | status | clear | tail",
+        },
+        limit: { type: "number", description: "tail limit (default 50, max 500)" },
+      },
+      required: ["action"],
+    },
+  },
 ];
 
 function send(msg) {
@@ -125,6 +167,12 @@ async function handleToolCall(name, args) {
         hint: `Desktop OS-capture the game window; optional path ${hint}. ${e.message}`,
       };
     }
+  }
+  if (name === "ui.events") {
+    return await callGame("ui.events", {
+      action: args?.action || "status",
+      limit: args?.limit,
+    });
   }
   throw new Error(`unknown tool ${name}`);
 }

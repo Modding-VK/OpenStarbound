@@ -13,27 +13,91 @@ DenseUint32 **OFF**.
 | `title.pane.<id>.widget.<path>` | `title.pane.charSelectionMenu.widget.charSelector4` |
 | `world.pane.<MainInterfacePanesNames>` | `world.pane.Inventory` |
 | `world.pane.<id>.widget.<path>` | `world.pane.Chat.widget...` |
-| `world.transient.<Class>` | `world.transient.MerchantPane` (catalog) |
-| `options.child.<Name>` | `options.child.GraphicsMenu` (catalog) |
-| `action.*` | `action.char.selectByName` · `action.sectors.heatmap.open` |
+| `world.transient.<Class>` | `world.transient.MerchantPane` (+ live `.widget.*`) |
+| `world.transient.NewQuestInterface` / `QuestCompleteInterface` / `QuestFailedInterface` | quest modals (G3) · absent|displayed |
+| `world.transient.ScriptPane.<entityId>` | live script UI |
+| `options.child.<Name>` | `options.child.GraphicsMenu` · `…KeybindingsMenu` · `…VoiceSettingsMenu` · `…BindingsMenu` · `…ExplorationProfilingMenu` · `…ShadersMenu` |
+| `options.child.<Name>.widget.<path>` | widgets inside open options child |
+| `widget.type.<WidgetClass>` | G2 discovery catalog (context=`widgets`) |
+| `action.*` | see actions below |
 
 Inventory source: Project store `internal/extra4-ui-inventory-h4.md`.
+
+## Actions (invoke without mouse)
+
+| ID | Host | Notes |
+| --- | --- | --- |
+| `action.title.back` / `title.state.*` | Title | `switchState` / `back` |
+| `action.char.plate.{1..4}` | Title + World (CharacterSwap) | |
+| `action.char.selectByName` | Title + World | `args.name` |
+| `action.char.search` | Title + World | `args.text` |
+| `action.char.create` | Title | createCharButton |
+| `action.charcreate.randomize` / `randomizeName` / `save` / `cancel` | Title | CharCreationPane |
+| `action.charcreate.state` / `species` / `gender` / `mode` / `spinner[.name]` | Title | G5 curated · args.index/name/delta · spinner up/down |
+| `action.multiplayer.setAddress/Port/Account/Password` | Title | mirrors TitleScreen setters |
+| `action.multiplayer.connect` | Title | connect button |
+| `action.sectors.*` | World | grid / heatmap / dock / view |
+| `action.chat.set` / `action.chat.send` | World | `args.text` → Chat / `doChat` |
+| `options.child.<Name>` | Title + World | `open`/`dismiss` (+ widget actions) |
+| `world.transient.<Name>` | World | `dismiss`/`focus` + widgets when live |
+| `world.transient.NewQuestInterface` | World | G3 · `accept`/`decline`/`close` (+ aliases yes/no/cancel) |
+| `world.transient.QuestCompleteInterface` | World | G3 · `close` (completion cinema via pane close) |
+| `world.transient.QuestFailedInterface` | World | G3 · `close` |
+
+### Widget actions
+
+`click`/`activate` (Button + LargeCharPlate), `setText`/`set` (TextBox), `focus`, `setVal`/`setValue`/`setSelected`/`setChecked` (`args.value` / `index` / `checked`).
+
+**ListWidget items (G6):** `ui.list` emits stable `….<listWidget>.N` entries typed `listItem` (index, not random child names). Invoke/select via `ui.invoke` on that id (or `setSelected` / `args.index` on the list).
+
+**ItemSlot / ItemGrid (G1):** types `itemSlot` / `itemGrid` in `ui.list`. Invoke without mouse:
+
+| Target | action | args |
+| --- | --- | --- |
+| `….widget.<grid>` | `click` / `rightClick` / `middleClick` / `shiftClick` | `index` or `slot` (grid-relative; child names `0..N`) · `shift:true` |
+| `….widget.<grid>.<N>` | same | fires parent grid at slot `N` |
+| bare `ItemSlot` (e.g. trash/equip) | `click` / `rightClick` / `middleClick` | optional `shift` |
+
+Example: `ui.invoke` id=`world.pane.Inventory.widget.itemGrid` action=`click` args=`{"index":3}` · shift-move: action=`shiftClick` or `args.shift=true`.
 
 ## Bridge protocol (game ↔ MCP)
 
 Directory: `<storage>/agent-ui/` (`Root::toStoragePath("agent-ui")`).
 
-1. MCP writes `request.json`
-2. Client polls each Title/World tick, consumes request, writes `response.json`
+1. MCP writes `inbox/<id>.json` (F8 queue; also legacy `request.json`)
+2. Client polls each Title/World/Error tick, consumes **one** request, writes `response.json` + `outbox/<id>.json`
+3. `screenshot`: deferred until after `render()` · PNG path under `agent-ui/` (F3)
+4. `ui.events`: toggleable **event log** → `events.jsonl` (focus / click / value). **Default OFF.**
+
+## Error host
+
+When `MainAppState::Error`: `error.pane.error` · `action.error.ok` · widgets under `error.pane.error.widget.*`.
 
 ### Request
 
 ```json
 {"id":"1","method":"ui.list","params":{"context":"title","filter":"char"}}
 {"id":"2","method":"ui.invoke","params":{"id":"title.state.SinglePlayerSelectCharacter","action":"switchState"}}
-{"id":"3","method":"ui.invoke","params":{"id":"title.pane.charSelectionMenu.widget.charSelector4","action":"click"}}
+{"id":"3","method":"ui.invoke","params":{"id":"options.child.GraphicsMenu","action":"open"}}
 {"id":"4","method":"ui.invoke","params":{"id":"action.char.selectByName","args":{"name":"arrowspear"}}}
-{"id":"5","method":"screenshot","params":{}}
+{"id":"5","method":"ui.invoke","params":{"id":"action.chat.send","args":{"text":"/ui list"}}}
+{"id":"6","method":"screenshot","params":{}}
+{"id":"7","method":"ui.events","params":{"action":"enable"}}
+{"id":"8","method":"ui.events","params":{"action":"tail","limit":20}}
+```
+
+### UI event log (`events.jsonl`)
+
+Toggle via `ui.events` (`enable` / `disable` / `status` / `clear` / `tail`). **Default OFF** — complements MCP without mouse by recording focus/click/value as JSONL lines:
+
+- **Agent ops** (`ui.invoke` / focus / value): logged with the bridge id when successful.
+- **G8 native mouse/keyboard**: `Widget::focus` and `ButtonWidget` release/`activate` also append lines with `"source":"native"` and the widget `fullName` (still **default OFF** with the toggle).
+
+```json
+{"t":1733145600123,"kind":"focus","id":"title.pane.charSelectionMenu.widget.search"}
+{"t":1733145600456,"kind":"click","id":"title.pane.charSelectionMenu.widget.charSelector1"}
+{"t":1733145600789,"kind":"value","id":"options.child.GraphicsMenu.widget.resSlider","value":2}
+{"t":1733145601001,"kind":"click","id":"btnOk","source":"native"}
 ```
 
 ### Response
@@ -50,12 +114,22 @@ Directory: `<storage>/agent-ui/` (`Root::toStoragePath("agent-ui")`).
 | `ui.list` | `method=ui.list` · params `context`, `filter` |
 | `ui.invoke` | `method=ui.invoke` · params `id`, `action`, `args` |
 | `screenshot` | `method=screenshot` (game may return `screenshot_unavailable`; Desktop stub can OS-capture) |
+| `ui.events` | `method=ui.events` · params `action`=`enable\|disable\|status\|clear\|tail` (+ `limit`) · **default OFF** |
 
-Stub server: `tools/agent-ui-mcp/`.
+Stub + smoke: `tools/agent-ui-mcp/` (`npm run smoke:dry`).
 
 ## In-game chat (world)
 
 - `/ui list [filter]`
 - `/ui invoke <id> [action] [key=value...]`
+- `/ui events <enable|disable|status|clear|tail> [limit]` — G4 · mirrors bridge `ui.events` (**default OFF**)
 - `/ui sectors <grid|heatmap|open|close|dock left|dock right|cpu|queue>`
 - Documented in `/help` (`openSbCommands.ui`) + Extra 3 autocomplete (`ui` public builtin)
+
+## Known limits
+
+- Cockpit/Tech: listed `reserved_unregistered`; invoke → `pane_reserved_dense_uint32_off` (F6 · DenseUint32 OFF)
+- Cinematic overlay: not an AgentUi host
+- ItemSlot/ItemGrid: typed + invoke (G1); shift uses `GuiContext::setShiftHeld` for inventory/merchant/container callbacks
+- `ui.list` context=`widgets`: G2 `widget.type.*` catalog + live instances with richer types (tabSet/stack/progress/portrait/fuel/layouts/itemSlot/itemGrid/…)
+- Native UI → `events.jsonl` (G8): only while `ui.events` enabled; agent invoke/focus/value suppress the native hook to avoid double-log

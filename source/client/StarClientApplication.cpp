@@ -37,6 +37,9 @@
 #include "StarHttpTrustDialog.hpp"
 #include "StarMainInterfaceTypes.hpp"
 #include "StarAgentUi.hpp"
+#include "StarImage.hpp"
+#include "StarBuffer.hpp"
+#include "StarApplication.hpp"
 
 #include "imgui.h"
 #include "imgui_freetype.h"
@@ -525,6 +528,8 @@ void ClientApplication::render() {
 
   if (!m_errorScreen->accepted())
     m_errorScreen->render();
+
+  flushPendingAgentScreenshot();
 }
 
 void ClientApplication::getAudioData(int16_t* sampleData, size_t frameCount) {
@@ -991,8 +996,46 @@ void ClientApplication::updateSplash(float dt) {
 }
 
 void ClientApplication::updateError(float) {
+  pollAgentUiBridge();
   if (m_errorScreen->accepted())
     changeState(MainAppState::Title);
+}
+
+void ClientApplication::flushPendingAgentScreenshot() {
+  if (!m_pendingAgentScreenshotPath || !m_root)
+    return;
+  String path = *m_pendingAgentScreenshotPath;
+  String reqId = m_pendingAgentScreenshotId.value("");
+  m_pendingAgentScreenshotPath.reset();
+  m_pendingAgentScreenshotId.reset();
+
+  String bridgeDir = m_root->toStoragePath(AgentUi::BridgeDirName);
+  try {
+    auto renderer = Application::renderer();
+    ImagePtr image;
+    if (renderer)
+      image = renderer->captureScreenshot();
+    if (!image) {
+      AgentUi::writeResponse(bridgeDir,
+          AgentUi::errorResult(reqId.empty() ? Json() : Json(reqId), "screenshot_unavailable",
+              String(strf("GL capture failed; Desktop OS-capture or write PNG to {}", path))));
+      return;
+    }
+    auto buffer = make_shared<Buffer>();
+    image->writePng(buffer);
+    auto parent = File::dirName(path);
+    if (!parent.empty() && parent != "." && !File::isDirectory(parent))
+      File::makeDirectoryRecursive(parent);
+    auto file = File::open(path, IOMode::Write | IOMode::Truncate);
+    file->writeFull(buffer->ptr(), buffer->size());
+    file->close();
+    AgentUi::writeResponse(bridgeDir,
+        AgentUi::okResult(reqId.empty() ? Json() : Json(reqId),
+            JsonObject{{"path", path}, {"width", image->width()}, {"height", image->height()}}));
+  } catch (std::exception const& e) {
+    AgentUi::writeResponse(bridgeDir,
+        AgentUi::errorResult(reqId.empty() ? Json() : Json(reqId), "screenshot_failed", String(e.what())));
+  }
 }
 
 void ClientApplication::pollAgentUiBridge() {
@@ -1000,6 +1043,8 @@ void ClientApplication::pollAgentUiBridge() {
     return;
 
   String bridgeDir = m_root->toStoragePath(AgentUi::BridgeDirName);
+  AgentUi::bindEventLogBridge(bridgeDir);
+  // F8: process one queued request per tick (inbox then legacy request.json).
   auto request = AgentUi::takeRequest(bridgeDir);
   if (!request)
     return;
@@ -1011,7 +1056,13 @@ void ClientApplication::pollAgentUiBridge() {
     Maybe<String> action = params.optString("action");
     Json args = params.get("args", JsonObject{});
 
+    // Event log toggle (default OFF) — no UI host required.
+    if (method == "ui.events" || method == "events")
+      return AgentUi::handleEventsRequest(params);
+
     if (method == "ui.list" || method == "list") {
+      if (m_state == MainAppState::Error && m_errorScreen)
+        return JsonObject{{"ok", true}, {"result", m_errorScreen->agentUiList(context.value("error"), filter)}};
       if (m_mainInterface)
         return JsonObject{{"ok", true}, {"result", m_mainInterface->agentUiList(context, filter)}};
       if (m_titleScreen)
@@ -1022,6 +1073,8 @@ void ClientApplication::pollAgentUiBridge() {
     if (method == "ui.invoke" || method == "invoke") {
       if (id.empty())
         return AgentUi::errorResult(Json(), "missing_id");
+      if (m_state == MainAppState::Error && m_errorScreen)
+        return m_errorScreen->agentUiInvoke(id, action, args);
       if (m_mainInterface)
         return m_mainInterface->agentUiInvoke(id, action, args);
       if (m_titleScreen)
@@ -1030,16 +1083,24 @@ void ClientApplication::pollAgentUiBridge() {
     }
 
     if (method == "screenshot") {
-      // Game-side capture not wired yet; Desktop MCP may OS-capture the window.
-      String hintPath = File::relativeTo(bridgeDir, "screenshot.png");
-      return AgentUi::errorResult(Json(), "screenshot_unavailable",
-          String(strf("Use Desktop OS capture or write PNG to {}", hintPath)));
+      String hintPath = params.optString("path").value(File::relativeTo(bridgeDir, "screenshot.png"));
+      // F3: defer GL readback until after render(); response written in flushPendingAgentScreenshot.
+      m_pendingAgentScreenshotPath = hintPath;
+      return JsonObject{{"ok", true}, {"result", JsonObject{{"deferred", true}, {"path", hintPath}}}};
     }
 
     return AgentUi::errorResult(Json(), "unknown_method", method);
   };
 
-  AgentUi::writeResponse(bridgeDir, AgentUi::handleRequest(*request, host));
+  Json reqId = request->get("id", Json());
+  auto response = AgentUi::handleRequest(*request, host);
+  if (m_pendingAgentScreenshotPath) {
+    if (reqId.isType(Json::Type::String))
+      m_pendingAgentScreenshotId = reqId.toString();
+    // Hold response until after render capture.
+    return;
+  }
+  AgentUi::writeResponse(bridgeDir, response);
 }
 
 void ClientApplication::updateTitle(float dt) {

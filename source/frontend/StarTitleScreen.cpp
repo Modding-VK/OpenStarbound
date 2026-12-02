@@ -800,11 +800,36 @@ Json TitleScreen::agentUiList(Maybe<String> context, Maybe<String> filter) const
 
   JsonArray items;
   List<AgentUi::WidgetInfo> widgets;
+  bool widgetsOnly = ctx.equalsIgnoreCase("widgets");
 
   auto addItem = [&](String const& id, String const& type, String const& detail) {
     if (AgentUi::idMatchesFilter(id, filter))
       items.append(JsonObject{{"id", id}, {"type", type}, {"detail", detail}});
   };
+
+  // G2: widget.type.* catalog (primary for context=widgets; also on title/all)
+  AgentUi::appendWidgetTypeCatalog(items, filter);
+  if (widgetsOnly) {
+    // Still emit live widget instances from registered panes for discovery
+    auto* panes = const_cast<TitleScreen*>(this)->paneManager();
+    for (auto const& paneId : panes->registeredPaneIds()) {
+      if (auto pane = panes->maybeRegisteredPane(paneId))
+        AgentUi::collectWidgets(pane.get(), "title", paneId, widgets, filter);
+    }
+    JsonArray widgetJson;
+    for (auto const& w : widgets) {
+      JsonObject o{{"id", w.id}, {"type", w.type}, {"visible", w.visible}, {"interactive", w.interactive}};
+      if (w.text)
+        o["text"] = *w.text;
+      widgetJson.append(o);
+    }
+    return JsonObject{
+        {"screen", agentUiScreenId()},
+        {"context", "widgets"},
+        {"titleState", TitleStateNames.getRight(m_titleState)},
+        {"items", items},
+        {"widgets", widgetJson}};
+  }
 
   // H4: title.state.<TitleState>
   for (auto const& stateName : TitleStateNames.rightValues())
@@ -820,6 +845,51 @@ Json TitleScreen::agentUiList(Maybe<String> context, Maybe<String> filter) const
   addItem("action.char.selectByName", "action", "args.name substring");
   addItem("action.char.search", "action", "args.text search filter");
   addItem("action.char.create", "action", "createCharButton");
+  addItem("action.charcreate.randomize", "action", "CharCreationPane::randomize");
+  addItem("action.charcreate.randomizeName", "action", "CharCreationPane::randomizeName");
+  addItem("action.charcreate.save", "action", "widget saveChar");
+  addItem("action.charcreate.cancel", "action", "widget cancel");
+  // G5 curated CharCreate
+  addItem("action.charcreate.state", "action", "current species/gender/spinners");
+  addItem("action.charcreate.species", "action", "args.index|name → set species");
+  addItem("action.charcreate.gender", "action", "args.index → set gender");
+  addItem("action.charcreate.mode", "action", "args.index → set mode");
+  addItem("action.charcreate.spinner", "action", "args.name + up|down|delta");
+  addItem("action.charcreate.spinner.mainSkinColor", "action", "skin color spinner");
+  addItem("action.charcreate.spinner.hairStyle", "action", "hair style spinner");
+  addItem("action.charcreate.spinner.shirt", "action", "shirt spinner");
+  addItem("action.charcreate.spinner.pants", "action", "pants spinner");
+  addItem("action.charcreate.spinner.alty", "action", "alty spinner");
+  addItem("action.charcreate.spinner.heady", "action", "heady spinner");
+  addItem("action.charcreate.spinner.shirtColor", "action", "shirt color spinner");
+  addItem("action.charcreate.spinner.pantsColor", "action", "pants color spinner");
+  addItem("action.charcreate.spinner.personality", "action", "personality spinner");
+  if (auto createPane = as<CharCreationPane>(const_cast<TitleScreen*>(this)->paneManager()->maybeRegisteredPane("charCreationMenu"))) {
+    size_t i = 0;
+    for (auto const& sp : createPane->agentSpeciesList()) {
+      addItem(strf("action.charcreate.species.{}", sp), "action", strf("set species index {}", i));
+      ++i;
+    }
+  }
+  addItem("action.multiplayer.connect", "action", "MP connect button");
+  addItem("action.multiplayer.setAddress", "action", "args.text → setMultiPlayerAddress");
+  addItem("action.multiplayer.setPort", "action", "args.text");
+  addItem("action.multiplayer.setAccount", "action", "args.text");
+  addItem("action.multiplayer.setPassword", "action", "args.text");
+
+  auto addOptionsChild = [&](String const& name, String const& detail) {
+    String id = strf("options.child.{}", name);
+    String status = "closed";
+    if (m_optionsMenu && m_optionsMenu->agentChildDisplayed(name))
+      status = "open";
+    addItem(id, "options", strf("{} · {}", detail, status));
+  };
+  addOptionsChild("GraphicsMenu", "OptionsMenu::displayGraphics");
+  addOptionsChild("KeybindingsMenu", "OptionsMenu::displayControls");
+  addOptionsChild("VoiceSettingsMenu", "OptionsMenu::displayVoiceSettings");
+  addOptionsChild("BindingsMenu", "OptionsMenu::displayModBindings");
+  addOptionsChild("ExplorationProfilingMenu", "OptionsMenu::displayDiagnostics");
+  addOptionsChild("ShadersMenu", "GraphicsMenu::displayShaders");
 
   auto* panes = const_cast<TitleScreen*>(this)->paneManager();
   for (auto const& paneId : panes->registeredPaneIds()) {
@@ -827,6 +897,17 @@ Json TitleScreen::agentUiList(Maybe<String> context, Maybe<String> filter) const
         panes->registeredPaneIsDisplayed(paneId) ? "displayed" : "hidden");
     if (auto pane = panes->maybeRegisteredPane(paneId))
       AgentUi::collectWidgets(pane.get(), "title", paneId, widgets, filter);
+  }
+
+  // Live options children widget trees when open
+  if (m_optionsMenu) {
+    for (auto const& childName : StringList{"GraphicsMenu", "KeybindingsMenu", "VoiceSettingsMenu",
+             "BindingsMenu", "ExplorationProfilingMenu", "ShadersMenu"}) {
+      if (auto child = m_optionsMenu->agentChildPane(childName)) {
+        if (m_optionsMenu->agentChildDisplayed(childName))
+          AgentUi::collectWidgetsPrefixed(child.get(), strf("options.child.{}", childName), widgets, filter);
+      }
+    }
   }
 
   JsonArray widgetJson;
@@ -900,7 +981,7 @@ Json TitleScreen::agentUiInvoke(String const& id, Maybe<String> action, Json con
       || t.equalsIgnoreCase("title.pane.charSelectionMenu.widget.createCharButton")) {
     if (!charPane)
       return fail("charselect_unavailable");
-    if (!AgentUi::invokeWidget(charPane.get(), "createCharButton"))
+    if (!AgentUi::invokeWidget(charPane.get(), "createCharButton", t))
       return fail("create_button_missing");
     return ok("create");
   }
@@ -932,36 +1013,201 @@ Json TitleScreen::agentUiInvoke(String const& id, Maybe<String> action, Json con
         return fail("charselect_unavailable");
       if (!charPane->selectCharacterPlate(plate))
         return fail("bad_plate");
+      AgentUi::logUiEvent("click", t);
       return ok(strf("plate:{}", plate));
     }
+  }
+
+  auto createPane = as<CharCreationPane>(m_paneManager.maybeRegisteredPane("charCreationMenu"));
+  if (t.equalsIgnoreCase("action.charcreate.randomize") || t.equalsIgnoreCase("action.char.randomize")) {
+    if (!createPane)
+      return fail("charcreate_unavailable");
+    createPane->randomize();
+    return ok("randomize");
+  }
+  if (t.equalsIgnoreCase("action.charcreate.randomizeName") || t.equalsIgnoreCase("action.char.randomizeName")) {
+    if (!createPane)
+      return fail("charcreate_unavailable");
+    createPane->randomizeName();
+    return ok("randomizeName");
+  }
+  if (t.equalsIgnoreCase("action.charcreate.save") || t.equalsIgnoreCase("action.char.save")) {
+    if (!createPane)
+      return fail("charcreate_unavailable");
+    if (!AgentUi::invokeWidget(createPane.get(), "saveChar", t))
+      return fail("save_button_missing");
+    return ok("save");
+  }
+  if (t.equalsIgnoreCase("action.charcreate.cancel")) {
+    if (!createPane)
+      return fail("charcreate_unavailable");
+    if (!AgentUi::invokeWidget(createPane.get(), "cancel", t))
+      return fail("cancel_button_missing");
+    return ok("cancel");
+  }
+
+  // G5 curated CharCreate — species / gender / mode / spinners / state
+  if (t.equalsIgnoreCase("action.charcreate.state") || t.equalsIgnoreCase("action.charcreate.status")) {
+    if (!createPane)
+      return fail("charcreate_unavailable");
+    return JsonObject{{"ok", true}, {"result", createPane->agentState()}};
+  }
+  if (t.equalsIgnoreCase("action.charcreate.species") || t.beginsWith("action.charcreate.species.")) {
+    if (!createPane)
+      return fail("charcreate_unavailable");
+    if (t.beginsWith("action.charcreate.species.") && t != "action.charcreate.species.") {
+      String name = t.substr(String("action.charcreate.species.").size());
+      if (!createPane->agentSetSpeciesByName(name))
+        return fail("species_not_found");
+      return ok(strf("species:{}", name));
+    }
+    if (args.contains("name") || args.contains("species")) {
+      String name = args.optString("name").value(args.optString("species").value(""));
+      if (!createPane->agentSetSpeciesByName(name))
+        return fail("species_not_found");
+      return ok(strf("species:{}", name));
+    }
+    size_t idx = (size_t)args.getUInt("index", args.getUInt("value", 0));
+    if (!createPane->agentSetSpecies(idx))
+      return fail("species_index_oob");
+    return ok(strf("speciesIndex:{}", idx));
+  }
+  if (t.equalsIgnoreCase("action.charcreate.gender")) {
+    if (!createPane)
+      return fail("charcreate_unavailable");
+    size_t idx = (size_t)args.getUInt("index", args.getUInt("value", 0));
+    if (!createPane->agentSetGender(idx))
+      return fail("gender_failed");
+    return ok(strf("genderIndex:{}", idx));
+  }
+  if (t.equalsIgnoreCase("action.charcreate.mode")) {
+    if (!createPane)
+      return fail("charcreate_unavailable");
+    size_t idx = (size_t)args.getUInt("index", args.getUInt("value", 0));
+    if (!createPane->agentSetMode(idx))
+      return fail("mode_failed");
+    return ok(strf("modeIndex:{}", idx));
+  }
+  if (t.equalsIgnoreCase("action.charcreate.spinner") || t.beginsWith("action.charcreate.spinner.")) {
+    if (!createPane)
+      return fail("charcreate_unavailable");
+    String spinner = args.optString("name").value(args.optString("spinner").value(""));
+    if (spinner.empty() && t.beginsWith("action.charcreate.spinner."))
+      spinner = t.substr(String("action.charcreate.spinner.").size());
+    if (spinner.empty())
+      return fail("missing_spinner_name");
+    int dir = 1;
+    if (act.equalsIgnoreCase("down") || act.equalsIgnoreCase("-") || act.equalsIgnoreCase("prev"))
+      dir = -1;
+    else if (act.equalsIgnoreCase("up") || act.equalsIgnoreCase("+") || act.equalsIgnoreCase("next"))
+      dir = 1;
+    if (args.contains("delta"))
+      dir = (int)args.getInt("delta");
+    else if (args.contains("direction")) {
+      String d = args.getString("direction");
+      if (d.equalsIgnoreCase("down") || d.equalsIgnoreCase("-"))
+        dir = -1;
+    }
+    if (!createPane->agentSpinner(spinner, dir))
+      return fail("unknown_spinner");
+    return ok(strf("spinner:{}:{}", spinner, dir > 0 ? "up" : "down"));
+  }
+
+  if (t.equalsIgnoreCase("action.multiplayer.setAddress")) {
+    String v = args.optString("text").value(args.optString("value").value(""));
+    setMultiPlayerAddress(v);
+    AgentUi::logUiEvent("value", t, JsonObject{{"value", v}});
+    return ok("setAddress");
+  }
+  if (t.equalsIgnoreCase("action.multiplayer.setPort")) {
+    String v = args.optString("text").value(args.optString("value").value(""));
+    setMultiPlayerPort(v);
+    AgentUi::logUiEvent("value", t, JsonObject{{"value", v}});
+    return ok("setPort");
+  }
+  if (t.equalsIgnoreCase("action.multiplayer.setAccount")) {
+    String v = args.optString("text").value(args.optString("value").value(""));
+    setMultiPlayerAccount(v);
+    AgentUi::logUiEvent("value", t, JsonObject{{"value", v}});
+    return ok("setAccount");
+  }
+  if (t.equalsIgnoreCase("action.multiplayer.setPassword")) {
+    String v = args.optString("text").value(args.optString("value").value(""));
+    setMultiPlayerPassword(v);
+    AgentUi::logUiEvent("value", t, JsonObject{{"value", "***"}});
+    return ok("setPassword");
+  }
+  if (t.equalsIgnoreCase("action.multiplayer.connect")
+      || t.equalsIgnoreCase("title.pane.multiplayerMenu.widget.connect")) {
+    if (!AgentUi::invokeWidget(m_multiPlayerMenu.get(), "connect", t))
+      return fail("connect_button_missing");
+    return ok("connect");
   }
 
   auto parsed = AgentUi::parseId(t);
   if (!parsed)
     return fail("bad_id");
 
+  auto runWidgetActions = [&](Widget* root) -> Json {
+    if (!root || !parsed->widgetPath)
+      return fail("widget_path_missing");
+    Maybe<String> eid = t;
+    if (act.equalsIgnoreCase("setText") || act.equalsIgnoreCase("set")) {
+      String text = args.optString("text").value(args.optString("value").value(""));
+      if (!AgentUi::setWidgetText(root, *parsed->widgetPath, text, eid))
+        return fail("setText_failed");
+      return ok("setText");
+    }
+    if (act.equalsIgnoreCase("focus")) {
+      if (!AgentUi::focusWidget(root, *parsed->widgetPath, eid))
+        return fail("focus_failed");
+      return ok("focus");
+    }
+    if (act.equalsIgnoreCase("setVal") || act.equalsIgnoreCase("setValue") || act.equalsIgnoreCase("setSelected")
+        || act.equalsIgnoreCase("setChecked")) {
+      Json value = args.get("value", args.get("index", args.get("checked", Json())));
+      if (act.equalsIgnoreCase("setSelected") && (value.isNull()))
+        value = args.get("index", Json());
+      if (value.isNull())
+        return fail("missing_value");
+      if (!AgentUi::setWidgetValue(root, *parsed->widgetPath, value, eid))
+        return fail("setValue_failed");
+      return ok("setValue");
+    }
+    if (!AgentUi::invokeWidget(root, *parsed->widgetPath, eid, act, args))
+      return fail("widget_invoke_failed");
+    return ok("widget_click");
+  };
+
+  // options.child.*
+  if ((parsed->context == "options" && parsed->kind == "child") || t.beginsWith("options.child.")) {
+    String childName = (parsed->context == "options" && parsed->kind == "child") ? parsed->name
+                                                                                 : t.substr(String("options.child.").size());
+    if (!m_optionsMenu)
+      return fail("options_unavailable");
+    if (parsed->widgetPath) {
+      auto child = m_optionsMenu->agentChildPane(childName);
+      if (!child)
+        return fail("options_child_not_found");
+      return runWidgetActions(child.get());
+    }
+    if (act.equalsIgnoreCase("dismiss") || act.equalsIgnoreCase("close") || act.equalsIgnoreCase("hide")) {
+      if (!m_optionsMenu->agentDismissChild(childName))
+        return fail("options_child_not_displayed");
+      return ok("dismiss");
+    }
+    if (!m_optionsMenu->agentOpenChild(childName))
+      return fail("unknown_options_child");
+    return ok(strf("open:{}", childName));
+  }
+
   if (parsed->context == "title" && parsed->kind == "pane") {
     auto pane = m_paneManager.maybeRegisteredPane(parsed->name);
     if (!pane)
       return fail("pane_not_found");
 
-    if (parsed->widgetPath) {
-      if (act.equalsIgnoreCase("setText") || act.equalsIgnoreCase("set")) {
-        String text = args.optString("text").value(args.optString("value").value(""));
-        if (!AgentUi::setWidgetText(pane.get(), *parsed->widgetPath, text))
-          return fail("setText_failed");
-        return ok("setText");
-      }
-      if (act.equalsIgnoreCase("focus")) {
-        if (!AgentUi::focusWidget(pane.get(), *parsed->widgetPath))
-          return fail("focus_failed");
-        return ok("focus");
-      }
-      // click / activate / invoke
-      if (!AgentUi::invokeWidget(pane.get(), *parsed->widgetPath))
-        return fail("widget_invoke_failed");
-      return ok("widget_click");
-    }
+    if (parsed->widgetPath)
+      return runWidgetActions(pane.get());
 
     // Pane-level: display | dismiss | toggle
     if (act.equalsIgnoreCase("display") || act.equalsIgnoreCase("open") || act.equalsIgnoreCase("show")) {
