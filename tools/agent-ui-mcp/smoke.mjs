@@ -115,6 +115,14 @@ function dryProtocol() {
       method: "ui.invoke",
       params: { id: "action.charcreate.species", args: { name: "human" } },
     },
+    {
+      id: "11",
+      method: "ui.invoke",
+      params: {
+        id: "title.pane.serverSelect.widget.serverList.0",
+        action: "click",
+      },
+    },
   ];
 
   for (const req of samples) {

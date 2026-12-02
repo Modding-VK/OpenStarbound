@@ -91,6 +91,40 @@ Maybe<String> widgetText(Widget* widget) {
   if (auto grid = as<ItemGridWidget>(widget)) {
     return strf("slots:{}", grid->effectiveSize());
   }
+  if (auto list = as<ListWidget>(widget)) {
+    return strf("items:{}", list->listSize());
+  }
+  // Prefer first non-empty label under a list item / composite
+  for (size_t i = 0; i < widget->numChildren(); ++i) {
+    if (auto label = as<LabelWidget>(widget->getChildNum(i).get())) {
+      if (!label->text().empty())
+        return label->text();
+    }
+  }
+  return {};
+}
+
+Maybe<String> listItemText(Widget* item) {
+  if (!item)
+    return {};
+  if (auto t = widgetText(item))
+    return t;
+  // Deep-ish: one more level of labels (common listTemplate)
+  for (size_t i = 0; i < item->numChildren(); ++i) {
+    auto child = item->getChildNum(i);
+    if (!child)
+      continue;
+    if (auto label = as<LabelWidget>(child.get())) {
+      if (!label->text().empty())
+        return label->text();
+    }
+    for (size_t j = 0; j < child->numChildren(); ++j) {
+      if (auto label = as<LabelWidget>(child->getChildNum(j).get())) {
+        if (!label->text().empty())
+          return label->text();
+      }
+    }
+  }
   return {};
 }
 
@@ -160,6 +194,32 @@ void collectRecursive(Widget* widget, String const& context, String const& paneN
       out.append(std::move(info));
   }
 
+  // G6: ListWidget emits stable ….<list>.N index ids (skip opaque random child names)
+  if (auto list = as<ListWidget>(widget)) {
+    for (size_t i = 0; i < list->listSize(); ++i) {
+      auto item = list->itemAt(i);
+      if (!item)
+        continue;
+      String itemRel = relPath.empty() ? toString(i) : relPath + "." + toString(i);
+      WidgetInfo info;
+      info.id = widgetId(context, paneName, itemRel);
+      info.type = "listItem";
+      info.visible = item->visibility();
+      info.interactive = item->active();
+      info.text = listItemText(item.get());
+      if (idMatchesFilter(info.id, filter))
+        out.append(std::move(info));
+      // Descend into item children without re-emitting the item root
+      for (size_t c = 0; c < item->numChildren(); ++c) {
+        auto child = item->getChildNum(c);
+        if (!child)
+          continue;
+        collectRecursive(child.get(), context, paneName, itemRel + "." + child->name(), out, filter);
+      }
+    }
+    return;
+  }
+
   for (size_t i = 0; i < widget->numChildren(); ++i) {
     auto child = widget->getChildNum(i);
     if (!child)
@@ -183,6 +243,31 @@ void collectPrefixedRecursive(Widget* widget, String const& idPrefix, String con
     if (idMatchesFilter(info.id, filter))
       out.append(std::move(info));
   }
+
+  if (auto list = as<ListWidget>(widget)) {
+    for (size_t i = 0; i < list->listSize(); ++i) {
+      auto item = list->itemAt(i);
+      if (!item)
+        continue;
+      String itemRel = relPath.empty() ? toString(i) : relPath + "." + toString(i);
+      WidgetInfo info;
+      info.id = strf("{}.widget.{}", idPrefix, itemRel);
+      info.type = "listItem";
+      info.visible = item->visibility();
+      info.interactive = item->active();
+      info.text = listItemText(item.get());
+      if (idMatchesFilter(info.id, filter))
+        out.append(std::move(info));
+      for (size_t c = 0; c < item->numChildren(); ++c) {
+        auto child = item->getChildNum(c);
+        if (!child)
+          continue;
+        collectPrefixedRecursive(child.get(), idPrefix, itemRel + "." + child->name(), out, filter);
+      }
+    }
+    return;
+  }
+
   for (size_t i = 0; i < widget->numChildren(); ++i) {
     auto child = widget->getChildNum(i);
     if (!child)
@@ -216,6 +301,16 @@ WidgetPtr findByPath(Widget* root, String const& dottedPath) {
   for (auto const& part : dottedPath.split(".")) {
     if (part.empty())
       continue;
+    // G6: numeric segment under ListWidget → itemAt(index)
+    if (auto list = as<ListWidget>(cursor)) {
+      if (auto idx = parseUintToken(part)) {
+        current = list->itemAt(*idx);
+        if (!current)
+          return {};
+        cursor = current.get();
+        continue;
+      }
+    }
     current = cursor->fetchChild(part);
     if (!current)
       return {};
@@ -268,10 +363,28 @@ bool invokeWidget(Widget* root, String const& dottedPath, Maybe<String> const& e
       ok = fireItemSlot(slot.get(), kind);
       eventFields = JsonObject{{"item", "slot"}, {"shift", wantShift}, {"button", buttonName}};
     }
+  } else if (auto list = as<ListWidget>(widget.get())) {
+    // Clicking the list itself: optional args.index, else no-op unless selected
+    size_t index = (size_t)args.getUInt("index", args.getUInt("slot", list->selectedItem() == NPos ? 0 : list->selectedItem()));
+    if (index < list->listSize()) {
+      list->setSelected(index);
+      ok = true;
+      eventFields = JsonObject{{"item", "list"}, {"index", index}};
+    }
   } else if (auto button = as<ButtonWidget>(widget.get())) {
     // LargeCharPlateWidget is a ButtonWidget — activate covers plates.
     button->activate();
     ok = true;
+  } else if (widget->parent()) {
+    // G6: click on list item widget → select index on parent ListWidget
+    if (auto parentList = as<ListWidget>(widget->parent())) {
+      size_t pos = parentList->itemPosition(widget);
+      if (pos != NPos) {
+        parentList->setSelected(pos);
+        ok = true;
+        eventFields = JsonObject{{"item", "listItem"}, {"index", pos}};
+      }
+    }
   }
 
   guiCtx.setShiftHeld(prevShift);

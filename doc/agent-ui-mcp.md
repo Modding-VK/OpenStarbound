@@ -48,6 +48,8 @@ Inventory source: Project store `internal/extra4-ui-inventory-h4.md`.
 
 `click`/`activate` (Button + LargeCharPlate), `setText`/`set` (TextBox), `focus`, `setVal`/`setValue`/`setSelected`/`setChecked` (`args.value` / `index` / `checked`).
 
+**ListWidget items (G6):** `ui.list` emits stable `….<listWidget>.N` entries typed `listItem` (index, not random child names). Invoke/select via `ui.invoke` on that id (or `setSelected` / `args.index` on the list).
+
 **ItemSlot / ItemGrid (G1):** types `itemSlot` / `itemGrid` in `ui.list`. Invoke without mouse:
 
 | Target | action | args |
