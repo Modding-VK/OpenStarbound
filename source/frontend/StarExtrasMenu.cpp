@@ -13,7 +13,8 @@
 
 namespace Star {
 
-ExtrasMenu::ExtrasMenu() {
+ExtrasMenu::ExtrasMenu(std::function<void()> openDiagnostics)
+  : m_openDiagnostics(std::move(openDiagnostics)) {
   GuiReader reader;
   reader.registerCallback("back", [=](Widget*) { dismiss(); });
   reader.registerCallback("logoOverwrite", [=](Widget*) {
@@ -34,6 +35,10 @@ ExtrasMenu::ExtrasMenu() {
   });
   reader.registerCallback("syncCloudPathEnter", [=](Widget*) {});
   reader.registerCallback("applySyncCloud", [=](Widget*) { applySyncCloudSidecar(); });
+  reader.registerCallback("showDiagnostics", [=](Widget*) {
+    if (m_openDiagnostics)
+      m_openDiagnostics();
+  });
   reader.registerCallback("resetExtras", [=](Widget*) { beginResetConfirm(); });
   reader.registerCallback("confirmReset", [=](Widget*) { confirmResetExtras(); });
   reader.registerCallback("cancelReset", [=](Widget*) { cancelResetConfirm(); });
@@ -48,6 +53,7 @@ ExtrasMenu::ExtrasMenu() {
   m_syncCloudPathBox = fetchChild<TextBoxWidget>("syncCloudPath");
   m_applySyncCloudButton = fetchChild<ButtonWidget>("applySyncCloud");
   m_syncCloudStatusLabel = fetchChild<LabelWidget>("syncCloudStatus");
+  m_showDiagnosticsButton = fetchChild<ButtonWidget>("showDiagnostics");
   m_resetExtrasButton = fetchChild<ButtonWidget>("resetExtras");
   m_confirmResetButton = fetchChild<ButtonWidget>("confirmReset");
   m_cancelResetButton = fetchChild<ButtonWidget>("cancelReset");
@@ -138,6 +144,8 @@ void ExtrasMenu::setResetConfirmVisible(bool visible) {
     m_cancelResetButton->setVisibility(visible);
   if (m_resetExtrasButton)
     m_resetExtrasButton->setVisibility(!visible);
+  if (m_showDiagnosticsButton)
+    m_showDiagnosticsButton->setVisibility(!visible);
 }
 
 void ExtrasMenu::beginResetConfirm() {

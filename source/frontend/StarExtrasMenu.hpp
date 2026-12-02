@@ -2,6 +2,8 @@
 
 #include "StarPane.hpp"
 
+#include <functional>
+
 namespace Star {
 
 STAR_CLASS(ButtonWidget);
@@ -11,9 +13,10 @@ STAR_CLASS(ExtrasMenu);
 
 // Extra 7 — Options → Extras. First-party toggles + Reset defaults allowlist.
 // Extra 8 — Sync Cloud toggle + folder path (sidecar; OAuth providers park).
+// Diagnostics (ExplorationProfilingMenu) opens via callback from OptionsMenu.
 class ExtrasMenu : public Pane {
 public:
-  ExtrasMenu();
+  explicit ExtrasMenu(std::function<void()> openDiagnostics = {});
 
   void show() override;
 
@@ -29,6 +32,8 @@ private:
   void confirmResetExtras();
   void setResetConfirmVisible(bool visible);
 
+  std::function<void()> m_openDiagnostics;
+
   ButtonWidgetPtr m_logoOverwriteButton;
   ButtonWidgetPtr m_controllerInputButton;
   ButtonWidgetPtr m_chatCommandAutocompleteButton;
@@ -36,6 +41,7 @@ private:
   TextBoxWidgetPtr m_syncCloudPathBox;
   ButtonWidgetPtr m_applySyncCloudButton;
   LabelWidgetPtr m_syncCloudStatusLabel;
+  ButtonWidgetPtr m_showDiagnosticsButton;
   ButtonWidgetPtr m_resetExtrasButton;
   ButtonWidgetPtr m_confirmResetButton;
   ButtonWidgetPtr m_cancelResetButton;

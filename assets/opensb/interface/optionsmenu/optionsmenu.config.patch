@@ -23,16 +23,10 @@
       "hover" : "/interface/optionsmenu/duocontrolsbuttonhover.png"
     },
     "showVoicePlayers" : null,
-    "showDiagnostics" : {
-      "type" : "button",
-      "position" : [133, 185],
-      "caption" : "Diagnostics",
-      "base" : "/interface/optionsmenu/duocontrolsbutton.png",
-      "hover" : "/interface/optionsmenu/duocontrolsbuttonhover.png"
-    },
+    "showDiagnostics" : null,
     "showExtras" : {
       "type" : "button",
-      "position" : [133, 168],
+      "position" : [133, 185],
       "caption" : "Extras",
       "base" : "/interface/optionsmenu/duocontrolsbutton.png",
       "hover" : "/interface/optionsmenu/duocontrolsbuttonhover.png"
