@@ -82,11 +82,21 @@ Example: `ui.invoke` id=`world.pane.Inventory.widget.itemGrid` action=`click` ar
 | `….widget.<tabSet>` | `select` / `next` / `prev` / `click` · or `setVal` | `index` / `tab` / `value` |
 | `….widget.<scrollArea>` | `up` / `down` / `left` / `right` / `pageUp` / `pageDown` / `scroll` | `delta`/`step` · or `dx`/`dy` · or `offset:{x,y}` · `setVal` `{x,y}` or `{dx,dy}` |
 
+
 **StackWidget (G15):** typed `stack` in `ui.list`.
 
 | Target | action | args |
 | --- | --- | --- |
 | `….widget.<stack>` | `select` / `next` / `prev` / `show` / `showPage` / `click` · or `setVal` | `index` / `page` / `value` (uint) · or `name` / `page` (string) |
+
+**PopupInterface (G17):** semantic ok / dismiss without mouse (ok+close callbacks both dismiss).
+
+| Target | action | notes |
+| --- | --- | --- |
+| `action.popup.ok` / `action.popup.accept` | — | dismiss displayed Popup (fail `popup_idle`) |
+| `action.popup.dismiss` | — | same dismiss path |
+| `world.pane.Popup` | `ok` / `accept` / `dismiss` / `close` | pane aliases |
+
 
 ## Bridge protocol (game ↔ MCP)
 

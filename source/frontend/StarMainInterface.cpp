@@ -2483,6 +2483,15 @@ Json MainInterface::agentUiList(Maybe<String> context, Maybe<String> filter) con
   addItem("action.escape.options", "action", strf("showOptions · dismiss→Options · {}", escStatus));
   addItem("action.escape.quit", "action", strf("saveAndQuit · ReturnToTitle · {}", escStatus));
 
+  // G17: PopupInterface ok / dismiss without mouse (ok+close callbacks both dismiss)
+  String popupStatus = "unavailable";
+  if (m_popupInterface) {
+    popupStatus = m_paneManager.registeredPaneIsDisplayed(MainInterfacePanes::Popup) ? "displayed" : "hidden";
+  }
+  addItem("action.popup.ok", "action", strf("PopupInterface ok → dismiss · {}", popupStatus));
+  addItem("action.popup.dismiss", "action", strf("PopupInterface dismiss · {}", popupStatus));
+  addItem("action.popup.accept", "action", strf("alias ok · {}", popupStatus));
+
   auto addOptionsChild = [&](String const& name, String const& detail) {
     String status = "closed";
     if (m_optionsMenu && m_optionsMenu->agentChildDisplayed(name))
@@ -2879,6 +2888,32 @@ Json MainInterface::agentUiInvoke(String const& id, Maybe<String> action, Json c
     m_state = ReturnToTitle;
     m_paneManager.dismissRegisteredPane(MainInterfacePanes::EscapeDialog);
     return ok("escape_quit");
+  }
+
+  // G17: PopupInterface · ok/close both dismiss (mirrors pane callbacks)
+  auto isPopupPaneId = [&]() {
+    return t.equalsIgnoreCase("world.pane.Popup");
+  };
+  auto popupDisplayed = [&]() {
+    return m_popupInterface && m_paneManager.registeredPaneIsDisplayed(MainInterfacePanes::Popup);
+  };
+  if (t.equalsIgnoreCase("action.popup.ok") || t.equalsIgnoreCase("action.popup.accept")
+      || (isPopupPaneId()
+          && (act.equalsIgnoreCase("ok") || act.equalsIgnoreCase("accept") || act.equalsIgnoreCase("yes")
+              || act.equalsIgnoreCase("confirm")))) {
+    if (!popupDisplayed())
+      return fail("popup_idle");
+    m_paneManager.dismissRegisteredPane(MainInterfacePanes::Popup);
+    return ok("popup_ok");
+  }
+  if (t.equalsIgnoreCase("action.popup.dismiss")
+      || (isPopupPaneId()
+          && (act.equalsIgnoreCase("dismiss") || act.equalsIgnoreCase("close") || act.equalsIgnoreCase("hide")
+              || act.equalsIgnoreCase("cancel")))) {
+    if (!popupDisplayed())
+      return fail("popup_idle");
+    m_paneManager.dismissRegisteredPane(MainInterfacePanes::Popup);
+    return ok("popup_dismiss");
   }
 
   // CharacterSwap reuses CharSelectionPane — support plate/name/search in-world
