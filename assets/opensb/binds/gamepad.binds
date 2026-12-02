@@ -22,14 +22,14 @@
         "default": [{ "type": "controller", "value": "B" }]
       },
       "primaryFire": {
-        "name": "Primary Fire",
+        "name": "Primary Fire (RT Extra axis; remap optional)",
         "group": "play",
-        "default": [{ "type": "controller", "value": "RightShoulder" }]
+        "default": []
       },
       "altFire": {
-        "name": "Alt Fire",
+        "name": "Alt Fire (LT Extra axis; remap optional)",
         "group": "play",
-        "default": [{ "type": "controller", "value": "LeftShoulder" }]
+        "default": []
       },
       "tech1": {
         "name": "Tech 1",
@@ -49,12 +49,12 @@
       "hotbarPrev": {
         "name": "Hotbar Previous",
         "group": "play",
-        "default": [{ "type": "controller", "value": "DPadLeft" }]
+        "default": [{ "type": "controller", "value": "LeftShoulder" }]
       },
       "hotbarNext": {
         "name": "Hotbar Next",
         "group": "play",
-        "default": [{ "type": "controller", "value": "DPadRight" }]
+        "default": [{ "type": "controller", "value": "RightShoulder" }]
       },
       "chat": {
         "name": "Chat Toggle",

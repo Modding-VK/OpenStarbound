@@ -1,6 +1,6 @@
 # Extra 5 — joystick / gamepad play controls (original)
 
-**Branch tip:** `cursor/extra5-gt7-essential-cycle-b87c` (G-T7 atop G-T6…G-T0)  
+**Branch tip:** `cursor/extra5-gt3-hotbar-a83d6` (G-T3 Fase A — Terraria-like hotbar defaults; restack pós-160→161)  
 **PR base:** `cursor/integration-sector-runtime-7342` (Extras → INT; never `main`)  
 **DenseUint32:** OFF  
 **ORDER Focus Q1:** **B Hybrid-Deck + B1** (2026-12-02)
@@ -10,7 +10,8 @@
 Make a connected SDL gamepad usable for ordinary play beyond the OSB baseline
 left-stick walk, with a **Steam Deck–ready Hybrid** shell: analog aim on the
 right stick, UI via trackpad/mouse (or Extra focus nav), R3-gated camera pan,
-face/shoulder binds, hotbar, menu D-pad navigation, Esc close, chat toggle.
+face/shoulder binds, **shoulder hotbar cycle**, **LT/RT fire**, menu D-pad
+navigation, Esc close, chat toggle.
 Implementation is **first-party** (no third-party fork code).
 
 ## Credits (baseline already in this tree)
@@ -39,12 +40,13 @@ only; see project store Extra 5 docs):
 | Right stick (no R3) | Aim offset around player (Y inverted for SDL) |
 | A / X / B / L3 | Jump / interact / shift / tech1 via `gamepad.binds` |
 | tech2 | D-Pad Up |
-| Shoulders + LT/RT | Primary/alt fire |
+| **LB / RB (G-T3)** | `hotbarPrev` / `hotbarNext` — cycle action bar without opening inventory |
+| **LT / RT (G-T3)** | Alt / primary fire via Extra axis threshold (`controllerTriggerThreshold`). Bind defaults for `primaryFire`/`altFire` are empty (triggers are axes, not `ControllerButton`); Mod Binds can still assign buttons |
 | Y / Start | Inventory / escape menu |
 | Back | Close top Window/Modal, else Escape |
 | D-Pad / left stick (menus) | Navigate ButtonWidgets + ItemSlotWidgets; A confirms |
 | Keyboard (menus) | Arrows / Tab / Enter / Esc (without pad OK) |
-| D-Pad L/R (play) | Hotbar cycle |
+| D-Pad L/R (play) | Unbound for hotbar (shoulders own cycle); menus still use D-Pad |
 | D-Pad Down (play) | Chat toggle |
 | Title screen | D-pad/stick + A + Back when Extra active; keyboard always |
 | Unplug | Clears Extra stick/trigger state, primary lock, gamepad HUD focus |
@@ -74,7 +76,7 @@ Terraria Smart Cursor. Build-menu pad = later tip.
 - `source/client/StarClientApplication.*` — Hybrid aim, R3 camera B1, primary axis filter, menu wiring
 - `source/frontend/StarMainInterface.*` — menu focus / keyboard
 - `source/frontend/StarClientCommandProcessor.*` — `/gamepad`, `/gamepadsmart`
-- `assets/opensb/binds/gamepad.binds` — binds (`cameraClick` = RightStick / R3; `essentialCycle` unbound)
+- `assets/opensb/binds/gamepad.binds` — LB/RB hotbar; fire via LT/RT Extra; `cameraClick` = RightStick / R3; `essentialCycle` unbound
 - `source/test/gamepad_extra_test.cpp` — NoAssets unit tests
 
 ## Compatibility
@@ -82,9 +84,10 @@ Terraria Smart Cursor. Build-menu pad = later tip.
 - Keyboard/mouse unchanged when mode Off or no pad.
 - HybridDeck: mouse/trackpad still moves UI; stick aim overrides world aim only while R stick is outside deadzone (after `preUpdate` cursor aim).
 - Radial hotbar / build menu / mine-aware Smart remain later tips.
+- G-T3 Fase A is **defaults only** — no ClientApp/radial UI change; Fase B (hold→radial) stays park.
 - No DenseUint32 / GPU / regional-runtime changes. **¬copy neon.**
 
 ## Validation
 
 - Unit: `gamepad_extra` (NoAssets) — mode, HybridDeck, primary lock, deadzone, aim/pan, sens/retain, floor snap, Smart surface path, neighbor pick.
-- Manual: Desktop / Steam Deck — `/gamepad`, `/gamepadsmart`, dual-pad, stick aim + trackpad UI, R3 camera, snap/smart ON/OFF place, menus, Esc.
+- Manual: Desktop / Steam Deck — `/gamepad`, `/gamepadsmart`, dual-pad, stick aim + trackpad UI, R3 camera, LB/RB hotbar, LT/RT fire (shoulders ¬fire), snap/smart ON/OFF place, menus, Esc, Off/KBM intact.

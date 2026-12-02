@@ -4,21 +4,18 @@
   "debugHelpText": "Debug commands are: {}",
   "openSbHelpText": "OpenSB commands are: {}",
   "openSbDebugHelpText": "OpenSB Debug commands are: {}",
-
   "basicCommands": {
-    "admin" : "Usage /admin [playerSpecifier]. Enables or disables admin mode for yourself or the specified player, which enables all crafting recipes, prevents damage or energy loss, and allows access to admin-only commands."
+    "admin": "Usage /admin [playerSpecifier]. Enables or disables admin mode for yourself or the specified player, which enables all crafting recipes, prevents damage or energy loss, and allows access to admin-only commands."
   },
-
   "openSbDebugCommands": {
     "run": "Usage /run <lua>. Executes a script on the player and outputs the return value to chat.",
     "debug": "Usage /debug [hud|perf|threads|heatmap [cpu|queue]]. Toggle debug display, HUD, detailed perf, thread panel, or Sector heat map (Extra; OFF clears Extra state; cpu|queue switches grid view)."
   },
-
   "openSbCommands": {
     "swap": "Usage /swap [name]. Opens an interface to swap the current character. If a name or matching substring of a name is provided, directly swaps to that character.",
     "respawninworld": "Usage /respawninworld. Sets the respawn flag for the current world until you teleport away.",
     "sectors": "Usage /sectors. Toggles Extra sector boundary grid overlay on the world (client debug draw; no admin required).",
-    "gamepad": "Usage /gamepad. Toggles Extra 5 preference (aim, R3 camera, binds, menu nav). Play/HUD Extra only while a gamepad is connected; no pad → normal HUD. Persists as controllerInput.",
+    "gamepad": "Usage /gamepad. Toggles Extra 5 preference (aim, R3 camera, LB/RB hotbar, LT/RT fire, menu nav). Play/HUD Extra only while a gamepad is connected; no pad → normal HUD. Persists as controllerInput.",
     "ui": "Usage /ui list [context|filter] [filter] | /ui invoke <id> [action] [key=value...] | /ui events <enable|disable|status|clear|tail> [limit] | /ui sectors <grid|heatmap|open|close|dock left|dock right|cpu|queue>. Extra 4 agent UI (stable IDs; no mouse coords). context=title|world|options|widgets|error|all|cinematic. all merges hosts; cinematic → action.cinematic.skip|next; G10 → action.confirmation|join|httptrust.accept|deny; G11 escape.toggle|open|resume|options|quit; G12 → action.char.page|clearSearch|list|open; G13 tabSet/scrollArea invoke; G15 stack showPage; G17 popup ok/dismiss; G16 radio interrupt/dismiss. events log default OFF. IDs: title.state.* title.pane.* world.pane.* world.transient.* options.child.* error.pane.* widget.type.* .widget.* cinematic.* action.*"
   }
 }
