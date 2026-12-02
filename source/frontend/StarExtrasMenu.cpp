@@ -2,11 +2,14 @@
 
 #include "StarAssets.hpp"
 #include "StarButtonWidget.hpp"
+#include "StarCloudStorageConfig.hpp"
 #include "StarConfiguration.hpp"
+#include "StarFile.hpp"
 #include "StarGamepadExtra.hpp"
 #include "StarGuiReader.hpp"
 #include "StarLabelWidget.hpp"
 #include "StarRoot.hpp"
+#include "StarTextBoxWidget.hpp"
 
 namespace Star {
 
@@ -21,6 +24,12 @@ ExtrasMenu::ExtrasMenu() {
     if (m_controllerInputButton)
       applyControllerInput(m_controllerInputButton->isChecked());
   });
+  reader.registerCallback("syncCloud", [=](Widget*) {
+    if (m_syncCloudButton)
+      applySyncCloud(m_syncCloudButton->isChecked());
+  });
+  reader.registerCallback("syncCloudPathEnter", [=](Widget*) {});
+  reader.registerCallback("applySyncCloud", [=](Widget*) { applySyncCloudSidecar(); });
   reader.registerCallback("resetExtras", [=](Widget*) { beginResetConfirm(); });
   reader.registerCallback("confirmReset", [=](Widget*) { confirmResetExtras(); });
   reader.registerCallback("cancelReset", [=](Widget*) { cancelResetConfirm(); });
@@ -30,6 +39,10 @@ ExtrasMenu::ExtrasMenu() {
 
   m_logoOverwriteButton = fetchChild<ButtonWidget>("logoOverwriteCheckbox");
   m_controllerInputButton = fetchChild<ButtonWidget>("controllerInputCheckbox");
+  m_syncCloudButton = fetchChild<ButtonWidget>("syncCloudCheckbox");
+  m_syncCloudPathBox = fetchChild<TextBoxWidget>("syncCloudPath");
+  m_applySyncCloudButton = fetchChild<ButtonWidget>("applySyncCloud");
+  m_syncCloudStatusLabel = fetchChild<LabelWidget>("syncCloudStatus");
   m_resetExtrasButton = fetchChild<ButtonWidget>("resetExtras");
   m_confirmResetButton = fetchChild<ButtonWidget>("confirmReset");
   m_cancelResetButton = fetchChild<ButtonWidget>("cancelReset");
@@ -48,11 +61,24 @@ void ExtrasMenu::syncGuiFromConf() {
   auto configuration = Root::singleton().configuration();
   bool logoOverwrite = configuration->get("opensbOverwriteTitleLogo").optBool().value(true);
   bool controllerInput = configuration->get("controllerInput").optBool().value(false);
+  bool syncCloud = configuration->get("opensbSyncCloud").optBool().value(false);
 
   if (m_logoOverwriteButton)
     m_logoOverwriteButton->setChecked(logoOverwrite);
   if (m_controllerInputButton)
     m_controllerInputButton->setChecked(controllerInput);
+  if (m_syncCloudButton)
+    m_syncCloudButton->setChecked(syncCloud);
+
+  if (m_syncCloudPathBox) {
+    if (auto cloud = CloudStorageConfig::tryLoad(File::fullPath(".")))
+      m_syncCloudPathBox->setText(cloud->path, false, false);
+    else
+      m_syncCloudPathBox->setText(configuration->get("opensbSyncCloudPath").optString().value(""), false, false);
+  }
+
+  if (m_syncCloudStatusLabel)
+    m_syncCloudStatusLabel->setText("");
 }
 
 void ExtrasMenu::applyLogoOverwrite(bool enabled) {
@@ -62,6 +88,33 @@ void ExtrasMenu::applyLogoOverwrite(bool enabled) {
 void ExtrasMenu::applyControllerInput(bool enabled) {
   // Keep Extra 5 runtime mode + persisted controllerInput flag aligned.
   GamepadExtra::setEnabled(enabled);
+}
+
+void ExtrasMenu::applySyncCloud(bool enabled) {
+  Root::singleton().configuration()->set("opensbSyncCloud", enabled);
+}
+
+void ExtrasMenu::applySyncCloudSidecar() {
+  CloudStorageConfig config;
+  config.enabled = m_syncCloudButton ? m_syncCloudButton->isChecked() : false;
+  config.path = m_syncCloudPathBox ? m_syncCloudPathBox->getText().trim() : String();
+  Root::singleton().configuration()->set("opensbSyncCloud", config.enabled);
+  Root::singleton().configuration()->set("opensbSyncCloudPath", config.path);
+
+  String status;
+  if (config.enabled && config.path.empty()) {
+    status = "Sync Cloud ON needs a folder path";
+  } else {
+    CloudStorageConfig::save(File::fullPath("."), config);
+    if (config.enabled && CloudStorageConfig::detectExistingSave(config.path))
+      status = "Saved — existing save detected; relaunch";
+    else if (config.enabled)
+      status = "Saved — new folder; relaunch to apply";
+    else
+      status = "Saved — Sync Cloud off; relaunch";
+  }
+  if (m_syncCloudStatusLabel)
+    m_syncCloudStatusLabel->setText(status);
 }
 
 void ExtrasMenu::setResetConfirmVisible(bool visible) {
@@ -84,9 +137,15 @@ void ExtrasMenu::cancelResetConfirm() {
 }
 
 void ExtrasMenu::confirmResetExtras() {
-  // Allowlist Extra 7 Reset — distinct from Keybindings setDefault / Programs.
+  // Allowlist Extra 7/8 Reset — distinct from Keybindings setDefault / Programs.
   applyLogoOverwrite(true);
   applyControllerInput(false);
+  applySyncCloud(false);
+  Root::singleton().configuration()->set("opensbSyncCloudPath", "");
+  if (m_syncCloudPathBox)
+    m_syncCloudPathBox->setText("", false, false);
+  CloudStorageConfig cleared;
+  CloudStorageConfig::save(File::fullPath("."), cleared);
   syncGuiFromConf();
   setResetConfirmVisible(false);
 }

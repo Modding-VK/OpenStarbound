@@ -1,6 +1,9 @@
 #include "StarRootLoader.hpp"
 #include "StarLexicalCast.hpp"
 #include "StarJsonExtra.hpp"
+#include "StarCloudStorageConfig.hpp"
+#include "StarFile.hpp"
+#include "StarLogging.hpp"
 
 namespace Star {
 
@@ -110,6 +113,8 @@ R"JSON(
       "monochromeLighting" : false,
 
       "opensbOverwriteTitleLogo" : true,
+      "opensbShowSaveIndicator" : true,
+      "opensbSyncCloud" : false,
 
       "safe" : {
         "allowRemoteAssets": true,
@@ -210,6 +215,24 @@ Root::Settings RootLoader::rootSettingsForOptions(Options const& options) const 
       );
 
     rootSettings.storageDirectory = bootConfig.getString("storageDirectory");
+    // Extra 8 Model E: optional Sync Cloud sidecar (opensb-cloud-storage.json) next to sbinit.
+    // Retargets storageDirectory when enabled; detects existing player/universe saves.
+    {
+      String bootDir = File::fullPath(".");
+      if (auto cloud = CloudStorageConfig::tryLoad(bootDir)) {
+        if (cloud->enabled && !cloud->path.empty()) {
+          if (!File::isDirectory(cloud->path)) {
+            Logger::info("OpenStarbound Sync Cloud: creating storage folder {}", cloud->path);
+            File::makeDirectory(cloud->path);
+          }
+          rootSettings.storageDirectory = cloud->path;
+          if (CloudStorageConfig::detectExistingSave(cloud->path))
+            Logger::info("OpenStarbound Sync Cloud: existing save detected under {}", cloud->path);
+          else
+            Logger::info("OpenStarbound Sync Cloud: using empty/new storage folder {}", cloud->path);
+        }
+      }
+    }
     rootSettings.logDirectory = bootConfig.optString("logDirectory");
     rootSettings.logFile = options.parameters.value("logfile").maybeFirst().orMaybe(m_defaults.logFile);
     rootSettings.logFileBackups = bootConfig.getUInt("logFileBackups", 10);

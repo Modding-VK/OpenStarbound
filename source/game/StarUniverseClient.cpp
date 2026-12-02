@@ -1,4 +1,5 @@
 #include "StarUniverseClient.hpp"
+#include "StarConsistentStorage.hpp"
 #include "StarLexicalCast.hpp"
 #include "StarJsonExtra.hpp"
 #include "StarLogging.hpp"
@@ -412,16 +413,27 @@ void UniverseClient::update(float dt) {
 
   m_connection->send();
 
-  if (Time::monotonicMilliseconds() >= m_storageTriggerDeadline) {
-    if (m_mainPlayer) {
-      m_playerStorage->savePlayer(m_mainPlayer);
-      if (playerIsOriginal())
-        m_playerStorage->moveToFront(m_mainPlayer->uuid());
+  // Extra 8 C1: periodic player save follows the world sync clock (ConsistentStorage),
+  // not client.config:storageTriggerInterval — avoids inventário≠mundo dupe windows.
+  if (ConsistentStorage::consumePendingPlayerFlush()) {
+    ConsistentStorage::beginSavingIndicator();
+    try {
+      if (m_mainPlayer) {
+        m_playerStorage->savePlayer(m_mainPlayer);
+        if (playerIsOriginal())
+          m_playerStorage->moveToFront(m_mainPlayer->uuid());
+      }
+    } catch (...) {
+      ConsistentStorage::endSavingIndicator();
+      throw;
     }
+    ConsistentStorage::endSavingIndicator();
+  }
 
+  if (Time::monotonicMilliseconds() >= m_storageTriggerDeadline) {
     m_storageTriggerDeadline = Time::monotonicMilliseconds() + assets->json("/client.config:storageTriggerInterval").toUInt();
-    
-    // clean up inactive/errored subworlds as well
+
+    // clean up inactive/errored subworlds as well (timer retained; player flush moved to world clock)
     for (auto const& subWorldId : m_subWorldThreads.keys()) {
       auto thread = m_subWorldThreads.get(subWorldId);
       if (thread->errorOccurred() || thread->shouldExpire()) {
