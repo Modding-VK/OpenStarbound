@@ -18,6 +18,7 @@
     "swap": "Usage /swap [name]. Opens an interface to swap the current character. If a name or matching substring of a name is provided, directly swaps to that character.",
     "respawninworld": "Usage /respawninworld. Sets the respawn flag for the current world until you teleport away.",
     "sectors": "Usage /sectors. Toggles Extra sector boundary grid overlay on the world (client debug draw; no admin required).",
+    "gamepad": "Usage /gamepad. Toggles Extra 5 gamepad play controls (aim, face/shoulder binds, triggers). OFF leaves only the OSB baseline left-stick move when controllerInput was previously on; persists as controllerInput.",
     "ui": "Usage /ui list [filter] | /ui invoke <id> [action] [key=value...] | /ui sectors <grid|heatmap|open|close|dock left|dock right|cpu|queue>. Extra 4 agent UI (stable IDs; no mouse coords). IDs: title.state.* title.pane.* world.pane.* .widget.* action.*"
   }
 }

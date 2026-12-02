@@ -18,6 +18,7 @@
 #include "StarWorldGenerationComputeGl.hpp"
 #include "StarWorldGenerationComputeRuntime.hpp"
 #include "StarSectorHeatMapExtra.hpp"
+#include "StarGamepadExtra.hpp"
 #include "StarChatCommandAutocomplete.hpp"
 #include "StarAgentUi.hpp"
 #include "StarRoot.hpp"
@@ -36,6 +37,7 @@ ClientCommandProcessor::ClientCommandProcessor(UniverseClientPtr universeClient,
     {"debug", bind(&ClientCommandProcessor::debug, this, _1)},
     {"boxes", bind(&ClientCommandProcessor::boxes, this)},
     {"sectors", bind(&ClientCommandProcessor::sectors, this)},
+    {"gamepad", bind(&ClientCommandProcessor::gamepad, this)},
     {"ui", bind(&ClientCommandProcessor::ui, this, _1)},
     {"fullbright", bind(&ClientCommandProcessor::fullbright, this)},
     {"asyncLighting", bind(&ClientCommandProcessor::asyncLighting, this)},
@@ -186,7 +188,7 @@ StringList ClientCommandProcessor::allowedAutocompleteCommands() const {
   bool isAdmin = adminCommandAllowed();
   // Client builtins: public always; remainder only when admin.
   static StringList const publicBuiltins = {
-    "whoami", "played", "deaths", "debug", "boxes", "sectors", "ui",
+    "whoami", "played", "deaths", "debug", "boxes", "sectors", "gamepad", "ui",
     "fullbright", "asyncLighting", "fixedCamera", "monochromeLighting",
     "reload", "hotReload", "worldgenShareSync"
   };
@@ -321,6 +323,14 @@ String ClientCommandProcessor::sectors() {
   bool state = !worldClient->sectorGridDebug();
   worldClient->setSectorGridDebug(state);
   return strf("Sector boundary grid {}", state ? "enabled" : "disabled");
+}
+
+String ClientCommandProcessor::gamepad() {
+  // Extra 5 — original gamepad play controls. OFF = baseline-only / no Extra
+  // aim-button-trigger path (persists via configuration controllerInput).
+  bool state = !GamepadExtra::enabled();
+  GamepadExtra::setEnabled(state);
+  return strf("Gamepad Extra {}", state ? "enabled" : "disabled");
 }
 
 void ClientCommandProcessor::setAgentUiHandlers(

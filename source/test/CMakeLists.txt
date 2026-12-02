@@ -493,6 +493,23 @@ ADD_TEST(NAME sector_heat_map_extra
     --gtest_filter=SectorHeatMapExtraTest.*)
 SET_TESTS_PROPERTIES(sector_heat_map_extra PROPERTIES LABELS "NoAssets" TIMEOUT 60)
 
+# Extra 5 — Gamepad deadzone/aim helpers (NoAssets; OFF by default).
+ADD_EXECUTABLE(gamepad_extra_tests
+  $<TARGET_OBJECTS:star_extern> $<TARGET_OBJECTS:star_core> $<TARGET_OBJECTS:star_base>
+  ../game/StarGamepadExtra.cpp
+  gtest/gtest-all.cc
+  core_tests_main.cpp
+  gamepad_extra_test.cpp)
+IF(STAR_ENABLE_TRACY)
+  TARGET_LINK_LIBRARIES(gamepad_extra_tests PRIVATE ${STAR_EXT_LIBS} Tracy::TracyClient)
+ELSE()
+  TARGET_LINK_LIBRARIES(gamepad_extra_tests PRIVATE ${STAR_EXT_LIBS})
+ENDIF()
+ADD_TEST(NAME gamepad_extra
+  COMMAND $<TARGET_FILE:gamepad_extra_tests>
+    --gtest_filter=GamepadExtraTest.*)
+SET_TESTS_PROPERTIES(gamepad_extra PROPERTIES LABELS "NoAssets" TIMEOUT 60)
+
 # Extra 3 — Chat command autocomplete privilege filter (NoAssets).
 ADD_EXECUTABLE(chat_command_autocomplete_tests
   $<TARGET_OBJECTS:star_extern> $<TARGET_OBJECTS:star_core> $<TARGET_OBJECTS:star_base>

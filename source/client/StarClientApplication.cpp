@@ -16,6 +16,10 @@
 #include "StarWorldClient.hpp"
 #include "StarRootLoader.hpp"
 #include "StarInput.hpp"
+#include "StarGamepadExtra.hpp"
+#include "StarPlayerInventory.hpp"
+#include "StarInventoryTypes.hpp"
+#include "StarMathCommon.hpp"
 #include "StarVoice.hpp"
 #include "StarCurve25519.hpp"
 #include "StarInterpolation.hpp"
@@ -208,8 +212,11 @@ void ClientApplication::applicationInit(ApplicationControllerPtr appController) 
   bool fullscreen = configuration->get("fullscreen").toBool();
   bool borderless = configuration->get("borderless").toBool();
   bool maximized = configuration->get("maximized").toBool();
-  m_controllerInput = configuration->get("controllerInput").optBool().value();
-  
+  // Extra 5 / OSB baseline: controllerInput gates left-stick move; GamepadExtra
+  // extends aim/buttons/triggers when the same flag is ON (default OFF).
+  m_controllerInput = configuration->get("controllerInput").optBool().value(false);
+  GamepadExtra::setEnabled(m_controllerInput);
+
   #ifdef STAR_SYSTEM_WINDOWS
     appController->setBorderlessWorkaround(configuration->get("borderlessWorkaround", true).toBool());
   #endif
@@ -358,6 +365,10 @@ void ClientApplication::processInput(InputEvent const& event) {
       m_controllerRightStick[0] = cAxis->controllerAxisValue;
     else if (cAxis->controllerAxis == ControllerAxis::RightY)
       m_controllerRightStick[1] = cAxis->controllerAxisValue;
+    else if (cAxis->controllerAxis == ControllerAxis::TriggerLeft)
+      m_controllerTriggerLeft = cAxis->controllerAxisValue;
+    else if (cAxis->controllerAxis == ControllerAxis::TriggerRight)
+      m_controllerTriggerRight = cAxis->controllerAxisValue;
   }
 
   bool processed = !m_errorScreen->accepted() && m_errorScreen->handleInputEvent(event);
@@ -1184,8 +1195,12 @@ void ClientApplication::updateRunning(float dt) {
       p2pNetworkingService->setActivityData("In Game", finalDetails.utf8Ptr(), m_timeSinceJoin, party);
     }
 
+    // Keep Extra 5 flag in sync with live /gamepad toggles of controllerInput.
+    m_controllerInput = GamepadExtra::enabled();
+
     if (!m_mainInterface->inputFocus() && !m_cinematicOverlay->suppressInput()) {
-      m_player->setShifting(isActionTaken(InterfaceAction::PlayerShifting));
+      bool gamepadShift = m_controllerInput && m_input->bindHeld("gamepad", "shift");
+      m_player->setShifting(isActionTaken(InterfaceAction::PlayerShifting) || gamepadShift);
 
       if (isActionTaken(InterfaceAction::PlayerRight))
         m_player->moveRight();
@@ -1195,20 +1210,23 @@ void ClientApplication::updateRunning(float dt) {
         m_player->moveUp();
       if (isActionTaken(InterfaceAction::PlayerDown))
         m_player->moveDown();
-      if (isActionTaken(InterfaceAction::PlayerJump))
+      if (isActionTaken(InterfaceAction::PlayerJump) || (m_controllerInput && m_input->bindHeld("gamepad", "jump")))
         m_player->jump();
 
-      if (isActionTaken(InterfaceAction::PlayerTechAction1))
+      if (isActionTaken(InterfaceAction::PlayerTechAction1) || (m_controllerInput && m_input->bindHeld("gamepad", "tech1")))
         m_player->special(1);
-      if (isActionTaken(InterfaceAction::PlayerTechAction2))
+      if (isActionTaken(InterfaceAction::PlayerTechAction2) || (m_controllerInput && m_input->bindHeld("gamepad", "tech2")))
         m_player->special(2);
       if (isActionTaken(InterfaceAction::PlayerTechAction3))
         m_player->special(3);
 
-      if (isActionTakenEdge(InterfaceAction::PlayerInteract))
+      bool keyboardInteract = isActionTaken(InterfaceAction::PlayerInteract);
+      bool gamepadInteract = m_controllerInput && m_input->bindHeld("gamepad", "interact");
+      if (isActionTakenEdge(InterfaceAction::PlayerInteract) || (gamepadInteract && !m_gamepadInteractHeld))
         m_player->beginTrigger();
-      else if (!isActionTaken(InterfaceAction::PlayerInteract))
+      else if (!keyboardInteract && !gamepadInteract)
         m_player->endTrigger();
+      m_gamepadInteractHeld = gamepadInteract;
 
       if (isActionTakenEdge(InterfaceAction::PlayerDropItem))
         m_player->dropItem();
@@ -1240,6 +1258,42 @@ void ClientApplication::updateRunning(float dt) {
       if (isActionTakenEdge(InterfaceAction::EmoteSleep))
         m_player->addEmote(HumanoidEmote::Sleep);
 
+      if (m_controllerInput) {
+        float vertThresh = GamepadExtra::verticalThreshold();
+        Vec2F left = GamepadExtra::applyDeadzone(m_controllerLeftStick, GamepadExtra::deadzone());
+        // SDL Y+: down. Stick up → negative Y → moveUp.
+        if (left[1] <= -vertThresh)
+          m_player->moveUp();
+        if (left[1] >= vertThresh)
+          m_player->moveDown();
+
+        if (m_input->bindDown("gamepad", "inventory"))
+          m_mainInterface->paneManager()->toggleRegisteredPane(MainInterfacePanes::Inventory);
+        if (m_input->bindDown("gamepad", "menu"))
+          m_mainInterface->paneManager()->toggleRegisteredPane(MainInterfacePanes::EscapeDialog);
+
+        int hotbarDelta = (int)(bool)m_input->bindDown("gamepad", "hotbarNext")
+            - (int)(bool)m_input->bindDown("gamepad", "hotbarPrev");
+        if (hotbarDelta != 0) {
+          auto inventory = m_player->inventory();
+          auto abl = inventory->selectedActionBarLocation();
+          int customCount = inventory->customBarIndexes();
+          int index = 0;
+          if (auto cbi = abl.ptr<CustomBarIndex>())
+            index = *cbi;
+          else if (abl.is<EssentialItem>())
+            index = customCount / 2 + (int)abl.get<EssentialItem>();
+          index = pmod(index + hotbarDelta, customCount + EssentialItemCount);
+          if (index < customCount / 2)
+            abl = (CustomBarIndex)index;
+          else if (index < customCount / 2 + EssentialItemCount)
+            abl = (EssentialItem)(index - customCount / 2);
+          else
+            abl = (CustomBarIndex)(index - EssentialItemCount);
+          inventory->selectActionBarLocation(abl);
+        }
+      }
+
       if (int newZoomDirection = (int)m_input->bindHeld("opensb", "zoomIn") - (int)m_input->bindHeld("opensb", "zoomOut"))
         m_cameraZoomDirection = newZoomDirection;
     }
@@ -1260,10 +1314,15 @@ void ClientApplication::updateRunning(float dt) {
       config->set("zoomLevel", min(1000000.f, newZoom));
     }
 
-    if (m_controllerInput && m_controllerLeftStick.magnitudeSquared() > 0.01f)
-      m_player->setMoveVector(m_controllerLeftStick);
-    else
+    if (m_controllerInput) {
+      Vec2F left = GamepadExtra::applyDeadzone(m_controllerLeftStick, GamepadExtra::deadzone());
+      if (left.magnitudeSquared() > 0.0f)
+        m_player->setMoveVector(left);
+      else
+        m_player->setMoveVector(Vec2F());
+    } else {
       m_player->setMoveVector(Vec2F());
+    }
 
     m_voice->setInput(m_input->bindHeld("opensb", "pushToTalk"));
     DataStreamBuffer voiceData;
@@ -1291,6 +1350,42 @@ void ClientApplication::updateRunning(float dt) {
       return;
 
     m_mainInterface->preUpdate(dt);
+
+    // Extra 5: right-stick aim overrides mouse aim from preUpdate while active.
+    if (m_controllerInput && m_player && !m_mainInterface->inputFocus()
+        && !m_cinematicOverlay->suppressInput()) {
+      if (auto offset = GamepadExtra::aimOffset(
+              m_controllerRightStick, GamepadExtra::deadzone(), GamepadExtra::aimRange())) {
+        m_player->aim(m_player->position() + *offset);
+      }
+
+      float trig = GamepadExtra::triggerThreshold();
+      bool wantPrimary = m_input->bindHeld("gamepad", "primaryFire")
+          || m_controllerTriggerRight >= trig;
+      bool wantAlt = m_input->bindHeld("gamepad", "altFire")
+          || m_controllerTriggerLeft >= trig;
+      if (wantPrimary && !m_gamepadPrimaryFireHeld)
+        m_player->beginPrimaryFire();
+      else if (!wantPrimary && m_gamepadPrimaryFireHeld)
+        m_player->endPrimaryFire();
+      if (wantAlt && !m_gamepadAltFireHeld)
+        m_player->beginAltFire();
+      else if (!wantAlt && m_gamepadAltFireHeld)
+        m_player->endAltFire();
+      m_gamepadPrimaryFireHeld = wantPrimary;
+      m_gamepadAltFireHeld = wantAlt;
+    } else if (!m_controllerInput) {
+      if (m_gamepadPrimaryFireHeld) {
+        m_player->endPrimaryFire();
+        m_gamepadPrimaryFireHeld = false;
+      }
+      if (m_gamepadAltFireHeld) {
+        m_player->endAltFire();
+        m_gamepadAltFireHeld = false;
+      }
+      m_gamepadInteractHeld = false;
+    }
+
     m_universeClient->update(dt);
 
     if (checkDisconnection())

@@ -52,6 +52,7 @@ private:
   String debug(String const& argumentsString);
   String boxes();
   String sectors();
+  String gamepad();
   String ui(String const& argumentsString);
   String fullbright();
   String asyncLighting();
