@@ -2496,6 +2496,14 @@ Json MainInterface::agentUiList(Maybe<String> context, Maybe<String> filter) con
   addItem("action.popup.dismiss", "action", strf("PopupInterface dismiss · {}", popupStatus));
   addItem("action.popup.accept", "action", strf("alias ok · {}", popupStatus));
 
+  // G18: Songbook agentPlay (was private play) without mouse
+  String songStatus = "unavailable";
+  if (auto songPane = m_paneManager.maybeRegisteredPane(MainInterfacePanes::Songbook)) {
+    songStatus = m_paneManager.registeredPaneIsDisplayed(MainInterfacePanes::Songbook) ? "displayed" : "hidden";
+  }
+  addItem("action.songbook.play", "action", strf("SongbookInterface::agentPlay · {} · args.index|group", songStatus));
+
+
   auto addOptionsChild = [&](String const& name, String const& detail) {
     String status = "closed";
     if (m_optionsMenu && m_optionsMenu->agentChildDisplayed(name))
@@ -2918,6 +2926,29 @@ Json MainInterface::agentUiInvoke(String const& id, Maybe<String> action, Json c
       return fail("popup_idle");
     m_paneManager.dismissRegisteredPane(MainInterfacePanes::Popup);
     return ok("popup_dismiss");
+  }
+
+  // G18: Songbook · agentPlay (mirrors btnPlay → play + dismiss)
+  auto isSongbookPaneId = [&]() {
+    return t.equalsIgnoreCase("world.pane.Songbook");
+  };
+  if (t.equalsIgnoreCase("action.songbook.play")
+      || (isSongbookPaneId()
+          && (act.equalsIgnoreCase("play") || act.equalsIgnoreCase("btnPlay") || act.equalsIgnoreCase("start")))) {
+    auto songPane = as<SongbookInterface>(m_paneManager.maybeRegisteredPane(MainInterfacePanes::Songbook));
+    if (!songPane)
+      return fail("songbook_unavailable");
+    if (!m_paneManager.registeredPaneIsDisplayed(MainInterfacePanes::Songbook))
+      m_paneManager.displayRegisteredPane(MainInterfacePanes::Songbook);
+    Maybe<size_t> index;
+    if (args.contains("index") || args.contains("song") || args.contains("slot"))
+      index = (size_t)args.getUInt("index", args.getUInt("song", args.getUInt("slot", 0)));
+    Maybe<String> group;
+    if (args.contains("group") && args.get("group").isType(Json::Type::String))
+      group = args.getString("group");
+    if (!songPane->agentPlay(index, group))
+      return fail("songbook_play_failed");
+    return ok("songbook_play");
   }
 
   // CharacterSwap reuses CharSelectionPane — support plate/name/search in-world

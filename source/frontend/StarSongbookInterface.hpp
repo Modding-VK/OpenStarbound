@@ -16,6 +16,9 @@ public:
 
   void update(float dt) override;
 
+  // Extra 4 — agent-stable play (no mouse). Optional index/group; dismiss on success like btnPlay.
+  bool agentPlay(Maybe<size_t> index = {}, Maybe<String> group = {});
+
 private:
   PlayerPtr m_player;
   StringList m_files;
