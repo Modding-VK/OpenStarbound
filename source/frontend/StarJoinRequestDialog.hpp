@@ -19,6 +19,11 @@ public:
 
   void dismissed() override;
 
+  // Extra4 G10 — Agent UI accept/deny/ignore without mouse
+  bool agentAccept();
+  bool agentDeny();
+  bool agentIgnore();
+
 private:
   void reply(P2PJoinRequestReply reply);
 

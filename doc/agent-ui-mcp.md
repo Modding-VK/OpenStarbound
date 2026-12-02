@@ -45,6 +45,9 @@ Inventory source: Project store `internal/extra4-ui-inventory-h4.md`.
 | `world.transient.QuestFailedInterface` | World | G3 · `close` |
 | `cinematic.overlay` / `action.cinematic.skip` | Client (G9) | `agentSkip()` · any app state |
 | `action.cinematic.next` | Client (G9) | `agentSkipSegment()` · else full skip |
+| `action.confirmation.accept` / `.deny` | World (G10) | `ConfirmationDialog::agentAccept/Deny` · also `world.pane.Confirmation` + action |
+| `action.join.accept` / `.deny` / `.ignore` | World (G10) | `JoinRequestDialog` · also `world.pane.JoinRequest` |
+| `action.httptrust.accept` / `.deny` | World (G10) | `HttpTrustDialog` · `args.remember` optional · also `world.pane.HttpTrustDialog` |
 
 ### Widget actions
 
@@ -133,6 +136,13 @@ Stub + smoke: `tools/agent-ui-mcp/` (`npm run smoke:dry`).
 - `ui.list` `context=all`: merges live host catalogs (`error` / `title` / `world`) into one `items` array; response includes `hosts`.
 - `ui.list` `context=cinematic` (or cinematic IDs under `all`): exposes `cinematic.overlay`, `action.cinematic.skip`, `action.cinematic.next` while a skippable overlay is playing.
 - Invoke: `action.cinematic.skip` / `cinematic.overlay` → `Cinematic::agentSkip()`; `action.cinematic.next` (or action `next`/`segment`) → `agentSkipSegment()`. Idle overlay → `cinematic_idle`; non-skippable → `cinematic_not_skippable`.
+
+## Modal dialogs accept·deny (G10)
+
+- Catalog: `action.confirmation.accept|deny`, `action.join.accept|deny|ignore`, `action.httptrust.accept|deny` (detail shows displayed/hidden).
+- Pane aliases: `world.pane.Confirmation` / `JoinRequest` / `HttpTrustDialog` with action `accept`/`deny` (plus yes/no/ok/cancel/allow/reject; JoinRequest also `ignore`).
+- Idle (not displayed) → `confirmation_idle` / `join_idle` / `httptrust_idle`.
+- HttpTrust allow: optional `args.remember` (or `trust`) bool to persist domain in `safe.luaHttp.trustedSites`.
 
 ## Known limits
 

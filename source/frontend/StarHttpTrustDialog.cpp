@@ -22,9 +22,6 @@ void HttpTrustDialog::displayRequest(String const& domain, function<void(HttpTru
 
   reader.registerCallback("yes", [this](Widget*) { reply(HttpTrustReply::Allow); });
   reader.registerCallback("no", [this](Widget*) { reply(HttpTrustReply::Deny); });
-  // reader.registerCallback("rememberCheckbox", [this](Widget*) {
-  //   // just to capture it
-  // });
 
   m_confirmed = false;
 
@@ -43,11 +40,14 @@ void HttpTrustDialog::displayRequest(String const& domain, function<void(HttpTru
   show();
 }
 
-void HttpTrustDialog::reply(const HttpTrustReply replyType) {
+void HttpTrustDialog::reply(const HttpTrustReply replyType, Maybe<bool> rememberOverride) {
   m_confirmed = true;
 
-  // Check if "remember" checkbox is checked
-  const bool remember = fetchChild<ButtonWidget>("rememberCheckbox")->isChecked();
+  bool remember = false;
+  if (rememberOverride)
+    remember = *rememberOverride;
+  else if (auto checkbox = fetchChild<ButtonWidget>("rememberCheckbox"))
+    remember = checkbox->isChecked();
 
   // If allowing and remember is checked, add to trusted list
   if (replyType == HttpTrustReply::Allow && remember) {
@@ -73,15 +73,30 @@ void HttpTrustDialog::reply(const HttpTrustReply replyType) {
     }
   }
 
-  m_callback(replyType, remember);
+  if (m_callback)
+    m_callback(replyType, remember);
   dismiss();
 }
 
 void HttpTrustDialog::dismissed() {
-  if (!m_confirmed)
+  if (!m_confirmed && m_callback)
     m_callback(HttpTrustReply::Deny, false);
 
   Pane::dismissed();
+}
+
+bool HttpTrustDialog::agentAccept(Maybe<bool> remember) {
+  if (!isDisplayed() || !m_callback)
+    return false;
+  reply(HttpTrustReply::Allow, remember);
+  return true;
+}
+
+bool HttpTrustDialog::agentDeny() {
+  if (!isDisplayed() || !m_callback)
+    return false;
+  reply(HttpTrustReply::Deny, false);
+  return true;
 }
 
 }

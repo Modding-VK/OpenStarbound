@@ -20,6 +20,10 @@ public:
 
   void dismissed() override;
 
+  // Extra4 G10 — Agent UI accept/deny without mouse
+  bool agentAccept();
+  bool agentDeny();
+
 private:
   void ok();
 

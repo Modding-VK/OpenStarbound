@@ -58,4 +58,25 @@ void JoinRequestDialog::dismissed() {
   BaseScriptPane::dismissed();
 }
 
+bool JoinRequestDialog::agentAccept() {
+  if (!isDisplayed() || !m_callback)
+    return false;
+  reply(P2PJoinRequestReply::Yes);
+  return true;
+}
+
+bool JoinRequestDialog::agentDeny() {
+  if (!isDisplayed() || !m_callback)
+    return false;
+  reply(P2PJoinRequestReply::No);
+  return true;
+}
+
+bool JoinRequestDialog::agentIgnore() {
+  if (!isDisplayed() || !m_callback)
+    return false;
+  reply(P2PJoinRequestReply::Ignore);
+  return true;
+}
+
 }
