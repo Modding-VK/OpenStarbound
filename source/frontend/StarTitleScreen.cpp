@@ -845,6 +845,11 @@ Json TitleScreen::agentUiList(Maybe<String> context, Maybe<String> filter) const
   addItem("action.char.selectByName", "action", "args.name substring");
   addItem("action.char.search", "action", "args.text search filter");
   addItem("action.char.create", "action", "createCharButton");
+  // G12 CharSelect deepen (title ↔ world parity)
+  addItem("action.char.page.up", "action", "CharSelectionPane::agentShiftPage(-1)");
+  addItem("action.char.page.down", "action", "CharSelectionPane::agentShiftPage(+1)");
+  addItem("action.char.clearSearch", "action", "CharSelectionPane::agentClearSearch");
+  addItem("action.char.list", "action", "visible plate names + scroll offset");
   addItem("action.charcreate.randomize", "action", "CharCreationPane::randomize");
   addItem("action.charcreate.randomizeName", "action", "CharCreationPane::randomizeName");
   addItem("action.charcreate.save", "action", "widget saveChar");
@@ -1005,6 +1010,40 @@ Json TitleScreen::agentUiInvoke(String const& id, Maybe<String> action, Json con
       return fail("charselect_unavailable");
     charPane->setSearchFilter(q);
     return ok(strf("search:{}", q));
+  }
+  if (t.equalsIgnoreCase("action.char.clearSearch")) {
+    if (!charPane)
+      return fail("charselect_unavailable");
+    charPane->agentClearSearch();
+    return ok("clearSearch");
+  }
+  if (t.equalsIgnoreCase("action.char.page.up") || t.equalsIgnoreCase("action.char.pageUp")
+      || t.equalsIgnoreCase("action.char.shift.up")) {
+    if (!charPane)
+      return fail("charselect_unavailable");
+    charPane->agentShiftPage(-1);
+    return ok(strf("page_up:{}", charPane->agentScrollOffset()));
+  }
+  if (t.equalsIgnoreCase("action.char.page.down") || t.equalsIgnoreCase("action.char.pageDown")
+      || t.equalsIgnoreCase("action.char.shift.down")) {
+    if (!charPane)
+      return fail("charselect_unavailable");
+    int delta = 1;
+    if (args.contains("delta"))
+      delta = args.getInt("delta");
+    charPane->agentShiftPage(delta);
+    return ok(strf("page_down:{}", charPane->agentScrollOffset()));
+  }
+  if (t.equalsIgnoreCase("action.char.list")) {
+    if (!charPane)
+      return fail("charselect_unavailable");
+    JsonArray names;
+    for (auto const& n : charPane->visibleCharacterNames())
+      names.append(n);
+    return JsonObject{{"ok", true},
+        {"result",
+            JsonObject{{"id", t}, {"action", act}, {"detail", "char_list"}, {"scroll", charPane->agentScrollOffset()},
+                {"names", names}}}};
   }
   for (unsigned plate = 1; plate <= 4; ++plate) {
     String plateAction = strf("action.char.plate.{}", plate);

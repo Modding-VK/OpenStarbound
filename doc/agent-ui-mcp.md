@@ -31,6 +31,8 @@ Inventory source: Project store `internal/extra4-ui-inventory-h4.md`.
 | `action.char.plate.{1..4}` | Title + World (CharacterSwap) | |
 | `action.char.selectByName` | Title + World | `args.name` |
 | `action.char.search` | Title + World | `args.text` |
+| `action.char.page.up` / `.page.down` / `.clearSearch` / `.list` | Title + World (G12) | shift plates · clear filter · visible names |
+| `action.char.open` / `.close` / `.toggle` | World (G12) | CharacterSwap pane |
 | `action.char.create` | Title | createCharButton |
 | `action.charcreate.randomize` / `randomizeName` / `save` / `cancel` | Title | CharCreationPane |
 | `action.charcreate.state` / `species` / `gender` / `mode` / `spinner[.name]` | Title | G5 curated · args.index/name/delta · spinner up/down |
@@ -158,6 +160,11 @@ Stub + smoke: `tools/agent-ui-mcp/` (`npm run smoke:dry`).
 - Catalog: `action.escape.toggle|open|resume|options|quit` (detail shows displayed/hidden).
 - Pane aliases: `world.pane.EscapeDialog` + action `toggle`/`open`/`resume`/`options`/`quit` (plus return/returnToGame/showOptions/saveAndQuit/dismiss/close/exit).
 - Behavior mirrors GUI callbacks: resume → dismiss; options → dismiss + Options; quit → `ReturnToTitle` + dismiss. Idle → `escape_idle`.
+
+## CharacterSwap deepen (G12)
+
+- Title + World: `action.char.page.up|down` (optional `args.delta` on down), `action.char.clearSearch`, `action.char.list` → `{names, scroll}`.
+- World only: `action.char.open|close|toggle` (and `world.pane.CharacterSwap` + action) — in-world create stays disabled (empty create callback).
 
 ## Known limits
 

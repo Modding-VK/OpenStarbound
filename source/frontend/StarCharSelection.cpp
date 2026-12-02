@@ -186,4 +186,18 @@ StringList CharSelectionPane::visibleCharacterNames() const {
   return names;
 }
 
+void CharSelectionPane::agentShiftPage(int delta) {
+  shiftCharacters(delta);
+}
+
+void CharSelectionPane::agentClearSearch() {
+  setSearchFilter("");
+  if (auto box = fetchChild<TextBoxWidget>("searchCharacter"))
+    box->setText("", false, true);
+}
+
+unsigned CharSelectionPane::agentScrollOffset() const {
+  return m_downScroll;
+}
+
 }
