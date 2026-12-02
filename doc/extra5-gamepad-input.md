@@ -1,6 +1,6 @@
 # Extra 5 — joystick / gamepad play controls (original)
 
-**Branch tip:** `cursor/extra5-gt4-smart-placement-b87c` (G-T4 atop G-T2…G-T0)  
+**Branch tip:** `cursor/extra5-gt6-aim-mode-b87c` (G-T6 atop G-T4…G-T0)  
 **PR base:** `cursor/integration-sector-runtime-7342` (Extras → INT; never `main`)  
 **DenseUint32:** OFF  
 **ORDER Focus Q1:** **B Hybrid-Deck + B1** (2026-12-02)
@@ -54,12 +54,15 @@ Tunables: `controllerDeadzone` (0.20), `controllerAimRange` (**12**, G-T1),
 `controllerAimRetainFrames` (0), `controllerAimGridSnap` (**false**, G-T2 —
 floor tile under world aim when ON), `controllerAimSmartAssist` (**false**, G-T4 —
 surface empty tile along aim ray when ON), `controllerAimSmartMaxSteps` (12),
+`controllerAimUseWhileAiming` (**false**, G-T6 — stick aim also primary fire),
+`controllerMoveStickAim` (**false**, G-T6 — L stick aims when R idle),
 `controllerVerticalMoveThreshold` (0.55), `controllerTriggerThreshold` (0.50),
 `controllerPrimaryIdleFrames` (120), `controllerPrimaryAcquireThreshold` (0.15).
 
 Placement aim: `hybridAimOffset` → optional `maybeSnapAim` → optional Smart-ish
-surface stick (`maybeSmartAim`). Applies during R3 hold too (B1). **Not** Terraria
-Smart Cursor (no tool rules / R3 bind). Build-menu pad = later tip.
+surface stick (`maybeSmartAim`). G-T6 opt-in: AimUse while R aiming; MoveStickAim
+uses pure `aimOffset` on L when R idle. Applies during R3 hold too (B1). **Not**
+Terraria Smart Cursor. Build-menu pad = later tip.
 
 ## Files
 
