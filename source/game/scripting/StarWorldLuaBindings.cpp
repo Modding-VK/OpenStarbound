@@ -13,6 +13,7 @@
 #include "StarProjectile.hpp"
 #include "StarRoot.hpp"
 #include "StarWorldServer.hpp"
+#include "StarExplorationProfile.hpp"
 #include "StarWorldClient.hpp"
 #include "StarWorldTemplate.hpp"
 #include "StarWorldParameters.hpp"
@@ -148,8 +149,36 @@ namespace LuaBindings {
       return true;
     };
 
-    List<shared_ptr<EntityT>> entities;
+    LuaTable entityIds = engine.createTable();
+    int entityIdsIndex = 1;
 
+    if (!order) {
+      auto appendEntityId = [&](EntityPtr const& entity) {
+        if (auto ofType = as<EntityT>(entity)) {
+          if (innerSelector(ofType))
+            entityIds.set(entityIdsIndex++, ofType->entityId());
+        }
+      };
+
+      if (lineQuery) {
+        world->forEachEntityLine(lineQuery->min(), lineQuery->max(), appendEntityId);
+      } else if (polyQuery) {
+        world->forEachEntity(polyQuery->boundBox(), appendEntityId);
+      } else if (rectQuery) {
+        world->forEachEntity(*rectQuery, appendEntityId);
+      } else if (radiusQuery) {
+        RectF region(radiusQuery->first - Vec2F::filled(radiusQuery->second),
+            radiusQuery->first + Vec2F::filled(radiusQuery->second));
+        world->forEachEntity(region, appendEntityId);
+      } else {
+        // Global query. forAllEntities snapshots its entries so callbacks may add entities.
+        world->forAllEntities(appendEntityId);
+      }
+
+      return entityIds;
+    }
+
+    List<shared_ptr<EntityT>> entities;
     if (lineQuery) {
       entities = world->lineQuery<EntityT>(lineQuery->min(), lineQuery->max(), innerSelector);
     } else if (polyQuery) {
@@ -192,8 +221,6 @@ namespace LuaBindings {
       }
     }
 
-    LuaTable entityIds = engine.createTable();
-    int entityIdsIndex = 1;
     for (auto entity : entities)
       entityIds.set(entityIdsIndex++, entity->entityId());
 
@@ -1318,6 +1345,7 @@ namespace LuaBindings {
   }
 
   bool ServerWorldCallbacks::loadRegion(WorldServer* world, RectF const& arg1) {
+    ExplorationProfile::ObjectWorldCallScope profile("object.worldCall.loadRegion");
     return world->signalRegion(RectI::integral(arg1));
   }
 
@@ -1745,6 +1773,7 @@ namespace LuaBindings {
   }
 
   Maybe<int> WorldEntityCallbacks::containerSize(World* world, EntityId entityId) {
+    ExplorationProfile::ObjectWorldCallScope profile("object.worldCall.containerRead", entityId, "object.api.containerSize");
     if (auto container = world->get<ContainerObject>(entityId))
       return container->containerSize();
 
@@ -1752,6 +1781,7 @@ namespace LuaBindings {
   }
 
   bool WorldEntityCallbacks::containerClose(World* world, WorldCaller caller, EntityId entityId) {
+    ExplorationProfile::ObjectWorldCallScope profile("object.worldCall.containerWrite", entityId, "object.api.containerClose");
     if (!world->connectionHasPermission(callerConnection(caller), WorldPermissionType::Containers))
       return false;
     
@@ -1764,6 +1794,7 @@ namespace LuaBindings {
   }
 
   bool WorldEntityCallbacks::containerOpen(World* world, WorldCaller caller, EntityId entityId) {
+    ExplorationProfile::ObjectWorldCallScope profile("object.worldCall.containerWrite", entityId, "object.api.containerOpen");
     if (!world->connectionHasPermission(callerConnection(caller), WorldPermissionType::Containers))
       return false;
     
@@ -1776,6 +1807,7 @@ namespace LuaBindings {
   }
 
   Json WorldEntityCallbacks::containerItems(World* world, EntityId entityId) {
+    ExplorationProfile::ObjectWorldCallScope profile("object.worldCall.containerRead", entityId, "object.api.containerItems");
     if (auto container = world->get<ContainerObject>(entityId)) {
       JsonArray res;
       auto itemDb = Root::singleton().itemDatabase();
@@ -1788,9 +1820,10 @@ namespace LuaBindings {
   }
 
   Json WorldEntityCallbacks::containerItemAt(World* world, EntityId entityId, size_t offset) {
+    ExplorationProfile::ObjectWorldCallScope profile("object.worldCall.containerRead", entityId, "object.api.containerItemAt");
     if (auto container = world->get<ContainerObject>(entityId)) {
       auto itemDb = Root::singleton().itemDatabase();
-      auto items = container->itemBag()->items();
+      auto const& items = container->itemBag()->items();
       if (offset < items.size()) {
         return itemDb->toJson(items.at(offset));
       }
@@ -1800,6 +1833,7 @@ namespace LuaBindings {
   }
 
   Maybe<bool> WorldEntityCallbacks::containerConsume(World* world, WorldCaller caller, EntityId entityId, Json const& items) {
+    ExplorationProfile::ObjectWorldCallScope profile("object.worldCall.containerWrite", entityId, "object.api.containerConsume");
     if (!world->connectionHasPermission(callerConnection(caller), WorldPermissionType::Containers))
       return {};
     
@@ -1812,6 +1846,7 @@ namespace LuaBindings {
   }
 
   Maybe<bool> WorldEntityCallbacks::containerConsumeAt(World* world, WorldCaller caller, EntityId entityId, size_t offset, int count) {
+    ExplorationProfile::ObjectWorldCallScope profile("object.worldCall.containerWrite", entityId, "object.api.containerConsumeAt");
     if (!world->connectionHasPermission(callerConnection(caller), WorldPermissionType::Containers))
       return {};
     
@@ -1825,6 +1860,7 @@ namespace LuaBindings {
   }
 
   Maybe<size_t> WorldEntityCallbacks::containerAvailable(World* world, EntityId entityId, Json const& items) {
+    ExplorationProfile::ObjectWorldCallScope profile("object.worldCall.containerRead", entityId, "object.api.containerAvailable");
     if (auto container = world->get<ContainerObject>(entityId)) {
       auto itemBag = container->itemBag();
       auto toCheck = ItemDescriptor(items);
@@ -1835,6 +1871,7 @@ namespace LuaBindings {
   }
 
   Json WorldEntityCallbacks::containerTakeAll(World* world, WorldCaller caller, EntityId entityId) {
+    ExplorationProfile::ObjectWorldCallScope profile("object.worldCall.containerWrite", entityId, "object.api.containerTakeAll");
     if (!world->connectionHasPermission(callerConnection(caller), WorldPermissionType::Containers))
       return Json();
     
@@ -1852,6 +1889,7 @@ namespace LuaBindings {
   }
 
   Json WorldEntityCallbacks::containerTakeAt(World* world, WorldCaller caller, EntityId entityId, size_t offset) {
+    ExplorationProfile::ObjectWorldCallScope profile("object.worldCall.containerWrite", entityId, "object.api.containerTakeAt");
     if (!world->connectionHasPermission(callerConnection(caller), WorldPermissionType::Containers))
       return Json();
     
@@ -1867,6 +1905,7 @@ namespace LuaBindings {
   }
 
   Json WorldEntityCallbacks::containerTakeNumItemsAt(World* world, WorldCaller caller, EntityId entityId, size_t offset, int const& count) {
+    ExplorationProfile::ObjectWorldCallScope profile("object.worldCall.containerWrite", entityId, "object.api.containerTakeNumItemsAt");
     if (!world->connectionHasPermission(callerConnection(caller), WorldPermissionType::Containers))
       return Json();
     
@@ -1882,6 +1921,7 @@ namespace LuaBindings {
   }
 
   Maybe<size_t> WorldEntityCallbacks::containerItemsCanFit(World* world, EntityId entityId, Json const& items) {
+    ExplorationProfile::ObjectWorldCallScope profile("object.worldCall.containerRead", entityId, "object.api.containerItemsCanFit");
     if (auto container = world->get<ContainerObject>(entityId)) {
       auto itemDb = Root::singleton().itemDatabase();
       auto itemBag = container->itemBag();
@@ -1893,6 +1933,7 @@ namespace LuaBindings {
   }
 
   Json WorldEntityCallbacks::containerItemsFitWhere(World* world, EntityId entityId, Json const& items) {
+    ExplorationProfile::ObjectWorldCallScope profile("object.worldCall.containerRead", entityId, "object.api.containerItemsFitWhere");
     if (auto container = world->get<ContainerObject>(entityId)) {
       auto itemDb = Root::singleton().itemDatabase();
       auto itemBag = container->itemBag();
@@ -1908,43 +1949,58 @@ namespace LuaBindings {
   }
 
   Json WorldEntityCallbacks::containerAddItems(World* world, WorldCaller caller, EntityId entityId, Json const& items) {
+    ExplorationProfile::ObjectWorldCallScope profile("object.worldCall.containerWrite", entityId, "object.api.containerAddItems");
     if (!world->connectionHasPermission(callerConnection(caller), WorldPermissionType::Containers))
       return items;
     
     if (auto container = world->get<ContainerObject>(entityId)) {
       auto itemDb = Root::singleton().itemDatabase();
+      profile.nextPhase("object.container.decodeItem");
       auto toInsert = itemDb->fromJson(items);
-      if (auto res = container->addItems(toInsert).result())
+      profile.nextPhase("object.container.mutate");
+      if (auto res = container->addItems(toInsert).result()) {
+        profile.nextPhase("object.container.encodeRemainder");
         return itemDb->toJson(*res);
+      }
     }
 
     return items;
   }
 
   Json WorldEntityCallbacks::containerStackItems(World* world, WorldCaller caller, EntityId entityId, Json const& items) {
+    ExplorationProfile::ObjectWorldCallScope profile("object.worldCall.containerWrite", entityId, "object.api.containerStackItems");
     if (!world->connectionHasPermission(callerConnection(caller), WorldPermissionType::Containers))
       return items;
     
     if (auto container = world->get<ContainerObject>(entityId)) {
       auto itemDb = Root::singleton().itemDatabase();
+      profile.nextPhase("object.container.decodeItem");
       auto toInsert = itemDb->fromJson(items);
-      if (auto res = container->addItems(toInsert).result())
+      profile.nextPhase("object.container.mutate");
+      if (auto res = container->addItems(toInsert).result()) {
+        profile.nextPhase("object.container.encodeRemainder");
         return itemDb->toJson(*res);
+      }
     }
 
     return items;
   }
 
   Json WorldEntityCallbacks::containerPutItemsAt(World* world, WorldCaller caller, EntityId entityId, Json const& items, size_t offset) {
+    ExplorationProfile::ObjectWorldCallScope profile("object.worldCall.containerWrite", entityId, "object.api.containerPutItemsAt");
     if (!world->connectionHasPermission(callerConnection(caller), WorldPermissionType::Containers))
       return items;
     
     if (auto container = world->get<ContainerObject>(entityId)) {
       auto itemDb = Root::singleton().itemDatabase();
+      profile.nextPhase("object.container.decodeItem");
       auto toInsert = itemDb->fromJson(items);
+      profile.nextPhase("object.container.mutate");
       if (offset < container->containerSize()) {
-        if (auto res = container->putItems(offset, toInsert).result())
+        if (auto res = container->putItems(offset, toInsert).result()) {
+          profile.nextPhase("object.container.encodeRemainder");
           return itemDb->toJson(*res);
+        }
       }
     }
 
@@ -1952,15 +2008,20 @@ namespace LuaBindings {
   }
 
   Json WorldEntityCallbacks::containerSwapItems(World* world, WorldCaller caller, EntityId entityId, Json const& items, size_t offset) {
+    ExplorationProfile::ObjectWorldCallScope profile("object.worldCall.containerWrite", entityId, "object.api.containerSwapItems");
     if (!world->connectionHasPermission(callerConnection(caller), WorldPermissionType::Containers))
       return items;
     
     if (auto container = world->get<ContainerObject>(entityId)) {
       auto itemDb = Root::singleton().itemDatabase();
+      profile.nextPhase("object.container.decodeItem");
       auto toSwap = itemDb->fromJson(items);
+      profile.nextPhase("object.container.mutate");
       if (offset < container->containerSize()) {
-        if (auto res = container->swapItems(offset, toSwap, true).result())
+        if (auto res = container->swapItems(offset, toSwap, true).result()) {
+          profile.nextPhase("object.container.encodeRemainder");
           return itemDb->toJson(*res);
+        }
       }
     }
 
@@ -1968,15 +2029,20 @@ namespace LuaBindings {
   }
 
   Json WorldEntityCallbacks::containerSwapItemsNoCombine(World* world, WorldCaller caller, EntityId entityId, Json const& items, size_t offset) {
+    ExplorationProfile::ObjectWorldCallScope profile("object.worldCall.containerWrite", entityId, "object.api.containerSwapItemsNoCombine");
     if (!world->connectionHasPermission(callerConnection(caller), WorldPermissionType::Containers))
       return items;
     
     if (auto container = world->get<ContainerObject>(entityId)) {
       auto itemDb = Root::singleton().itemDatabase();
+      profile.nextPhase("object.container.decodeItem");
       auto toSwap = itemDb->fromJson(items);
+      profile.nextPhase("object.container.mutate");
       if (offset < container->containerSize()) {
-        if (auto res = container->swapItems(offset, toSwap, false).result())
+        if (auto res = container->swapItems(offset, toSwap, false).result()) {
+          profile.nextPhase("object.container.encodeRemainder");
           return itemDb->toJson(*res);
+        }
       }
     }
 
@@ -1984,15 +2050,20 @@ namespace LuaBindings {
   }
 
   Json WorldEntityCallbacks::containerItemApply(World* world, WorldCaller caller, EntityId entityId, Json const& items, size_t offset) {
+    ExplorationProfile::ObjectWorldCallScope profile("object.worldCall.containerWrite", entityId, "object.api.containerItemApply");
     if (!world->connectionHasPermission(callerConnection(caller), WorldPermissionType::Containers))
       return items;
     
     if (auto container = world->get<ContainerObject>(entityId)) {
       auto itemDb = Root::singleton().itemDatabase();
+      profile.nextPhase("object.container.decodeItem");
       auto toSwap = itemDb->fromJson(items);
+      profile.nextPhase("object.container.mutate");
       if (offset < container->containerSize()) {
-        if (auto res = container->swapItems(offset, toSwap, false).result())
+        if (auto res = container->swapItems(offset, toSwap, false).result()) {
+          profile.nextPhase("object.container.encodeRemainder");
           return itemDb->toJson(*res);
+        }
       }
     }
 
@@ -2000,6 +2071,8 @@ namespace LuaBindings {
   }
 
   Maybe<LuaValue> WorldEntityCallbacks::callScriptedEntity(World* world, WorldCaller caller, EntityId entityId, String const& function, LuaVariadic<LuaValue> const& args) {
+    ExplorationProfile::ObjectWorldCallScope objectProfile("object.worldCall.callScriptedEntity", entityId);
+    ExplorationProfile::NpcScope profile(ExplorationProfile::NpcStage::ScriptedEntityCall);
     auto entity = as<ScriptedEntity>(world->entity(entityId));
     if (!entity)
       throw StarException::format("Entity {} does not exist", entityId);
@@ -2018,6 +2091,8 @@ namespace LuaBindings {
   }
 
   RpcPromise<Json> WorldEntityCallbacks::sendEntityMessage(World* world, WorldCaller caller, LuaEngine& engine, LuaValue entityId, String const& message, LuaVariadic<Json> args) {
+    ExplorationProfile::ObjectWorldCallScope objectProfile("object.worldCall.sendEntityMessage");
+    ExplorationProfile::NpcScope profile(ExplorationProfile::NpcStage::SendEntityMessage);
     if (entityId.is<LuaString>()) {
       if (world->connectionHasPermission(callerConnection(caller), WorldPermissionType::Interact)) {
         return world->sendEntityMessage(engine.luaTo<String>(entityId), message, JsonArray::from(std::move(args)));
@@ -2026,6 +2101,7 @@ namespace LuaBindings {
       }
     } else {
       auto targetEntityId = engine.luaTo<EntityId>(entityId);
+      objectProfile.setTarget(targetEntityId);
       if (!world->connectionHasPermission(callerConnection(caller), WorldPermissionType::Interact)) {
         auto targetEntity = world->entity(targetEntityId);
         if (world->connectionHasPermission(targetEntity->originConnection(), WorldPermissionType::Interact))

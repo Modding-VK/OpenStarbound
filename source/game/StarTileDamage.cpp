@@ -65,9 +65,6 @@ DataStream& operator<<(DataStream& ds, TileDamage const& tileDamage) {
   return ds;
 }
 
-TileDamageParameters::TileDamageParameters()
-  : m_damageRecoveryPerSecond(0.0f), m_maximumEffectTime(0.0f), m_totalHealth(0), m_requiredHarvestLevel(0) {}
-
 TileDamageParameters::TileDamageParameters(Json config, Maybe<float> healthOverride, Maybe<unsigned> harvestLevelOverride) {
   if (config.type() == Json::Type::String)
     config = Root::singleton().assets()->json(config.toString());
@@ -161,19 +158,6 @@ DataStream& operator<<(DataStream& ds, TileDamageParameters const& tileDamage) {
   ds.write(tileDamage.m_maximumEffectTime);
   ds.write(tileDamage.m_totalHealth);
   return ds;
-}
-
-TileDamageStatus::TileDamageStatus() {
-  reset();
-}
-
-void TileDamageStatus::reset() {
-  m_damagePercentage = 0.0f;
-  m_damageEffectTimeFactor = 0.0f;
-  m_harvested = false;
-  m_damageSourcePosition = Vec2F();
-  m_damageType = TileDamageType::Protected;
-  m_damageEffectPercentage = 0.0f;
 }
 
 void TileDamageStatus::damage(TileDamageParameters const& damageParameters, Vec2F const& sourcePosition, TileDamage const& damage) {

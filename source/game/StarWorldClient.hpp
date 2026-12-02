@@ -16,6 +16,7 @@
 #include "StarLuaRoot.hpp"
 #include "StarLuaComponents.hpp"
 #include "StarTickRateMonitor.hpp"
+#include "StarExplorationProfile.hpp"
 
 namespace Star {
 
@@ -46,6 +47,7 @@ public:
   WorldClient(PlayerPtr mainPlayer, LuaRootPtr luaRoot, UniverseClient* universe);
   WorldClient(ClientSubWorldId subWorldId, UniverseClient* universe);
   ~WorldClient();
+  ExplorationProfile* explorationProfile() const { return m_explorationProfile.get(); }
 
   ConnectionId connection() const override;
   WorldGeometry geometry() const override;
@@ -153,6 +155,9 @@ public:
   // Spatial log generated collision geometry.
   bool collisionDebug() const;
   void setCollisionDebug(bool collisionDebug);
+  // Spatial log sector boundary grid (Extra 2 /sectors; requires /debug ON).
+  bool sectorGridDebug() const;
+  void setSectorGridDebug(bool sectorGridDebug);
 
   void handleIncomingPackets(List<PacketPtr> const& packets);
   List<PacketPtr> getOutgoingPackets();
@@ -275,6 +280,7 @@ private:
   void dirtyCollision(RectI const& region);
   void freshenCollision(RectI const& region);
   void renderCollisionDebug();
+  void renderSectorGridDebug();
 
   void informTilePrediction(Vec2I const& pos, TileModification const& modification);
 
@@ -328,8 +334,10 @@ private:
   Maybe<ConnectionId> m_clientId;
 
   PlayerPtr m_mainPlayer;
+  ExplorationProfilePtr m_explorationProfile;
 
   bool m_collisionDebug;
+  bool m_sectorGridDebug;
 
   // Client side entity updates are not done until m_inWorld is true, which is
   // set to true after we have entered a world *and* the first batch of updates

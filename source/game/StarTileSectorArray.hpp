@@ -4,8 +4,38 @@
 #include "StarSectorArray2D.hpp"
 
 #include "StarWorkerPool.hpp"
+#include <array>
 
 namespace Star {
+
+enum class TileRevisionCause : size_t {
+  Other, CollisionQuery, CollisionCache, WorldGeneration, Liquid, Entity, Storage, Count
+};
+
+// The world thread owns tile mutations. Nested scopes attribute revision
+// changes without storing mod names or recording every tile in the log.
+class TileRevisionScope {
+public:
+  explicit TileRevisionScope(TileRevisionCause cause, bool enabled) : m_enabled(enabled) {
+    if (m_enabled) {
+      m_previous = currentCause();
+      currentCause() = cause;
+    }
+  }
+  ~TileRevisionScope() { if (m_enabled) currentCause() = m_previous; }
+  TileRevisionScope(TileRevisionScope const&) = delete;
+  TileRevisionScope& operator=(TileRevisionScope const&) = delete;
+
+  static TileRevisionCause current() { return currentCause(); }
+
+private:
+  static TileRevisionCause& currentCause() {
+    static thread_local TileRevisionCause cause = TileRevisionCause::Other;
+    return cause;
+  }
+  TileRevisionCause m_previous = TileRevisionCause::Other;
+  bool m_enabled;
+};
 
 // Storage container for world tiles that understands the sector based
 // non-euclidean nature of the World.
@@ -58,6 +88,16 @@ public:
   // Take a sector out of the sector array.
   ArrayPtr unloadSector(Sector const& sector);
 
+  // Revision used by persistent world storage to detect tile sectors that
+  // changed since their last disk sync. Mutating accessors advance it before
+  // handing out writable tile data.
+  uint64_t sectorRevision(Sector const& sector) const;
+  void markSectorDirty(Sector const& sector);
+  using RevisionCounts = std::array<uint64_t, static_cast<size_t>(TileRevisionCause::Count)>;
+  void beginRevisionTracking(Sector const& sector);
+  RevisionCounts takeRevisionTracking(Sector const& sector);
+  bool revisionTrackingEnabled() const { return !m_trackedRevisions.empty(); }
+
   bool sectorLoaded(Sector sector) const;
   List<Sector> loadedSectors() const;
   size_t loadedSectorCount() const;
@@ -72,6 +112,12 @@ public:
 
   // Will return nullptr if the position is invalid.
   Tile* modifyTile(Vec2I const& pos);
+
+  // World-owner-only access to derived collision state. The callback receives
+  // only the dirty flag and cache, never writable tile content. Cache changes
+  // must not invalidate generation snapshots or dirty persistent sectors.
+  template <typename Function>
+  void modifyCollisionCache(Vec2I const& pos, Function&& function);
 
   // Function signature here is (Vec2I const&, Tile const&).  Will be called
   // for the entire region, valid or not.  If tile positions are not valid,
@@ -139,6 +185,8 @@ private:
   Vec2U m_worldSize;
   Tile m_default;
   SectorArray m_tileSectors;
+  StableHashMap<Sector, uint64_t> m_sectorRevisions;
+  StableHashMap<Sector, RevisionCounts> m_trackedRevisions;
 };
 
 template <typename Tile, unsigned SectorSize>
@@ -158,6 +206,8 @@ void TileSectorArray<Tile, SectorSize>::init(Vec2U const& size, Tile defaultTile
   // Initialize to enough sectors to fit world size at least.
   m_tileSectors.init((size[0] + SectorSize - 1) / SectorSize, (size[1] + SectorSize - 1) / SectorSize);
   m_default = std::move(defaultTile);
+  m_sectorRevisions.clear();
+  m_trackedRevisions.clear();
 }
 
 template <typename Tile, unsigned SectorSize>
@@ -239,6 +289,37 @@ auto TileSectorArray<Tile, SectorSize>::unloadSector(Sector const& sector) -> Ar
 }
 
 template <typename Tile, unsigned SectorSize>
+uint64_t TileSectorArray<Tile, SectorSize>::sectorRevision(Sector const& sector) const {
+  return m_sectorRevisions.value(sector, 0);
+}
+
+template <typename Tile, unsigned SectorSize>
+void TileSectorArray<Tile, SectorSize>::markSectorDirty(Sector const& sector) {
+  if (sectorValid(sector)) {
+    ++m_sectorRevisions[sector];
+    if (!m_trackedRevisions.empty()) {
+      if (auto tracked = m_trackedRevisions.ptr(sector))
+        ++(*tracked)[static_cast<size_t>(TileRevisionScope::current())];
+    }
+  }
+}
+
+template <typename Tile, unsigned SectorSize>
+void TileSectorArray<Tile, SectorSize>::beginRevisionTracking(Sector const& sector) {
+  m_trackedRevisions[sector] = RevisionCounts{};
+}
+
+template <typename Tile, unsigned SectorSize>
+auto TileSectorArray<Tile, SectorSize>::takeRevisionTracking(Sector const& sector) -> RevisionCounts {
+  RevisionCounts result{};
+  if (auto tracked = m_trackedRevisions.ptr(sector)) {
+    result = *tracked;
+    m_trackedRevisions.remove(sector);
+  }
+  return result;
+}
+
+template <typename Tile, unsigned SectorSize>
 bool TileSectorArray<Tile, SectorSize>::sectorLoaded(Sector sector) const {
   if (sectorValid(sector))
     return m_tileSectors.sectorLoaded(sector);
@@ -266,9 +347,10 @@ auto TileSectorArray<Tile, SectorSize>::sectorArray(Sector sector) const -> Arra
 
 template <typename Tile, unsigned SectorSize>
 auto TileSectorArray<Tile, SectorSize>::sectorArray(Sector sector) -> Array * {
-  if (sectorValid(sector))
+  if (sectorValid(sector)) {
+    markSectorDirty(sector);
     return m_tileSectors.sector(sector);
-  else
+  } else
     return nullptr;
 }
 
@@ -306,7 +388,20 @@ Tile* TileSectorArray<Tile, SectorSize>::modifyTile(Vec2I const& pos) {
   unsigned xind = (unsigned)pmod<int>(pos[0], m_worldSize[0]);
   unsigned yind = (unsigned)pos[1];
 
-  return m_tileSectors.get(xind, yind);
+  auto* tile = m_tileSectors.get(xind, yind);
+  if (tile)
+    markSectorDirty(m_tileSectors.sectorFor(xind, yind));
+  return tile;
+}
+
+template <typename Tile, unsigned SectorSize>
+template <typename Function>
+void TileSectorArray<Tile, SectorSize>::modifyCollisionCache(Vec2I const& pos, Function&& function) {
+  if (pos[1] < 0 || pos[1] >= (int)m_worldSize[1])
+    return;
+  auto tile = m_tileSectors.get((unsigned)pmod<int>(pos[0], m_worldSize[0]), (unsigned)pos[1]);
+  if (tile)
+    function(tile->collisionCacheDirty, tile->collisionCache);
 }
 
 template <typename Tile, unsigned SectorSize>

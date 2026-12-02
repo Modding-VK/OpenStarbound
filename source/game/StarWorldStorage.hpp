@@ -1,5 +1,7 @@
 #pragma once
 
+#include <array>
+
 #include "StarBTreeDatabase.hpp"
 #include "StarVersioningDatabase.hpp"
 #include "StarEntity.hpp"
@@ -7,6 +9,9 @@
 #include "StarWorldTiles.hpp"
 #include "StarRpcPromise.hpp"
 #include "StarBiomePlacement.hpp"
+#include "StarExplorationProfile.hpp"
+#include "StarWorldRegionCoordinator.hpp"
+#include "StarWorkerPool.hpp"
 
 namespace Star {
 
@@ -15,6 +20,7 @@ STAR_EXCEPTION(WorldStorageException, StarException);
 STAR_CLASS(EntityMap);
 STAR_STRUCT(WorldGeneratorFacade);
 STAR_CLASS(WorldStorage);
+class WorldSectorThreads;
 
 typedef HashMap<ByteArray, Maybe<ByteArray>> WorldChunks;
 
@@ -38,6 +44,62 @@ enum class SectorGenerationLevel : uint8_t {
   Terraform = 5
 };
 
+struct SectorGenerationResult {
+  bool complete;
+  Maybe<double> workerElapsedSeconds;
+};
+
+struct WorldGenerationQueueSnapshot {
+  size_t queuedSectors = 0;
+  size_t prefetchedSectors = 0;
+  size_t overdueSectors = 0;
+  double oldestQueuedSeconds = 0;
+  size_t peakQueuedSectors = 0;
+  size_t lateCompletedSectors = 0;
+  double maximumQueuedSeconds = 0;
+};
+
+struct WorldSectorThreadMetrics {
+  bool enabled = false;
+  bool disabledAfterFailure = false;
+  size_t current = 0;
+  size_t peak = 0;
+  size_t processCurrent = 0;
+  size_t processPeak = 0;
+  size_t loadedSectors = 0;
+  size_t tilesOnly = 0;
+  size_t withEntities = 0;
+  uint64_t created = 0;
+  uint64_t destroyed = 0;
+  uint64_t failedCreations = 0;
+  uint64_t runtimeFailures = 0;
+  uint64_t rejectedDispatches = 0;
+  uint64_t startTotalMicroseconds = 0;
+  uint64_t stopTotalMicroseconds = 0;
+  uint64_t startMaximumMicroseconds = 0;
+  uint64_t stopMaximumMicroseconds = 0;
+  uint64_t startP95Microseconds = 0;
+  uint64_t startP99Microseconds = 0;
+  uint64_t stopP95Microseconds = 0;
+  uint64_t stopP99Microseconds = 0;
+  bool mailboxEnabled = false;
+  uint64_t submitted = 0;
+  uint64_t completed = 0;
+  uint64_t accepted = 0;
+  uint64_t stale = 0;
+  uint64_t cancelled = 0;
+  uint64_t skippedBusy = 0;
+  uint64_t queueWaitP95Microseconds = 0;
+  uint64_t queueWaitP99Microseconds = 0;
+  uint64_t computeP95Microseconds = 0;
+  uint64_t computeP99Microseconds = 0;
+  uint64_t ownerSampleP95Microseconds = 0;
+  uint64_t ownerSampleP99Microseconds = 0;
+  uint64_t ownerSampleMaximumMicroseconds = 0;
+  uint64_t ownerSampleTotalMicroseconds = 0;
+  uint64_t ownerSampleCount = 0;
+};
+
 struct WorldGeneratorFacade {
   typedef ServerTileSectorArray::Sector Sector;
 
@@ -45,9 +107,33 @@ struct WorldGeneratorFacade {
   virtual ~WorldGeneratorFacade() {}
 
   // Should bring a given sector from generationLevel - 1 to generationLevel.
-  virtual void generateSectorLevel(WorldStorage* storage, Sector const& sector, SectorGenerationLevel generationLevel) = 0;
+  // Brings a sector to the requested generation level. When allowAsync is
+  // true, implementations may start isolated work and return false until its
+  // result has been committed on the world thread.
+  virtual SectorGenerationResult generateSectorLevel(WorldStorage* storage, Sector const& sector,
+      SectorGenerationLevel generationLevel, bool allowAsync) = 0;
 
   virtual void sectorLoadLevelChanged(WorldStorage* storage, Sector const& sector, SectorLoadLevel loadLevel) = 0;
+
+  // Completed BaseTiles jobs may be drained independently of higher-level
+  // neighbor dependencies. Must not schedule jobs or load/activate sectors.
+  virtual List<Sector> readyBaseTileSectors(WorldStorage*) { return {}; }
+
+  // Completed MicroDungeons planning jobs are still immutable worker output.
+  // The returned sectors must be applied only by the world owner through the
+  // ordinary generation entry point; this query neither consumes a promise
+  // nor mutates tiles, entities or placement promises.
+  virtual List<Sector> readyMicroDungeonPlanSectors(WorldStorage*) { return {}; }
+
+  // Admit a private BaseTiles task without polling, draining or applying an
+  // existing result. The world owner has already loaded Tiles and remains
+  // responsible for later validation and publication.
+  virtual bool admitBaseTilesPreparation(WorldStorage*, Sector const&) { return false; }
+
+  // Admit only the private MicroDungeons planning producer. The caller must
+  // have established all BaseTiles prerequisites; applying a completed plan
+  // remains exclusively in the normal generation path.
+  virtual bool admitMicroDungeonPlanPreparation(WorldStorage*, Sector const&) { return false; }
 
   // Perform terraforming operations (biome reapplication) on the given sector
   virtual void terraformSector(WorldStorage* storage, Sector const& sector) = 0;
@@ -119,15 +205,38 @@ public:
   // Returns true if the sector is both loaded and fully generated.
   bool sectorActive(Sector) const;
 
+  // Experimental preview: one OS thread per loaded 2x2 logical region,
+  // optionally processing copied metadata. Physical 32x32 sectors remain the
+  // storage and network unit. No live world state is accessed by workers.
+  size_t sectorThreadCount() const;
+  bool sectorThreadPreviewEnabled() const;
+  WorldSectorThreadMetrics sectorThreadMetrics() const;
+  // Optional immutable metadata round trip. Results are checked by the world
+  // owner; workers never read WorldStorage or apply gameplay changes.
+  void sampleSectorThreadMailbox();
+
+  // Bounded, owner-thread-only metadata observation. No load, signal, or DB
+  // access. Start a new observation frame only after retiring previous turns.
+  Maybe<List<WorldRegionSnapshot>> captureRegionalSnapshots(uint64_t step);
+  Maybe<WorldRegionSnapshot> captureRegionalSnapshot(Vec2U region, uint64_t step) const;
+  void clearRegionalObservations();
+
   // Fully load the given sector and reset its TTL without triggering any
   // generation.
   void loadSector(Sector sector);
+  // Harness/vivo: install default tiles + Tiles metadata without loadSector's
+  // DB/config path or unloadAll dirty/Entities side effects (Desktop FAIL
+  // JsonException @64a77b7b; 0xC0000409 @af659805). Enough for captureRegionalSnapshots.
+  void loadHarnessSector(Sector sector);
   // Fully load, reset the TTL, and if necessary, fully generate the given
-  // sector.
+  // sector. `initialRegionAsyncPreview` may use private worker calculations,
+  // but this method still returns only after owner-thread publication.
   void activateSector(Sector sector);
   // Queue the given sector for activation, if it is not already active.  If
   // the sector is loaded at all, also resets the TTL.
   void queueSectorActivation(Sector sector);
+  // Prepare only base tiles outside the active area; entities stay unloaded.
+  void queueSectorPrefetch(Sector sector);
 
   // Immediately (synchronously) fully generates the sector, then flags it as requiring
   // terraforming (biome reapplication) which will be handled by the normal generation process
@@ -157,7 +266,20 @@ public:
   // increases of SectorGenerationLevel by the sectorGenerationLevelLimit, if
   // given.  If sectorOrdering is given, then it will be used to prioritize the
   // queued sectors.
-  void generateQueue(Maybe<size_t> sectorGenerationLevelLimit, function<bool(Sector, Sector)> sectorOrdering = {});
+  void generateQueue(Maybe<size_t> sectorGenerationLevelLimit, double timeLimit,
+      function<bool(Sector, Sector)> sectorOrdering = {});
+  // Enable opt-in timing of the individual terrain generation stages.
+  void setGenerationProfilingEnabled(bool enabled);
+  Json generationProfilingData() const;
+  WorldGenerationQueueSnapshot generationQueueSnapshot(double overdueSeconds);
+  // Owner-thread-only snapshot for the performance policy.  Unlike
+  // generationQueueSnapshot, this does not reset performance-window counters.
+  size_t generationQueueSize() const { return m_generationQueue.size(); }
+  // Extra 1 S2: push generation/prefetch queue weights into SectorHeatMapExtra (no-op if OFF).
+  void sampleSectorHeatMapQueues() const;
+  void setPerformanceSamplingEnabled(bool enabled);
+  void setExplorationProfile(ExplorationProfilePtr profile);
+  ExplorationProfile* explorationProfile() const { return m_explorationProfile.get(); }
   // Ticks down the TTL on sectors and generation queue entries, stores old
   // sectors, expires old generation queue entries, and unloads any zombie
   // entities.
@@ -181,6 +303,14 @@ public:
   void setFloatingDungeonWorld(bool floatingDungeonWorld);
 
 private:
+  struct GenerationProfileTiming {
+    uint64_t samples = 0;
+    double totalSeconds = 0.0;
+    double maximumSeconds = 0.0;
+  };
+
+  static constexpr size_t GenerationProfileStageCount = 5;
+
   enum class StoreType : uint8_t {
     Metadata = 0,
     TileSector = 1,
@@ -226,11 +356,15 @@ private:
   static ByteArray writeWorldMetadata(WorldMetadataStore const& metadata);
 
   static ByteArray entitySectorKey(Sector const& sector);
-  static EntitySectorStore readEntitySector(ByteArray const& data);
+  static EntitySectorStore readEntitySector(ByteArray const& data, ExplorationProfile* profile = nullptr);
   static ByteArray writeEntitySector(EntitySectorStore const& store);
 
   static ByteArray tileSectorKey(Sector const& sector);
-  static TileSectorStore readTileSector(ByteArray const& data);
+  // Pure compressed-byte decoding. It deliberately performs no Root, asset,
+  // database or live-world access so a later snapshot task can own it.
+  static TileSectorStore deserializeTileSector(ByteArray const& data, ExplorationProfile* profile = nullptr);
+  static void normalizeTileSector(TileSectorStore& store, ExplorationProfile* profile = nullptr);
+  static TileSectorStore readTileSector(ByteArray const& data, ExplorationProfile* profile = nullptr);
   static ByteArray writeTileSector(TileSectorStore const& store);
 
   static ByteArray uniqueIndexKey(String const& uniqueId);
@@ -256,11 +390,14 @@ private:
   // given sector was fully generated, and the total number of generation
   // levels increased.  If any sector's generation level is brought up at all,
   // it will also reset the TTL for that sector.
-  pair<bool, size_t> generateSectorToLevel(Sector const& sector, SectorGenerationLevel targetGenerationLevel, size_t sectorGenerationLevelLimit = NPos);
+  pair<bool, size_t> generateSectorToLevel(Sector const& sector, SectorGenerationLevel targetGenerationLevel,
+      size_t sectorGenerationLevelLimit, bool allowAsync, double generationDeadline);
 
   // Bring the sector up to the given load level, and all surrounding sectors
   // as appropriate.  If the load level is brought up, also resets the TTL.
   void loadSectorToLevel(Sector const& sector, SectorLoadLevel targetLoadLevel);
+  bool applySavedTileDecode(Sector const& sector);
+  void cancelSavedTileDecode(Sector const& sector, char const* reason);
 
   // Store and unload the given sector to the given level, given the state of
   // the surrounding sectors.  If force is true, will always unload to the
@@ -269,6 +406,8 @@ private:
 
   // Sync this sector to disk without unloading it.
   void syncSector(Sector const& sector);
+  bool tileSectorDirty(Sector const& sector) const;
+  void markTileSectorSynced(Sector const& sector);
 
   // Returns the sectors within WorldSectorSize of the given sector.  This is
   // *not exactly the same* as the surrounding 9 sectors in a square pattern,
@@ -276,6 +415,9 @@ private:
   // is not evenly divided by the sector size, this may return extra sectors on
   // one side because they are within range.
   List<Sector> adjacentSectors(Sector const& sector) const;
+
+  void recordGenerationProfile(size_t stage, double elapsedSeconds);
+  void recordGenerationRequest(Sector const& sector, char const* event);
 
   // Replace the sector uniques for this sector with the given set
   void updateSectorUniques(Sector const& sector, UniqueIndexStore const& sectorUniques);
@@ -294,11 +436,77 @@ private:
   ServerTileSectorArrayPtr m_tileArray;
   EntityMapPtr m_entityMap;
   WorldGeneratorFacadePtr m_generatorFacade;
+  unique_ptr<WorldRegionObservation> m_regionObservation;
 
   bool m_floatingDungeonWorld;
 
+  bool m_generationProfilingEnabled = false;
+  ExplorationProfilePtr m_explorationProfile;
+  std::array<GenerationProfileTiming, GenerationProfileStageCount> m_generationProfile{};
+
   StableHashMap<Sector, SectorMetadata> m_sectorMetadata;
+  struct SavedTileSectorSnapshot {
+    Sector sector;
+    uint64_t storageEpoch;
+    uint64_t ticket;
+    ByteArray bytes;
+  };
+  struct PendingSavedTileDecode {
+    shared_ptr<SavedTileSectorSnapshot> snapshot;
+    WorkerPoolPromise<shared_ptr<TileSectorStore>> promise;
+  };
+  // Workers retain only an immutable snapshot; the owner holds the promise.
+  StableHashMap<Sector, PendingSavedTileDecode> m_pendingSavedTileDecodes;
+  uint64_t m_savedTileDecodeEpoch = 0;
+  uint64_t m_nextSavedTileDecodeTicket = 0;
+  unique_ptr<WorldSectorThreads> m_sectorThreads;
+  // Tile data exposes mutation revisions through TileSectorArray. Entity state
+  // remains fully synchronized because scripts can mutate entities without
+  // passing through WorldStorage.
+  StableHashMap<Sector, uint64_t> m_syncedTileRevisions;
   OrderedHashMap<Sector, float> m_generationQueue;
+  OrderedHashMap<Sector, float> m_prefetchQueue;
+  struct GenerationRequest {
+    uint64_t sequence;
+    double queuedAt;
+    // Profiling-only milestones. They are owner-thread state and make a
+    // request's wait attributable to the first unavailable generation stage.
+    bool tilesObserved = false;
+    uint8_t generationLevelObserved = 0;
+  };
+  // Runtime identity survives HUD/profiling toggles and interest renewals.
+  // Sequence is unique within this storage lifetime, not a BaseTiles task ID.
+  uint64_t m_generationRequestEpoch = 0;
+  uint64_t m_generationRequestSequence = 0;
+  uint64_t m_generationFairnessPasses = 0;
+  struct PersistentGenerationPriority {
+    Sector sector;
+    uint64_t sequence;
+  };
+  Maybe<PersistentGenerationPriority> m_generationPersistentPriority;
+  // One-pass continuation after a visible Complete attempt advanced part of
+  // its dependency chain. It is distinct from fairness persistence so a
+  // newly productive sector cannot repeatedly monopolize the queue.
+  Maybe<PersistentGenerationPriority> m_generationVisibleChainContinuation;
+  HashMap<Sector, GenerationRequest> m_generationRequests;
+  size_t m_lastOldestQueueDiagnosticBucket = 0;
+  Maybe<Sector> m_oldestQueueDiagnosticSector;
+  uint64_t m_oldestQueueDiagnosticSequence = 0;
+  size_t m_oldestQueueAttempts = 0;
+  size_t m_oldestQueueFullAttempts = 0;
+  size_t m_oldestQueueAdvances = 0;
+  bool m_traceOldestQueueAttempt = false;
+  bool m_oldestQueueBlockRecorded = false;
+  char const* m_oldestQueueBlockReason = "notSelected";
+  Maybe<Sector> m_oldestQueueBlockingNeighbor;
+  bool m_traceVisibleQueueAttempt = false;
+  bool m_visibleQueueBlockRecorded = false;
+  char const* m_visibleQueueBlockReason = "none";
+  Maybe<Sector> m_visibleQueueBlockingNeighbor;
+  bool m_performanceSamplingEnabled = false;
+  size_t m_performancePeakQueuedSectors = 0;
+  size_t m_performanceLateCompletedSectors = 0;
+  double m_performanceMaximumQueuedSeconds = 0;
   BTreeDatabase m_db;
 };
 

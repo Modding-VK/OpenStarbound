@@ -62,9 +62,22 @@
       "binaryDir": "${sourceParentDir}/build/windows-release",
       "cacheVariables": {
         "CMAKE_C_COMPILER": "$env{LLVM_PATH}/bin/clang.exe",
-        "CMAKE_CXX_COMPILER": "$env{LLVM_PATH}/bin/clang++.exe"
+        "CMAKE_CXX_COMPILER": "$env{LLVM_PATH}/bin/clang++.exe",
+        "STAR_ENABLE_WORLDGEN_GL_COMPUTE": true,
+        "STAR_BUILD_GUI": true
       },
       "vendor": {}
+    },
+    {
+      "inherits": "windows-release-ci",
+      "name": "windows-tracy-ci",
+      "displayName": "Windows x64 Tracy diagnostics",
+      "binaryDir": "${sourceParentDir}/build/windows-tracy",
+      "cacheVariables": {
+        "STAR_ENABLE_TRACY": true,
+        "STAR_ENABLE_WORLDGEN_GL_COMPUTE": true,
+        "STAR_BUILD_GUI": true
+      }
     },
     {
       "inherits": "windows-release",
@@ -134,6 +147,15 @@
       }
     },
     {
+      "inherits": "linux-release",
+      "name": "linux-tracy-ci",
+      "displayName": "Linux x64 Tracy diagnostics (CI)",
+      "binaryDir": "${sourceParentDir}/build/linux-tracy",
+      "cacheVariables": {
+        "STAR_ENABLE_TRACY": true
+      }
+    },
+    {
       "inherits": "base",
       "name": "macos-release",
       "displayName": "macOS x64",
@@ -175,6 +197,10 @@
       "configurePreset": "windows-release-ci"
     },
     {
+      "name": "windows-tracy-ci",
+      "configurePreset": "windows-tracy-ci"
+    },
+    {
       "name": "windows-debug",
       "configurePreset": "windows-release"
     },
@@ -191,6 +217,10 @@
     {
       "name": "linux-release",
       "configurePreset": "linux-release"
+    },
+    {
+      "name": "linux-tracy-ci",
+      "configurePreset": "linux-tracy-ci"
     },
     {
       "name": "linux-arm-release",
@@ -234,13 +264,34 @@
     },
     {
       "inherits": "base",
+      "name": "windows-tracy-ci",
+      "configurePreset": "windows-tracy-ci",
+      "configuration": "Release"
+    },
+    {
+      "inherits": "base",
       "name": "linux-release",
       "configurePreset": "linux-release"
     },
     {
       "inherits": "base",
+      "name": "linux-tracy-ci",
+      "configurePreset": "linux-tracy-ci"
+    },
+    {
+      "inherits": "base",
+      "name": "linux-release-clang",
+      "configurePreset": "linux-release-clang"
+    },
+    {
+      "inherits": "base",
       "name": "linux-arm-release",
       "configurePreset": "linux-arm-release"
+    },
+    {
+      "inherits": "base",
+      "name": "linux-arm-release-clang",
+      "configurePreset": "linux-arm-release-clang"
     },
     {
       "inherits": "base",

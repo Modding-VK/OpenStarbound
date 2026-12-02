@@ -7,10 +7,23 @@
 #include "StarMicroDungeon.hpp"
 #include "StarCellularLiquid.hpp"
 #include "StarBiomePlacement.hpp"
+#include "StarWorkerPool.hpp"
+#include "StarWorldGenerationTasks.hpp"
+#include "StarWorldGenerationBaseTiles.hpp"
+#include "StarWorldGenerationMemory.hpp"
+#include "StarWorldGenerationBufferAllocator.hpp"
+#include "StarWorldGenerationImmutableArray.hpp"
+#include "StarWorldGenerationNamePool.hpp"
+#include "StarWorldGenerationMemoryEstimate.hpp"
+#include "StarWorldGenerationPlacementQueue.hpp"
+
+#include <vector>
 
 namespace Star {
 
 STAR_CLASS(WorldServer);
+WorkerPool& worldSectorWorkerPool();
+STAR_CLASS(WorldTemplate);
 STAR_CLASS(FallingBlocksWorld);
 STAR_CLASS(DungeonGeneratorWorld);
 STAR_CLASS(SpawnerWorld);
@@ -81,6 +94,9 @@ public:
   WorldGeometry getWorldGeometry() const override;
 
 private:
+  // Microdungeon-only, fixed-cardinality diagnostics. This never retains
+  // world data or mod payloads and is disabled unless regional details are on.
+  void recordMicroDungeonFacade(char const* counter, uint64_t amount = 1) const;
   void placePlant(PlantPtr const& plant, Vec2I const& position);
   void placeBiomeItems(Vec2I const& pos, List<BiomeItemPlacement>& potentialItems);
 
@@ -116,8 +132,13 @@ class WorldGenerator : public WorldGeneratorFacade {
 public:
   WorldGenerator(WorldServer* server);
 
-  void generateSectorLevel(WorldStorage* worldStorage, Sector const& sector, SectorGenerationLevel generationLevel) override;
+  SectorGenerationResult generateSectorLevel(WorldStorage* worldStorage, Sector const& sector,
+      SectorGenerationLevel generationLevel, bool allowAsync) override;
   void sectorLoadLevelChanged(WorldStorage* worldStorage, Sector const& sector, SectorLoadLevel loadLevel) override;
+  List<Sector> readyBaseTileSectors(WorldStorage* worldStorage) override;
+  List<Sector> readyMicroDungeonPlanSectors(WorldStorage* worldStorage) override;
+  bool admitBaseTilesPreparation(WorldStorage* worldStorage, Sector const& sector) override;
+  bool admitMicroDungeonPlanPreparation(WorldStorage* worldStorage, Sector const& sector) override;
   void terraformSector(WorldStorage* worldStorage, Sector const& sector) override;
   void initEntity(WorldStorage* worldStorage, EntityId entityId, EntityPtr const& entity) override;
   void destructEntity(WorldStorage* worldStorage, EntityPtr const& entity) override;
@@ -129,14 +150,132 @@ public:
 
 private:
   struct QueuedPlacement {
-    List<BiomeItemDistribution> distributions;
+    WorldGenerationSnapshotCache<BiomeItemDistribution, List<BiomeItemDistribution>> distributions;
     Maybe<DungeonId> dungeonId;
     RpcPromiseKeeper<Vec2I> promise;
-    bool fulfilled;
+  };
+
+  // Immutable selection descriptor. It intentionally contains no world,
+  // entity, Lua or facade reference, so a later planning worker can receive a
+  // value snapshot without gaining write access to the live world.
+  struct MicroDungeonPlan {
+    RectI bounds;
+    Vec2I position;
+    uint64_t seed;
+    WorldGenerationName dungeonName;
+    Maybe<WorldGenerationPlacementId> queuedPlacementId;
+  };
+  using MicroDungeonPlanAllocator = WorldGenerationBufferAllocator<MicroDungeonPlan>;
+  using MicroDungeonPlans = std::vector<MicroDungeonPlan, MicroDungeonPlanAllocator>;
+
+  // Copy-only input for the future MicroDungeonPlan producer. It deliberately
+  // excludes WorldServer, a live WorldTemplate, entities, Lua state and
+  // promises: a worker receives only this data and its own WorldTemplate
+  // reconstructed from templateStore.
+  struct QueuedMicroDungeonPlacementSnapshot {
+    shared_ptr<WorldGenerationImmutableArray<BiomeItemDistribution> const> distributions;
+    WorldGenerationPlacementId queuedPlacementId;
+  };
+
+  struct MicroDungeonPlanSnapshot {
+    shared_ptr<WorldGenerationMemoryReservation> metadataMemory;
+    WorldGenerationJsonSnapshotPtr templateStore;
+    uint64_t templateRevision;
+    Sector sector;
+    RectI sectorTiles;
+    RectI tileHalo;
+    HashMap<Sector, uint64_t> sectorRevisions;
+    List<pair<Sector, ServerTileSectorArray::ArrayPtr>> haloTiles;
+    List<QueuedMicroDungeonPlacementSnapshot> queuedPlacements;
+  };
+
+  struct PreparedMicroDungeonPlan {
+    PreparedMicroDungeonPlan(shared_ptr<WorldGenerationMemoryReservation> memory, MicroDungeonPlans&& plans,
+        double elapsed, double queue, double completed, bool complete, double sizing)
+      : memory(std::move(memory)), plans(std::move(plans)), elapsedSeconds(elapsed),
+        queueSeconds(queue), completedAt(completed), memoryEstimateComplete(complete), memoryEstimateSeconds(sizing) {}
+    PreparedMicroDungeonPlan(PreparedMicroDungeonPlan const&) = delete;
+    PreparedMicroDungeonPlan& operator=(PreparedMicroDungeonPlan const&) = delete;
+    PreparedMicroDungeonPlan(PreparedMicroDungeonPlan&&) = default;
+    PreparedMicroDungeonPlan& operator=(PreparedMicroDungeonPlan&&) = default;
+    shared_ptr<WorldGenerationMemoryReservation> memory;
+    MicroDungeonPlans plans;
+    double elapsedSeconds;
+    double queueSeconds;
+    double completedAt;
+    bool memoryEstimateComplete = true;
+    double memoryEstimateSeconds = 0;
+  };
+
+  struct PreparedBaseTiles {
+    shared_ptr<WorldGenerationTrackedResource<ServerTileSectorArray::ArrayPtr>> tiles;
+    WorldGenerationBaseTilesIdentity identity;
+    double elapsedSeconds;
+    double queueSeconds;
+    double completedAt;
+  };
+
+  struct PendingBaseTiles {
+    shared_ptr<WorldGenerationMemoryReservation> metadataMemory;
+    shared_ptr<WorldGenerationTask> task;
+    ServerTileSectorArray::Array const* sourceTiles;
+    WorldTemplate const* sourceTemplate;
+    WorldGenerationBaseTilesIdentity identity;
+    double scheduledAt;
+    Maybe<WorkerPoolPromise<PreparedBaseTiles>> promise;
+  };
+
+  // Owner-thread queue entry. The completed payload remains in the promise
+  // until the normal commit path consumes it; this record makes the ready
+  // state, identity and wait time explicit without giving workers world access.
+  struct ReadyBaseTiles {
+    shared_ptr<WorldGenerationTask> task;
+    double readyAt;
+  };
+
+  // Like ReadyBaseTiles, this is an owner-thread index over an already
+  // completed private producer. The payload remains in its promise until the
+  // regular MicroDungeons apply path revalidates and consumes it.
+  struct ReadyMicroDungeonPlan {
+    shared_ptr<WorldGenerationTask> task;
+    double readyAt;
+  };
+
+  // The owning region keeps this record until the producer has returned and
+  // its template and sector revisions have been revalidated.
+  struct PendingMicroDungeonPlan {
+    shared_ptr<WorldGenerationMemoryReservation> metadataMemory;
+    shared_ptr<WorldGenerationTask> task;
+    HashMap<Sector, uint64_t> sourceSectorRevisions;
+    WorldTemplate const* sourceTemplate;
+    uint64_t sourceTemplateRevision;
+    double scheduledAt;
+    Maybe<WorkerPoolPromise<PreparedMicroDungeonPlan>> promise;
+    bool dependencyPrepared = false;
+    size_t definitionPrewarmNextPlan = 0;
+    bool definitionsPrewarmed = false;
   };
 
   void prepareTiles(WorldStorage* worldStorage, Sector const& sector);
-  void generateMicroDungeons(WorldStorage* worldStorage, Sector const& sector);
+  List<QueuedMicroDungeonPlacementSnapshot> queuedPlacementSnapshot();
+  void profileGenerationMemory(double now);
+  struct TemplateStoreCache {
+    WorldTemplatePtr source;
+    uint64_t revision = 0;
+    WorldGenerationJsonSnapshotPtr store;
+  };
+  WorldGenerationJsonSnapshotPtr templateStoreSnapshot(TemplateStoreCache& cache,
+      WorldTemplatePtr const& source, uint64_t revision);
+  shared_ptr<WorldGenerationMemoryReservation> trackMemoryEstimate(
+      WorldGenerationMemoryClass kind, WorldGenerationSizeEstimate const& estimate);
+  void retireBaseTileTask(shared_ptr<WorldGenerationTask> const& task, WorldGenerationTaskOutcome outcome);
+  SectorGenerationResult prepareTilesAsync(WorldStorage* worldStorage, Sector const& sector, bool allowAsync);
+  SectorGenerationResult generateMicroDungeons(WorldStorage* worldStorage, Sector const& sector, bool allowAsync);
+  static MicroDungeonPlans planMicroDungeons(WorldTemplatePtr const& templateSource,
+      MicroDungeonPlanSnapshot const& snapshot, MicroDungeonPlanAllocator const& allocator,
+      WorldGenerationMemoryLedger& ledger);
+  void applyMicroDungeonPlan(WorldStorage* worldStorage, MicroDungeonPlan const& plan,
+      DungeonGeneratorWorldPtr const& facade, ExplorationProfile* profile, bool planPreview);
   void generateCaveLiquid(WorldStorage* worldStorage, Sector const& sector);
   void prepareSector(WorldStorage* worldStorage, Sector const& sector);
   void prepareSectorBiomeBlocks(WorldStorage* worldStorage, Sector const& sector);
@@ -155,7 +294,16 @@ private:
 
   WorldServer* m_worldServer;
   MicroDungeonFactoryPtr m_microDungeonFactory;
-  List<QueuedPlacement> m_queuedPlacements;
+  WorldGenerationPlacementQueue<QueuedPlacement> m_queuedPlacements;
+  HashMap<Sector, PendingBaseTiles> m_pendingBaseTiles;
+  HashMap<Sector, ReadyBaseTiles> m_readyBaseTiles;
+  HashMap<Sector, PendingMicroDungeonPlan> m_pendingMicroDungeonPlans;
+  HashMap<Sector, ReadyMicroDungeonPlan> m_readyMicroDungeonPlans;
+  unique_ptr<WorldGenerationTasks> m_generationTasks;
+  double m_lastPoolProfileTime = 0;
+  double m_lastGenerationMemoryProfileTime = 0;
+  TemplateStoreCache m_baseTileTemplateCache;
+  TemplateStoreCache m_microDungeonTemplateCache;
 };
 
 }

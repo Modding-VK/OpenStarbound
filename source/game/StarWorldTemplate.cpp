@@ -1,4 +1,6 @@
 #include "StarWorldTemplate.hpp"
+#include "StarWorldGenerationBlockInfo.hpp"
+#include "StarBiomeItemSelection.hpp"
 #include "StarJsonExtra.hpp"
 #include "StarInterpolation.hpp"
 #include "StarIterator.hpp"
@@ -12,10 +14,6 @@
 #include "StarDungeonGenerator.hpp"
 
 namespace Star {
-
-WorldTemplate::WorldTemplate(Vec2U const& size) : WorldTemplate() {
-  m_geometry = size;
-}
 
 WorldTemplate::WorldTemplate(CelestialCoordinate const& celestialCoordinate, CelestialDatabasePtr const& celestialDatabase)
   : WorldTemplate() {
@@ -114,18 +112,26 @@ WorldLayoutPtr WorldTemplate::worldLayout() const {
   return m_layout;
 }
 
+size_t WorldTemplate::generationCacheStorageBytes() const {
+  return sizeof(WorldTemplate) + m_blockCache.allocatorStorageBytes();
+}
+
 void WorldTemplate::setWorldParameters(VisitableWorldParametersPtr newParameters) {
   m_worldParameters = take(newParameters);
   setupWeatherDomains();
-}
-
-void WorldTemplate::setWorldLayout(WorldLayoutPtr newLayout) {
-  m_layout = take(newLayout);
   m_blockCache.clear();
+  ++m_generationRevision;
 }
 
 void WorldTemplate::setSkyParameters(SkyParameters newParameters) {
   m_skyParameters = take(newParameters);
+}
+
+String WorldTemplate::setLayerEnvironmentBiome(Vec2I const& position) {
+  auto biomeName = m_layout->setLayerEnvironmentBiome(position);
+  m_blockCache.clear();
+  ++m_generationRevision;
+  return biomeName;
 }
 
 uint64_t WorldTemplate::worldSeed() const {
@@ -134,10 +140,6 @@ uint64_t WorldTemplate::worldSeed() const {
 
 String WorldTemplate::worldName() const {
   return m_worldName;
-}
-
-Vec2U WorldTemplate::size() const {
-  return m_geometry.size();
 }
 
 float WorldTemplate::surfaceLevel() const {
@@ -190,21 +192,6 @@ Maybe<Vec2I> WorldTemplate::findSensiblePlayerStart() const {
   return {};
 }
 
-void WorldTemplate::addCustomTerrainRegion(PolyF poly) {
-  m_customTerrainRegions.append({poly, poly.boundBox(), true});
-  m_blockCache.clear();
-}
-
-void WorldTemplate::addCustomSpaceRegion(PolyF poly) {
-  m_customTerrainRegions.append({poly, poly.boundBox(), false});
-  m_blockCache.clear();
-}
-
-void WorldTemplate::clearCustomTerrains() {
-  m_customTerrainRegions.clear();
-  m_blockCache.clear();
-}
-
 List<RectI> WorldTemplate::previewAddBiomeRegion(Vec2I const& position, int width) {
   if (auto terrestrialParameters = as<TerrestrialWorldParameters>(m_worldParameters)) {
     auto regionRects = m_layout->previewAddBiomeRegion(position, width);
@@ -237,6 +224,7 @@ void WorldTemplate::addBiomeRegion(Vec2I const& position, String const& biomeNam
   if (auto terrestrialParameters = as<TerrestrialWorldParameters>(m_worldParameters)) {
     m_layout->addBiomeRegion(*terrestrialParameters, m_seed, position, biomeName, subBlockSelector, width);
     m_blockCache.clear();
+    ++m_generationRevision;
   } else {
     Logger::error("Cannot add biome region to non-terrestrial world!");
     // throw StarException("Cannot add biome region to non-terrestrial world!");
@@ -247,6 +235,7 @@ void WorldTemplate::expandBiomeRegion(Vec2I const& position, int newWidth) {
   if (auto terrestrialParameters = as<TerrestrialWorldParameters>(m_worldParameters)) {
     m_layout->expandBiomeRegion(position, newWidth);
     m_blockCache.clear();
+    ++m_generationRevision;
   } else {
     Logger::error("Cannot expand biome region on non-terrestrial world!");
     // throw StarException("Cannot expand biome region on non-terrestrial world!");
@@ -280,10 +269,6 @@ List<WorldTemplate::Dungeon> WorldTemplate::dungeons() const {
   }
 
   return dungeonList;
-}
-
-WorldTemplate::BlockInfo WorldTemplate::blockInfo(int x, int y) const {
-  return getBlockInfo(m_geometry.xwrap(x), y);
 }
 
 WorldTemplate::BlockInfo WorldTemplate::blockBiomeInfo(int x, int y) const {
@@ -373,41 +358,12 @@ BiomeIndex WorldTemplate::environmentBiomeIndex(int x, int y) const {
   return getBlockInfo(m_geometry.xwrap(x), y).environmentBiomeIndex;
 }
 
-BiomeConstPtr WorldTemplate::biome(BiomeIndex biomeIndex) const {
-  if (!m_layout)
-    return {};
-  if (biomeIndex == NullBiomeIndex)
-    return {};
-  return m_layout->getBiome(biomeIndex);
-}
-
 BiomeConstPtr WorldTemplate::blockBiome(int x, int y) const {
   return biome(blockBiomeIndex(m_geometry.xwrap(x), y));
 }
 
 BiomeConstPtr WorldTemplate::environmentBiome(int x, int y) const {
   return biome(environmentBiomeIndex(m_geometry.xwrap(x), y));
-}
-
-MaterialHue WorldTemplate::biomeMaterialHueShift(BiomeIndex biomeIndex, MaterialId material) const {
-  if (m_layout && biomeIndex != NullBiomeIndex) {
-    auto const& biome = m_layout->getBiome(biomeIndex);
-    if (material == biome->mainBlock)
-      return biome->materialHueShift;
-  }
-
-  return MaterialHue();
-}
-
-MaterialHue WorldTemplate::biomeModHueShift(BiomeIndex biomeIndex, ModId mod) const {
-  if (m_layout && biomeIndex != NullBiomeIndex) {
-    auto const& biome = m_layout->getBiome(biomeIndex);
-    if (mod == biome->surfacePlaceables.grassMod || mod == biome->surfacePlaceables.ceilingGrassMod
-        || mod == biome->undergroundPlaceables.grassMod
-        || mod == biome->undergroundPlaceables.ceilingGrassMod)
-      return biome->materialHueShift;
-  }
-  return MaterialHue();
 }
 
 WeatherPool WorldTemplate::weathers() const {
@@ -483,7 +439,15 @@ bool WorldTemplate::breathable(int, int) const {
 }
 
 void WorldTemplate::addPotentialBiomeItems(int x, int y, PotentialBiomeItems& items, List<BiomeItemDistribution> const& distributions, BiomePlacementArea area, Maybe<BiomePlacementMode> mode) const {
-  for (auto const& itemDistribution : distributions) {
+  addPotentialBiomeItemsFromArray(x, y, items, distributions.ptr(), distributions.size(), area, mode);
+}
+
+void WorldTemplate::addPotentialBiomeItemsFromArray(int x, int y, PotentialBiomeItems& items,
+    BiomeItemDistribution const* distributions, size_t count, BiomePlacementArea area,
+    Maybe<BiomePlacementMode> mode) const {
+  // No nullptr + 0 arithmetic for an empty immutable array.
+  for (size_t i = 0; i < count; ++i) {
+    auto const& itemDistribution = distributions[i];
     auto placeMode = mode.value(itemDistribution.mode());
 
     if (area == BiomePlacementArea::Surface) {
@@ -548,36 +512,28 @@ WorldTemplate::PotentialBiomeItems WorldTemplate::potentialBiomeItemsAt(int x, i
 }
 
 List<BiomeItemPlacement> WorldTemplate::validBiomeItems(int x, int y, PotentialBiomeItems potentialBiomeItems) const {
+  List<BiomeItemPlacement> output;
+  validBiomeItemsInto(x, y, std::move(potentialBiomeItems), output);
+  return output;
+}
+
+void WorldTemplate::validBiomeItemsInto(int x, int y, PotentialBiomeItems potentialBiomeItems,
+    List<BiomeItemPlacement>& output) const {
+  resetBiomeItemSelectionOutput(potentialBiomeItems, output);
   if (y <= 0 || y >= (int)m_geometry.height() - 1)
-    return {};
+    return;
 
   x = m_geometry.xwrap(x);
 
   auto block = getBlockInfo(x, y);
 
   if (block.biomeTransition)
-    return {};
-  List<BiomeItemPlacement> biomeItems;
+    return;
 
   auto blockAbove = getBlockInfo(x, y + 1);
   auto blockBelow = getBlockInfo(x, y - 1);
 
-  if (!blockBelow.biomeTransition && blockBelow.terrain && !block.terrain && !blockBelow.foregroundCave)
-    biomeItems.appendAll(std::move(potentialBiomeItems.surfaceBiomeItems));
-
-  if (!blockBelow.biomeTransition && blockBelow.terrain && block.terrain && !blockBelow.foregroundCave && block.foregroundCave)
-    biomeItems.appendAll(std::move(potentialBiomeItems.caveSurfaceBiomeItems));
-
-  if (!blockAbove.biomeTransition && blockAbove.terrain && block.terrain && !blockAbove.foregroundCave && block.foregroundCave)
-    biomeItems.appendAll(std::move(potentialBiomeItems.caveCeilingBiomeItems));
-
-  if (block.terrain && block.foregroundCave && !block.backgroundCave)
-    biomeItems.appendAll(std::move(potentialBiomeItems.caveBackgroundBiomeItems));
-
-  if (block.oceanLiquid != EmptyLiquidId && y == block.oceanLiquidLevel)
-    biomeItems.appendAll(std::move(potentialBiomeItems.oceanItems));
-
-  return biomeItems;
+  appendSelectedBiomeItems(y, block, blockAbove, blockBelow, potentialBiomeItems, output);
 }
 
 float WorldTemplate::gravity() const {
@@ -594,17 +550,6 @@ float WorldTemplate::threatLevel() const {
 
 uint64_t WorldTemplate::seedFor(int x, int y) const {
   return staticRandomU64(m_seed, m_geometry.xwrap(x), y, "Block");
-}
-
-WorldTemplate::WorldTemplate() {
-  auto assets = Root::singleton().assets();
-  m_templateConfig = Root::singleton().assets()->json("/world_template.config");
-  m_customTerrainBlendSize = m_templateConfig.getFloat("customTerrainBlendSize");
-  m_customTerrainBlendWeight = m_templateConfig.getFloat("customTerrainBlendWeight");
-
-  m_blockCache.setMaxSize(m_templateConfig.getInt("blockCacheSize"));
-  m_geometry = Vec2U(2048, 2048);
-  m_seed = Random::randu64();
 }
 
 void WorldTemplate::determineWorldName() {
@@ -667,196 +612,6 @@ void WorldTemplate::setupWeatherDomains() {
     m_weatherDomains.append({"surface", m_worldParameters->weatherPool, (int)undergroundLevel()});
     m_weatherLayers.append({"surface", Maybe<String>(String("surface")), 0, (int)m_geometry.height()});
   }
-}
-
-pair<float, float> WorldTemplate::customTerrainWeighting(int x, int y) const {
-  auto assets = Root::singleton().assets();
-
-  float minimumDistance = highest<float>();
-  float finalSolidWeight = 0.0f;
-  float totalWeight = 0.0f;
-
-  for (auto const& region : m_customTerrainRegions) {
-    if (!m_geometry.rectContains(region.regionBounds.padded(m_customTerrainBlendSize), Vec2F(x, y)))
-      continue;
-
-    float distance = m_geometry.polyDistance(region.region, Vec2F(x, y));
-    if (distance >= m_customTerrainBlendSize)
-      continue;
-
-    float weight = 1.0f - distance / m_customTerrainBlendSize;
-    totalWeight += weight;
-    if (!region.solid)
-      weight *= -1.0f;
-
-    finalSolidWeight += weight;
-    minimumDistance = min(minimumDistance, distance);
-  }
-
-  if (minimumDistance > m_customTerrainBlendSize)
-    return {0.0f, 0.0f};
-
-  finalSolidWeight /= totalWeight;
-
-  return {finalSolidWeight * m_customTerrainBlendWeight, 1.0f - minimumDistance / m_customTerrainBlendSize};
-}
-
-WorldTemplate::BlockInfo WorldTemplate::getBlockInfo(uint32_t x, uint32_t y) const {
-  return m_blockCache.get(Vector<uint32_t, 2>(x, y), [this, x, y](Vector<uint32_t, 2>) {
-      BlockInfo blockInfo;
-
-      if (!m_layout)
-        return blockInfo;
-
-      // The environment biome is calculated with weighting based on the flat coordinates.
-      List<WorldLayout::RegionWeighting> flatWeighting = m_layout->getWeighting(x, y);
-
-      // The block biome is calculated optionally with higher frequency noise
-      // added to prevent straight lines appearing on the boundaries of
-      // regions.
-
-      int blendNoiseOffset = 0;
-      if (auto const& blendNoise = m_layout->blendNoise())
-        blendNoiseOffset = (int)blendNoise->get(x, y);
-
-      Vec2I blockPos;
-      List<WorldLayout::RegionWeighting> blockWeighting;
-      List<WorldLayout::RegionWeighting> transitionWeighting;
-      if (auto const& blockNoise = m_layout->blockNoise()) {
-        blockPos = blockNoise->apply(Vec2I(x, y), m_geometry.size());
-        blockWeighting = m_layout->getWeighting(blockPos[0] + blendNoiseOffset, blockPos[1]);
-        transitionWeighting = m_layout->getWeighting(blockPos[0], blockPos[1]);
-      } else {
-        blockPos = Vec2I(x, y);
-        blockWeighting = flatWeighting;
-        transitionWeighting = flatWeighting;
-      }
-
-      if (flatWeighting.empty() || blockWeighting.empty())
-        return blockInfo;
-
-      auto const& primaryFlatWeighting = flatWeighting.first();
-      auto const& primaryBlockWeighting = blockWeighting.first();
-
-      blockInfo.blockBiomeIndex = primaryBlockWeighting.region->blockBiomeIndex;
-      blockInfo.environmentBiomeIndex = primaryFlatWeighting.region->environmentBiomeIndex;
-
-      blockInfo.biomeTransition = transitionWeighting.first().weight < m_templateConfig.getFloat("biomeTransitionThreshold", 0);
-
-      float terrainSelect = 0.0f;
-      float foregroundCaveSelect = 0.0f;
-      float backgroundCaveSelect = 0.0f;
-
-      // Terrain weighting uses the flat weighting, and weights each selector
-      // to blend among them.
-      for (auto const& weighting : flatWeighting) {
-        if (weighting.region->terrainSelectorIndex != NullTerrainSelectorIndex) {
-          auto const& terrainSelector = m_layout->getTerrainSelector(weighting.region->terrainSelectorIndex);
-          float select = terrainSelector->get(weighting.xValue, y) * weighting.weight;
-          terrainSelect += select;
-        }
-      }
-
-      // This is a bit of a cheat. Since customTerrainWeighting is always flat,
-      // there are some odd effects that come from linearly interpolating from
-      // the generally non-flat terrain sources to flat regions of space.  By
-      // using an interpolator that has an exaggerated S curve between the
-      // points, this hides some of these effects.
-      auto ctweighting = customTerrainWeighting(x, y);
-      terrainSelect = quintic2(ctweighting.second, terrainSelect, ctweighting.first);
-
-      if (terrainSelect > 0.0f) {
-        blockInfo.terrain = true;
-
-        for (auto const& weighting : flatWeighting) {
-          if (weighting.region->foregroundCaveSelectorIndex != NullTerrainSelectorIndex) {
-            auto const& foregroundCaveSelector = m_layout->getTerrainSelector(weighting.region->foregroundCaveSelectorIndex);
-            foregroundCaveSelect += foregroundCaveSelector->get(weighting.xValue, y) * weighting.weight;
-          }
-
-          if (weighting.region->backgroundCaveSelectorIndex != NullTerrainSelectorIndex) {
-            auto const& backgroundCaveSelector = m_layout->getTerrainSelector(weighting.region->backgroundCaveSelectorIndex);
-            backgroundCaveSelect += backgroundCaveSelector->get(weighting.xValue, y) * weighting.weight;
-          }
-        }
-
-        auto surfaceCaveAttenuationDist = m_templateConfig.getFloat("surfaceCaveAttenuationDist", 0);
-        if (terrainSelect < surfaceCaveAttenuationDist) {
-          auto surfaceCaveAttenuationFactor = m_templateConfig.getFloat("surfaceCaveAttenuationFactor", 1);
-          foregroundCaveSelect -= (surfaceCaveAttenuationDist - terrainSelect) * surfaceCaveAttenuationFactor;
-          backgroundCaveSelect -= (surfaceCaveAttenuationDist - terrainSelect) * surfaceCaveAttenuationFactor;
-        }
-      }
-
-      blockInfo.foregroundCave = foregroundCaveSelect > 0.0f;
-      blockInfo.backgroundCave = backgroundCaveSelect > 0.0f;
-
-      auto const& regionLiquids = primaryFlatWeighting.region->regionLiquids;
-      blockInfo.caveLiquid = regionLiquids.caveLiquid;
-      blockInfo.caveLiquidSeedDensity = regionLiquids.caveLiquidSeedDensity;
-      blockInfo.oceanLiquid = regionLiquids.oceanLiquid;
-      blockInfo.oceanLiquidLevel = regionLiquids.oceanLiquidLevel;
-      blockInfo.encloseLiquids = regionLiquids.encloseLiquids;
-      blockInfo.fillMicrodungeons = regionLiquids.fillMicrodungeons;
-
-      if (!blockInfo.terrain && blockInfo.encloseLiquids && (int)y < blockInfo.oceanLiquidLevel) {
-        blockInfo.terrain = true;
-        blockInfo.foregroundCave = true;
-      }
-
-      if (blockInfo.terrain) {
-        if (auto blockBiome = biome(blockInfo.blockBiomeIndex)) {
-          if (!blockInfo.foregroundCave) {
-            blockInfo.foreground = blockBiome->mainBlock;
-            blockInfo.background = blockInfo.foreground;
-          } else if (!blockInfo.backgroundCave) {
-            blockInfo.background = blockBiome->mainBlock;
-          }
-
-          // subBlock, foregroundOre, and backgroundOre selectors can be empty
-          // if they are not enabled, otherwise they will always have the
-          // correct count
-
-          if (!primaryBlockWeighting.region->subBlockSelectorIndexes.empty()) {
-            for (size_t i = 0; i < blockBiome->subBlocks.size(); ++i) {
-              auto const& selector = m_layout->getTerrainSelector(primaryBlockWeighting.region->subBlockSelectorIndexes.at(i));
-              if (selector->get(primaryBlockWeighting.xValue - blendNoiseOffset, blockPos[1]) > 0.0f) {
-                if (!blockInfo.foregroundCave) {
-                  blockInfo.foreground = blockBiome->subBlocks.at(i);
-                  blockInfo.background = blockInfo.foreground;
-                } else if (!blockInfo.backgroundCave) {
-                  blockInfo.background = blockBiome->subBlocks.at(i);
-                }
-
-                break;
-              }
-            }
-          }
-
-          if (!blockInfo.foregroundCave && !primaryBlockWeighting.region->foregroundOreSelectorIndexes.empty()) {
-            for (size_t i = 0; i < blockBiome->ores.size(); ++i) {
-              auto const& selector = m_layout->getTerrainSelector(primaryBlockWeighting.region->foregroundOreSelectorIndexes.at(i));
-              if (selector->get(x, y) > 0.0f) {
-                blockInfo.foregroundMod = blockBiome->ores.at(i).first;
-                break;
-              }
-            }
-          }
-
-          if (!blockInfo.backgroundCave && !primaryBlockWeighting.region->backgroundOreSelectorIndexes.empty()) {
-            for (size_t i = 0; i < blockBiome->ores.size(); ++i) {
-              auto const& selector = m_layout->getTerrainSelector(primaryBlockWeighting.region->backgroundOreSelectorIndexes.at(i));
-              if (selector->get(x, y) > 0.0f) {
-                blockInfo.backgroundMod = blockBiome->ores.at(i).first;
-                break;
-              }
-            }
-          }
-        }
-      }
-
-      return blockInfo;
-    });
 }
 
 Json WorldTemplate::BlockInfo::toJson() const {

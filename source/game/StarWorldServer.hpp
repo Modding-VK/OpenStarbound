@@ -1,5 +1,7 @@
 #pragma once
 
+#include <array>
+
 #include "StarWorld.hpp"
 #include "StarWorldClientState.hpp"
 #include "StarCollisionGenerator.hpp"
@@ -15,6 +17,8 @@
 #include "StarWorldRenderData.hpp"
 #include "StarWarping.hpp"
 #include "StarRpcPromise.hpp"
+#include "StarExplorationProfile.hpp"
+#include "StarWorldPerformance.hpp"
 
 namespace Star {
 
@@ -32,6 +36,8 @@ STAR_CLASS(WorldServer);
 STAR_CLASS(TileEntity);
 STAR_CLASS(UniverseSettings);
 STAR_CLASS(UniverseServer);
+class WorldRegionCoordinator;
+struct WorldRegionTurn;
 
 STAR_EXCEPTION(WorldServerException, StarException);
 
@@ -65,6 +71,10 @@ public:
 
   void setWorldId(String worldId);
   String const& worldId() const;
+  // Unique for each loaded WorldServer instance, including reloads of one save.
+  uint64_t instanceEpoch() const;
+  // Owner-thread diagnostic stamp. Missing means the sector was unloaded.
+  List<pair<Vec2S, Maybe<uint64_t>>> pathSectorRevisions(RectI const& region) const;
 
   void setUniverseSettings(UniverseSettingsPtr universeSettings);
   UniverseSettingsPtr universeSettings() const;
@@ -125,6 +135,17 @@ public:
   float expiryTime();
 
   void update(float dt);
+  // Enable opt-in wall-clock timing of the major WorldServer::update phases.
+  void setUpdateProfilingEnabled(bool enabled);
+  Json updateProfilingData() const;
+  // Called by the owning WorldServerThread after the update and optional sleep.
+  void recordPerformanceTick(double busySeconds, double idleSeconds);
+  // Extra 1 heat map: sample worldThreadLoad + active sector cpu when ON.
+  void recordSectorHeatMapTick(double busySeconds);
+  // Read by the owning WorldServerThread between updates.
+  bool performanceOverlayActive() const;
+  bool performanceSnapshotDue() const;
+  void publishPerformanceSnapshot();
 
   ConnectionId connection() const override;
   WorldGeometry geometry() const override;
@@ -302,7 +323,36 @@ public:
   
   void setConnectionHasPermission(ConnectionId const& connectionId, WorldPermissionType const& permission, bool const& hasPermission);
 
+  // Diagnostics only; caller must already own the world's serialized access.
+  ExplorationProfile* explorationProfile() const { return m_explorationProfile.get(); }
+  ExplorationProfilePtr explorationProfileShared() const { return m_explorationProfile; }
+
 private:
+  enum class UpdateProfileStage : size_t {
+    SetupAndActions,
+    Entities,
+    ScriptContexts,
+    Damage,
+    Wiring,
+    Sky,
+    Weather,
+    Liquids,
+    FallingBlocks,
+    BlockDamage,
+    WorldStorageTick,
+    WorldStorageGeneration,
+    CleanupAndNetworking,
+    Count
+  };
+
+  struct UpdateProfileTiming {
+    uint64_t samples = 0;
+    double totalSeconds = 0.0;
+    double maximumSeconds = 0.0;
+  };
+
+  static constexpr size_t UpdateProfileStageCount = static_cast<size_t>(UpdateProfileStage::Count);
+
   // general data for a client, should be the same whether main or subworld.
   struct ClientInfo {
     bool local = false;
@@ -377,6 +427,7 @@ private:
 
   void dirtyCollision(RectI const& region);
   void freshenCollision(RectI const& region);
+  void updateRegionalShadow();
 
   Vec2F findPlayerStart(Maybe<Vec2F> firstTry = {});
   Vec2F findPlayerSpaceStart(float targetX);
@@ -423,6 +474,19 @@ private:
   WorldGeometry m_geometry;
   double m_currentTime;
   uint64_t m_currentStep;
+  uint64_t m_instanceEpoch = 0;
+  unique_ptr<WorldRegionCoordinator> m_regionCoordinator;
+  List<shared_ptr<WorldRegionTurn const>> m_regionTurns;
+  double m_nextRegionShadowCapture = 0;
+  bool m_updateProfilingEnabled = false;
+  ExplorationProfilePtr m_explorationProfile;
+  std::array<UpdateProfileTiming, UpdateProfileStageCount> m_updateProfile{};
+  bool m_performanceOverlayActive = false;
+  bool m_performanceDetailed = false;
+  uint64_t m_performanceOverlayGeneration = 0;
+  double m_performanceWindowStart = 0;
+  double m_performanceEntitySecondsThisTick = 0;
+  WorldPerformanceSnapshot m_performanceWindow;
   mutable CellularLightIntensityCalculator m_lightIntensityCalculator;
   SkyPtr m_sky;
 

@@ -7,9 +7,25 @@
 #include "StarPlatformerAStarTypes.hpp"
 
 namespace Star {
+STAR_CLASS(ExplorationProfile);
 namespace PlatformerAStar {
 
   STAR_CLASS(PathFinder);
+
+  // Pathfinding reads only these parts of the world. This interface alone is
+  // not a concurrency guarantee: the legacy World adapter is world-thread
+  // only. Worker use also needs an immutable source and explicit reporting of
+  // missing coverage before a result can be accepted.
+  class PathReadSource {
+  public:
+    virtual ~PathReadSource() = default;
+
+    virtual WorldGeometry geometry() const = 0;
+    virtual void forEachCollisionBlock(RectI const& region, function<void(CollisionBlock const&)> const& iterator) const = 0;
+    virtual bool rectTileCollision(RectI const& region, CollisionSet const& collisionSet) const = 0;
+    virtual LiquidLevel liquidLevel(RectF const& region) const = 0;
+    virtual float gravity(Vec2F const& position) const = 0;
+  };
 
   class PathFinder {
   public:
@@ -19,9 +35,17 @@ namespace PlatformerAStar {
         ActorMovementParameters movementParameters,
         Parameters searchParameters = Parameters());
 
+    PathFinder(shared_ptr<PathReadSource const> readSource,
+        Vec2F searchFrom,
+        Vec2F searchTo,
+        ActorMovementParameters movementParameters,
+        Parameters searchParameters = Parameters(),
+        bool recordNpcProfile = true);
+
     // Does not preserve current search state.
     PathFinder(PathFinder const& rhs);
     PathFinder& operator=(PathFinder const& rhs);
+    ~PathFinder();
 
     Maybe<bool> explore(Maybe<unsigned> maxExploreNodes = {});
     Maybe<Path> const& result() const;
@@ -30,6 +54,7 @@ namespace PlatformerAStar {
     enum class BoundBoxKind { Full, Drop, Stand };
 
     void initAStar();
+    void initAStarImpl();
 
     float heuristicCost(Vec2F const& fromPosition, Vec2F const& toPosition) const;
     Edge defaultCostEdge(Action action, Node const& source, Node const& target) const;
@@ -66,12 +91,19 @@ namespace PlatformerAStar {
     Vec2F roundToNode(Vec2F pos) const;
     float distance(Vec2F a, Vec2F b) const;
 
-    World* m_world;
+    shared_ptr<PathReadSource const> m_readSource;
+    bool m_recordNpcProfile = true;
     Vec2F m_searchFrom;
     Vec2F m_searchTo;
     ActorMovementParameters m_movementParams;
     Parameters m_searchParams;
     Maybe<AStar::Search<Edge, Node>> m_astar;
+    weak_ptr<ExplorationProfile> m_searchProfile;
+    bool m_profileSearchStarted = false;
+    bool m_profileSearchFinished = false;
+    uint64_t m_profileExploreCalls = 0;
+    double m_profileSearchStart = 0;
+    void recordAbandonedSearch();
   };
 }
 }

@@ -1,12 +1,15 @@
 #include "StarWorldServer.hpp"
+#include "StarTrace.hpp"
 #include "StarLogging.hpp"
 #include "StarIterator.hpp"
+#include "StarTime.hpp"
 #include "StarDataStreamExtra.hpp"
 #include "StarBiome.hpp"
 #include "StarWireProcessor.hpp"
 #include "StarWireEntity.hpp"
 #include "StarWorldImpl.hpp"
 #include "StarWorldGeneration.hpp"
+#include "StarWorldRegionCoordinator.hpp"
 #include "StarItemDescriptor.hpp"
 #include "StarItemDrop.hpp"
 #include "StarObjectDatabase.hpp"
@@ -25,9 +28,24 @@
 #include "StarUniverseSettings.hpp"
 #include "StarUniverseServer.hpp"
 #include "StarUniverseServerLuaBindings.hpp"
+#include "StarStoryTrace.hpp"
 #include "StarCelestialLuaBindings.hpp"
+#include "StarSectorHeatMapExtra.hpp"
+
+#include <atomic>
+#include <cmath>
+#include <limits>
 
 namespace Star {
+
+namespace {
+std::atomic<uint64_t> NextWorldServerEpoch{1};
+char const* const UpdateProfileStageNames[] = {
+  "setupAndActions", "entities", "scriptContexts", "damage", "wiring",
+  "sky", "weather", "liquids", "fallingBlocks", "blockDamage",
+  "worldStorageTick", "worldStorageGeneration", "cleanupAndNetworking"
+};
+}
 
 EnumMap<WorldServerFidelity> const WorldServerFidelityNames{
   {WorldServerFidelity::Minimum, "minimum"},
@@ -74,6 +92,17 @@ WorldServer::WorldServer(WorldChunks const& chunks) {
 }
 
 WorldServer::~WorldServer() {
+  if (m_regionCoordinator) {
+    for (auto const& turn : m_regionTurns) {
+      m_explorationProfile->count("regional.shadow.cancelled");
+      m_explorationProfile->recordRegionalTurn(*turn, "cancelled", m_currentStep);
+    }
+    m_regionCoordinator->cancelAll();
+    m_regionTurns.clear();
+    m_worldStorage->clearRegionalObservations();
+  }
+  if (m_explorationProfile)
+    m_explorationProfile->report(true);
   for (auto& p : m_scriptContexts)
     p.second->uninit();
 
@@ -85,10 +114,27 @@ WorldServer::~WorldServer() {
 
 void WorldServer::setWorldId(String worldId) {
   m_worldId = std::move(worldId);
+  if (m_explorationProfile)
+    m_explorationProfile->setContext(m_worldId);
 }
 
 String const& WorldServer::worldId() const {
   return m_worldId;
+}
+
+uint64_t WorldServer::instanceEpoch() const {
+  return m_instanceEpoch;
+}
+
+List<pair<Vec2S, Maybe<uint64_t>>> WorldServer::pathSectorRevisions(RectI const& region) const {
+  List<pair<Vec2S, Maybe<uint64_t>>> revisions;
+  for (auto const& sector : m_tileArray->validSectorsFor(region)) {
+    Maybe<uint64_t> revision;
+    if (m_tileArray->sectorLoaded(sector))
+      revision = m_tileArray->sectorRevision(sector);
+    revisions.append({sector, revision});
+  }
+  return revisions;
 }
 
 void WorldServer::setUniverseSettings(UniverseSettingsPtr universeSettings) {
@@ -902,6 +948,8 @@ bool WorldServer::sendPacket(ConnectionId clientId, PacketPtr const& packet) {
 }
 
 Maybe<ChainableJsonMessageResponse> WorldServer::receiveMessage(ConnectionId fromConnection, String const& message, JsonArray const& args) {
+  STAR_TRACE_ZONE("WorldServer script message");
+  ExplorationProfile::Scope timing(m_explorationProfile.get(), "story.world.message");
   Maybe<ChainableJsonMessageResponse> result;
   for (auto& p : m_scriptContexts) {
     result = p.second->handleMessage(message, fromConnection == ServerConnectionId, args);
@@ -941,7 +989,199 @@ List<EntityId> WorldServer::entityIds() const {
   return m_entityMap->entityIds();
 }
 
+void WorldServer::setUpdateProfilingEnabled(bool enabled) {
+  m_updateProfilingEnabled = enabled;
+  m_updateProfile = {};
+  m_worldStorage->setGenerationProfilingEnabled(enabled);
+}
+
+Json WorldServer::updateProfilingData() const {
+  static_assert(sizeof(UpdateProfileStageNames) / sizeof(*UpdateProfileStageNames) == UpdateProfileStageCount);
+  JsonObject profile;
+  for (size_t i = 0; i < UpdateProfileStageCount; ++i) {
+    auto const& timing = m_updateProfile[i];
+    JsonObject stage;
+    stage.set("samples", timing.samples);
+    stage.set("totalMilliseconds", timing.totalSeconds * 1000.0);
+    stage.set("meanMilliseconds", timing.samples ? timing.totalSeconds * 1000.0 / timing.samples : 0.0);
+    stage.set("maximumMilliseconds", timing.maximumSeconds * 1000.0);
+    profile.set(UpdateProfileStageNames[i], std::move(stage));
+  }
+  profile.set("worldGenerationStages", m_worldStorage->generationProfilingData());
+  return profile;
+}
+
+void WorldServer::recordPerformanceTick(double busySeconds, double idleSeconds) {
+  if (!m_performanceOverlayActive || !WorldPerformanceOverlay::enabled()
+      || m_performanceOverlayGeneration != WorldPerformanceOverlay::generation())
+    return;
+
+  auto& snapshot = m_performanceWindow;
+  snapshot.tickBusyMilliseconds[snapshot.ticks % WorldPerformanceTickHistory] = busySeconds * 1000.0;
+  ++snapshot.ticks;
+  snapshot.busySeconds += busySeconds;
+  snapshot.idleSeconds += idleSeconds;
+  snapshot.maximumTickMilliseconds = max(snapshot.maximumTickMilliseconds, busySeconds * 1000.0);
+  if (busySeconds > ServerGlobalTimestep) {
+    ++snapshot.overBudgetTicks;
+    snapshot.excessTickMilliseconds += (busySeconds - ServerGlobalTimestep) * 1000.0;
+  }
+}
+
+void WorldServer::recordSectorHeatMapTick(double busySeconds) {
+  // Extra 1 S1 — gated entirely by SectorHeatMapExtra::enabled (OFF = zero Extra sampling).
+  if (!SectorHeatMapExtra::enabled())
+    return;
+
+  float busyFraction = ServerGlobalTimestep > 0
+      ? clamp((float)(busySeconds / ServerGlobalTimestep), 0.0f, 1.0f) : 0.0f;
+  SectorHeatMapExtra::noteWorldThreadLoad(busyFraction);
+
+  Maybe<Vec2S> anchor;
+  size_t activeCount = 0;
+  for (auto const& pair : m_clientInfo) {
+    if (!pair.second->info || !pair.second->info->local)
+      continue;
+    for (auto const& sector : pair.second->activeSectors) {
+      SectorHeatMapExtra::noteSectorLoaded(sector[0], sector[1]);
+      ++activeCount;
+    }
+    if (!anchor) {
+      if (auto player = get<Player>(pair.second->clientState.playerId())) {
+        if (auto sector = m_worldStorage->sectorForPosition(Vec2I(player->position())))
+          anchor = *sector;
+      }
+    }
+  }
+
+  // Light proxy: distribute this tick's busy time across active sectors so the
+  // CPU view lights loaded cells even before generation hooks fire.
+  if (activeCount > 0 && busySeconds > 0) {
+    float share = (float)(busySeconds / activeCount);
+    for (auto const& pair : m_clientInfo) {
+      if (!pair.second->info || !pair.second->info->local)
+        continue;
+      for (auto const& sector : pair.second->activeSectors)
+        SectorHeatMapExtra::noteSectorCpuTick(sector[0], sector[1], share);
+    }
+  }
+
+  // S2: generation/prefetch queue weights per sector (gated inside).
+  m_worldStorage->sampleSectorHeatMapQueues();
+
+  if (anchor)
+    SectorHeatMapExtra::publishViewport((*anchor)[0], (*anchor)[1]);
+  else
+    SectorHeatMapExtra::publishViewport(0, 0);
+}
+
+bool WorldServer::performanceOverlayActive() const {
+  return m_performanceOverlayActive && WorldPerformanceOverlay::enabled()
+      && m_performanceOverlayGeneration == WorldPerformanceOverlay::generation();
+}
+
+bool WorldServer::performanceSnapshotDue() const {
+  return m_performanceOverlayActive && WorldPerformanceOverlay::enabled()
+      && m_performanceOverlayGeneration == WorldPerformanceOverlay::generation()
+      && Time::monotonicTime() - m_performanceWindowStart >= 1.0;
+}
+
+void WorldServer::publishPerformanceSnapshot() {
+  if (!performanceSnapshotDue())
+    return;
+
+  double now = Time::monotonicTime();
+  auto& snapshot = m_performanceWindow;
+  auto queue = m_worldStorage->generationQueueSnapshot(0.1);
+  snapshot.queuedSectors = queue.queuedSectors;
+  snapshot.prefetchedSectors = queue.prefetchedSectors;
+  snapshot.overdueSectors = queue.overdueSectors;
+  snapshot.oldestQueuedMilliseconds = queue.oldestQueuedSeconds * 1000.0;
+  snapshot.maximumQueuedMilliseconds = queue.maximumQueuedSeconds * 1000.0;
+  snapshot.peakQueuedSectors = queue.peakQueuedSectors;
+  snapshot.lateCompletedSectors = queue.lateCompletedSectors;
+  snapshot.detailed = m_performanceDetailed;
+  double accounted = 0;
+  for (size_t i = 0; i < static_cast<size_t>(WorldPerformanceCategory::Idle); ++i)
+    accounted += snapshot.seconds[i];
+  if (accounted > snapshot.busySeconds && accounted > 0) {
+    double correction = snapshot.busySeconds / accounted;
+    for (size_t i = 0; i < static_cast<size_t>(WorldPerformanceCategory::Idle); ++i)
+      snapshot.seconds[i] *= correction;
+  } else {
+    snapshot.seconds[static_cast<size_t>(WorldPerformanceCategory::Other)] += snapshot.busySeconds - accounted;
+  }
+  snapshot.seconds[static_cast<size_t>(WorldPerformanceCategory::Idle)] = snapshot.idleSeconds;
+  snapshot.windowSeconds = now - m_performanceWindowStart;
+  snapshot.capturedAt = now;
+  snapshot.worldId = m_worldId;
+  WorldPerformanceOverlay::publish(std::move(snapshot));
+  m_performanceWindow = {};
+  m_performanceWindowStart = now;
+}
+
 void WorldServer::update(float dt) {
+  STAR_TRACE_ZONE("WorldServer update");
+  double updateStartedAt = Time::monotonicTime();
+  bool wasPerformanceOverlayActive = performanceOverlayActive();
+  bool performanceEnabled = WorldPerformanceOverlay::enabled();
+  if (performanceEnabled) {
+    performanceEnabled = false;
+    for (auto const& pair : m_clientInfo) {
+      if (pair.second->info->local) {
+        performanceEnabled = true;
+        break;
+      }
+    }
+  }
+  uint64_t performanceGeneration = WorldPerformanceOverlay::generation();
+  if (performanceEnabled != m_performanceOverlayActive
+      || performanceGeneration != m_performanceOverlayGeneration) {
+    m_performanceOverlayActive = performanceEnabled;
+    m_performanceOverlayGeneration = performanceGeneration;
+    m_performanceDetailed = WorldPerformanceOverlay::detailed();
+    m_worldStorage->setPerformanceSamplingEnabled(performanceEnabled);
+    m_performanceWindow = {};
+    m_performanceWindowStart = Time::monotonicTime();
+  }
+  // The thread only starts its tick clock when this world was already active
+  // at the start of the tick. Exclude the activation update from the pie too.
+  bool performanceSamplingThisTick = performanceEnabled && wasPerformanceOverlayActive;
+  if (m_explorationProfile)
+    m_explorationProfile->report();
+  ExplorationProfile::Scope updateScope(m_explorationProfile.get(), "serverUpdate");
+  bool profileEnabled = m_updateProfilingEnabled || m_explorationProfile || performanceSamplingThisTick;
+  double profileStageStart = profileEnabled ? Time::monotonicTime() : 0.0;
+  auto recordProfileStage = [&](UpdateProfileStage stage) {
+    if (!profileEnabled)
+      return;
+
+    double now = Time::monotonicTime();
+    double elapsed = now - profileStageStart;
+    if (m_updateProfilingEnabled) {
+      auto& timing = m_updateProfile[static_cast<size_t>(stage)];
+      ++timing.samples;
+      timing.totalSeconds += elapsed;
+      timing.maximumSeconds = max(timing.maximumSeconds, elapsed);
+    }
+    if (m_explorationProfile)
+      m_explorationProfile->record(UpdateProfileStageNames[static_cast<size_t>(stage)], elapsed);
+    if (performanceSamplingThisTick) {
+      WorldPerformanceCategory category = WorldPerformanceCategory::Other;
+      if (stage == UpdateProfileStage::Entities) {
+        elapsed = max(0.0, elapsed - m_performanceEntitySecondsThisTick);
+      } else if (stage == UpdateProfileStage::ScriptContexts) {
+        category = WorldPerformanceCategory::WorldScripts;
+      } else if (stage == UpdateProfileStage::WorldStorageGeneration) {
+        category = WorldPerformanceCategory::Generation;
+      } else if (stage == UpdateProfileStage::WorldStorageTick) {
+        category = WorldPerformanceCategory::Storage;
+      }
+      m_performanceWindow.seconds[static_cast<size_t>(category)] += elapsed;
+    }
+    profileStageStart = now;
+  };
+
   m_currentTime += dt;
   ++m_currentStep;
   for (auto const& pair : m_clientInfo) {
@@ -982,9 +1222,89 @@ void WorldServer::update(float dt) {
   if (doBreakChecks)
     m_needsGlobalBreakCheck = false;
 
+  recordProfileStage(UpdateProfileStage::SetupAndActions);
+
   List<EntityId> toRemove;
-  m_entityMap->updateAllEntities([&](EntityPtr const& entity) {
+  m_performanceEntitySecondsThisTick = 0;
+  {
+    STAR_TRACE_ZONE("WorldServer entities");
+    TileRevisionScope revisionScope(TileRevisionCause::Entity, m_tileArray->revisionTrackingEnabled());
+    bool npcDetails = m_explorationProfile && m_explorationProfile->npcDetailsEnabled();
+    uint64_t updatedNpcs = 0;
+    WorldPerformanceCategory entityGroup = WorldPerformanceCategory::OtherEntities;
+    bool groupStarted = false;
+    double groupStart = 0;
+    auto flushEntityGroup = [&](double now) {
+      if (groupStarted) {
+        double elapsed = max(0.0, now - groupStart);
+        m_performanceEntitySecondsThisTick += elapsed;
+        m_performanceWindow.seconds[static_cast<size_t>(entityGroup)] += elapsed;
+      }
+    };
+    m_entityMap->updateAllEntities([&](EntityPtr const& entity) {
+      Maybe<WorldStorage::Sector> previousSector;
+      if (m_explorationProfile) {
+        auto previousPosition = entity->position();
+        if (std::isfinite(previousPosition[0]) && std::isfinite(previousPosition[1])
+            && std::abs(previousPosition[0]) < 100000000 && std::abs(previousPosition[1]) < 100000000)
+          previousSector = m_worldStorage->sectorForPosition(Vec2I(previousPosition));
+      }
+      if (npcDetails && entity->entityType() == EntityType::Npc)
+        ++updatedNpcs;
+      WorldPerformanceCategory category = WorldPerformanceCategory::OtherEntities;
+      if (performanceSamplingThisTick) {
+        if (entity->entityType() == EntityType::Npc)
+          category = WorldPerformanceCategory::Npc;
+        else if (entity->entityType() == EntityType::Object)
+          category = WorldPerformanceCategory::Object;
+        if (!groupStarted || category != entityGroup) {
+          double now = Time::monotonicTime();
+          flushEntityGroup(now);
+          entityGroup = category;
+          groupStart = now;
+          groupStarted = true;
+        }
+      }
+      double entityStart = performanceSamplingThisTick && m_performanceDetailed ? Time::monotonicTime() : 0;
+      ExplorationProfile::EntityScope entityProfile(m_explorationProfile.get(), *entity);
       entity->update(dt, m_currentStep);
+
+      if (m_explorationProfile) {
+        auto position = entity->position();
+        if (std::isfinite(position[0]) && std::isfinite(position[1])
+            && std::abs(position[0]) < 100000000 && std::abs(position[1]) < 100000000) {
+          auto currentSector = m_worldStorage->sectorForPosition(Vec2I(position));
+          if (previousSector && currentSector && *previousSector != *currentSector) {
+            m_explorationProfile->count("entity.sectorTransfers");
+            if (entity->entityType() == EntityType::Monster)
+              m_explorationProfile->count("entity.monster.sectorTransfers");
+            else if (entity->entityType() == EntityType::Vehicle)
+              m_explorationProfile->count("entity.vehicle.sectorTransfers");
+            else if (entity->entityType() == EntityType::Stagehand)
+              m_explorationProfile->count("entity.stagehand.sectorTransfers");
+          }
+          if (m_currentStep % 60 == 0) {
+            auto bounds = entity->metaBoundBox().translated(position);
+            if (bounds.width() > 0 && bounds.height() > 0
+                && std::isfinite(bounds.xMin()) && std::isfinite(bounds.xMax())
+                && std::isfinite(bounds.yMin()) && std::isfinite(bounds.yMax())) {
+              m_explorationProfile->count("entity.footprintSamples");
+              auto previousX = std::nextafter(bounds.xMax(), -std::numeric_limits<float>::infinity());
+              auto previousY = std::nextafter(bounds.yMax(), -std::numeric_limits<float>::infinity());
+              if (std::floor(bounds.xMin() / WorldSectorSize) != std::floor(previousX / WorldSectorSize)
+                  || std::floor(bounds.yMin() / WorldSectorSize) != std::floor(previousY / WorldSectorSize)) {
+                m_explorationProfile->count("entity.multiSectorFootprints");
+                if (entity->entityType() == EntityType::Monster)
+                  m_explorationProfile->count("entity.monster.multiSectorFootprints");
+                else if (entity->entityType() == EntityType::Vehicle)
+                  m_explorationProfile->count("entity.vehicle.multiSectorFootprints");
+                else if (entity->entityType() == EntityType::Stagehand)
+                  m_explorationProfile->count("entity.stagehand.multiSectorFootprints");
+              }
+            }
+          }
+        }
+      }
 
       if (auto tileEntity = as<TileEntity>(entity)) {
         // Only do break checks on objects if all sectors the object touches
@@ -997,18 +1317,48 @@ void WorldServer::update(float dt) {
 
       if (entity->shouldDestroy() && entity->entityMode() == EntityMode::Master)
         toRemove.append(entity->entityId());
+      if (performanceSamplingThisTick && m_performanceDetailed) {
+        double elapsed = Time::monotonicTime() - entityStart;
+        if (category == WorldPerformanceCategory::Npc) {
+          if (elapsed > ServerGlobalTimestep)
+            ++m_performanceWindow.slowNpcUpdates;
+        } else if (category == WorldPerformanceCategory::Object) {
+          if (elapsed > ServerGlobalTimestep)
+            ++m_performanceWindow.slowObjectUpdates;
+        }
+      }
     }, [](EntityPtr const& a, EntityPtr const& b) {
       return a->entityType() < b->entityType();
     });
+    if (performanceSamplingThisTick)
+      flushEntityGroup(Time::monotonicTime());
+    if (npcDetails)
+      m_explorationProfile->recordNpcPopulation(updatedNpcs);
+  }
 
-  for (auto& pair : m_scriptContexts)
-    pair.second->update(pair.second->updateDt(dt));
+  recordProfileStage(UpdateProfileStage::Entities);
+
+  {
+    STAR_TRACE_ZONE("WorldServer script contexts");
+    for (auto& pair : m_scriptContexts) {
+      ExplorationProfile::Scope timing(m_explorationProfile.get(), "story.world.contextUpdate");
+      pair.second->update(pair.second->updateDt(dt));
+    }
+  }
+
+  recordProfileStage(UpdateProfileStage::ScriptContexts);
 
   updateDamage(dt);
+  recordProfileStage(UpdateProfileStage::Damage);
+
   if (shouldRunThisStep("wiringUpdate"))
     m_wireProcessor->process();
 
+  recordProfileStage(UpdateProfileStage::Wiring);
+
   m_sky->update(dt);
+
+  recordProfileStage(UpdateProfileStage::Sky);
 
   StringMap<List<RectI>> weatherClientWindows;
   List<RectI> clientMonitoringRegions;
@@ -1035,23 +1385,118 @@ void WorldServer::update(float dt) {
       addEntity(std::move(projectile));
   }
 
+  recordProfileStage(UpdateProfileStage::Weather);
+
   if (shouldRunThisStep("liquidUpdate")) {
+    TileRevisionScope revisionScope(TileRevisionCause::Liquid, m_tileArray->revisionTrackingEnabled());
+    if (m_explorationProfile) {
+      auto active = m_liquidEngine->activeCells();
+      m_explorationProfile->count("liquid.activeCellsBeforeTotal", active);
+      m_explorationProfile->maximum("liquid.activeCellsBeforeMax", active);
+      m_explorationProfile->count("liquid.updateSamples");
+    }
     m_liquidEngine->setProcessingLimit(m_fidelityConfig.optUInt("liquidEngineBackgroundProcessingLimit"));
     m_liquidEngine->setNoProcessingLimitRegions(clientMonitoringRegions);
     m_liquidEngine->update();
+    if (m_explorationProfile)
+      m_explorationProfile->count("liquid.activeCellsAfterTotal", m_liquidEngine->activeCells());
   }
+
+  recordProfileStage(UpdateProfileStage::Liquids);
 
   if (shouldRunThisStep("fallingBlocksUpdate"))
     m_fallingBlocksAgent->update();
 
+  recordProfileStage(UpdateProfileStage::FallingBlocks);
+
   if (auto delta = shouldRunThisStep("blockDamageUpdate"))
     updateDamagedBlocks(*delta * dt);
+
+  recordProfileStage(UpdateProfileStage::BlockDamage);
 
   if (auto delta = shouldRunThisStep("worldStorageTick"))
     m_worldStorage->tick(*delta * GlobalTimestep, &m_worldId);
 
+  recordProfileStage(UpdateProfileStage::WorldStorageTick);
+
   if (auto delta = shouldRunThisStep("worldStorageGenerate")) {
-    m_worldStorage->generateQueue(m_fidelityConfig.optUInt("worldStorageGenerationLevelLimit"), [this](WorldStorage::Sector a, WorldStorage::Sector b) {
+    unsigned baseGenerationMilliseconds = m_fidelityConfig.optUInt("worldStorageGenerationTimeLimit").value(12);
+    auto threadingConfig = Root::singleton().configuration()->get("worldThreading", JsonObject());
+    auto performanceMode = threadingConfig.getString("performanceMode", "legacy");
+    size_t queuedSectors = m_worldStorage->generationQueueSize();
+    unsigned generationMilliseconds = baseGenerationMilliseconds;
+    bool updatePressureLimited = false;
+    unsigned dynamicDesiredMilliseconds = 0;
+    unsigned dynamicTargetMilliseconds = 0;
+    unsigned elapsedBeforeGenerationMilliseconds = static_cast<unsigned>(min<double>(
+        (Time::monotonicTime() - updateStartedAt) * 1000.0, highest<unsigned>()));
+    if (queuedSectors != 0 && (performanceMode == "adaptive" || performanceMode == "aggressive" || performanceMode == "dynamic")) {
+      unsigned maximumMilliseconds = threadingConfig.getUInt("generationBudgetMaximumMilliseconds",
+          performanceMode == "aggressive" ? 36 : 24);
+      maximumMilliseconds = clamp<unsigned>(maximumMilliseconds, baseGenerationMilliseconds, 50);
+      if (performanceMode == "aggressive") {
+        generationMilliseconds = maximumMilliseconds;
+      } else if (performanceMode == "dynamic") {
+        // Dynamic keeps the automatic worker pool, then chooses a burst from
+        // live queue pressure. Unlike adaptive it is allowed to consume the
+        // full user cap while the owner update remains below an explicit hard
+        // ceiling; this makes available CPU useful without binding behavior to
+        // a particular processor model.
+        unsigned backlogStep = clamp<unsigned>(threadingConfig.getUInt("generationBudgetBacklogStep", 8), 1, 256);
+        dynamicTargetMilliseconds = clamp<unsigned>(
+            threadingConfig.getUInt("generationBudgetDynamicUpdateCeilingMilliseconds", 32), 1, 100);
+        unsigned extraMilliseconds = static_cast<unsigned>((queuedSectors + backlogStep - 1) / backlogStep) * 4;
+        dynamicDesiredMilliseconds = min(maximumMilliseconds, baseGenerationMilliseconds + extraMilliseconds);
+        if (elapsedBeforeGenerationMilliseconds >= dynamicTargetMilliseconds) {
+          generationMilliseconds = baseGenerationMilliseconds;
+          updatePressureLimited = true;
+        } else {
+          // Do not grant a burst larger than the measured update headroom.
+          // The base opportunity remains intact even when it alone would
+          // exceed the ceiling; the dynamic increment is what must yield.
+          unsigned headroomMilliseconds = dynamicTargetMilliseconds - elapsedBeforeGenerationMilliseconds;
+          generationMilliseconds = min(dynamicDesiredMilliseconds, max(baseGenerationMilliseconds, headroomMilliseconds));
+          if (generationMilliseconds < dynamicDesiredMilliseconds)
+            updatePressureLimited = true;
+        }
+      } else {
+        unsigned backlogStep = clamp<unsigned>(threadingConfig.getUInt("generationBudgetBacklogStep", 8), 1, 256);
+        unsigned extraMilliseconds = static_cast<unsigned>((queuedSectors + backlogStep - 1) / backlogStep) * 2;
+        generationMilliseconds = min(maximumMilliseconds, baseGenerationMilliseconds + extraMilliseconds);
+        // Keep the base generation opportunity, but suppress the optional
+        // burst once the owner update is already under pressure. Aggressive
+        // mode deliberately retains its burst as an explicit user choice.
+        unsigned updateTargetMilliseconds = clamp<unsigned>(
+            threadingConfig.getUInt("generationBudgetUpdateTargetMilliseconds", 16), 1, 100);
+        if (elapsedBeforeGenerationMilliseconds >= updateTargetMilliseconds) {
+          generationMilliseconds = baseGenerationMilliseconds;
+          updatePressureLimited = true;
+        }
+      }
+      if (m_explorationProfile) {
+        m_explorationProfile->count("generation.performancePolicy.activePasses");
+        m_explorationProfile->count("generation.performancePolicy.queueDepth", queuedSectors);
+        m_explorationProfile->count("generation.performancePolicy.budgetMilliseconds", generationMilliseconds);
+        if (performanceMode == "aggressive")
+          m_explorationProfile->count("generation.performancePolicy.aggressivePasses");
+        else if (performanceMode == "dynamic")
+          m_explorationProfile->count("generation.performancePolicy.dynamicPasses");
+        else
+          m_explorationProfile->count("generation.performancePolicy.adaptivePasses");
+        m_explorationProfile->count("generation.performancePolicy.updateElapsedMilliseconds",
+            elapsedBeforeGenerationMilliseconds);
+        if (performanceMode == "dynamic") {
+          m_explorationProfile->count("generation.performancePolicy.dynamicDesiredMilliseconds", dynamicDesiredMilliseconds);
+          m_explorationProfile->count("generation.performancePolicy.dynamicHeadroomMilliseconds",
+              elapsedBeforeGenerationMilliseconds < dynamicTargetMilliseconds
+                  ? dynamicTargetMilliseconds - elapsedBeforeGenerationMilliseconds : 0);
+        }
+        if (updatePressureLimited)
+          m_explorationProfile->count("generation.performancePolicy.updatePressureLimitedPasses");
+      }
+    }
+    double generationTimeLimit = generationMilliseconds / 1000.0;
+    m_worldStorage->generateQueue(m_fidelityConfig.optUInt("worldStorageGenerationLevelLimit"), generationTimeLimit, [this](WorldStorage::Sector a, WorldStorage::Sector b) {
         auto distanceToClosestPlayer = [this](WorldStorage::Sector sector) {
           Vec2F sectorCenter = RectF(*m_worldStorage->regionForSector(sector)).center();
           float distance = highest<float>();
@@ -1065,6 +1510,8 @@ void WorldServer::update(float dt) {
         return distanceToClosestPlayer(a) < distanceToClosestPlayer(b);
       });
   }
+
+  recordProfileStage(UpdateProfileStage::WorldStorageGeneration);
 
   for (EntityId entityId : toRemove)
     removeEntity(entityId, true);
@@ -1085,9 +1532,27 @@ void WorldServer::update(float dt) {
   }
 
   bool sendRemoteUpdates = m_entityUpdateTimer.wrapTick(dt);
+  unsigned prefetchPad = min<unsigned>(m_fidelityConfig.optUInt("worldStoragePrefetchPad").value(0), 32);
+  Vec2I activeRegionPad = jsonToVec2I(m_serverConfig.get("playerActiveRegionPad"));
+  Vec2I prefetchRegionPad = activeRegionPad + Vec2I(prefetchPad, prefetchPad);
+  auto threading = Root::singleton().configuration()->get("worldThreading", JsonObject());
+  auto performanceMode = threading.getString("performanceMode", "legacy");
+  // `sectorWorkers: 0` means automatic workers in adaptive/aggressive mode,
+  // not a disabled pool. Keep prefetch aligned with the same policy used by
+  // worldSectorWorkerPool so it can prepare sectors before visible interest.
+  bool workersEnabled = threading.getUInt("sectorWorkers", 0) > 0
+      || performanceMode == "adaptive" || performanceMode == "aggressive" || performanceMode == "dynamic";
+  bool prefetchEnabled = prefetchPad > 0 && workersEnabled;
   for (auto const& pair : m_clientInfo) {
-    for (auto const& monitoredRegion : pair.second->monitoringRegions(m_entityMap))
-      signalRegion(monitoredRegion.padded(jsonToVec2I(m_serverConfig.get("playerActiveRegionPad"))));
+    for (auto const& monitoredRegion : pair.second->monitoringRegions(m_entityMap)) {
+      signalRegion(monitoredRegion.padded(activeRegionPad));
+      if (prefetchEnabled) {
+        for (auto const& sector : m_worldStorage->sectorsForRegion(monitoredRegion.padded(prefetchRegionPad))) {
+          if (!m_worldStorage->regionForSector(sector)->intersects(monitoredRegion.padded(activeRegionPad)))
+            m_worldStorage->queueSectorPrefetch(sector);
+        }
+      }
+    }
     queueUpdatePackets(pair.first, sendRemoteUpdates);
   }
   m_netStateCache.clear();
@@ -1098,9 +1563,126 @@ void WorldServer::update(float dt) {
   m_expiryTimer.tick(dt);
 
   LogMap::set(strf("server_{}_entities", m_worldId), strf("{} in {} sectors", m_entityMap->size(), m_tileArray->loadedSectorCount()));
+  if (m_worldStorage->sectorThreadPreviewEnabled() && m_currentStep % 60 == 0) {
+    m_worldStorage->sampleSectorThreadMailbox();
+    auto threadMetrics = m_worldStorage->sectorThreadMetrics();
+    LogMap::set(strf("server_{}_logical_region_threads", m_worldId),
+        strf("{} logical regions / {} loaded sectors ({} tiles, {} entities); peak {}; process {}/{} peak", threadMetrics.current,
+            threadMetrics.loadedSectors, threadMetrics.tilesOnly,
+            threadMetrics.withEntities, threadMetrics.peak,
+            threadMetrics.processCurrent, threadMetrics.processPeak));
+    LogMap::set(strf("server_{}_logical_region_thread_lifecycle", m_worldId),
+        strf("created {}; stopped {}; spawn failed {}; runtime failed {}; dispatch rejected {}; disabled {}", threadMetrics.created,
+            threadMetrics.destroyed, threadMetrics.failedCreations,
+            threadMetrics.runtimeFailures, threadMetrics.rejectedDispatches,
+            threadMetrics.disabledAfterFailure));
+    LogMap::set(strf("server_{}_logical_region_thread_start_us", m_worldId),
+        strf("p95 {}; p99 {}; max {}; total {}", threadMetrics.startP95Microseconds,
+            threadMetrics.startP99Microseconds, threadMetrics.startMaximumMicroseconds,
+            threadMetrics.startTotalMicroseconds));
+    LogMap::set(strf("server_{}_logical_region_thread_stop_us", m_worldId),
+        strf("p95 {}; p99 {}; max {}; total {}", threadMetrics.stopP95Microseconds,
+            threadMetrics.stopP99Microseconds, threadMetrics.stopMaximumMicroseconds,
+            threadMetrics.stopTotalMicroseconds));
+    LogMap::set(strf("server_{}_logical_region_thread_owner_us", m_worldId),
+        strf("p95 {}; p99 {}; max {}; total {}; samples {}", threadMetrics.ownerSampleP95Microseconds,
+            threadMetrics.ownerSampleP99Microseconds, threadMetrics.ownerSampleMaximumMicroseconds,
+            threadMetrics.ownerSampleTotalMicroseconds, threadMetrics.ownerSampleCount));
+    LogMap::set(strf("server_{}_logical_region_mailbox", m_worldId),
+        strf("active {}; sent {}; done {}; valid {}; stale {}; cancelled {}; busy {}",
+            threadMetrics.mailboxEnabled, threadMetrics.submitted, threadMetrics.completed,
+            threadMetrics.accepted, threadMetrics.stale, threadMetrics.cancelled, threadMetrics.skippedBusy));
+    LogMap::set(strf("server_{}_logical_region_mailbox_us", m_worldId),
+        strf("wait p95/p99 {}/{}; work p95/p99 {}/{}",
+            threadMetrics.queueWaitP95Microseconds, threadMetrics.queueWaitP99Microseconds,
+            threadMetrics.computeP95Microseconds, threadMetrics.computeP99Microseconds));
+    if (m_currentStep == 60 || m_currentStep % 300 == 0)
+      Logger::info("Logical region thread preview {}: currentRegions={}/loadedSectors={} tilesOnly={} withEntities={} peak={} processCurrent={} processPeak={} created={} stopped={} spawnFailed={} runtimeFailed={} dispatchRejected={} disabled={} startP95Us={} startP99Us={} startMaxUs={} startTotalUs={} stopP95Us={} stopP99Us={} stopMaxUs={} stopTotalUs={} ownerP95Us={} ownerP99Us={} ownerMaxUs={} ownerTotalUs={} mailbox={} sent={} done={} valid={} stale={} cancelled={} busy={} waitP95Us={} waitP99Us={} workP95Us={} workP99Us={}",
+          m_worldId, threadMetrics.current, threadMetrics.loadedSectors,
+          threadMetrics.tilesOnly, threadMetrics.withEntities, threadMetrics.peak,
+          threadMetrics.processCurrent, threadMetrics.processPeak,
+          threadMetrics.created, threadMetrics.destroyed, threadMetrics.failedCreations,
+          threadMetrics.runtimeFailures, threadMetrics.rejectedDispatches,
+          threadMetrics.disabledAfterFailure, threadMetrics.startP95Microseconds,
+          threadMetrics.startP99Microseconds, threadMetrics.startMaximumMicroseconds,
+          threadMetrics.startTotalMicroseconds, threadMetrics.stopP95Microseconds,
+          threadMetrics.stopP99Microseconds, threadMetrics.stopMaximumMicroseconds,
+          threadMetrics.stopTotalMicroseconds, threadMetrics.ownerSampleP95Microseconds,
+          threadMetrics.ownerSampleP99Microseconds, threadMetrics.ownerSampleMaximumMicroseconds,
+          threadMetrics.ownerSampleTotalMicroseconds, threadMetrics.mailboxEnabled,
+          threadMetrics.submitted, threadMetrics.completed, threadMetrics.accepted,
+          threadMetrics.stale, threadMetrics.cancelled, threadMetrics.skippedBusy,
+          threadMetrics.queueWaitP95Microseconds, threadMetrics.queueWaitP99Microseconds,
+          threadMetrics.computeP95Microseconds, threadMetrics.computeP99Microseconds);
+  }
   LogMap::set(strf("server_{}_time", m_worldId), strf("age = {:4.2f}, day = {:4.2f}/{:4.2f}s", epochTime(), timeOfDay(), dayLength()));
   LogMap::set(strf("server_{}_active_liquid", m_worldId), m_liquidEngine->activeCells());
   LogMap::set(strf("server_{}_lua_mem", m_worldId), m_luaRoot->luaMemoryUsage());
+
+  updateRegionalShadow();
+  recordProfileStage(UpdateProfileStage::CleanupAndNetworking);
+}
+
+void WorldServer::updateRegionalShadow() {
+  if (!m_regionCoordinator)
+    return;
+  auto profile = m_explorationProfile.get();
+  ExplorationProfile::Scope timing(profile, "regional.shadow.observe");
+  ExplorationProfile::Scope phase(profile, "regional.shadow.validate");
+  // Leases survive a real legacy update. Validate only the captured metadata,
+  // including changes made by WorldServerThread actions between updates.
+  for (auto const& turn : m_regionTurns) {
+    auto current = m_worldStorage->captureRegionalSnapshot(turn->snapshot.region, m_currentStep);
+    WorldRegionSnapshot unavailable;
+    unavailable.region = turn->snapshot.region;
+    unavailable.captureStep = m_currentStep;
+    auto outcome = m_regionCoordinator->finish(turn, current ? *current : unavailable);
+    char const* event = "foreign";
+    if (outcome == WorldRegionTurnOutcome::Accepted) {
+      profile->count("regional.shadow.unchanged");
+      event = "unchanged";
+    } else if (outcome == WorldRegionTurnOutcome::Stale) {
+      profile->count("regional.shadow.stale");
+      event = "stale";
+    } else {
+      profile->count("regional.shadow.foreign");
+    }
+    profile->recordRegionalTurn(*turn, event, m_currentStep);
+  }
+  m_regionTurns.clear();
+  if (m_regionCoordinator->activeCount()) {
+    profile->count("regional.shadow.resetAfterForeign");
+    m_regionCoordinator->cancelAll();
+  }
+  m_worldStorage->clearRegionalObservations();
+  phase.stop();
+
+  double now = Time::monotonicTime();
+  if (now < m_nextRegionShadowCapture)
+    return;
+  m_nextRegionShadowCapture = now + 0.25;
+  phase.next("regional.shadow.capture");
+  auto snapshots = m_worldStorage->captureRegionalSnapshots(m_currentStep);
+  if (!snapshots) {
+    profile->count("regional.shadow.captureRejected");
+    return;
+  }
+  profile->count("regional.shadow.frames");
+  profile->count("regional.shadow.candidateRegions", snapshots->size());
+  size_t candidates = snapshots->size();
+  phase.next("regional.shadow.schedule");
+  m_regionTurns = m_regionCoordinator->schedule(m_currentStep, std::move(*snapshots));
+  if (candidates && m_regionTurns.empty())
+    profile->count("regional.shadow.scheduleRejected");
+  profile->count("regional.shadow.scheduled", m_regionTurns.size());
+  profile->count("regional.shadow.notSelected", candidates - m_regionTurns.size());
+  for (auto const& turn : m_regionTurns) {
+    for (auto const& sector : turn->snapshot.sectors) {
+      if (!sector.loaded)
+        profile->count("regional.shadow.missingSectorObservations");
+    }
+    profile->recordRegionalTurn(*turn, "scheduled", m_currentStep);
+  }
 }
 
 WorldGeometry WorldServer::geometry() const {
@@ -1531,7 +2113,7 @@ bool WorldServer::placeDungeon(String const& dungeonName, Vec2I const& position,
   auto seed = worldTemplate()->seedFor(position[0], position[1]);
   auto facade = make_shared<DungeonGeneratorWorld>(this, true);
   bool placed = false;
-  DungeonGenerator dungeonGenerator(dungeonName, seed, m_worldTemplate->threatLevel(), dungeonId);
+  DungeonGenerator dungeonGenerator(dungeonName, seed, m_worldTemplate->threatLevel(), dungeonId, m_explorationProfile.get());
   if (auto generateResult = dungeonGenerator.generate(facade, position, false, forcePlacement)) {
     auto worldGenerator = make_shared<WorldGenerator>(this);
     for (auto position : generateResult->second) {
@@ -1604,7 +2186,7 @@ bool WorldServer::pregenerateExpandBiome(Vec2I const& position, int newWidth) {
 }
 
 void WorldServer::setLayerEnvironmentBiome(Vec2I const& position) {
-  auto biomeName = m_worldTemplate->worldLayout()->setLayerEnvironmentBiome(position);
+  auto biomeName = m_worldTemplate->setLayerEnvironmentBiome(position);
 
   auto layoutJson = m_worldTemplate->worldLayout()->toJson();
   for (auto const& pair : m_clientInfo)
@@ -1784,6 +2366,9 @@ bool WorldServer::isFloatingDungeonWorld() const {
 }
 
 void WorldServer::init(bool firstTime) {
+  m_instanceEpoch = NextWorldServerEpoch.fetch_add(1, std::memory_order_relaxed);
+  m_explorationProfile = ExplorationProfile::create("server", m_worldId);
+  m_worldStorage->setExplorationProfile(m_explorationProfile);
   auto& root = Root::singleton();
   auto assets = root.assets();
   auto liquidsDatabase = root.liquidsDatabase();
@@ -1799,6 +2384,18 @@ void WorldServer::init(bool firstTime) {
   m_geometry = WorldGeometry(m_worldTemplate->size());
   m_entityMap = m_worldStorage->entityMap();
   m_tileArray = m_worldStorage->tileArray();
+  auto threading = root.configuration()->get("worldThreading", JsonObject());
+  if (threading.getBool("regionShadow", false)) {
+    if (m_explorationProfile && m_explorationProfile->regionalDetailsEnabled()) {
+      unsigned lanes = static_cast<unsigned>(clamp<uint64_t>(
+          threading.getUInt("regionShadowLanes", 4), 1, WorldRegionCoordinator::MaxTurns));
+      m_regionCoordinator = make_unique<WorldRegionCoordinator>(m_instanceEpoch,
+          WorldRegionPartition(m_geometry), lanes);
+      Logger::info("[RegionShadow] enabled epoch={} simulatedLanes={}", m_instanceEpoch, lanes);
+    } else {
+      Logger::warn("[RegionShadow] requires explorationProfiling.enabled and regionalDetails");
+    }
+  }
   m_tileGetterFunction = [&](Vec2I pos) -> ServerTile const& { return m_tileArray->tile(pos); };
   m_damageManager = make_shared<DamageManager>(this, ServerConnectionId);
   m_wireProcessor = make_shared<WireProcessor>(m_worldStorage);
@@ -1821,6 +2418,18 @@ void WorldServer::init(bool firstTime) {
   m_tileEntityBreakCheckTimer = GameTimer(m_serverConfig.getFloat("tileEntityBreakCheckInterval"));
 
   m_liquidEngine = make_shared<LiquidCellEngine<LiquidId>>(liquidsDatabase->liquidEngineParameters(), make_shared<LiquidWorld>(this));
+  if (m_explorationProfile) {
+    m_liquidEngine->setTransferObserver([this](Vec2I const& source, Vec2I const& destination, bool pressure) {
+      auto from = m_geometry.xwrap(source);
+      auto to = m_geometry.xwrap(destination);
+      if (from[1] < 0 || to[1] < 0 || static_cast<unsigned>(from[1]) >= m_geometry.height()
+          || static_cast<unsigned>(to[1]) >= m_geometry.height())
+        return;
+      if (from[0] / WorldSectorSize != to[0] / WorldSectorSize
+          || from[1] / WorldSectorSize != to[1] / WorldSectorSize)
+        m_explorationProfile->count(pressure ? "liquid.crossSectorPressureTransfers" : "liquid.crossSectorLevelTransfers");
+    });
+  }
   for (auto liquidSettings : liquidsDatabase->allLiquidSettings())
     m_liquidEngine->setLiquidTickDelta(liquidSettings->id, liquidSettings->tickDelta);
 
@@ -1850,7 +2459,8 @@ void WorldServer::init(bool firstTime) {
           --retryCounter;
           auto dungeonFacade = make_shared<DungeonGeneratorWorld>(this, true);
           Vec2I position = Vec2I((dungeon.baseX + rnd.randInt(0, dungeon.xVariance)) % m_geometry.width(), dungeon.baseHeight);
-          DungeonGenerator dungeonGenerator(dungeon.dungeon, m_worldTemplate->worldSeed(), m_worldTemplate->threatLevel(), currentDungeonId);
+          DungeonGenerator dungeonGenerator(dungeon.dungeon, m_worldTemplate->worldSeed(), m_worldTemplate->threatLevel(), currentDungeonId,
+              m_explorationProfile.get());
           if (auto generateResult = dungeonGenerator.generate(dungeonFacade, position, dungeon.blendWithTerrain, dungeon.force)) {
             if (dungeonGenerator.definition()->isProtected())
               setTileProtection(currentDungeonId, true);
@@ -2052,7 +2662,8 @@ void WorldServer::updateTileEntityTiles(TileEntityPtr const& entity, bool removi
 
   auto& spaces = m_tileEntitySpaces[entity->entityId()];
 
-  List<MaterialSpace> newMaterialSpaces = removing ? List<MaterialSpace>() : entity->materialSpaces();
+  static List<MaterialSpace> const emptyMaterialSpaces;
+  List<MaterialSpace> const& newMaterialSpaces = removing ? emptyMaterialSpaces : entity->materialSpacesRef();
   List<Vec2I> newRoots = removing || entity->ephemeral() ? List<Vec2I>() : entity->roots();
 
   if (!removing && spaces.materials == newMaterialSpaces && spaces.roots == newRoots)
@@ -2367,6 +2978,8 @@ void WorldServer::queueUpdatePackets(ConnectionId clientId, bool sendRemoteUpdat
     }
 
     clientInfo->outgoingPackets.append(tileArrayUpdate);
+    if (m_explorationProfile)
+      m_explorationProfile->recordTilePacket(tileArrayUpdate->min);
     clientInfo->pendingSectors.remove(sector);
   }
 
@@ -2585,39 +3198,42 @@ void WorldServer::writeNetTile(Vec2I const& pos, NetTile& netTile) const {
 }
 
 void WorldServer::dirtyCollision(RectI const& region) {
+  TileRevisionScope revisionScope(TileRevisionCause::CollisionCache, m_tileArray->revisionTrackingEnabled());
   auto dirtyRegion = region.padded(CollisionGenerator::BlockInfluenceRadius);
   for (int x = dirtyRegion.xMin(); x < dirtyRegion.xMax(); ++x) {
     for (int y = dirtyRegion.yMin(); y < dirtyRegion.yMax(); ++y) {
-      if (auto tile = m_tileArray->modifyTile({x, y}))
-        tile->collisionCacheDirty = true;
+      m_tileArray->modifyCollisionCache({x, y}, [](bool& dirty, auto&) { dirty = true; });
     }
   }
 }
 
 void WorldServer::freshenCollision(RectI const& region) {
   RectI freshenRegion = RectI::null();
-  for (int x = region.xMin(); x < region.xMax(); ++x) {
-    for (int y = region.yMin(); y < region.yMax(); ++y) {
-      if (auto tile = m_tileArray->modifyTile({x, y})) {
-        if (tile->collisionCacheDirty)
+  {
+    TileRevisionScope revisionScope(TileRevisionCause::CollisionQuery, m_tileArray->revisionTrackingEnabled());
+    for (int x = region.xMin(); x < region.xMax(); ++x) {
+      for (int y = region.yMin(); y < region.yMax(); ++y) {
+        if (m_tileArray->tileLoaded({x, y}) && m_tileArray->tile({x, y}).collisionCacheDirty)
           freshenRegion.combine(RectI(x, y, x + 1, y + 1));
       }
     }
   }
 
   if (!freshenRegion.isNull()) {
+    TileRevisionScope revisionScope(TileRevisionCause::CollisionCache, m_tileArray->revisionTrackingEnabled());
     for (int x = freshenRegion.xMin(); x < freshenRegion.xMax(); ++x) {
       for (int y = freshenRegion.yMin(); y < freshenRegion.yMax(); ++y) {
-        if (auto tile = m_tileArray->modifyTile({x, y})) {
-          tile->collisionCacheDirty = false;
-          tile->collisionCache.clear();
-        }
+        m_tileArray->modifyCollisionCache({x, y}, [](bool& dirty, auto& cache) {
+          dirty = false;
+          cache.clear();
+        });
       }
     }
 
     for (auto collisionBlock : m_collisionGenerator.getBlocks(freshenRegion)) {
-      if (auto tile = m_tileArray->modifyTile(collisionBlock.space))
-        tile->collisionCache.append(std::move(collisionBlock));
+      m_tileArray->modifyCollisionCache(collisionBlock.space, [&](bool&, auto& cache) {
+        cache.append(std::move(collisionBlock));
+      });
     }
   }
 }
@@ -2860,6 +3476,8 @@ RpcPromise<Vec2F> WorldServer::findUniqueEntity(String const& uniqueId) {
 }
 
 RpcPromise<Json> WorldServer::sendEntityMessage(Variant<EntityId, String> const& entityId, String const& message, JsonArray const& args) {
+  if (m_explorationProfile && StoryTrace::current())
+    m_explorationProfile->recordStoryHop(StoryTrace::current(), "world.entityMessage", 0);
   EntityPtr entity;
   if (entityId.is<EntityId>())
     entity = m_entityMap->entity(entityId.get<EntityId>());
@@ -2977,20 +3595,21 @@ void WorldServer::readMetadata() {
   auto metadata = versioningDatabase->loadVersionedJson(m_worldStorage->worldMetadata(), "WorldMetadata");
 
   m_playerStart = jsonToVec2F(metadata.get("playerStart"));
-  m_respawnInWorld = metadata.getBool("respawnInWorld");
-  m_adjustPlayerStart = metadata.getBool("adjustPlayerStart");
+  // Null-safe defaults: explicit null must not throw Improper conversion to bool.
+  m_respawnInWorld = metadata.getBool("respawnInWorld", false);
+  m_adjustPlayerStart = metadata.getBool("adjustPlayerStart", true);
   m_worldTemplate = make_shared<WorldTemplate>(metadata.get("worldTemplate"));
   m_centralStructure = WorldStructure(metadata.get("centralStructure"));
   m_protectedDungeonIds = jsonToSet<StableHashSet<DungeonId>>(metadata.get("protectedDungeonIds"), mem_fn(&Json::toUInt));
   m_worldProperties = metadata.getObject("worldProperties");
-  m_spawner.setActive(metadata.getBool("spawningEnabled"));
+  m_spawner.setActive(metadata.getBool("spawningEnabled", true));
 
   m_dungeonIdGravity = transform<HashMap<DungeonId, float>>(metadata.getArray("dungeonIdGravity"), [](Json const& p) {
       return make_pair(p.getInt(0), p.getFloat(1));
     });
 
   m_dungeonIdBreathable = transform<HashMap<DungeonId, bool>>(metadata.getArray("dungeonIdBreathable"), [](Json const& p) {
-      return make_pair(p.getInt(0), p.getBool(1));
+      return make_pair(p.getInt(0), p.getBool(1, false));
     });
   
   m_scriptStorage = metadata.getObject("scriptStorage",{});
@@ -3070,6 +3689,7 @@ bool WorldServer::canReachEntity(Vec2F const& position, float radius, EntityId t
 }
 
 RpcPromise<InteractAction> WorldServer::interact(InteractRequest const& request) {
+  ExplorationProfile::NpcScope profile(ExplorationProfile::NpcStage::WorldInteract);
   if (auto entity = as<InteractiveEntity>(m_entityMap->entity(request.targetId)))
     return RpcPromise<InteractAction>::createFulfilled(entity->interact(request));
   else

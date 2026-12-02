@@ -4,10 +4,12 @@
 #include "StarConfiguration.hpp"
 #include "StarAssets.hpp"
 #include "StarJsonExtra.hpp"
+#include "StarTrace.hpp"
 
 namespace Star {
 
 WorldPainter::WorldPainter() {
+  m_explorationProfile = ExplorationProfile::create("painter");
   m_assets = Root::singleton().assets();
 
   m_camera.setScreenSize({800, 600});
@@ -23,6 +25,11 @@ WorldPainter::WorldPainter() {
   m_entityBarSize = jsonToVec2F(m_assets->json("/rendering.config:entityBarSize"));
   m_entityBarIconOffset = jsonToVec2F(m_assets->json("/rendering.config:entityBarIconOffset"));
   m_preloadTextureChance = m_assets->json("/rendering.config:preloadTextureChance").toFloat();
+}
+
+WorldPainter::~WorldPainter() {
+  if (m_explorationProfile)
+    m_explorationProfile->report(true);
 }
 
 void WorldPainter::renderInit(RendererPtr renderer) {
@@ -50,33 +57,56 @@ void WorldPainter::update(float dt) {
 }
 
 void WorldPainter::render(WorldRenderData& renderData, function<bool()> lightWaiter) {
+  STAR_TRACE_ZONE("WorldPainter render");
+  if (m_explorationProfile)
+    m_explorationProfile->report();
+  ExplorationProfile::Scope total(m_explorationProfile.get(), "painter.total");
+  ExplorationProfile::Scope timing(m_explorationProfile.get(), "painter.tileSetup");
   m_camera.setScreenSize(m_renderer->screenSize());
   m_camera.setTargetPixelRatio(Root::singleton().configuration()->get("zoomLevel").toFloat());
 
   m_assets = Root::singleton().assets();
 
   m_tilePainter->setup(m_camera, renderData);
+  timing.next("painter.environment");
 
   // Stars, Debris Fields, Sky, and Orbiters
+  {
+  STAR_TRACE_ZONE("WorldPainter environment");
+  ExplorationProfile::Scope environmentStep(m_explorationProfile.get(), "painter.environment.setup");
 
   // Use a fixed pixel ratio for certain things.
   float pixelRatioBasis = m_camera.screenSize()[1] / 1080.0f;
   float starAndDebrisRatio = lerp(0.0625f, pixelRatioBasis * 2.0f, m_camera.pixelRatio());
   float orbiterAndPlanetRatio = lerp(0.125f, pixelRatioBasis * 3.0f, m_camera.pixelRatio());
 
+  environmentStep.next("painter.environment.stars");
   m_environmentPainter->renderStars(starAndDebrisRatio, Vec2F(m_camera.screenSize()), renderData.skyRenderData);
+  environmentStep.next("painter.environment.debris");
   m_environmentPainter->renderDebrisFields(starAndDebrisRatio, Vec2F(m_camera.screenSize()), renderData.skyRenderData);
+  environmentStep.next("painter.environment.orbiters");
   if (renderData.skyRenderData.type != SkyType::Atmosphereless)
     m_environmentPainter->renderBackOrbiters(orbiterAndPlanetRatio, Vec2F(m_camera.screenSize()), renderData.skyRenderData);
+  environmentStep.next("painter.environment.horizon");
   m_environmentPainter->renderPlanetHorizon(orbiterAndPlanetRatio, Vec2F(m_camera.screenSize()), renderData.skyRenderData);
+  environmentStep.next("painter.environment.sky");
   m_environmentPainter->renderSky(Vec2F(m_camera.screenSize()), renderData.skyRenderData);
+  environmentStep.next("painter.environment.orbiters");
   m_environmentPainter->renderFrontOrbiters(orbiterAndPlanetRatio, Vec2F(m_camera.screenSize()), renderData.skyRenderData);
   if (renderData.skyRenderData.type == SkyType::Atmosphereless)
     m_environmentPainter->renderBackOrbiters(orbiterAndPlanetRatio, Vec2F(m_camera.screenSize()), renderData.skyRenderData);
 
+  environmentStep.next("painter.environment.flush");
   m_renderer->flush();
+  }
 
-  bool lightMapUpdated = lightWaiter ? lightWaiter() : false;
+  timing.next("painter.lightWait");
+  bool lightMapUpdated;
+  {
+    STAR_TRACE_ZONE("WorldPainter light wait");
+    lightMapUpdated = lightWaiter ? lightWaiter() : false;
+  }
+  timing.next("painter.lightUpload");
 
   m_renderer->setEffectParameter("lightMapEnabled", !renderData.isFullbright);
   if (renderData.isFullbright) {
@@ -93,6 +123,7 @@ void WorldPainter::render(WorldRenderData& renderData, function<bool()> lightWai
   }
 
   // Parallax layers
+  timing.next("painter.worldDraw");
 
   auto parallaxDelta = m_camera.worldGeometry().diff(m_camera.centerWorldPosition(), m_previousCameraCenter);
   if (parallaxDelta.magnitude() > 10)
@@ -155,6 +186,7 @@ void WorldPainter::render(WorldRenderData& renderData, function<bool()> lightWai
   if (dimLevel != 0)
     m_renderer->render(renderFlatRect(RectF::withSize({}, Vec2F(m_camera.screenSize())), Vec4B(renderData.dimColor, dimLevel), 0.0f));
 
+  timing.next("painter.cleanup");
   int64_t textureTimeout = m_assets->json("/rendering.config:textureTimeout").toInt();
   m_textPainter->cleanup(textureTimeout);
   m_drawablePainter->cleanup(textureTimeout);

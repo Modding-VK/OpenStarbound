@@ -10,9 +10,20 @@
 #include "StarVoiceSettingsMenu.hpp"
 #include "StarBindingsMenu.hpp"
 #include "StarGraphicsMenu.hpp"
+#include "StarExplorationProfilingMenu.hpp"
 #include "StarHumanoid.hpp"
 
 namespace Star {
+
+namespace {
+template <typename WidgetType>
+shared_ptr<WidgetType> requiredOptionWidget(OptionsMenu* pane, String const& name) {
+  auto widget = pane->fetchChild<WidgetType>(name);
+  if (!widget)
+    throw WidgetParserException::format("Options menu requires widget '{}' with the expected type", name);
+  return widget;
+}
+}
 
 OptionsMenu::OptionsMenu(PaneManager* manager, UniverseClientPtr client)
   : m_sfxRange(0, 100), m_musicRange(0, 100), m_paneManager(manager) {
@@ -69,35 +80,47 @@ OptionsMenu::OptionsMenu(PaneManager* manager, UniverseClientPtr client)
   reader.registerCallback("showGraphics", [=](Widget*) {
       displayGraphics();
     });
+  reader.registerCallback("showDiagnostics", [=](Widget*) {
+      displayDiagnostics();
+    });
 
+  Logger::info("[OptionsMenu] loading layout");
   Json config = assets->json("/interface/optionsmenu/optionsmenu.config");
 
   reader.construct(config.get("paneLayout"), this);
+  Logger::info("[OptionsMenu] layout constructed");
 
-  m_instrumentSlider = fetchChild<SliderBarWidget>("instrumentSlider");
-  m_sfxSlider = fetchChild<SliderBarWidget>("sfxSlider");
-  m_musicSlider = fetchChild<SliderBarWidget>("musicSlider");
-  m_tutorialMessagesButton = fetchChild<ButtonWidget>("tutorialMessagesCheckbox");
-  m_clientIPJoinableButton = fetchChild<ButtonWidget>("clientIPJoinableCheckbox");
-  m_clientP2PJoinableButton = fetchChild<ButtonWidget>("clientP2PJoinableCheckbox");
-  m_allowAssetsMismatchButton = fetchChild<ButtonWidget>("allowAssetsMismatchCheckbox");
-  m_headRotationButton = fetchChild<ButtonWidget>("headRotationCheckbox");
+  m_instrumentSlider = requiredOptionWidget<SliderBarWidget>(this, "instrumentSlider");
+  m_sfxSlider = requiredOptionWidget<SliderBarWidget>(this, "sfxSlider");
+  m_musicSlider = requiredOptionWidget<SliderBarWidget>(this, "musicSlider");
+  m_tutorialMessagesButton = requiredOptionWidget<ButtonWidget>(this, "tutorialMessagesCheckbox");
+  m_clientIPJoinableButton = requiredOptionWidget<ButtonWidget>(this, "clientIPJoinableCheckbox");
+  m_clientP2PJoinableButton = requiredOptionWidget<ButtonWidget>(this, "clientP2PJoinableCheckbox");
+  m_allowAssetsMismatchButton = requiredOptionWidget<ButtonWidget>(this, "allowAssetsMismatchCheckbox");
+  m_headRotationButton = requiredOptionWidget<ButtonWidget>(this, "headRotationCheckbox");
 
-  m_instrumentLabel = fetchChild<LabelWidget>("instrumentValueLabel");
-  m_sfxLabel = fetchChild<LabelWidget>("sfxValueLabel");
-  m_musicLabel = fetchChild<LabelWidget>("musicValueLabel");
-  m_p2pJoinableLabel = fetchChild<LabelWidget>("clientP2PJoinableLabel");
+  m_instrumentLabel = requiredOptionWidget<LabelWidget>(this, "instrumentValueLabel");
+  m_sfxLabel = requiredOptionWidget<LabelWidget>(this, "sfxValueLabel");
+  m_musicLabel = requiredOptionWidget<LabelWidget>(this, "musicValueLabel");
+  m_p2pJoinableLabel = requiredOptionWidget<LabelWidget>(this, "clientP2PJoinableLabel");
+  Logger::info("[OptionsMenu] controls resolved");
 
   m_instrumentSlider->setRange(m_sfxRange, assets->json("/interface/optionsmenu/optionsmenu.config:sfxDelta").toInt());
   m_sfxSlider->setRange(m_sfxRange, assets->json("/interface/optionsmenu/optionsmenu.config:sfxDelta").toInt());
   m_musicSlider->setRange(m_musicRange, assets->json("/interface/optionsmenu/optionsmenu.config:musicDelta").toInt());
+  Logger::info("[OptionsMenu] sliders configured");
 
+  Logger::info("[OptionsMenu] creating voice settings");
   m_voiceSettingsMenu = make_shared<VoiceSettingsMenu>(assets->json(config.getString("voiceSettingsPanePath", "/interface/opensb/voicechat/voicechat.config")));
+  Logger::info("[OptionsMenu] creating mod bindings");
   m_modBindingsMenu = make_shared<BindingsMenu>(assets->json(config.getString("bindingsPanePath", "/interface/opensb/bindings/bindings.config")));
+  Logger::info("[OptionsMenu] creating keybindings");
   m_keybindingsMenu = make_shared<KeybindingsMenu>();
+  Logger::info("[OptionsMenu] creating graphics menu");
   m_graphicsMenu = make_shared<GraphicsMenu>(manager,client);
 
   initConfig();
+  Logger::info("[OptionsMenu] ready");
 }
 
 void OptionsMenu::show() {
@@ -216,6 +239,15 @@ void OptionsMenu::displayModBindings() {
 
 void OptionsMenu::displayGraphics() {
   m_paneManager->displayPane(PaneLayer::ModalWindow, m_graphicsMenu);
+}
+
+void OptionsMenu::displayDiagnostics() {
+  // Diagnostics are optional and can allocate several controls. Construct
+  // them only when requested so the regular Options pane stays independent
+  // from diagnostic UI assets and configuration.
+  if (!m_explorationProfilingMenu)
+    m_explorationProfilingMenu = make_shared<ExplorationProfilingMenu>();
+  m_paneManager->displayPane(PaneLayer::ModalWindow, m_explorationProfilingMenu);
 }
 
 }

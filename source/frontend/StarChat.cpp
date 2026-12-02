@@ -140,7 +140,21 @@ void Chat::startCommand() {
     show();
     m_textBox->setText("/");
     m_textBox->focus();
+    m_commandAutocompleteCycle = 0;
   }
+}
+
+void Chat::setCommandAutocomplete(function<Maybe<String>(String const& text, size_t& cycle)> completer) {
+  m_commandAutocomplete = std::move(completer);
+}
+
+Maybe<String> Chat::tryAutocompleteCommand() {
+  if (!m_commandAutocomplete || m_scripted)
+    return {};
+  String text = currentChat();
+  if (!text.beginsWith("/"))
+    return {};
+  return m_commandAutocomplete(text, m_commandAutocompleteCycle);
 }
 
 bool Chat::hasFocus() const {
@@ -371,6 +385,17 @@ bool Chat::sendEvent(InputEvent const& event) {
   if (!m_scripted && active()) {
     if (hasFocus()) {
       if (event.is<KeyDownEvent>()) {
+        auto keyDown = event.ptr<KeyDownEvent>();
+        // Extra 3: Tab completes `/` commands filtered by privilege (before focus-cycle).
+        if (keyDown && keyDown->key == Key::Tab
+            && (keyDown->mods & (KeyMod::LShift | KeyMod::RShift | KeyMod::LCtrl | KeyMod::RCtrl | KeyMod::LAlt | KeyMod::RAlt))
+                == KeyMod::NoMod) {
+          if (auto completed = tryAutocompleteCommand()) {
+            setCurrentChat(*completed, true);
+            m_timeChatLastActive = Time::monotonicMilliseconds();
+            return true;
+          }
+        }
         auto actions = context()->actions(event);
         if (actions.contains(InterfaceAction::ChatStop)) {
           stopChat();

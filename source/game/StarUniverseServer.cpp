@@ -1,4 +1,6 @@
 #include "StarUniverseServer.hpp"
+#include "StarWorkerPool.hpp"
+#include "StarTime.hpp"
 #include "StarAiDatabase.hpp"
 #include "StarAssets.hpp"
 #include "StarBiomeDatabase.hpp"
@@ -19,6 +21,9 @@
 #include "StarUniverseServerLuaBindings.hpp"
 #include "StarCelestialLuaBindings.hpp"
 #include "StarVersioningDatabase.hpp"
+#include "StarExplorationProfile.hpp"
+#include "StarTrace.hpp"
+#include "StarStoryTrace.hpp"
 
 namespace Star {
 
@@ -48,6 +53,7 @@ UniverseServer::UniverseServer(String const& storageDir, bool const& isLocal)
   }
 
   startLuaScripts();
+  m_storyProfile = ExplorationProfile::create("universeScripts");
 
   Logger::info("UniverseServer: Acquiring universe lock file");
 
@@ -102,6 +108,10 @@ UniverseServer::~UniverseServer() {
   stop();
   stopLua();
   join();
+  RecursiveMutexLocker storyProfileLocker(m_luaLock);
+  if (m_storyProfile)
+    m_storyProfile->report(true);
+  storyProfileLocker.unlock();
   m_workerPool.stop();
 
   RecursiveMutexLocker locker(m_mainLock);
@@ -342,7 +352,12 @@ void UniverseServer::setPvp(ConnectionId clientId, bool pvp) {
 RpcPromise<Json> UniverseServer::sendWorldMessage(WorldId const& worldId, String const& message, JsonArray const& args) {
   auto pair = RpcPromise<Json>::createPair();
   RecursiveMutexLocker locker(m_mainLock);
-  m_pendingWorldMessages[worldId].push_back({message, args, pair.second});
+  WorldServerThread::Message queued{message, args, pair.second};
+  if (m_storyProfile) {
+    queued.traceId = StoryTrace::currentOrNext();
+    queued.queuedAtMicroseconds = Time::monotonicMicroseconds();
+  }
+  m_pendingWorldMessages[worldId].push_back(std::move(queued));
   return pair.first;
 }
 
@@ -619,6 +634,7 @@ void UniverseServer::run() {
 
     LogMap::set("universe_time", m_universeClock->time());
 
+    int64_t workStart = WorkerPool::monitoring() ? Time::monotonicMicroseconds() : 0;
     try {
       updateLua();
       processUniverseFlags();
@@ -644,6 +660,9 @@ void UniverseServer::run() {
     } catch (std::exception const& e) {
       Logger::error("UniverseServer: exception caught: {}", outputException(e, true));
     }
+
+    if (workStart)
+      WorkerPool::recordDedicatedWork("Universe server", Time::monotonicMicroseconds() - workStart);
 
     Thread::sleep(mainWakeupInterval);
   }
@@ -1356,6 +1375,7 @@ void UniverseServer::clearBrokenWorlds() {
 }
 
 void UniverseServer::handleWorldMessages() {
+  STAR_TRACE_ZONE("UniverseServer forward world messages");
   RecursiveMutexLocker locker(m_mainLock);
   ReadLocker clientsLocker(m_clientsLock);
 
@@ -1381,6 +1401,7 @@ void UniverseServer::handleWorldMessages() {
 }
 
 void UniverseServer::handleUniverseMessages() {
+  STAR_TRACE_ZONE("UniverseServer handle universe messages");
   
   ReadLocker clientsLocker(m_clientsLock, false);
   for (auto const& uuid : m_universeMessagePromises.keys()) {
@@ -1407,6 +1428,13 @@ void UniverseServer::handleUniverseMessages() {
   locker.unlock();
   
   for (auto& message : messages) {
+    StoryTrace storyTrace(message.traceId);
+    if (m_storyProfile && message.traceId) {
+      RecursiveMutexLocker luaLocker(m_luaLock);
+      m_storyProfile->recordStoryHop(message.traceId, "universe.messageDequeued",
+          message.queuedAtMicroseconds > 0
+              ? (Time::monotonicMicroseconds() - message.queuedAtMicroseconds) / 1000000.0 : 0.0);
+    }
     if (message.keeper.is<pair<Uuid,ConnectionId>>()) {
       auto p = message.keeper.get<pair<Uuid,ConnectionId>>();
       auto uuid = p.first;
@@ -2368,23 +2396,26 @@ WarpToWorld UniverseServer::resolveWarpAction(WarpAction warpAction, ConnectionI
   WorldId toWorldId;
   SpawnTarget spawnTarget;
   
-  RecursiveMutexLocker luaLocker(m_luaLock);
-  for (auto& p : m_scriptContexts) {
-    auto out = p.second->invoke<Json>("overrideWarp", warpActionToJson(warpAction), clientId, deploy);
-    if (out && *out) {
-      auto& jout = *out;
-      if (auto world = jout.optString("worldId")) {
-        toWorldId = parseWorldId(*world);
-      } else {
-        toWorldId = clientContext->playerWorldId();
+  {
+    RecursiveMutexLocker luaLocker(m_luaLock);
+    STAR_TRACE_ZONE("UniverseServer warp override scripts");
+    ExplorationProfile::Scope timing(m_storyProfile.get(), "story.universe.warpOverride");
+    for (auto& p : m_scriptContexts) {
+      auto out = p.second->invoke<Json>("overrideWarp", warpActionToJson(warpAction), clientId, deploy);
+      if (out && *out) {
+        auto& jout = *out;
+        if (auto world = jout.optString("worldId")) {
+          toWorldId = parseWorldId(*world);
+        } else {
+          toWorldId = clientContext->playerWorldId();
+        }
+        if (jout.opt("spawnTarget")) {
+          spawnTarget = spawnTargetFromJson(jout.get("spawnTarget"));
+        }
+        return WarpToWorld(toWorldId, spawnTarget);
       }
-      if (jout.opt("spawnTarget")) {
-        spawnTarget = spawnTargetFromJson(jout.get("spawnTarget"));
-      }
-      return WarpToWorld(toWorldId, spawnTarget);
     }
   }
-  luaLocker.unlock();
 
   if (auto toWorld = warpAction.ptr<WarpToWorld>()) {
     if (!toWorld->world)
@@ -3144,8 +3175,13 @@ void UniverseServer::startLuaScripts() {
 
 void UniverseServer::updateLua() {
   RecursiveMutexLocker luaLocker(m_luaLock);
-  for (auto& p : m_scriptContexts)
+  if (m_storyProfile)
+    m_storyProfile->report();
+  STAR_TRACE_ZONE("UniverseServer script contexts");
+  for (auto& p : m_scriptContexts) {
+    ExplorationProfile::Scope timing(m_storyProfile.get(), "story.universe.contextUpdate");
     p.second->update();
+  }
 }
 
 void UniverseServer::stopLua() {
@@ -3158,6 +3194,10 @@ void UniverseServer::stopLua() {
 
 void UniverseServer::passMessage(Universe::Message&& message) {
   RecursiveMutexLocker locker(m_messageLock);
+  if (m_storyProfile && !message.traceId) {
+    message.traceId = StoryTrace::currentOrNext();
+    message.queuedAtMicroseconds = Time::monotonicMicroseconds();
+  }
   m_universeMessages.append(std::move(message));
 }
 
@@ -3188,6 +3228,8 @@ RpcPromise<Json> UniverseServer::sendUniverseMessage(ConnectionId const& connect
 Maybe<ChainableJsonMessageResponse> UniverseServer::receiveMessage(String const& message, bool const& local, JsonArray const& args) {
   Maybe<ChainableJsonMessageResponse> result;
   RecursiveMutexLocker luaLocker(m_luaLock);
+  STAR_TRACE_ZONE("UniverseServer script message");
+  ExplorationProfile::Scope timing(m_storyProfile.get(), "story.universe.message");
   for (auto& p : m_scriptContexts) {
     result = p.second->handleMessage(message, local, args);
     if (result)

@@ -23,7 +23,7 @@
 namespace Star {
 
 TitleScreen::TitleScreen(PlayerStoragePtr playerStorage, MixerPtr mixer, UniverseClientPtr client)
-  : m_playerStorage(playerStorage), m_skipMultiPlayerConnection(false), m_mixer(mixer) {
+  : m_playerStorage(playerStorage), m_client(std::move(client)), m_skipMultiPlayerConnection(false), m_mixer(mixer) {
   m_titleState = TitleState::Quit;
 
   auto assets = Root::singleton().assets();
@@ -38,19 +38,26 @@ TitleScreen::TitleScreen(PlayerStoragePtr playerStorage, MixerPtr mixer, Univers
   if (auto name = m_celestialDatabase->name(randomWorld))
     Logger::info("Title world is {} @ CelestialWorld:{}", Text::stripEscapeCodes(*name), randomWorld);
 
+  Logger::info("[TitleScreen] creating sky backdrop");
   SkyParameters skyParameters(randomWorld, m_celestialDatabase);
   m_skyBackdrop = make_shared<Sky>(skyParameters, true);
 
+  Logger::info("[TitleScreen] loading music description");
   m_musicTrack = make_shared<AmbientNoisesDescription>(assets->json("/interface/windowconfig/title.config:music").toObject(), "/");
 
+  Logger::info("[TitleScreen] initializing main menu");
   initMainMenu();
+  Logger::info("[TitleScreen] initializing character selection");
   initCharSelectionMenu();
+  Logger::info("[TitleScreen] initializing character creation");
   initCharCreationMenu();
+  Logger::info("[TitleScreen] initializing multiplayer menus");
   initMultiPlayerMenu();
-  initOptionsMenu(client);
+  Logger::info("[TitleScreen] initializing mods menu");
   initModsMenu();
 
   resetState();
+  Logger::info("[TitleScreen] ready");
 }
 
 void TitleScreen::renderInit(RendererPtr renderer) {
@@ -455,11 +462,15 @@ void TitleScreen::initMultiPlayerMenu() {
 }
 
 void TitleScreen::initOptionsMenu(UniverseClientPtr client) {
-  auto optionsMenu = make_shared<OptionsMenu>(&m_paneManager,client);
-  optionsMenu->setAnchor(PaneAnchor::Center);
-  optionsMenu->lockPosition();
+  if (m_optionsMenu)
+    return;
 
-  m_paneManager.registerPane("optionsMenu", PaneLayer::Hud, optionsMenu, [this](PanePtr const&) {
+  Logger::info("[TitleScreen] creating options menu on demand");
+  m_optionsMenu = make_shared<OptionsMenu>(&m_paneManager, client);
+  m_optionsMenu->setAnchor(PaneAnchor::Center);
+  m_optionsMenu->lockPosition();
+
+  m_paneManager.registerPane("optionsMenu", PaneLayer::Hud, m_optionsMenu, [this](PanePtr const&) {
       back();
     });
 }
@@ -492,6 +503,7 @@ void TitleScreen::switchState(TitleState titleState) {
     m_paneManager.displayRegisteredPane("backMenu");
 
     if (titleState == TitleState::Options) {
+      initOptionsMenu(m_client);
       m_paneManager.displayRegisteredPane("optionsMenu");
     } if (titleState == TitleState::Mods) {
       m_paneManager.displayRegisteredPane("modsMenu");

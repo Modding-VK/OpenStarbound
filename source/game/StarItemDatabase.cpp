@@ -142,15 +142,6 @@ ItemDatabase::ItemDatabase()
   addBlueprints();
 }
 
-void ItemDatabase::cleanup() {
-  {
-    MutexLocker locker(m_cacheMutex);
-    m_itemCache.cleanup([](ItemCacheEntry const&, ItemPtr const& item) {
-      return !item.unique();
-    });
-  }
-}
-
 ItemPtr ItemDatabase::diskLoad(Json const& diskStore) const {
   if (diskStore) {
     return item(ItemDescriptor::loadStore(diskStore));
@@ -160,7 +151,12 @@ ItemPtr ItemDatabase::diskLoad(Json const& diskStore) const {
 }
 
 ItemPtr ItemDatabase::fromJson(Json const& spec) const {
-  return item(ItemDescriptor(spec));
+  // JSON container APIs frequently reconstruct the same descriptor many times
+  // per tick. Reuse the database's immutable prototype and return an independent
+  // clone, as required by itemShared's ownership contract.
+  if (auto prototype = itemShared(ItemDescriptor(spec)))
+    return prototype->clone();
+  return {};
 }
 
 Json ItemDatabase::diskStore(ItemConstPtr const& itemPtr) const {

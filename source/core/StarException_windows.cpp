@@ -11,10 +11,17 @@ namespace Star {
 
 struct WindowsSymInitializer {
   WindowsSymInitializer() {
+#ifdef STAR_ENABLE_TRACY
+    // Tracy owns the process-wide DbgHelp session in diagnostic builds. A
+    // second initializer during static startup can only make that shared
+    // state less reliable. Tracy initializes it before any on-demand capture.
+    return;
+#else
     DWORD options = SymGetOptions();
     SymSetOptions(options | SYMOPT_LOAD_LINES);
     if (!SymInitialize(GetCurrentProcess(), NULL, TRUE))
       fatalError("SymInitialize failed", false);
+#endif
   }
 };
 static WindowsSymInitializer g_windowsSymInitializer;

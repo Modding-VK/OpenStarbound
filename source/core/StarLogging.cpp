@@ -1,4 +1,5 @@
 #include "StarLogging.hpp"
+#include "StarTrace.hpp"
 
 namespace Star {
 
@@ -37,6 +38,7 @@ FileLogSink::FileLogSink(String const& filename, LogLevel level, bool truncate) 
 }
 
 void FileLogSink::log(char const* msg, LogLevel level) {
+  STAR_TRACE_ZONE("FileLogSink write");
   MutexLocker locker(m_logMutex);
   auto line = strf("[{}] [{}] {}\n", Time::printCurrentDateAndTime("<hours>:<minutes>:<seconds>.<millis>"), LogLevelNames.getRight(level), msg);
   m_output->write(line.data(), line.size());
@@ -66,6 +68,8 @@ void Logger::removeStdoutSink() {
 }
 
 void Logger::log(LogLevel level, char const* msg) {
+  STAR_TRACE_ZONE("Logger::log");
+  double start = s_threadLogTimeAccumulator ? Time::monotonicTime() : 0.0;
   if (loggable(level)) {
     MutexLocker locker(s_mutex);
     for (auto const& l : s_sinks) {
@@ -73,6 +77,14 @@ void Logger::log(LogLevel level, char const* msg) {
         l->log(msg, level);
     }
   }
+  if (s_threadLogTimeAccumulator)
+    *s_threadLogTimeAccumulator += Time::monotonicTime() - start;
+}
+
+double* Logger::setThreadLogTimeAccumulator(double* accumulator) {
+  auto previous = s_threadLogTimeAccumulator;
+  s_threadLogTimeAccumulator = accumulator;
+  return previous;
 }
 
 bool Logger::loggable(LogLevel level) {
@@ -91,6 +103,7 @@ shared_ptr<StdoutLogSink> Logger::s_stdoutSink = make_shared<StdoutLogSink>();
 HashSet<LogSinkPtr> Logger::s_sinks{s_stdoutSink};
 Array<bool, 4> Logger::s_loggable = Array<bool, 4>{false, true, true, true};
 Mutex Logger::s_mutex;
+thread_local double* Logger::s_threadLogTimeAccumulator = nullptr;
 
 String LogMap::getValue(String const& key) {
   MutexLocker locker(s_logMapMutex);

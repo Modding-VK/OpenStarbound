@@ -10,6 +10,8 @@
 #include "StarLiquidsDatabase.hpp"
 #include "StarDungeonImagePart.hpp"
 #include "StarDungeonTMXPart.hpp"
+#include "StarExplorationProfile.hpp"
+#include "StarTime.hpp"
 
 namespace Star {
 
@@ -957,8 +959,10 @@ namespace Dungeon {
     return m_offset;
   }
 
-  DungeonGeneratorWriter::DungeonGeneratorWriter(DungeonGeneratorWorldFacadePtr facade, Maybe<int> terrainMarkingSurfaceLevel, Maybe<int> terrainSurfaceSpaceExtends)
-    : m_facade(facade), m_terrainMarkingSurfaceLevel(terrainMarkingSurfaceLevel), m_terrainSurfaceSpaceExtends(terrainSurfaceSpaceExtends) {
+  DungeonGeneratorWriter::DungeonGeneratorWriter(DungeonGeneratorWorldFacadePtr facade, Maybe<int> terrainMarkingSurfaceLevel,
+      Maybe<int> terrainSurfaceSpaceExtends, ExplorationProfile* profile)
+    : m_facade(facade), m_profile(profile), m_terrainMarkingSurfaceLevel(terrainMarkingSurfaceLevel),
+      m_terrainSurfaceSpaceExtends(terrainSurfaceSpaceExtends) {
     m_currentBounds.setMin(Vec2I{std::numeric_limits<int32_t>::max(), std::numeric_limits<int32_t>::max()});
     m_currentBounds.setMax(Vec2I{std::numeric_limits<int32_t>::min(), std::numeric_limits<int32_t>::min()});
   }
@@ -1070,26 +1074,36 @@ namespace Dungeon {
   }
 
   void DungeonGeneratorWriter::setPlayerStart(Vec2F const& startPosition) {
+    if (m_profile && m_profile->regionalDetailsEnabled())
+      m_profile->count("dungeon.access.immediatePlayerStart");
     m_facade->setPlayerStart(startPosition);
   }
 
   bool DungeonGeneratorWriter::checkSolid(Vec2I position, TileLayer layer) {
     if (m_terrainMarkingSurfaceLevel)
       return position.y() < *m_terrainMarkingSurfaceLevel;
+    if (m_profile && m_profile->regionalDetailsEnabled())
+      m_profile->count("dungeon.access.facadeSolidReads");
     return m_facade->checkSolid(position, layer);
   }
 
   bool DungeonGeneratorWriter::checkOpen(Vec2I position, TileLayer layer) {
     if (m_terrainMarkingSurfaceLevel)
       return position.y() >= *m_terrainMarkingSurfaceLevel;
+    if (m_profile && m_profile->regionalDetailsEnabled())
+      m_profile->count("dungeon.access.facadeOpenReads");
     return m_facade->checkOpen(position, layer);
   }
 
   bool DungeonGeneratorWriter::checkLiquid(Vec2I const& position) {
+    if (m_profile && m_profile->regionalDetailsEnabled())
+      m_profile->count("dungeon.access.facadeOceanReads");
     return m_facade->checkOceanLiquid(position);
   }
 
   bool DungeonGeneratorWriter::otherDungeonPresent(Vec2I position) {
+    if (m_profile && m_profile->regionalDetailsEnabled())
+      m_profile->count("dungeon.access.facadeDungeonIdReads");
     return m_facade->getDungeonIdAt(position) != NoDungeonId;
   }
 
@@ -1108,6 +1122,12 @@ namespace Dungeon {
   }
 
   void DungeonGeneratorWriter::clearTileEntities(RectI const& bounds, Set<Vec2I> const& positions, bool clearAnchoredObjects) {
+    if (m_profile && m_profile->regionalDetailsEnabled()) {
+      m_profile->count("dungeon.access.immediateClearEntityCalls");
+      m_profile->count("dungeon.access.clearEntityPositions", positions.size());
+      if (clearAnchoredObjects)
+        m_profile->count("dungeon.access.clearAnchoredObjectCalls");
+    }
     m_facade->clearTileEntities(bounds, positions, clearAnchoredObjects);
   }
 
@@ -1174,9 +1194,70 @@ namespace Dungeon {
   }
 
   void DungeonGeneratorWriter::flush() {
+    ExplorationProfile::Scope phase(m_profile, "dungeon.flush.markRegions");
     auto geometry = m_facade->getWorldGeometry();
     auto displace = [&](Vec2I pos) -> Vec2I { return geometry.xwrap(pos); };
     auto displaceF = [&](Vec2F pos) -> Vec2F { return geometry.xwrap(pos); };
+
+    // Observe only buffered tile writes. This is not the complete dungeon
+    // footprint: facade calls, reads, entity bounds and blending can reach
+    // beyond these positions. Never use this sample to authorize parallelism.
+    if (m_profile && m_profile->regionalDetailsEnabled()) {
+      ExplorationProfile::Scope footprintTiming(m_profile, "dungeon.footprint.observe");
+      HashSet<Vec2I> sectors;
+      size_t examined = 0;
+      size_t outsideWorld = 0;
+      bool truncated = false;
+      auto observe = [&](auto const& writes) {
+        for (auto const& entry : writes) {
+          if (examined >= 16384 || sectors.size() >= 1024) {
+            truncated = true;
+            break;
+          }
+          ++examined;
+          if (!geometry.width() || entry.first[1] < 0 || (uint64_t)entry.first[1] >= geometry.height()) {
+            ++outsideWorld;
+            continue;
+          }
+          auto position = displace(entry.first);
+          sectors.add(Vec2I(position[0] / (int)WorldSectorSize, position[1] / (int)WorldSectorSize));
+        }
+      };
+      observe(m_backgroundMaterial);
+      observe(m_foregroundMaterial);
+      observe(m_foregroundMod);
+      observe(m_backgroundMod);
+      m_profile->count("dungeon.footprint.samples");
+      m_profile->count("dungeon.footprint.bufferedTileWritesExamined", examined);
+      m_profile->count("dungeon.footprint.bufferedTileSectors", sectors.size());
+      m_profile->count("dungeon.footprint.outsideWorld", outsideWorld);
+      if (sectors.size() > 1)
+        m_profile->count("dungeon.footprint.crossSectorSamples");
+      if (truncated)
+        m_profile->count("dungeon.footprint.truncatedSamples");
+
+      // Keep independent caps and counters: a large tile buffer must not
+      // silently consume the liquid/ID observation allowance.
+      sectors.clear();
+      examined = outsideWorld = 0;
+      truncated = false;
+      observe(m_liquids);
+      m_profile->count("dungeon.footprint.liquidWritesExamined", examined);
+      m_profile->count("dungeon.footprint.liquidSectors", sectors.size());
+      m_profile->count("dungeon.footprint.liquidOutsideWorld", outsideWorld);
+      if (truncated)
+        m_profile->count("dungeon.footprint.liquidTruncatedSamples");
+
+      sectors.clear();
+      examined = outsideWorld = 0;
+      truncated = false;
+      observe(m_dungeonIds);
+      m_profile->count("dungeon.footprint.dungeonIdWritesExamined", examined);
+      m_profile->count("dungeon.footprint.dungeonIdSectors", sectors.size());
+      m_profile->count("dungeon.footprint.dungeonIdOutsideWorld", outsideWorld);
+      if (truncated)
+        m_profile->count("dungeon.footprint.dungeonIdTruncatedSamples");
+    }
 
     PolyF::VertexList terrainBlendingVertexes;
     PolyF::VertexList spaceBlendingVertexes;
@@ -1211,6 +1292,7 @@ namespace Dungeon {
     if (!spaceBlendingVertexes.empty())
       m_facade->markSpace(PolyF::convexHull(spaceBlendingVertexes));
 
+    phase.next("dungeon.flush.tiles");
     for (auto iter = m_backgroundMaterial.begin(); iter != m_backgroundMaterial.end(); iter++)
       m_facade->setBackgroundMaterial(displace(iter->first), iter->second.material, iter->second.hueshift, iter->second.colorVariant);
     for (auto iter = m_foregroundMaterial.begin(); iter != m_foregroundMaterial.end(); iter++)
@@ -1220,12 +1302,15 @@ namespace Dungeon {
     for (auto iter = m_backgroundMod.begin(); iter != m_backgroundMod.end(); iter++)
       m_facade->setBackgroundMod(displace(iter->first), iter->second.mod, iter->second.hueshift);
 
+    phase.next("dungeon.flush.objects");
     List<Vec2I> sortedPositions = m_objects.keys();
     sortByComputedValue(sortedPositions, [](Vec2I pos) { return pos[1] + pos[0] / 1000.0f; });
     for (auto pos : sortedPositions) {
       auto& object = m_objects[pos];
       m_facade->placeObject(displace(pos), object.objectName, object.direction, object.parameters);
     }
+    if (m_profile)
+      m_profile->count("dungeon.flush.objectsPlaced", sortedPositions.size());
 
     for (auto entry : m_vehicles) {
       String vehicleName;
@@ -1233,27 +1318,39 @@ namespace Dungeon {
       tie(vehicleName, parameters) = entry.second;
       m_facade->placeVehicle(displaceF(entry.first), vehicleName, parameters);
     }
+    if (m_profile)
+      m_profile->count("dungeon.flush.vehiclesPlaced", m_vehicles.size());
 
     sortedPositions = List<Vec2I>::from(m_biomeTrees);
     sortByComputedValue(sortedPositions, [](Vec2I pos) { return pos[1] + pos[0] / 1000.0f; });
     for (auto pos : sortedPositions) {
       m_facade->placeBiomeTree(pos);
     }
+    if (m_profile)
+      m_profile->count("dungeon.flush.biomeTreesPlaced", sortedPositions.size());
 
     sortedPositions = List<Vec2I>::from(m_biomeItems);
     sortByComputedValue(sortedPositions, [](Vec2I pos) { return pos[1] + pos[0] / 1000.0f; });
     for (auto pos : sortedPositions) {
       m_facade->placeSurfaceBiomeItems(pos);
     }
+    if (m_profile)
+      m_profile->count("dungeon.flush.biomeItemsPlaced", sortedPositions.size());
 
+    phase.next("dungeon.flush.entities");
     for (auto& npc : m_npcs) {
       m_facade->spawnNpc(displaceF(npc.first), npc.second);
     }
+    if (m_profile)
+      m_profile->count("dungeon.flush.npcsSpawned", m_npcs.size());
 
     for (auto& stagehand : m_stagehands) {
       m_facade->spawnStagehand(displaceF(stagehand.first), stagehand.second);
     }
+    if (m_profile)
+      m_profile->count("dungeon.flush.stagehandsSpawned", m_stagehands.size());
 
+    phase.next("dungeon.flush.wiresAndLiquids");
     for (auto& wires : m_globalWires) {
       List<Vec2I> wireGroup;
       for (auto& pos : wires.second)
@@ -1313,14 +1410,40 @@ DungeonDefinitions::DungeonDefinitions() : m_paths(), m_cacheMutex(), m_definiti
   }
 }
 
-DungeonDefinitionConstPtr DungeonDefinitions::get(String const& name) const {
+DungeonDefinitionConstPtr DungeonDefinitions::get(String const& name, DungeonDefinitionLoadTiming* timing) const {
+  double lookupStarted = timing ? Time::monotonicTime() : 0.0;
   MutexLocker locker(m_cacheMutex);
-  return m_definitionCache.get(name,
-      [this](String const& name) -> DungeonDefinitionPtr {
-        if (auto path = m_paths.maybe(name))
-          return readDefinition(*path);
+  if (timing) {
+    timing->cacheCapacity = m_definitionCache.maxSize();
+    if (auto cached = m_definitionCache.ptr(name)) {
+      timing->cacheHit = true;
+      timing->cacheEntries = m_definitionCache.currentSize();
+      timing->cacheLookupSeconds = Time::monotonicTime() - lookupStarted;
+      return *cached;
+    }
+    timing->cacheMiss = true;
+    timing->cacheEvicted = m_definitionCache.currentSize() >= timing->cacheCapacity;
+  }
+  auto definition = m_definitionCache.get(name,
+      [this, timing](String const& name) -> DungeonDefinitionPtr {
+        double pathStarted = timing ? Time::monotonicTime() : 0.0;
+        auto path = m_paths.maybe(name);
+        if (timing)
+          timing->pathResolveSeconds = Time::monotonicTime() - pathStarted;
+        if (path) {
+          double readStarted = timing ? Time::monotonicTime() : 0.0;
+          auto loaded = readDefinition(*path, timing ? &timing->construction : nullptr);
+          if (timing)
+            timing->readAndBuildSeconds = Time::monotonicTime() - readStarted;
+          return loaded;
+        }
         throw DungeonException::format("Unknown dungeon: '{}'", name);
       });
+  if (timing) {
+    timing->cacheEntries = m_definitionCache.currentSize();
+    timing->cacheLookupSeconds = Time::monotonicTime() - lookupStarted;
+  }
+  return definition;
 }
 
 JsonObject DungeonDefinitions::getMetadata(String const& name) const {
@@ -1328,23 +1451,32 @@ JsonObject DungeonDefinitions::getMetadata(String const& name) const {
   return definition->metadata();
 }
 
-DungeonDefinitionPtr DungeonDefinitions::readDefinition(String const& path) {
+DungeonDefinitionPtr DungeonDefinitions::readDefinition(String const& path,
+    DungeonDefinitionConstructionTiming* timing) {
   try {
     auto assets = Root::singleton().assets();
-    return make_shared<DungeonDefinition>(assets->json(path).toObject(), AssetPath::directory(path));
+    double jsonStarted = timing ? Time::monotonicTime() : 0.0;
+    auto definition = assets->json(path).toObject();
+    if (timing)
+      timing->assetJsonSeconds = Time::monotonicTime() - jsonStarted;
+    return make_shared<DungeonDefinition>(definition, AssetPath::directory(path), timing);
   } catch (std::exception const& e) {
     throw DungeonException::format("Error loading dungeon '{}': {}", path, outputException(e, false));
   }
 }
 
-DungeonDefinition::DungeonDefinition(JsonObject const& definition, String const& directory) {
+DungeonDefinition::DungeonDefinition(JsonObject const& definition, String const& directory,
+    DungeonDefinitionConstructionTiming* timing) {
+  double phaseStarted = timing ? Time::monotonicTime() : 0.0;
   m_directory = directory;
   m_metadata = definition.get("metadata").toObject();
   m_name = m_metadata.get("name").toString();
   m_displayName = m_metadata.contains("displayName") ? m_metadata.get("displayName").toString() : "";
   m_species = m_metadata.get("species").toString();
-  m_isProtected = m_metadata.contains("protected") ? m_metadata.get("protected").toBool() : false;
-  if (m_metadata.contains("rules"))
+  // contains()+toBool() throws JsonException on explicit null ("protected": null).
+  Json meta{m_metadata};
+  m_isProtected = meta.getBool("protected", false);
+  if (m_metadata.contains("rules") && m_metadata.get("rules"))
     m_rules = Dungeon::Rule::readRules(m_metadata.get("rules"));
 
   m_maxRadius = m_metadata.value("maxRadius", 100).toInt();
@@ -1352,23 +1484,43 @@ DungeonDefinition::DungeonDefinition(JsonObject const& definition, String const&
   m_extendSurfaceFreeSpace = m_metadata.value("extendSurfaceFreeSpace", 0).toInt();
 
   m_anchors = jsonToStringList(m_metadata.get("anchor"));
+  if (timing)
+    timing->metadataSeconds = Time::monotonicTime() - phaseStarted;
 
+  phaseStarted = timing ? Time::monotonicTime() : 0.0;
   auto tileset = definition.maybe("tiles").apply([](Json const& tileset) {
       return make_shared<const Dungeon::ImageTileset>(tileset);
     });
+  if (timing)
+    timing->tilesetSeconds = Time::monotonicTime() - phaseStarted;
 
+  phaseStarted = timing ? Time::monotonicTime() : 0.0;
   for (auto const& partsDefMap : definition.get("parts").iterateArray()) {
+    String kind = partsDefMap.get("def").getString(0);
+    double partStarted = timing ? Time::monotonicTime() : 0.0;
+    Dungeon::TmxReadTimingScope tmxTiming(kind == "tmx" && timing ? &timing->tmx : nullptr);
     Dungeon::PartConstPtr part = parsePart(this, partsDefMap, tileset);
+    if (timing) {
+      double partSeconds = Time::monotonicTime() - partStarted;
+      if (kind == "image") {
+        timing->imagePartsSeconds += partSeconds;
+        ++timing->imagePartCount;
+      } else if (kind == "tmx") {
+        timing->tmxPartsSeconds += partSeconds;
+        ++timing->tmxPartCount;
+      }
+    }
     if (m_parts.contains(part->name()))
       throw DungeonException::format("Duplicate dungeon part name: {}", part->name());
     m_parts.insert(part->name(), part);
   }
+  if (timing)
+    timing->partsSeconds = Time::monotonicTime() - phaseStarted;
 
-  if (m_metadata.contains("gravity"))
-    m_gravity = m_metadata.get("gravity").toFloat();
+  if (auto gravity = meta.optFloat("gravity"))
+    m_gravity = *gravity;
 
-  if (m_metadata.contains("breathable"))
-    m_breathable = m_metadata.get("breathable").toBool();
+  m_breathable = meta.optBool("breathable");
 }
 
 JsonObject DungeonDefinition::metadata() const {
@@ -1423,15 +1575,19 @@ int DungeonDefinition::extendSurfaceFreeSpace() const {
   return m_extendSurfaceFreeSpace;
 }
 
-DungeonGenerator::DungeonGenerator(String const& dungeonName, uint64_t seed, float threatLevel, Maybe<DungeonId> dungeonId)
-  : m_rand(seed), m_threatLevel(threatLevel), m_dungeonId(dungeonId) {
-  m_def = Root::singleton().dungeonDefinitions()->get(dungeonName);
+DungeonGenerator::DungeonGenerator(String const& dungeonName, uint64_t seed, float threatLevel, Maybe<DungeonId> dungeonId,
+    ExplorationProfile* profile, DungeonDefinitionLoadTiming* definitionTiming)
+  : m_profile(profile), m_rand(seed), m_threatLevel(threatLevel), m_dungeonId(dungeonId) {
+  ExplorationProfile::Scope timing(m_profile, "dungeon.definitionLoad");
+  m_def = Root::singleton().dungeonDefinitions()->get(dungeonName, definitionTiming);
 }
 
 Maybe<pair<List<RectI>, Set<Vec2I>>> DungeonGenerator::generate(DungeonGeneratorWorldFacadePtr facade, Vec2I position, bool markSurfaceAndTerrain, bool forcePlacement) {
+  ExplorationProfile::Scope total(m_profile, "dungeon.generate");
   String name = m_def->name();
   try {
-    Dungeon::DungeonGeneratorWriter writer(facade, markSurfaceAndTerrain ? position[1] : Maybe<int>(), m_def->extendSurfaceFreeSpace());
+    Dungeon::DungeonGeneratorWriter writer(facade, markSurfaceAndTerrain ? position[1] : Maybe<int>(),
+        m_def->extendSurfaceFreeSpace(), m_profile);
 
     Logger::debug(forcePlacement ? "Forcing generation of dungeon {}" : "Generating dungeon {}", name);
 
@@ -1442,7 +1598,14 @@ Maybe<pair<List<RectI>, Set<Vec2I>>> DungeonGenerator::generate(DungeonGenerator
     }
 
     auto pos = position + Vec2I(0, -anchor->placementLevelConstraint());
-    if (forcePlacement || anchor->canPlace(pos, &writer)) {
+    if (m_profile)
+      m_profile->count("dungeon.anchorCandidates");
+    bool anchorFits = forcePlacement;
+    if (!forcePlacement) {
+      ExplorationProfile::Scope timing(m_profile, "dungeon.canPlace");
+      anchorFits = anchor->canPlace(pos, &writer);
+    }
+    if (anchorFits) {
       Logger::info("Placing dungeon {} at {}", name, position);
       return buildDungeon(anchor, pos, &writer, forcePlacement);
     } else {
@@ -1466,6 +1629,7 @@ pair<List<RectI>, Set<Vec2I>> DungeonGenerator::buildDungeon(Dungeon::PartConstP
   Logger::debug("Placing dungeon entrance at {}", basePos);
 
   auto placePart = [&](Dungeon::Part const* part, Vec2I const& placePos) {
+      ExplorationProfile::Scope timing(m_profile, "dungeon.placePart");
       Set<Vec2I> clearTileEntityPositions;
       part->forEachTile([&](Vec2I tilePos, Dungeon::Tile const& tile) -> bool {
           if (tile.modifiesPlaces())
@@ -1495,6 +1659,8 @@ pair<List<RectI>, Set<Vec2I>> DungeonGenerator::buildDungeon(Dungeon::PartConstP
 
       placementCounter[part->name()]++;
       piecesPlaced++;
+      if (m_profile)
+        m_profile->count("dungeon.partsPlaced");
 
       Logger::debug("placed {}", part->name());
     };
@@ -1514,8 +1680,16 @@ pair<List<RectI>, Set<Vec2I>> DungeonGenerator::buildDungeon(Dungeon::PartConstP
       Vec2I connectorPos = parentPos + connector->offset();
       if (closedConnectors.contains(connectorPos))
         continue;
-      List<Dungeon::ConnectorConstPtr> options = findConnectablePart(connector);
+      List<Dungeon::ConnectorConstPtr> options;
+      {
+        ExplorationProfile::Scope timing(m_profile, "dungeon.findConnectablePart");
+        options = findConnectablePart(connector);
+      }
+      if (m_profile)
+        m_profile->count("dungeon.connectorsVisited");
       while (options.size()) {
+        if (m_profile)
+          m_profile->count("dungeon.candidatesTried");
         Dungeon::ConnectorConstPtr option = chooseOption(options, m_rand);
         Logger::debug("Trying part {}", option->part()->name());
         Vec2I partPos = connectorPos - option->offset() + option->positionAdjustment();
@@ -1549,7 +1723,12 @@ pair<List<RectI>, Set<Vec2I>> DungeonGenerator::buildDungeon(Dungeon::PartConstP
           Logger::debug("part failed in maximumThreatLevel");
           continue;
         }
-        if (forcePlacement || option->part()->canPlace(partPos, writer)) {
+        bool partFits = forcePlacement;
+        if (!forcePlacement) {
+          ExplorationProfile::Scope timing(m_profile, "dungeon.canPlace");
+          partFits = option->part()->canPlace(partPos, writer);
+        }
+        if (partFits) {
           placePart(option->part(), partPos);
           closedConnectors.add(connectorPos);
           closedConnectors.add(optionPos);
@@ -1561,9 +1740,15 @@ pair<List<RectI>, Set<Vec2I>> DungeonGenerator::buildDungeon(Dungeon::PartConstP
     }
   }
   Logger::debug("Settling dungeon water.");
-  writer->flushLiquid();
+  {
+    ExplorationProfile::Scope timing(m_profile, "dungeon.flushLiquid");
+    writer->flushLiquid();
+  }
   Logger::debug("Flushing dungeon into the worldgen.");
-  writer->flush();
+  {
+    ExplorationProfile::Scope timing(m_profile, "dungeon.flush");
+    writer->flush();
+  }
 
   return {writer->boundingBoxes(), modifiedTiles};
 }

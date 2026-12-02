@@ -1,4 +1,5 @@
 #include "StarMainApplication.hpp"
+#include "StarGlShareDonor.hpp"
 #include "StarLogging.hpp"
 #include "StarSignalHandler.hpp"
 #include "StarTickRateMonitor.hpp"
@@ -6,6 +7,7 @@
 #include "StarTtlCache.hpp"
 #include "StarImage.hpp"
 #include "StarImageProcessing.hpp"
+#include "StarFile.hpp"
 
 #include "SDL3/SDL.h"
 #include "StarPlatformServices_pc.hpp"
@@ -448,13 +450,24 @@ public:
     cmdLineArgs = cmdLineArgs.slice(1);
 
     StringList platformArguments;
-    eraseWhere(cmdLineArgs, [&platformArguments](String& argument) {
+    eraseWhere(cmdLineArgs, [&platformArguments, this](String& argument) {
         if (argument.beginsWith("+platform")) {
           platformArguments.append(std::move(argument));
           return true;
         }
+        // Opt-in donor registration only — does not activate renderer share.
+        if (argument == "+worldgenShareRendererContext"
+            || argument == "--worldgen-share-renderer-context") {
+          m_shareRendererContextOptIn = true;
+          return true;
+        }
         return false;
       });
+    if (char const* envShare = getenv("STAR_WORLDGEN_COMPUTE_SHARE_RENDERER_CONTEXT")) {
+      if (envShare[0] == '1' || envShare[0] == 't' || envShare[0] == 'T'
+          || envShare[0] == 'y' || envShare[0] == 'Y')
+        m_shareRendererContextOptIn = true;
+    }
 
     SDL_SetAppMetadataProperty(SDL_PROP_APP_METADATA_NAME_STRING, "OpenStarbound");
     SDL_SetAppMetadataProperty(SDL_PROP_APP_METADATA_IDENTIFIER_STRING, "io.github.openstarbound.openstarbound");
@@ -591,6 +604,10 @@ public:
     if (!m_sdlGlContext)
       throw ApplicationException::format("Application: Could not create OpenGL context: {}", SDL_GetError());
 
+    // Opt-in donor + SHARE_WITH sibling; rendererShareSupported stays false.
+    if (m_shareRendererContextOptIn)
+      publishGlShareDonorUnlocked();
+
     SDL_ShowWindow(m_sdlWindow);
     SDL_RaiseWindow(m_sdlWindow);
 
@@ -657,7 +674,10 @@ public:
     ImGui::DestroyContext();
 
     Logger::info("Application: Destroying SDL Window");
+    // Revoke donor before destroying the client GL context (design shutdown order).
+    revokeGlShareDonorUnlocked();
     SDL_GL_DestroyContext(m_sdlGlContext);
+    m_sdlGlContext = nullptr;
     SDL_DestroyWindow(m_sdlWindow);
 
     SDL_Quit();
@@ -797,9 +817,131 @@ public:
   }
 
 private:
+  void createSharedComputeSiblingUnlocked() {
+    if (!m_glShareDonorToken.valid() || !m_sdlGlContext || !m_sdlWindow)
+      return;
+    if (GlShareDonorRegistry::hasUnclaimedSharedSibling() || GlShareDonorRegistry::shareSyncWired())
+      return;
+
+    if (!SDL_GL_MakeCurrent(m_sdlWindow, m_sdlGlContext)) {
+      Logger::warn("Application: MakeCurrent(donor) failed before SHARE_WITH: {}", SDL_GetError());
+      return;
+    }
+
+    SDL_Window* sharedWindow = SDL_CreateWindow("worldgen-gl-shared-compute", 64, 64,
+        SDL_WINDOW_OPENGL | SDL_WINDOW_HIDDEN);
+    if (!sharedWindow) {
+      Logger::warn("Application: shared compute window failed: {}", SDL_GetError());
+      return;
+    }
+
+    SDL_GLContext sharedContext = nullptr;
+    static const std::pair<int, int> versions[] = {{4, 6}, {4, 5}, {4, 4}, {4, 3}};
+    for (auto const& ver : versions) {
+      SDL_GL_SetAttribute(SDL_GL_CONTEXT_FLAGS, SDL_GL_CONTEXT_FORWARD_COMPATIBLE_FLAG);
+      SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE);
+      SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, ver.first);
+      SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, ver.second);
+      SDL_GL_SetAttribute(SDL_GL_SHARE_WITH_CURRENT_CONTEXT, 1);
+      sharedContext = SDL_GL_CreateContext(sharedWindow);
+      SDL_GL_SetAttribute(SDL_GL_SHARE_WITH_CURRENT_CONTEXT, 0);
+      if (sharedContext)
+        break;
+    }
+
+    // Restore donor current for the renderer thread before any handoff.
+    if (!SDL_GL_MakeCurrent(m_sdlWindow, m_sdlGlContext)) {
+      Logger::warn("Application: failed to restore donor MakeCurrent after SHARE_WITH: {}",
+          SDL_GetError());
+    }
+
+    if (!sharedContext) {
+      Logger::warn("Application: SDL_GL_CreateContext(SHARE_WITH) failed: {}", SDL_GetError());
+      SDL_DestroyWindow(sharedWindow);
+      return;
+    }
+
+    if (!GlShareDonorRegistry::attachSharedSibling(
+            m_glShareDonorToken, (void*)sharedContext, (void*)sharedWindow)) {
+      Logger::warn("Application: attachSharedSibling failed; destroying shared context");
+      SDL_GL_DestroyContext(sharedContext);
+      SDL_DestroyWindow(sharedWindow);
+      return;
+    }
+
+    Logger::info(
+        "Application: worldgen GL SHARE_WITH sibling created; WorldThread MakeCurrent handoff "
+        "pending; product opt-in set; rendererShareSupported after claim; status='{}'",
+        GlShareDonorRegistry::status());
+  }
+
+  void publishGlShareDonorUnlocked() {
+    if (!m_sdlGlContext || !m_sdlWindow)
+      return;
+    // OT-25: do not republish while a live donor/sibling is already registered.
+    if (m_glShareDonorToken.valid() && GlShareDonorRegistry::isValid(m_glShareDonorToken))
+      return;
+    if (GlShareDonorRegistry::hasClaimedSharedSibling()
+        || GlShareDonorRegistry::hasUnclaimedSharedSibling()) {
+      Logger::warn(
+          "Application: refusing GL share donor republish while sibling still wired "
+          "(state={}); wait for WorldThread release / takeUnclaimed",
+          GlShareDonorRegistry::shareSyncClaimState());
+      return;
+    }
+    auto token = GlShareDonorRegistry::publish(
+        (void*)m_sdlGlContext, (void*)m_sdlWindow, GlShareDonorRegistry::BackendSdl3);
+    if (token) {
+      m_glShareDonorToken = *token;
+      Logger::info(
+          "Application: worldgen GL share donor published (opt-in); status='{}'",
+          GlShareDonorRegistry::status());
+      createSharedComputeSiblingUnlocked();
+      // Product flag opt-in (default was off). Supported only after WorldThread claim.
+      GlShareDonorRegistry::setProductShareOptIn(true);
+    } else {
+      Logger::warn(
+          "Application: failed to publish worldgen GL share donor (wired_claimed harden?)");
+    }
+  }
+
+  void revokeGlShareDonorUnlocked() {
+    GlShareDonorRegistry::setProductShareOptIn(false);
+    if (m_glShareDonorToken.valid()) {
+      if (auto unclaimed =
+              GlShareDonorRegistry::takeUnclaimedSharedSiblingForDestroy(m_glShareDonorToken)) {
+        SDL_GL_DestroyContext((SDL_GLContext)unclaimed->context);
+        SDL_DestroyWindow((SDL_Window*)unclaimed->window);
+        Logger::info("Application: destroyed unclaimed SHARE_WITH sibling before donor revoke");
+      }
+      GlShareDonorRegistry::revoke(m_glShareDonorToken);
+      m_glShareDonorToken = {};
+      Logger::info("Application: worldgen GL share donor revoked; status='{}'",
+          GlShareDonorRegistry::status());
+    } else {
+      GlShareDonorRegistry::revokeAll();
+    }
+  }
+
   struct Controller : public ApplicationController {
     Controller(SdlPlatform* parent)
       : parent(parent) {}
+
+    bool worldGenerationGlShareDonorHookImplemented() const override {
+      return GlShareDonorRegistry::hookImplemented();
+    }
+
+    Maybe<GlShareDonorToken> worldGenerationGlShareDonorToken() const override {
+      return GlShareDonorRegistry::activeToken();
+    }
+
+    void setWorldGenerationComputeShareRendererContext(bool enabled) override {
+      parent->m_shareRendererContextOptIn = enabled;
+      if (enabled)
+        parent->publishGlShareDonorUnlocked();
+      else
+        parent->revokeGlShareDonorUnlocked();
+    }
 
     bool hasClipboard() override {
       return SDL_HasClipboardText();
@@ -1314,6 +1456,8 @@ private:
 
   SDL_Window* m_sdlWindow = nullptr;
   SDL_GLContext m_sdlGlContext = nullptr;
+  bool m_shareRendererContextOptIn = false;
+  GlShareDonorToken m_glShareDonorToken{};
   SDL_AudioStream* m_sdlAudioOutputStream = 0;
   SDL_AudioStream* m_sdlAudioInputStream = 0;
   AudioCallback m_audioInputCallback;

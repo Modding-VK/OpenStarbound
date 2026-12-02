@@ -7,6 +7,11 @@
 #include "StarInterfaceCursor.hpp"
 #include "StarMainInterfaceTypes.hpp"
 #include "StarWarping.hpp"
+#include "StarWorldPerformance.hpp"
+#include "StarSectorHeatMapExtra.hpp"
+#include "StarWorkerPool.hpp"
+
+#include <array>
 
 namespace Star {
 
@@ -53,6 +58,32 @@ struct GuiMessage {
   String message;
   float cooldown;
   float springState;
+};
+
+struct PerformancePieTriangle {
+  Vec2F center;
+  Vec2F first;
+  Vec2F second;
+  Vec4B color;
+};
+
+struct PerformanceBar {
+  RectF rect;
+  Vec4B color;
+};
+
+struct PerformanceOverlayCache {
+  double capturedAt = -1;
+  String worldId;
+  float windowWidth = 0;
+  float windowHeight = 0;
+  List<PerformancePieTriangle> pie;
+  List<PerformanceBar> bars;
+  std::array<String, WorldPerformanceCategoryCount> labels;
+  String tickText;
+  String slowText;
+  String queueText;
+  String queuePeakText;
 };
 
 class MainInterface {
@@ -148,11 +179,15 @@ private:
   void renderMainBar();
   void renderWindows();
   void renderDebug();
+  void renderPerformance();
+  void renderThreads();
+  void renderSectorHeatMap();
 
   void updateCursor();
   void renderCursor();
 
   bool overButton(PolyI const& buttonPoly, Vec2F const& mousePos) const;
+  bool overHeatMapButton(RectF const& rect, Vec2F const& mousePos) const;
 
   bool overlayClick(Vec2F const& mousePos, MouseButton mouseButton);
 
@@ -206,7 +241,16 @@ private:
 
   GameTimer m_debugSpatialClearTimer;
   GameTimer m_debugMapClearTimer;
+  double m_performanceNextRead = 0;
   RectF m_debugTextRect{RectF::null()};
+  Maybe<WorldPerformanceSnapshot> m_performanceSnapshot;
+  PerformanceOverlayCache m_performanceCache;
+  double m_threadPanelNextRead = 0;
+  double m_threadPanelLastRead = 0;
+  std::vector<WorkerPool::Snapshot> m_threadSnapshots;
+  std::vector<float> m_threadUtilization;
+  RectF m_heatMapCpuButton{RectF::null()};
+  RectF m_heatMapQueueButton{RectF::null()};
 
   NameplatePainterPtr m_nameplatePainter;
   QuestIndicatorPainterPtr m_questIndicatorPainter;

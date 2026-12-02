@@ -1,4 +1,6 @@
 #include "StarWorldClient.hpp"
+#include "StarWorkerPool.hpp"
+#include "StarTrace.hpp"
 #include "StarAssets.hpp"
 #include "StarIterator.hpp"
 #include "StarLogging.hpp"
@@ -46,6 +48,7 @@ WorldClient::WorldClient(PlayerPtr mainPlayer, LuaRootPtr luaRoot, UniverseClien
   
   m_headless = false;
   m_subWorldId = MainClientWorldId;
+  m_explorationProfile = ExplorationProfile::create("client", strf("slot:{}", m_subWorldId));
 
   m_currentStep = 0;
   m_currentTime = 0;
@@ -59,6 +62,7 @@ WorldClient::WorldClient(PlayerPtr mainPlayer, LuaRootPtr luaRoot, UniverseClien
   m_parallaxFadeTimer.setDone();
 
   m_collisionDebug = false;
+  m_sectorGridDebug = false;
   m_inWorld = false;
 
   m_luaRoot = luaRoot;
@@ -122,12 +126,15 @@ WorldClient::WorldClient(ClientSubWorldId subWorldId, UniverseClient* universe) 
   m_expiryTimer = GameTimer(m_clientConfig.getFloat("idleSubWorldExpireTime"));
   
   m_headless = true;
+  m_collisionDebug = false;
+  m_sectorGridDebug = false;
 
   m_currentStep = 0;
   m_currentTime = 0;
 
   m_inWorld = false;
   m_subWorldId = subWorldId;
+  m_explorationProfile = ExplorationProfile::create("client", strf("slot:{}", m_subWorldId));
 
   m_luaRoot = make_shared<LuaRoot>();
   m_luaRoot->luaEngine().setNullTerminated(false);
@@ -157,6 +164,8 @@ WorldClient::WorldClient(ClientSubWorldId subWorldId, UniverseClient* universe) 
 }
 
 WorldClient::~WorldClient() {
+  if (m_explorationProfile)
+    m_explorationProfile->report(true);
   if (m_lightingThread) {
     m_stopLightingThread = true;
     {
@@ -535,8 +544,10 @@ WorldClientState& WorldClient::clientState() {
 }
 
 void WorldClient::render(WorldRenderData& renderData, unsigned bufferTiles) {
+  STAR_TRACE_ZONE("WorldClient prepare render");
   if (m_headless)
     return;
+  ExplorationProfile::Scope timing(m_explorationProfile.get(), "client.prepareRenderData");
   
   if (!m_lightingThread && m_asyncLighting)
     m_lightingThread = Thread::invoke("WorldClient::lightingMain", mem_fn(&WorldClient::lightingMain), this);
@@ -938,7 +949,20 @@ void WorldClient::setCollisionDebug(bool collisionDebug) {
   m_collisionDebug = collisionDebug;
 }
 
+bool WorldClient::sectorGridDebug() const {
+  return m_sectorGridDebug;
+}
+
+void WorldClient::setSectorGridDebug(bool sectorGridDebug) {
+  m_sectorGridDebug = sectorGridDebug;
+}
+
 void WorldClient::handleIncomingPackets(List<PacketPtr> const& packets) {
+  if (m_explorationProfile) {
+    m_explorationProfile->report();
+    m_explorationProfile->count("packetsApplied", packets.size());
+  }
+  ExplorationProfile::Scope timing(m_explorationProfile.get(), "client.applyPacketBatch");
   auto& root = Root::singleton();
   auto materialDatabase = root.materialDatabase();
   auto itemDatabase = root.itemDatabase();
@@ -956,6 +980,7 @@ void WorldClient::handleIncomingPackets(List<PacketPtr> const& packets) {
       clearWorld();
 
     } else if (auto entityCreate = as<EntityCreatePacket>(packet)) {
+      ExplorationProfile::Scope entityTiming(m_explorationProfile.get(), "client.createEntity");
       if (m_entityMap->entity(entityCreate->entityId)) {
         Logger::error("WorldClient received entity create packet with duplicate entity id {}, deleting old entity.", entityCreate->entityId);
         removeEntity(entityCreate->entityId, false);
@@ -1012,6 +1037,9 @@ void WorldClient::handleIncomingPackets(List<PacketPtr> const& packets) {
       m_centralStructure = WorldStructure(structurePacket->structureData);
 
     } else if (auto tileArrayUpdate = as<TileArrayUpdatePacket>(packet)) {
+      ExplorationProfile::Scope tileTiming(m_explorationProfile.get(), "client.applyTileArray");
+      if (m_explorationProfile)
+        m_explorationProfile->count("tileArrayPackets");
       RectI tileRegion = RectI::withSize(tileArrayUpdate->min, Vec2I(tileArrayUpdate->array.size()));
 
       // NOTE: We're creating client side sectors on tileArrayUpdate here, and
@@ -1026,6 +1054,8 @@ void WorldClient::handleIncomingPackets(List<PacketPtr> const& packets) {
           readNetTile({x, y}, tileArrayUpdate->array(x - tileRegion.xMin(), y - tileRegion.yMin()), false);
       }
       dirtyCollision(tileRegion);
+      if (m_explorationProfile)
+        m_explorationProfile->recordTilePacket(tileArrayUpdate->min);
 
     } else if (auto tileUpdate = as<TileUpdatePacket>(packet)) {
       readNetTile(tileUpdate->position, tileUpdate->tile);
@@ -1318,10 +1348,15 @@ WorldClient::ScriptComponentPtr WorldClient::scriptContext(String const& context
 }
 
 void WorldClient::update(float dt) {
+  STAR_TRACE_ZONE("WorldClient update");
   m_expiryTimer.tick(dt);
   
   if (!inWorld())
     return;
+
+  if (m_explorationProfile)
+    m_explorationProfile->report();
+  ExplorationProfile::Scope timing(m_explorationProfile.get(), "client.update");
 
   auto assets = Root::singleton().assets();
 
@@ -1558,6 +1593,8 @@ void WorldClient::update(float dt) {
 
   if (m_collisionDebug)
     renderCollisionDebug();
+  if (m_sectorGridDebug)
+    renderSectorGridDebug();
 
   LogMap::set(strf("client_{}_entities",m_subWorldId), m_entityMap->size());
   LogMap::set(strf("client_{}_sectors",m_subWorldId), toString(loadedSectors.size()));
@@ -2045,11 +2082,17 @@ void WorldClient::lightingMain() {
 
     int64_t start = Time::monotonicMicroseconds();
     lightingCalc();
-    LogMap::set("client_render_world_async_light_calc", strf(u8"{:05d}\u00b5s", Time::monotonicMicroseconds() - start));
+    auto elapsed = Time::monotonicMicroseconds() - start;
+    if (WorkerPool::monitoring())
+      WorkerPool::recordLightingWork(elapsed);
+    LogMap::set("client_render_world_async_light_calc", strf(u8"{:05d}\u00b5s", elapsed));
   }
 }
 
 void WorldClient::initWorld(WorldStartPacket const& startPacket) {
+  ExplorationProfile::Scope timing(m_explorationProfile.get(), "client.initWorld");
+  if (m_explorationProfile)
+    m_explorationProfile->count("worldStarts");
   clearWorld();
   m_outgoingPackets.append(make_shared<WorldStartAcknowledgePacket>());
 
@@ -2773,6 +2816,33 @@ void WorldClient::renderCollisionDebug() {
         logPoly(pmc->collision, pmc->position, 1.0f, 1.0f, 1.0f);
       }
     }
+  }
+}
+
+void WorldClient::renderSectorGridDebug() {
+  // Extra 2 S1: real sector borders via sectorFor/sectorRegion (WorldSectorSize).
+  // OFF path never reaches here (m_sectorGridDebug gate). Visible with /debug ON
+  // (SpatialLogger observed). Draw only loaded sectors intersecting the viewport.
+  RectI clientWindow = m_clientState.window();
+  if (clientWindow.isEmpty() || !m_tileArray)
+    return;
+
+  Vec4B const color = {0, 255, 128, 255};
+  for (auto const& sector : m_tileArray->validSectorsFor(clientWindow)) {
+    if (!m_tileArray->sectorLoaded(sector))
+      continue;
+
+    RectI region = m_tileArray->sectorRegion(sector);
+    // Sanity: sectorRegion corner must map back through sectorFor.
+    if (m_tileArray->sectorFor(region.min()) != sector)
+      continue;
+
+    Vec2F const min = Vec2F(region.min());
+    Vec2F const max = Vec2F(region.max());
+    SpatialLogger::logLine("world", {min[0], min[1]}, {min[0], max[1]}, color);
+    SpatialLogger::logLine("world", {max[0], min[1]}, {max[0], max[1]}, color);
+    SpatialLogger::logLine("world", {min[0], min[1]}, {max[0], min[1]}, color);
+    SpatialLogger::logLine("world", {min[0], max[1]}, {max[0], max[1]}, color);
   }
 }
 

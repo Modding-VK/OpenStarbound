@@ -38,12 +38,15 @@ void LuaRoot::restart() {
 
   auto& root = Root::singleton();
 
-  m_luaEngine = LuaEngine::create(root.configuration()->get("safeScripts").toBool());
+  // Null-safe: configuration keys may be present as JSON null (Desktop assets).
+  auto cfg = root.configuration();
+  m_luaEngine = LuaEngine::create(cfg->get("safeScripts", true).optBool().value(true));
 
-  m_luaEngine->setRecursionLimit(root.configuration()->get("scriptRecursionLimit").toUInt());
-  m_luaEngine->setInstructionLimit(root.configuration()->get("scriptInstructionLimit").toUInt());
-  m_luaEngine->setProfilingEnabled(root.configuration()->get("scriptProfilingEnabled").toBool());
-  m_luaEngine->setInstructionMeasureInterval(root.configuration()->get("scriptInstructionMeasureInterval").toUInt());
+  m_luaEngine->setRecursionLimit(cfg->get("scriptRecursionLimit", 100).optUInt().value(100));
+  m_luaEngine->setInstructionLimit(cfg->get("scriptInstructionLimit", 10000000).optUInt().value(10000000ull));
+  m_luaEngine->setProfilingEnabled(cfg->get("scriptProfilingEnabled", false).optBool().value(false));
+  m_luaEngine->setInstructionMeasureInterval(
+      cfg->get("scriptInstructionMeasureInterval", 10000).optUInt().value(10000));
 }
 
 void LuaRoot::shutdown() {
@@ -179,8 +182,10 @@ void LuaRoot::ScriptCache::clear() {
 
 void LuaRoot::ScriptCache::loadContextScript(LuaContext& context, String const& assetPath) {
   RecursiveMutexLocker locker(mutex);
-  if (!scriptLoaded(assetPath))
-    loadScript(context.engine(), assetPath);
+  if (!scripts.contains(assetPath)) {
+    auto assets = Root::singleton().assets();
+    scripts[assetPath] = context.engine().compile(*assets->bytes(assetPath), assetPath);
+  }
   context.load(scripts.get(assetPath));
 }
 

@@ -16,6 +16,44 @@ STAR_EXCEPTION(DungeonException, StarException);
 STAR_CLASS(DungeonGeneratorWorldFacade);
 STAR_CLASS(DungeonDefinition);
 STAR_CLASS(DungeonDefinitions);
+class ExplorationProfile;
+
+struct DungeonTmxReadTiming {
+  double assetJsonSeconds = 0;
+  double mapSeconds = 0;
+  double tilesetsSeconds = 0;
+  double tileLayersSeconds = 0;
+  double objectGroupsSeconds = 0;
+  uint32_t mapCount = 0;
+  uint32_t tileLayerCount = 0;
+  uint32_t objectGroupCount = 0;
+};
+
+struct DungeonDefinitionConstructionTiming {
+  double assetJsonSeconds = 0;
+  double metadataSeconds = 0;
+  double tilesetSeconds = 0;
+  double partsSeconds = 0;
+  double imagePartsSeconds = 0;
+  double tmxPartsSeconds = 0;
+  uint32_t imagePartCount = 0;
+  uint32_t tmxPartCount = 0;
+  DungeonTmxReadTiming tmx;
+};
+
+// Optional, caller-owned diagnostic breakdown for a definition lookup. It is
+// populated only by the profiling route and never stores an asset path/name.
+struct DungeonDefinitionLoadTiming {
+  double cacheLookupSeconds = 0;
+  double pathResolveSeconds = 0;
+  double readAndBuildSeconds = 0;
+  size_t cacheEntries = 0;
+  size_t cacheCapacity = 0;
+  bool cacheHit = false;
+  bool cacheMiss = false;
+  bool cacheEvicted = false;
+  DungeonDefinitionConstructionTiming construction;
+};
 
 class DungeonGeneratorWorldFacade {
 public:
@@ -66,7 +104,8 @@ namespace Dungeon {
 
   class DungeonGeneratorWriter {
   public:
-    DungeonGeneratorWriter(DungeonGeneratorWorldFacadePtr facade, Maybe<int> terrainMarkingSurfaceLevel, Maybe<int> terrainSurfaceSpaceExtends);
+    DungeonGeneratorWriter(DungeonGeneratorWorldFacadePtr facade, Maybe<int> terrainMarkingSurfaceLevel,
+        Maybe<int> terrainSurfaceSpaceExtends, ExplorationProfile* profile = nullptr);
 
     Vec2I wrapPosition(Vec2I const& pos) const;
 
@@ -130,6 +169,7 @@ namespace Dungeon {
     };
 
     DungeonGeneratorWorldFacadePtr m_facade;
+    ExplorationProfile* m_profile;
     Maybe<int> m_terrainMarkingSurfaceLevel;
     Maybe<int> m_terrainSurfaceSpaceExtends;
 
@@ -634,7 +674,8 @@ namespace Dungeon {
 
 class DungeonDefinition {
 public:
-  DungeonDefinition(JsonObject const& definition, String const& directory);
+  DungeonDefinition(JsonObject const& definition, String const& directory,
+      DungeonDefinitionConstructionTiming* timing = nullptr);
 
   JsonObject metadata() const;
   String directory() const;
@@ -677,11 +718,12 @@ class DungeonDefinitions {
 public:
   DungeonDefinitions();
 
-  DungeonDefinitionConstPtr get(String const& name) const;
+  DungeonDefinitionConstPtr get(String const& name, DungeonDefinitionLoadTiming* timing = nullptr) const;
   JsonObject getMetadata(String const& name) const;
 
 private:
-  static DungeonDefinitionPtr readDefinition(String const& path);
+  static DungeonDefinitionPtr readDefinition(String const& path,
+      DungeonDefinitionConstructionTiming* timing = nullptr);
 
   StringMap<String> m_paths;
   mutable Mutex m_cacheMutex;
@@ -690,7 +732,8 @@ private:
 
 class DungeonGenerator {
 public:
-  DungeonGenerator(String const& dungeonName, uint64_t seed, float threatLevel, Maybe<DungeonId> dungeonId);
+  DungeonGenerator(String const& dungeonName, uint64_t seed, float threatLevel, Maybe<DungeonId> dungeonId,
+      ExplorationProfile* profile = nullptr, DungeonDefinitionLoadTiming* definitionTiming = nullptr);
 
   Maybe<pair<List<RectI>, Set<Vec2I>>> generate(DungeonGeneratorWorldFacadePtr facade, Vec2I position, bool markSurfaceAndTerrain, bool forcePlacement);
 
@@ -702,6 +745,7 @@ public:
 
 private:
   DungeonDefinitionConstPtr m_def;
+  ExplorationProfile* m_profile;
 
   RandomSource m_rand;
   float m_threatLevel;

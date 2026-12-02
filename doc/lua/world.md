@@ -985,15 +985,15 @@ Expands the biome region currently at `position` by `width` blocks.
 
 ---
 
-#### `void` world.pregenerateAddBiome(`Vec2I` position, `int` width)
+#### `bool` world.pregenerateAddBiome(`Vec2I` position, `int` width)
 
-Signals a region for asynchronous generation. The region signaled is the region that needs to be generated to add a biome region of `width` tiles to `position`.
+Attempts to signal the regions needed to add a biome region of `width` tiles at `position`. Returns `true` when every preview region is active, including when there are no regions to signal; returns `false` while a region is pending or when the caller lacks build permission. If a region is pending, later regions are signaled on subsequent calls.
 
 ---
 
-#### `void` world.pregenerateExpandBiome(`Vec2I` position, `int` width)
+#### `bool` world.pregenerateExpandBiome(`Vec2I` position, `int` width)
 
-Signals a region for asynchronous generation. The region signaled is the region that needs to be generated to expand the biome at `position` by `width` blocks.
+Attempts to signal the regions needed to expand the biome at `position` to `width` blocks. Returns `true` when every preview region is active, including when there are no regions to signal; returns `false` while a region is pending or when the caller lacks build permission. If a region is pending, later regions are signaled on subsequent calls.
 
 ---
 

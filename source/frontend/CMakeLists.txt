@@ -17,6 +17,7 @@ SET (star_frontend_HEADERS
     StarBindingsMenu.hpp
     StarBookmarkInterface.hpp
     StarChat.hpp
+    StarChatCommandAutocomplete.hpp
     StarCharCreation.hpp
     StarCharSelection.hpp
     StarChatBubbleSeparation.hpp
@@ -31,6 +32,7 @@ SET (star_frontend_HEADERS
     StarContainerInteractor.hpp
     StarCraftingInterface.hpp
     StarErrorScreen.hpp
+    StarExplorationProfilingMenu.hpp
     StarGraphicsMenu.hpp
     StarInventory.hpp
     StarInterfaceCursor.hpp
@@ -71,6 +73,7 @@ SET (star_frontend_SOURCES
     StarBindingsMenu.cpp
     StarBookmarkInterface.cpp
     StarChat.cpp
+    StarChatCommandAutocomplete.cpp
     StarCharCreation.cpp
     StarCharSelection.cpp
     StarChatBubbleSeparation.cpp
@@ -85,6 +88,7 @@ SET (star_frontend_SOURCES
     StarContainerInteractor.cpp
     StarCraftingInterface.cpp
     StarErrorScreen.cpp
+    StarExplorationProfilingMenu.cpp
     StarGraphicsMenu.cpp
     StarInventory.cpp
     StarInterfaceCursor.cpp

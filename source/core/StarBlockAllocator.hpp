@@ -41,7 +41,7 @@ public:
   // resources.
   BlockAllocator(BlockAllocator const& other) = default;
   BlockAllocator(BlockAllocator&& other) = default;
-  // Copy constructed BlockAllocators of different type share no resources
+  // Rebound types share the family, with a separate pool per element type.
   template <class U>
   BlockAllocator(BlockAllocator<U, BlockSize> const& other);
 
@@ -52,11 +52,16 @@ public:
   T* allocate(size_t n);
   void deallocate(T* p, size_t n);
 
+  // Owner-thread diagnostic across this allocator's rebound family. Includes
+  // pooled blocks, pool bookkeeping and live multi-element requests, not
+  // malloc overhead, family hash buckets or payload-owned allocations.
+  size_t requestedStorageBytes() const;
+
   template <typename... Args>
   void construct(pointer p, Args&&... args) const;
   void destroy(pointer p) const;
 
-  // BlockAllocator will always be != to any other BlockAllocator instance
+  // Allocators compare equal when they share the same family.
   template <class U>
   bool operator==(BlockAllocator<U, BlockSize> const& rhs) const;
   template <class U>
@@ -65,6 +70,7 @@ public:
 private:
   template <typename OtherT, size_t OtherBlockSize>
   friend class BlockAllocator;
+  friend struct BlockAllocatorFailureTestAccess;
 
   using ChunkIndex =
     std::conditional_t<BlockSize <= std::numeric_limits<uint8_t>::max(), uint8_t,
@@ -99,11 +105,18 @@ private:
     std::vector<unique_ptr<Block>> blocks;
     Block* unfilledBlock;
     std::allocator<T> multiAllocator;
+    size_t multiBytes = 0;
   };
 
-  typedef std::unordered_map<std::type_index, shared_ptr<void>> BlockAllocatorFamily;
+  typedef std::unordered_map<std::type_index,
+      pair<shared_ptr<void>, size_t (*)(void const*)>> BlockAllocatorFamily;
 
   static Data* getAllocatorData(BlockAllocatorFamily& family);
+
+  // Compile-time seam for the two throwing steps. Production supplies the
+  // normal make_unique/vector insert; fault injectors exist only in tests.
+  template <typename Producer, typename Inserter>
+  void addBlock(Producer produce, Inserter insert);
 
   shared_ptr<BlockAllocatorFamily> m_family;
   Data* m_data;
@@ -136,12 +149,10 @@ T* BlockAllocator<T, BlockSize>::allocate(size_t n) {
       }
 
       if (!m_data->unfilledBlock) {
-        auto block = make_unique<Block>();
-        m_data->unfilledBlock = block.get();
-        auto sortedPosition = std::lower_bound(m_data->blocks.begin(), m_data->blocks.end(), block.get(), [](std::unique_ptr<Block> const& a, Block* b) {
-            return a.get() < b;
-          });
-        m_data->blocks.insert(sortedPosition, std::move(block));
+        addBlock([] { return make_unique<Block>(); },
+            [](auto& blocks, auto position, auto&& block) {
+              blocks.insert(position, std::move(block));
+            });
       }
     }
 
@@ -150,8 +161,24 @@ T* BlockAllocator<T, BlockSize>::allocate(size_t n) {
       m_data->unfilledBlock = nullptr;
     return allocated;
   } else {
-    return m_data->multiAllocator.allocate(n);
+    auto allocated = m_data->multiAllocator.allocate(n);
+    m_data->multiBytes += n * sizeof(T);
+    return allocated;
   }
+}
+
+template <typename T, size_t BlockSize>
+template <typename Producer, typename Inserter>
+void BlockAllocator<T, BlockSize>::addBlock(Producer produce, Inserter insert) {
+  auto block = produce();
+  auto newBlock = block.get();
+  auto sortedPosition = std::lower_bound(m_data->blocks.begin(), m_data->blocks.end(), block.get(), [](std::unique_ptr<Block> const& a, Block* b) {
+      return a.get() < b;
+    });
+  insert(m_data->blocks, sortedPosition, std::move(block));
+  // Publish only after the vector owns the block. If either throwing step
+  // fails, the local owner frees it without leaving a dangling selection.
+  m_data->unfilledBlock = newBlock;
 }
 
 template <typename T, size_t BlockSize>
@@ -176,7 +203,17 @@ void BlockAllocator<T, BlockSize>::deallocate(T* p, size_t n) {
     }
   } else {
     m_data->multiAllocator.deallocate(p, n);
+    m_data->multiBytes -= n * sizeof(T);
   }
+}
+
+template <typename T, size_t BlockSize>
+size_t BlockAllocator<T, BlockSize>::requestedStorageBytes() const {
+  size_t bytes = 0;
+  for (auto const& entry : *m_family)
+    if (entry.second.first)
+      bytes += entry.second.second(entry.second.first.get());
+  return bytes;
 }
 
 template <typename T, size_t BlockSize>
@@ -256,10 +293,17 @@ auto BlockAllocator<T, BlockSize>::Block::chunkPointer(ChunkIndex chunkIndex) ->
 
 template <typename T, size_t BlockSize>
 typename BlockAllocator<T, BlockSize>::Data* BlockAllocator<T, BlockSize>::getAllocatorData(BlockAllocatorFamily& family) {
-  auto& dataptr = family[typeid(Data)];
-  if (!dataptr)
-    dataptr = make_shared<Data>();
-  return (Data*)dataptr.get();
+  auto& entry = family[typeid(Data)];
+  if (!entry.first) {
+    auto data = make_shared<Data>();
+    entry.second = [](void const* pointer) {
+      auto const& state = *static_cast<Data const*>(pointer);
+      return sizeof(Data) + state.blocks.capacity() * sizeof(unique_ptr<Block>)
+          + state.blocks.size() * sizeof(Block) + state.multiBytes;
+    };
+    entry.first = std::move(data);
+  }
+  return (Data*)entry.first.get();
 }
 
 }

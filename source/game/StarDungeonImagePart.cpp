@@ -79,10 +79,12 @@ namespace Dungeon {
     if (tile.contains("rules"))
       result.rules = Rule::readRules(tile.get("rules"));
 
-    if (tile.contains("connector") && tile.get("connector").toBool()) {
+    // Null-safe: explicit null must not throw Improper conversion to bool.
+    Json tileJson{tile};
+    if (tileJson.getBool("connector", false)) {
       auto connector = TileConnector();
 
-      connector.forwardOnly = tile.contains("connectForwardOnly") && tile.get("connectForwardOnly").toBool();
+      connector.forwardOnly = tileJson.getBool("connectForwardOnly", false);
 
       Json connectorValue = tile.get("value");
       if (Maybe<Json> value = tile.maybe("connector-value"))

@@ -1,4 +1,8 @@
 #include "StarWorldStorage.hpp"
+#include "StarWorldGeneration.hpp"
+#include "StarWorldGenerationDependency.hpp"
+#include "StarWorldGenerationPass.hpp"
+#include "StarTrace.hpp"
 #include "StarFile.hpp"
 #include "StarCompression.hpp"
 #include "StarJsonExtra.hpp"
@@ -11,8 +15,437 @@
 #include "StarAssets.hpp"
 #include "StarMaterialDatabase.hpp"
 #include "StarLiquidsDatabase.hpp"
+#include "StarThread.hpp"
+#include "StarTime.hpp"
+#include "StarSectorHeatMapExtra.hpp"
+
+#include <algorithm>
+#include <atomic>
+#include <condition_variable>
+#include <exception>
+#include <map>
+#include <mutex>
+#include <set>
+#include <stdexcept>
+#include <string>
+#include <thread>
 
 namespace Star {
+
+// Experimental logical-region mailbox. One worker owns a 2x2 group of loaded
+// physical sectors. It receives only copied metadata and never dereferences
+// WorldStorage or tiles; simulation ownership is separate.
+class WorldSectorThreads {
+public:
+  using Sector = WorldStorage::Sector;
+  using Region = Vec2U;
+  using SectorKey = std::pair<size_t, size_t>;
+  using RegionKey = std::pair<size_t, size_t>;
+  enum class PostResult { Accepted, Busy, Invalid };
+
+  explicit WorldSectorThreads(bool mailboxEnabled) {
+    m_metrics.mailboxEnabled = mailboxEnabled;
+  }
+
+  ~WorldSectorThreads() {
+    for (auto& entry : m_threads)
+      entry.second->requestStop();
+    m_threads.clear();
+  }
+
+  void loaded(Sector const& sector, Vec2U const& worldSize) {
+    if (m_metrics.disabledAfterFailure)
+      return;
+    auto region = regionFor(sector, worldSize);
+    if (!region) {
+      disableAfterFailure("invalid logical region for loaded sector", false, sector);
+      return;
+    }
+    auto sectorKey = keyFor(sector);
+    auto regionKey = keyForRegion(*region);
+    auto existing = m_sectorRegions.find(sectorKey);
+    if (existing != m_sectorRegions.end())
+      return;
+    auto it = m_threads.find(regionKey);
+    if (it != m_threads.end()) {
+      m_regionSectors[regionKey].insert(sectorKey);
+      m_sectorRegions.emplace(sectorKey, regionKey);
+      return;
+    }
+    STAR_TRACE_ZONE("Sector thread start");
+    auto start = Time::monotonicMicroseconds();
+    try {
+      m_threads.emplace(regionKey, make_unique<Worker>(*region, ++m_nextIncarnation));
+      m_regionSectors[regionKey].insert(sectorKey);
+      m_sectorRegions.emplace(sectorKey, regionKey);
+    } catch (std::exception const& e) {
+      disableAfterFailure(e.what(), true);
+      return;
+    }
+    auto elapsed = static_cast<uint64_t>(Time::monotonicMicroseconds() - start);
+    m_startSamples.add(elapsed);
+    m_metrics.startTotalMicroseconds += elapsed;
+    m_metrics.startMaximumMicroseconds = std::max(m_metrics.startMaximumMicroseconds, elapsed);
+    ++m_metrics.created;
+    m_metrics.peak = std::max(m_metrics.peak, m_threads.size());
+  }
+
+  void unloaded(Sector const& sector) {
+    auto sectorIt = m_sectorRegions.find(keyFor(sector));
+    if (sectorIt == m_sectorRegions.end())
+      return;
+    auto regionKey = sectorIt->second;
+    auto it = m_threads.find(regionKey);
+    if (it == m_threads.end())
+      return;
+    auto members = m_regionSectors.find(regionKey);
+    if (members != m_regionSectors.end())
+      members->second.erase(sectorIt->first);
+    m_sectorRegions.erase(sectorIt);
+    if (members != m_regionSectors.end() && !members->second.empty())
+      return;
+    if (it->second->hasOutstanding())
+      ++m_metrics.cancelled;
+    STAR_TRACE_ZONE("Sector thread stop");
+    auto start = Time::monotonicMicroseconds();
+    m_threads.erase(it);
+    m_regionSectors.erase(regionKey);
+    m_sampledRegions.erase(regionKey);
+    auto elapsed = static_cast<uint64_t>(Time::monotonicMicroseconds() - start);
+    m_stopSamples.add(elapsed);
+    m_metrics.stopTotalMicroseconds += elapsed;
+    m_metrics.stopMaximumMicroseconds = std::max(m_metrics.stopMaximumMicroseconds, elapsed);
+    ++m_metrics.destroyed;
+  }
+
+  size_t count() const {
+    return m_threads.size();
+  }
+
+  bool mailboxEnabled() const {
+    return m_metrics.mailboxEnabled && !m_metrics.disabledAfterFailure;
+  }
+
+  void recordOwnerSample(uint64_t elapsed) {
+    m_ownerSampleTimes.add(elapsed);
+    ++m_metrics.ownerSampleCount;
+    m_metrics.ownerSampleTotalMicroseconds += elapsed;
+    m_metrics.ownerSampleMaximumMicroseconds = std::max(m_metrics.ownerSampleMaximumMicroseconds, elapsed);
+  }
+
+  void sample(Sector const& sector, uint8_t loadLevel, uint8_t generationLevel,
+      uint64_t contentRevision) {
+    if (!m_metrics.mailboxEnabled || m_metrics.disabledAfterFailure)
+      return;
+    auto sectorIt = m_sectorRegions.find(keyFor(sector));
+    if (sectorIt == m_sectorRegions.end())
+      return;
+    auto it = m_threads.find(sectorIt->second);
+    if (it == m_threads.end())
+      return;
+    if (m_sampledRegions.find(sectorIt->second) != m_sampledRegions.end())
+      return;
+    m_sampledRegions.insert(sectorIt->second);
+    auto& worker = *it->second;
+    if (worker.hasFailed()) {
+      disableAfterFailure("sector worker exited unexpectedly", false, sector);
+      return;
+    }
+    Message result;
+    if (worker.takeResult(result)) {
+      ++m_metrics.completed;
+      m_queueWaitSamples.add(static_cast<uint64_t>(result.startedAt - result.sentAt));
+      m_computeSamples.add(static_cast<uint64_t>(result.doneAt - result.startedAt));
+      if (result.sector == sector && result.region == regionFromKey(sectorIt->second)
+          && result.sequence == worker.latestSequence
+          && result.incarnation == worker.incarnation && result.contentRevision == contentRevision
+          && result.loadLevel == loadLevel && result.generationLevel == generationLevel
+          && result.signature == ticketSignature(result))
+        ++m_metrics.accepted;
+      else
+        ++m_metrics.stale;
+    }
+    Message message;
+    message.sector = sector;
+    message.region = regionFromKey(sectorIt->second);
+    message.sequence = ++m_nextSequence;
+    message.incarnation = worker.incarnation;
+    message.contentRevision = contentRevision;
+    message.loadLevel = loadLevel;
+    message.generationLevel = generationLevel;
+    message.sentAt = Time::monotonicMicroseconds();
+    auto posted = worker.post(message);
+    if (posted == PostResult::Accepted)
+      ++m_metrics.submitted;
+    else if (posted == PostResult::Busy)
+      ++m_metrics.skippedBusy;
+    else {
+      ++m_metrics.rejectedDispatches;
+      disableAfterFailure("invalid sector mailbox dispatch", false, sector);
+    }
+  }
+
+  WorldSectorThreadMetrics metrics() const {
+    auto result = m_metrics;
+    result.enabled = true;
+    result.mailboxEnabled = mailboxEnabled();
+    result.current = m_threads.size();
+    result.processCurrent = s_processCurrent.load(std::memory_order_relaxed);
+    result.processPeak = s_processPeak.load(std::memory_order_relaxed);
+    result.startP95Microseconds = m_startSamples.percentile(95);
+    result.startP99Microseconds = m_startSamples.percentile(99);
+    result.stopP95Microseconds = m_stopSamples.percentile(95);
+    result.stopP99Microseconds = m_stopSamples.percentile(99);
+    result.queueWaitP95Microseconds = m_queueWaitSamples.percentile(95);
+    result.queueWaitP99Microseconds = m_queueWaitSamples.percentile(99);
+    result.computeP95Microseconds = m_computeSamples.percentile(95);
+    result.computeP99Microseconds = m_computeSamples.percentile(99);
+    result.ownerSampleP95Microseconds = m_ownerSampleTimes.percentile(95);
+    result.ownerSampleP99Microseconds = m_ownerSampleTimes.percentile(99);
+    return result;
+  }
+
+  void inspectFailures() {
+    if (m_metrics.disabledAfterFailure)
+      return;
+    for (auto const& entry : m_threads) {
+      if (entry.second->hasFailed()) {
+        disableAfterFailure("sector worker exited unexpectedly", false,
+            Sector(entry.first.first, entry.first.second));
+        return;
+      }
+    }
+  }
+
+  void beginSampleCycle() {
+    m_sampledRegions.clear();
+  }
+
+private:
+  void disableAfterFailure(char const* reason, bool creation, Maybe<Sector> sector = {}) {
+    if (creation)
+      ++m_metrics.failedCreations;
+    else
+      ++m_metrics.runtimeFailures;
+    m_metrics.disabledAfterFailure = true;
+    for (auto& entry : m_threads)
+      entry.second->requestStop();
+    m_threads.clear();
+    m_regionSectors.clear();
+    m_sectorRegions.clear();
+    m_sampledRegions.clear();
+    if (sector)
+      Logger::warn("Logical region thread preview disabled after failure near sector {}:{}: {}", (*sector)[0], (*sector)[1], reason);
+    else
+      Logger::warn("Logical region thread preview disabled after failure: {}", reason);
+  }
+
+  struct Message {
+    Sector sector;
+    Region region;
+    uint64_t sequence = 0;
+    uint64_t incarnation = 0;
+    uint64_t contentRevision = 0;
+    uint8_t loadLevel = 0;
+    uint8_t generationLevel = 0;
+    int64_t sentAt = 0;
+    int64_t startedAt = 0;
+    int64_t doneAt = 0;
+    uint64_t signature = 0;
+  };
+
+  static uint64_t ticketSignature(Message const& message) {
+    // A transport check for immutable metadata, not a hash of world tiles.
+    return (message.sequence * 33u) ^ (message.incarnation * 65599u)
+        ^ (uint64_t(message.sector[0]) << 32) ^ uint64_t(message.sector[1])
+        ^ (uint64_t(message.region[0]) << 17) ^ (uint64_t(message.region[1]) << 49)
+        ^ message.contentRevision ^ (uint64_t(message.loadLevel) << 16)
+        ^ (uint64_t(message.generationLevel) << 24);
+  }
+
+  struct Samples {
+    static constexpr size_t Capacity = 256;
+    std::array<uint64_t, Capacity> values{};
+    size_t count = 0;
+    size_t next = 0;
+
+    void add(uint64_t value) {
+      values[next] = value;
+      next = (next + 1) % Capacity;
+      count = std::min(count + 1, Capacity);
+    }
+
+    uint64_t percentile(unsigned p) const {
+      if (!count)
+        return 0;
+      auto sorted = values;
+      std::sort(sorted.begin(), sorted.begin() + count);
+      auto rank = (count * p + 99) / 100;
+      return sorted[rank - 1];
+    }
+  };
+
+  struct Worker {
+    explicit Worker(Region region, uint64_t incarnation) : region(region), incarnation(incarnation) {
+      thread = std::thread([this] {
+        try {
+#ifdef STAR_ENABLE_TRACY
+          auto threadName = std::string("World region ") + std::to_string(this->region[0]) + ":" + std::to_string(this->region[1]);
+          tracy::SetThreadName(threadName.c_str());
+#endif
+          std::unique_lock<std::mutex> lock(mutex);
+          ready = true;
+          wake.notify_one();
+          while (true) {
+            wake.wait(lock, [this] { return stopping || hasPending; });
+            if (stopping)
+              break;
+            Message work = pending;
+            hasPending = false;
+            processing = true;
+            lock.unlock();
+            work.startedAt = Time::monotonicMicroseconds();
+            {
+              STAR_TRACE_ZONE("Logical region immutable metadata task");
+              work.signature = WorldSectorThreads::ticketSignature(work);
+            }
+            work.doneAt = Time::monotonicMicroseconds();
+            lock.lock();
+            processing = false;
+            if (!stopping) {
+              result = work;
+              hasResult = true;
+            }
+          }
+        } catch (...) {
+          failed.store(true, std::memory_order_release);
+          {
+            std::lock_guard<std::mutex> lock(mutex);
+            ready = true;
+          }
+          wake.notify_one();
+        }
+      });
+      auto processCount = WorldSectorThreads::s_processCurrent.fetch_add(1, std::memory_order_relaxed) + 1;
+      auto previousPeak = WorldSectorThreads::s_processPeak.load(std::memory_order_relaxed);
+      while (previousPeak < processCount && !WorldSectorThreads::s_processPeak.compare_exchange_weak(
+          previousPeak, processCount, std::memory_order_relaxed)) {}
+      try {
+        std::unique_lock<std::mutex> lock(mutex);
+        wake.wait(lock, [this] { return ready; });
+        if (failed.load(std::memory_order_acquire))
+          throw std::runtime_error("sector worker failed during startup");
+      } catch (...) {
+        requestStop();
+        thread.join();
+        WorldSectorThreads::s_processCurrent.fetch_sub(1, std::memory_order_relaxed);
+        throw;
+      }
+    }
+
+    ~Worker() {
+      requestStop();
+      thread.join();
+      WorldSectorThreads::s_processCurrent.fetch_sub(1, std::memory_order_relaxed);
+    }
+
+    void requestStop() {
+      {
+        std::lock_guard<std::mutex> lock(mutex);
+        stopping = true;
+      }
+      wake.notify_one();
+    }
+
+    PostResult post(Message const& message) {
+      {
+        std::lock_guard<std::mutex> lock(mutex);
+        if (stopping || failed.load(std::memory_order_acquire) || message.region != region || message.incarnation != incarnation
+            || message.sequence <= latestSequence)
+          return PostResult::Invalid;
+        if (hasPending || processing || hasResult)
+          return PostResult::Busy;
+        pending = message;
+        latestSequence = message.sequence;
+        hasPending = true;
+      }
+      wake.notify_one();
+      return PostResult::Accepted;
+    }
+
+    bool takeResult(Message& out) {
+      std::lock_guard<std::mutex> lock(mutex);
+      if (!hasResult)
+        return false;
+      out = result;
+      hasResult = false;
+      return true;
+    }
+
+    bool hasOutstanding() {
+      std::lock_guard<std::mutex> lock(mutex);
+      return hasPending || processing || hasResult;
+    }
+
+    bool hasFailed() const {
+      return failed.load(std::memory_order_acquire);
+    }
+
+    Worker(Worker const&) = delete;
+    Worker& operator=(Worker const&) = delete;
+
+    std::mutex mutex;
+    std::condition_variable wake;
+    bool stopping = false;
+    bool ready = false;
+    bool hasPending = false;
+    bool processing = false;
+    bool hasResult = false;
+    std::atomic<bool> failed{false};
+    Message pending;
+    Message result;
+    Region const region;
+    uint64_t const incarnation;
+    uint64_t latestSequence = 0;
+    std::thread thread;
+  };
+
+  static SectorKey keyFor(Sector const& sector) {
+    return {sector[0], sector[1]};
+  }
+
+  static RegionKey keyForRegion(Region const& region) {
+    return {region[0], region[1]};
+  }
+
+  static Region regionFromKey(RegionKey const& key) {
+    return Region(key.first, key.second);
+  }
+
+  static Maybe<Region> regionFor(Sector const& sector, Vec2U const& worldSize) {
+    return WorldRegionPartition(WorldGeometry(worldSize)).regionForSector(Vec2U(sector));
+  }
+
+  // The world owner thread alone changes these registries. Individual workers
+  // only wait for shutdown, so they cannot race with world state or ownership.
+  std::map<RegionKey, unique_ptr<Worker>> m_threads;
+  std::map<RegionKey, std::set<SectorKey>> m_regionSectors;
+  std::map<SectorKey, RegionKey> m_sectorRegions;
+  std::set<RegionKey> m_sampledRegions;
+  WorldSectorThreadMetrics m_metrics;
+  Samples m_startSamples;
+  Samples m_stopSamples;
+  Samples m_queueWaitSamples;
+  Samples m_computeSamples;
+  Samples m_ownerSampleTimes;
+  uint64_t m_nextIncarnation = 0;
+  uint64_t m_nextSequence = 0;
+  static std::atomic<size_t> s_processCurrent;
+  static std::atomic<size_t> s_processPeak;
+};
+
+std::atomic<size_t> WorldSectorThreads::s_processCurrent{0};
+std::atomic<size_t> WorldSectorThreads::s_processPeak{0};
 
 WorldChunks WorldStorage::getWorldChunksUpdate(WorldChunks const& oldChunks, WorldChunks const& newChunks) {
   WorldChunks update;
@@ -107,6 +540,83 @@ void WorldStorage::setWorldMetadata(VersionedJson const& metadata) {
   m_db.insert(metadataKey(), writeWorldMetadata({Vec2U(m_tileArray->size()), metadata}));
 }
 
+Maybe<List<WorldRegionSnapshot>> WorldStorage::captureRegionalSnapshots(uint64_t step) {
+  if (!m_regionObservation)
+    m_regionObservation = make_unique<WorldRegionObservation>();
+  m_regionObservation->reset();
+  // loadedSectors() allocates the complete list, so enforce the cap first.
+  if (m_tileArray->loadedSectorCount() > WorldRegionObservation::MaxSectors)
+    return {};
+  WorldRegionPartition partition{WorldGeometry(m_tileArray->size())};
+  HashSet<Vec2U> regions;
+  for (auto const& sector : m_tileArray->loadedSectors()) {
+    auto region = partition.regionForSector(Vec2U(sector));
+    if (!region)
+      return {};
+    regions.add(*region);
+    if (regions.size() > WorldRegionCoordinator::MaxRegions)
+      return {};
+  }
+  List<WorldRegionSnapshot> snapshots;
+  for (auto const& region : regions) {
+    auto bounds = *partition.regionBounds(region);
+    for (int64_t x = bounds.xMin(); x < bounds.xMax(); x += WorldSectorSize) {
+      for (int64_t y = bounds.yMin(); y < bounds.yMax(); y += WorldSectorSize) {
+        if (!m_regionObservation->watch(Vec2U(x / WorldSectorSize, y / WorldSectorSize))) {
+          m_regionObservation->reset();
+          return {};
+        }
+      }
+    }
+    auto snapshot = captureRegionalSnapshot(region, step);
+    if (!snapshot) {
+      m_regionObservation->reset();
+      return {};
+    }
+    snapshots.append(std::move(*snapshot));
+  }
+  return snapshots;
+}
+
+Maybe<WorldRegionSnapshot> WorldStorage::captureRegionalSnapshot(Vec2U region, uint64_t step) const {
+  if (!m_regionObservation)
+    return {};
+  WorldRegionPartition partition{WorldGeometry(m_tileArray->size())};
+  auto bounds = partition.regionBounds(region);
+  if (!bounds)
+    return {};
+  WorldRegionSnapshot snapshot;
+  snapshot.region = region;
+  snapshot.captureStep = step;
+  for (int64_t x = bounds->xMin(); x < bounds->xMax(); x += WorldSectorSize) {
+    for (int64_t y = bounds->yMin(); y < bounds->yMax(); y += WorldSectorSize) {
+      WorldRegionSectorState state;
+      state.sector = Vec2U(x / WorldSectorSize, y / WorldSectorSize);
+      auto revision = m_regionObservation->revision(state.sector);
+      if (!revision)
+        return {};
+      state.incarnation = *revision;
+      Sector sector(state.sector);
+      state.loaded = m_tileArray->sectorLoaded(sector);
+      state.contentRevision = m_tileArray->sectorRevision(sector);
+      if (state.loaded) {
+        auto metadata = m_sectorMetadata.ptr(sector);
+        if (!metadata || metadata->loadLevel == SectorLoadLevel::None)
+          return {};
+        state.loadLevel = static_cast<uint8_t>(metadata->loadLevel);
+        state.generationLevel = static_cast<uint8_t>(metadata->generationLevel);
+      }
+      snapshot.sectors.append(state);
+    }
+  }
+  return snapshot;
+}
+
+void WorldStorage::clearRegionalObservations() {
+  if (m_regionObservation)
+    m_regionObservation->reset();
+}
+
 ServerTileSectorArrayPtr const& WorldStorage::tileArray() const {
   return m_tileArray;
 }
@@ -150,6 +660,47 @@ bool WorldStorage::sectorActive(Sector sector) const {
   return false;
 }
 
+size_t WorldStorage::sectorThreadCount() const {
+  return m_sectorThreads ? m_sectorThreads->count() : 0;
+}
+
+bool WorldStorage::sectorThreadPreviewEnabled() const {
+  return static_cast<bool>(m_sectorThreads);
+}
+
+WorldSectorThreadMetrics WorldStorage::sectorThreadMetrics() const {
+  auto result = m_sectorThreads ? m_sectorThreads->metrics() : WorldSectorThreadMetrics{};
+  result.loadedSectors = m_tileArray->loadedSectorCount();
+  if (m_sectorThreads) {
+    for (auto const& entry : m_sectorMetadata) {
+      if (entry.second.loadLevel == SectorLoadLevel::Tiles)
+        ++result.tilesOnly;
+      else if (entry.second.loadLevel == SectorLoadLevel::Entities)
+        ++result.withEntities;
+    }
+  }
+  return result;
+}
+
+void WorldStorage::sampleSectorThreadMailbox() {
+  if (!m_sectorThreads)
+    return;
+  auto startedAt = Time::monotonicMicroseconds();
+  m_sectorThreads->inspectFailures();
+  m_sectorThreads->beginSampleCycle();
+  if (!m_sectorThreads->mailboxEnabled()) {
+    m_sectorThreads->recordOwnerSample(static_cast<uint64_t>(Time::monotonicMicroseconds() - startedAt));
+    return;
+  }
+  for (auto const& entry : m_sectorMetadata) {
+    if (entry.second.loadLevel == SectorLoadLevel::None)
+      continue;
+    m_sectorThreads->sample(entry.first, static_cast<uint8_t>(entry.second.loadLevel),
+        static_cast<uint8_t>(entry.second.generationLevel), m_tileArray->sectorRevision(entry.first));
+  }
+  m_sectorThreads->recordOwnerSample(static_cast<uint64_t>(Time::monotonicMicroseconds() - startedAt));
+}
+
 void WorldStorage::loadSector(Sector sector) {
   try {
     loadSectorToLevel(sector, SectorLoadLevel::Loaded);
@@ -161,9 +712,55 @@ void WorldStorage::loadSector(Sector sector) {
   }
 }
 
+void WorldStorage::loadHarnessSector(Sector sector) {
+  if (!m_tileArray->sectorValid(sector))
+    return;
+
+  auto& metadata = m_sectorMetadata[sector];
+  if (metadata.loadLevel != SectorLoadLevel::None && m_tileArray->sectorLoaded(sector)) {
+    metadata.timeToLive = randomizedSectorTTL();
+    return;
+  }
+
+  if (!m_tileArray->sectorLoaded(sector))
+    m_tileArray->loadDefaultSector(sector);
+
+  // Ephemeral harness tiles only: Tiles metadata satisfies
+  // captureRegionalSnapshots (loadLevel != None). Do not mark dirty, bump
+  // sectorThreads, or raise Loaded(=Entities) — Desktop FAIL @af659805
+  // aborted 0xC0000409 on closeScratch unloadAll after those extras, while
+  // oldbin loadDefaultSector-without-metadata reached ready=4 cleanly.
+  metadata.loadLevel = SectorLoadLevel::Tiles;
+  metadata.generationLevel = SectorGenerationLevel::None;
+  metadata.timeToLive = randomizedSectorTTL();
+}
+
 void WorldStorage::activateSector(Sector sector) {
   try {
-    generateSectorToLevel(sector, SectorGenerationLevel::Complete);
+    auto threading = Root::singleton().configuration()->get("worldThreading", JsonObject());
+    bool initialRegionAsyncPreview = threading.getBool("initialRegionAsyncPreview", false);
+    if (!initialRegionAsyncPreview) {
+      generateSectorToLevel(sector, SectorGenerationLevel::Complete, NPos, false, highest<double>());
+    } else {
+      // Callers of activateSector require a fully generated sector on return.
+      // The preview therefore waits on the owner thread while BaseTiles and
+      // the opt-in microdungeon planner calculate from private snapshots in
+      // the pool.  Publication still occurs only through generateSectorToLevel.
+      double startedAt = Time::monotonicTime();
+      size_t waitTurns = 0;
+      while (true) {
+        auto result = generateSectorToLevel(sector, SectorGenerationLevel::Complete, NPos, true, highest<double>());
+        if (result.first)
+          break;
+        ++waitTurns;
+        Thread::yield();
+      }
+      if (m_explorationProfile) {
+        m_explorationProfile->count("generation.initialRegionAsync.activations");
+        m_explorationProfile->count("generation.initialRegionAsync.waitTurns", waitTurns);
+        m_explorationProfile->record("generation.initialRegionAsync.wait", Time::monotonicTime() - startedAt);
+      }
+    }
     setSectorTimeToLive(sector, randomizedSectorTTL());
   } catch (std::exception const& e) {
     m_db.rollback();
@@ -173,6 +770,7 @@ void WorldStorage::activateSector(Sector sector) {
 }
 
 void WorldStorage::queueSectorActivation(Sector sector) {
+  m_prefetchQueue.remove(sector);
   if (auto p = m_sectorMetadata.ptr(sector)) {
     p->timeToLive = randomizedSectorTTL();
     // Don't bother queueing the sector if it is already fully loaded
@@ -181,7 +779,34 @@ void WorldStorage::queueSectorActivation(Sector sector) {
   }
 
   auto p = m_generationQueue.insert(sector, m_generationQueueTimeToLive);
+  if (p.second || !m_generationRequests.ptr(sector)) {
+    m_generationRequests[sector] = GenerationRequest{++m_generationRequestSequence, Time::monotonicTime()};
+    if (p.second) {
+      recordGenerationRequest(sector, "admitted");
+    } else {
+      // A queued sector must always have an identity.  Do not manufacture one
+      // while merely observing the queue: a renewed activation is the safe
+      // lifecycle boundary for recovering an orphaned entry.
+      if (m_explorationProfile)
+        m_explorationProfile->count("generation.requests.identityRecovered");
+      recordGenerationRequest(sector, "identityRecovered");
+    }
+  }
+  if (m_performanceSamplingEnabled)
+    m_performancePeakQueuedSectors = max(m_performancePeakQueuedSectors, m_generationQueue.size());
+  p.first->second = m_generationQueueTimeToLive;
   m_generationQueue.toFront(p.first);
+}
+
+void WorldStorage::queueSectorPrefetch(Sector sector) {
+  if (!m_tileArray->sectorValid(sector) || m_generationQueue.contains(sector))
+    return;
+  if (auto metadata = m_sectorMetadata.ptr(sector)) {
+    if (metadata->generationLevel >= SectorGenerationLevel::BaseTiles)
+      return;
+  }
+  auto inserted = m_prefetchQueue.insert(sector, m_generationQueueTimeToLive);
+  inserted.first->second = m_generationQueueTimeToLive;
 }
 
 void WorldStorage::triggerTerraformSector(Sector sector) {
@@ -189,9 +814,10 @@ void WorldStorage::triggerTerraformSector(Sector sector) {
     loadSectorToLevel(sector, SectorLoadLevel::Loaded);
     if (auto p = m_sectorMetadata.ptr(sector)) {
       if (p->generationLevel < SectorGenerationLevel::Complete)
-        generateSectorToLevel(sector, SectorGenerationLevel::Complete);
+        generateSectorToLevel(sector, SectorGenerationLevel::Complete, NPos, false, highest<double>());
 
       p->generationLevel = SectorGenerationLevel::Terraform;
+      m_tileArray->markSectorDirty(sector);
     } else {
       throw WorldStorageException(strf("Couldn't flag sector {} for terraforming; metadata unavailable", sector));
     }
@@ -204,6 +830,93 @@ void WorldStorage::triggerTerraformSector(Sector sector) {
 
 RpcPromise<Vec2I> WorldStorage::enqueuePlacement(List<BiomeItemDistribution> distributions, Maybe<DungeonId> id) {
   return m_generatorFacade->enqueuePlacement(std::move(distributions), id);
+}
+
+void WorldStorage::setGenerationProfilingEnabled(bool enabled) {
+  m_generationProfilingEnabled = enabled;
+  m_generationProfile = {};
+}
+
+void WorldStorage::setExplorationProfile(ExplorationProfilePtr profile) {
+  m_explorationProfile = std::move(profile);
+}
+
+void WorldStorage::setPerformanceSamplingEnabled(bool enabled) {
+  m_performanceSamplingEnabled = enabled;
+  m_performancePeakQueuedSectors = enabled ? m_generationQueue.size() : 0;
+  m_performanceLateCompletedSectors = 0;
+  m_performanceMaximumQueuedSeconds = 0;
+}
+
+Json WorldStorage::generationProfilingData() const {
+  static constexpr std::array<char const*, GenerationProfileStageCount> stageNames{{
+    "baseTiles",
+    "microDungeons",
+    "caveLiquid",
+    "finalize",
+    "terraform"
+  }};
+
+  JsonObject profile;
+  for (size_t i = 0; i < stageNames.size(); ++i) {
+    auto const& timing = m_generationProfile[i];
+    JsonObject stage;
+    stage.set("samples", timing.samples);
+    stage.set("totalMilliseconds", timing.totalSeconds * 1000.0);
+    stage.set("meanMilliseconds", timing.samples ? timing.totalSeconds * 1000.0 / timing.samples : 0.0);
+    stage.set("maximumMilliseconds", timing.maximumSeconds * 1000.0);
+    profile.set(stageNames[i], std::move(stage));
+  }
+  return profile;
+}
+
+void WorldStorage::sampleSectorHeatMapQueues() const {
+  if (!SectorHeatMapExtra::enabled())
+    return;
+  // Rank weight: front of queue = higher load. Prefetch counts at half weight.
+  size_t rank = m_generationQueue.size();
+  for (auto const& entry : m_generationQueue) {
+    float weight = (float)rank + max(0.0f, entry.second);
+    SectorHeatMapExtra::noteSectorQueueLoad(entry.first[0], entry.first[1], weight);
+    if (rank > 0)
+      --rank;
+  }
+  for (auto const& entry : m_prefetchQueue) {
+    SectorHeatMapExtra::noteSectorQueueLoad(entry.first[0], entry.first[1],
+        0.5f + max(0.0f, entry.second) * 0.25f);
+  }
+}
+
+WorldGenerationQueueSnapshot WorldStorage::generationQueueSnapshot(double overdueSeconds) {
+  WorldGenerationQueueSnapshot snapshot;
+  snapshot.queuedSectors = m_generationQueue.size();
+  snapshot.prefetchedSectors = m_prefetchQueue.size();
+  snapshot.peakQueuedSectors = m_performancePeakQueuedSectors;
+  snapshot.lateCompletedSectors = m_performanceLateCompletedSectors;
+  double now = Time::monotonicTime();
+  for (auto const& entry : m_generationRequests) {
+    if (!m_generationQueue.contains(entry.first))
+      continue;
+    double age = max(0.0, now - entry.second.queuedAt);
+    snapshot.oldestQueuedSeconds = max(snapshot.oldestQueuedSeconds, age);
+    if (age >= overdueSeconds)
+      ++snapshot.overdueSectors;
+  }
+  snapshot.maximumQueuedSeconds = max(m_performanceMaximumQueuedSeconds, snapshot.oldestQueuedSeconds);
+  m_performancePeakQueuedSectors = m_generationQueue.size();
+  m_performanceLateCompletedSectors = 0;
+  m_performanceMaximumQueuedSeconds = snapshot.oldestQueuedSeconds;
+  return snapshot;
+}
+
+void WorldStorage::recordGenerationProfile(size_t stage, double elapsedSeconds) {
+  if (!m_generationProfilingEnabled)
+    return;
+
+  auto& timing = m_generationProfile[stage];
+  ++timing.samples;
+  timing.totalSeconds += elapsedSeconds;
+  timing.maximumSeconds = max(timing.maximumSeconds, elapsedSeconds);
 }
 
 Maybe<float> WorldStorage::sectorTimeToLive(Sector sector) const {
@@ -248,23 +961,893 @@ EntityId WorldStorage::loadUniqueEntity(String const& uniqueId) {
   return {};
 }
 
-void WorldStorage::generateQueue(Maybe<size_t> sectorGenerationLevelLimit, function<bool(Sector, Sector)> sectorOrdering) {
+void WorldStorage::generateQueue(Maybe<size_t> sectorGenerationLevelLimit, double timeLimit,
+    function<bool(Sector, Sector)> sectorOrdering) {
+  STAR_TRACE_ZONE("WorldStorage generate queue");
   try {
+    double visiblePassStart = Time::monotonicTime();
+    size_t queueDepthAtStart = m_generationQueue.size();
+    size_t readyCommittedThisPass = 0;
+    size_t completedThisPass = 0;
+    size_t levelsAdvancedThisPass = 0;
+    double generationDeadline = Time::monotonicTime() + max(0.0, timeLimit);
+    if (m_explorationProfile && !m_generationQueue.empty()) {
+      m_explorationProfile->count("generation.queueDepthSamples");
+      m_explorationProfile->count("generation.queueDepthTotal", m_generationQueue.size());
+      double now = Time::monotonicTime();
+      double oldestQueuedAt = now;
+      uint64_t oldestSequence = 0;
+      Maybe<Sector> oldestSector;
+      for (auto const& entry : m_generationRequests) {
+        if (!m_generationQueue.contains(entry.first))
+          continue;
+        if (!oldestSector || entry.second.sequence < oldestSequence) {
+          oldestQueuedAt = entry.second.queuedAt;
+          oldestSequence = entry.second.sequence;
+          oldestSector = entry.first;
+        }
+      }
+      m_explorationProfile->record("generation.oldestQueuedAge", now - oldestQueuedAt);
+      if (oldestSector) {
+        m_explorationProfile->recordQueuedSector(Vec2I((int)(*oldestSector)[0], (int)(*oldestSector)[1]),
+            now - oldestQueuedAt);
+        auto sequence = oldestSequence;
+        if (!m_oldestQueueDiagnosticSector || *m_oldestQueueDiagnosticSector != *oldestSector
+            || m_oldestQueueDiagnosticSequence != sequence) {
+          m_oldestQueueDiagnosticSector = *oldestSector;
+          m_oldestQueueDiagnosticSequence = sequence;
+          m_lastOldestQueueDiagnosticBucket = 0;
+          m_oldestQueueAttempts = 0;
+          m_oldestQueueFullAttempts = 0;
+          m_oldestQueueAdvances = 0;
+          m_oldestQueueBlockReason = "notSelected";
+          m_oldestQueueBlockingNeighbor.reset();
+        }
+        // One diagnostic per ten-second age band, including the exact sector
+        // and its current generation level. The queue may contain other
+        // sectors that continue to make progress meanwhile.
+        size_t bucket = static_cast<size_t>((now - oldestQueuedAt) / 10.0);
+        if (bucket >= 1 && bucket > m_lastOldestQueueDiagnosticBucket) {
+          auto metadata = m_sectorMetadata.ptr(*oldestSector);
+          auto blockerMetadata = m_oldestQueueBlockingNeighbor
+              ? m_sectorMetadata.ptr(*m_oldestQueueBlockingNeighbor) : nullptr;
+          Logger::info("[SectorQueue] oldest={} age={:.1f}s generationLevel={} loadLevel={} queued={} attempts={} fullAttempts={} advances={} lastBlock={} blocker={} blockerLevel={} requestEpoch={} requestSequence={}",
+              *oldestSector, now - oldestQueuedAt,
+              metadata ? static_cast<int>(metadata->generationLevel) : -1,
+              metadata ? static_cast<int>(metadata->loadLevel) : -1,
+              m_generationQueue.size(), m_oldestQueueAttempts, m_oldestQueueFullAttempts,
+              m_oldestQueueAdvances, m_oldestQueueBlockReason,
+              m_oldestQueueBlockingNeighbor,
+              blockerMetadata ? static_cast<int>(blockerMetadata->generationLevel) : -1,
+              m_generationRequestEpoch, sequence);
+          m_oldestQueueAttempts = 0;
+          m_oldestQueueFullAttempts = 0;
+          m_oldestQueueAdvances = 0;
+        }
+        m_lastOldestQueueDiagnosticBucket = bucket;
+      } else {
+        m_lastOldestQueueDiagnosticBucket = 0;
+        m_oldestQueueDiagnosticSector.reset();
+      }
+    }
     if (sectorOrdering) {
+      ExplorationProfile::Scope timing(m_explorationProfile.get(), "generation.queueSort");
       m_generationQueue.sort([&sectorOrdering](auto const& a, auto const& b) {
           return sectorOrdering(a.first, b.first);
         });
     }
 
-    while (!m_generationQueue.empty()) {
+    // Keep proximity as the normal ordering.  At a bounded interval, give the
+    // oldest still-requested sector one complete-generation opportunity.  The
+    // existing recursive call is responsible for its prerequisites, so they
+    // inherit this attempt without independently changing queue membership.
+    auto threading = Root::singleton().configuration()->get("worldThreading", JsonObject());
+    bool fairnessPreview = threading.getBool("generationFairnessSchedulerPreview", false);
+    bool dependencyPreview = threading.getBool("generationDependencySchedulerPreview", false);
+    bool visibleCompletionPreview = threading.getBool("generationVisibleCompletionPreview", false);
+    // Ready worker results are owner-thread commits. Keep the legacy ordering
+    // unless this preview is enabled, then reuse the authoritative activation
+    // queue order (which already includes fairness/dependency promotion)
+    // instead of rediscovering priority from worker completion order.
+    bool readyResultSchedulerPreview = threading.getBool("generationReadyResultSchedulerPreview", false);
+    auto performanceMode = threading.getString("performanceMode", "legacy");
+    bool workerPreparationEnabled = threading.getUInt("sectorWorkers", 0) > 0
+        || performanceMode == "adaptive" || performanceMode == "aggressive" || performanceMode == "dynamic";
+    // This preview admits only the private BaseTiles stage. It deliberately
+    // does not commit a worker result or run a higher stage, so a blocked
+    // Complete request cannot leave available worker capacity idle merely
+    // because its neighbors are not ready yet.
+    bool preparationFeederPreview = workerPreparationEnabled
+        && threading.getBool("generationPreparationFeederPreview", false);
+    unsigned preparationFeederMilliseconds = min<unsigned>(
+        threading.getUInt("generationPreparationFeederMilliseconds", 2), 8);
+    unsigned preparationFeederCandidateLimit = clamp<unsigned>(
+        threading.getUInt("generationPreparationFeederCandidateLimit", 32), 1, 128);
+    // A Complete request recursively depends on earlier stages in neighboring
+    // sectors. Those sectors are deliberately not made visible requests: doing
+    // so would change their lifetime and entity-loading semantics. This opt-in
+    // feeder instead uses the value-only dependency graph to expose only their
+    // private BaseTiles preparation, bounded by the same feeder deadline and
+    // task reservations as normal visible candidates.
+    bool dependencyPreparationPreview = preparationFeederPreview
+        && threading.getBool("generationDependencyPreparationPreview", false);
+    unsigned dependencyPreparationRootLimit = clamp<unsigned>(
+        threading.getUInt("generationDependencyPreparationRootLimit", 1), 1, 4);
+    // This is deliberately narrower than BaseTiles feeding: the graph must
+    // already expose MicroDungeons as a runnable frontier stage, and only the
+    // pure planning producer may run. Applying a plan remains serial.
+    bool dependencyMicroDungeonPreparationPreview = dependencyPreparationPreview
+        && threading.getBool("generationDependencyMicroDungeonPreparationPreview", false);
+    unsigned dependencyMicroDungeonCandidateLimit = clamp<unsigned>(
+        threading.getUInt("generationDependencyMicroDungeonCandidateLimit", 4), 1, 16);
+    // Fairness already grants an old request a bounded reserved attempt. Keep
+    // that grant across the next pass by default when fairness is explicitly
+    // enabled; otherwise a preceding ready-result commit can consume the
+    // deadline and leave the same request repeatedly reported as notSelected.
+    // The explicit key remains available to disable persistence for an A/B
+    // comparison while keeping the fairness promotion itself enabled.
+    bool persistentPriorityPreview = threading.getBool("generationPersistentPriorityPreview", fairnessPreview);
+    unsigned fairnessInterval = min<unsigned>(max<unsigned>(
+        threading.getUInt("generationFairnessIntervalPasses", 4), 1), 60);
+    unsigned fairnessReserveMilliseconds = min<unsigned>(
+        threading.getUInt("generationFairnessReserveMilliseconds", 2), 8);
+    // Fairness samples age periodically. A request can nevertheless reach its
+    // queue TTL between samples when moving quickly through new sectors. This
+    // preview reserves one normal owner-thread attempt for the request with
+    // the least remaining TTL inside a bounded danger window. It never renews
+    // the TTL or changes the request's generation target.
+    bool expiryRiskPreview = threading.getBool("generationExpiryRiskSchedulerPreview", false);
+    unsigned expiryRiskMilliseconds = clamp<unsigned>(
+        threading.getUInt("generationExpiryRiskMilliseconds", 3000), 250, 12000);
+    bool visibleChainContinuationPreview = threading.getBool("generationVisibleChainContinuationPreview", false);
+    // A blocked visible sector used to force the rest of this pass into
+    // BaseTiles-only scheduling. With ready results and private preparation,
+    // later visible sectors may already be able to advance independently.
+    // Keep this explicitly bounded and opt-in: it changes selection attempts,
+    // never ownership or concurrent publication.
+    bool visibleBlockedAdvancePreview = threading.getBool("generationVisibleBlockedAdvancePreview", false);
+    unsigned visibleBlockedCandidateLimit = clamp<unsigned>(
+        threading.getUInt("generationVisibleBlockedCandidateLimit", 4), 1, 16);
+    Maybe<WorldGenerationDependencyNode> dependencyPriority;
+    Maybe<Sector> fairnessReservedSector;
+    Maybe<Sector> expiryRiskReservedSector;
+    Maybe<Sector> visibleChainContinuationReservedSector;
+    // A continuation is created only after a visible Complete attempt made
+    // real progress. Give it exactly one follow-up before scanning another
+    // near-expiry request; otherwise a dense queue with short TTLs promotes a
+    // risk candidate every pass and makes continuation unreachable.
+    if (visibleChainContinuationPreview && m_generationVisibleChainContinuation) {
+      auto const& continuation = *m_generationVisibleChainContinuation;
+      auto request = m_generationRequests.ptr(continuation.sector);
+      if (m_generationQueue.contains(continuation.sector) && request && request->sequence == continuation.sequence) {
+        m_generationQueue.toFront(continuation.sector);
+        fairnessReservedSector = continuation.sector;
+        visibleChainContinuationReservedSector = continuation.sector;
+        if (m_explorationProfile) {
+          m_explorationProfile->count("generation.visibleChainContinuation.resumed");
+          recordGenerationRequest(continuation.sector, "visibleChainContinuationResumed");
+        }
+      } else {
+        m_generationVisibleChainContinuation.reset();
+        if (m_explorationProfile)
+          m_explorationProfile->count("generation.visibleChainContinuation.dropped");
+      }
+    }
+    if (!fairnessReservedSector && expiryRiskPreview && !m_generationQueue.empty()) {
+      Maybe<Sector> atRisk;
+      float remainingSeconds = 0.0f;
+      uint64_t atRiskSequence = 0;
+      for (auto const& entry : m_generationQueue) {
+        auto request = m_generationRequests.ptr(entry.first);
+        if (!request || entry.second * 1000.0f > expiryRiskMilliseconds)
+          continue;
+        if (!atRisk || entry.second < remainingSeconds
+            || (entry.second == remainingSeconds && request->sequence < atRiskSequence)) {
+          atRisk = entry.first;
+          remainingSeconds = entry.second;
+          atRiskSequence = request->sequence;
+        }
+      }
+      if (atRisk) {
+        m_generationQueue.toFront(*atRisk);
+        fairnessReservedSector = *atRisk;
+        expiryRiskReservedSector = *atRisk;
+        if (m_explorationProfile) {
+          m_explorationProfile->count("generation.expiryRisk.promoted");
+          m_explorationProfile->record("generation.expiryRisk.remaining", remainingSeconds);
+          recordGenerationRequest(*atRisk, "expiryRiskPromoted");
+        }
+      }
+    }
+    // A priority that missed its reserved attempt because a preceding stage
+    // consumed the deadline must survive to the next pass. The stored sequence
+    // makes a later re-entry of the same coordinates a different request.
+    if (!fairnessReservedSector && persistentPriorityPreview && m_generationPersistentPriority) {
+      auto const& priority = *m_generationPersistentPriority;
+      auto request = m_generationRequests.ptr(priority.sector);
+      if (m_generationQueue.contains(priority.sector) && request && request->sequence == priority.sequence) {
+        m_generationQueue.toFront(priority.sector);
+        fairnessReservedSector = priority.sector;
+        if (m_explorationProfile) {
+          m_explorationProfile->count("generation.persistentPriority.resumed");
+          recordGenerationRequest(priority.sector, "persistentPriorityResumed");
+        }
+      } else {
+        m_generationPersistentPriority.reset();
+        if (m_explorationProfile)
+          m_explorationProfile->count("generation.persistentPriority.dropped");
+      }
+    }
+    if ((fairnessPreview || dependencyPreview) && !fairnessReservedSector && !m_generationQueue.empty()
+        && ++m_generationFairnessPasses % fairnessInterval == 0) {
+      Maybe<Sector> oldest;
+      uint64_t oldestSequence = 0;
+      for (auto const& entry : m_generationRequests) {
+        if (!m_generationQueue.contains(entry.first))
+          continue;
+        if (!oldest || entry.second.sequence < oldestSequence) {
+          oldest = entry.first;
+          oldestSequence = entry.second.sequence;
+        }
+      }
+      if (oldest) {
+        if (dependencyPreview) {
+          auto plan = WorldGenerationDependencyGraph::build(Vec2U(*oldest),
+              static_cast<uint8_t>(SectorGenerationLevel::Complete),
+              [this](Vec2U const& observed) {
+                List<Vec2U> result;
+                for (auto const& neighbor : adjacentSectors(Sector(observed[0], observed[1])))
+                  result.append(Vec2U(neighbor));
+                return result;
+              });
+          auto analysis = WorldGenerationDependencyGraph::analyze(plan, [this](Vec2U const& observed) {
+              if (auto metadata = m_sectorMetadata.ptr(Sector(observed[0], observed[1])))
+                return static_cast<uint8_t>(metadata->generationLevel);
+              return uint8_t(0);
+            });
+          if (plan.truncated) {
+            if (m_explorationProfile)
+              m_explorationProfile->count("generation.dependencyScheduler.truncated");
+          } else {
+            for (auto const& candidate : analysis.frontier) {
+              Sector sector(candidate.sector[0], candidate.sector[1]);
+              if (!m_generationQueue.contains(sector))
+                continue;
+              if (!dependencyPriority || candidate.level < dependencyPriority->level
+                  || (candidate.level == dependencyPriority->level && candidate < *dependencyPriority))
+                dependencyPriority = candidate;
+            }
+          }
+          if (dependencyPriority) {
+            auto prioritySector = Sector(dependencyPriority->sector[0], dependencyPriority->sector[1]);
+            m_generationQueue.toFront(prioritySector);
+            fairnessReservedSector = prioritySector;
+            if (m_explorationProfile) {
+              m_explorationProfile->count("generation.dependencyScheduler.promoted");
+              recordGenerationRequest(prioritySector, "dependencyPromoted");
+            }
+          } else if (m_explorationProfile) {
+            m_explorationProfile->count("generation.dependencyScheduler.frontierUnavailable");
+          }
+        }
+        if (!dependencyPriority) {
+          auto selected = m_generationQueue.firstKey();
+          if (selected != *oldest) {
+            m_generationQueue.toFront(*oldest);
+            fairnessReservedSector = *oldest;
+            if (m_explorationProfile) {
+              m_explorationProfile->count("generation.fairness.promoted");
+              recordGenerationRequest(*oldest, "fairnessPromoted");
+            }
+          } else if (m_explorationProfile) {
+            m_explorationProfile->count("generation.fairness.alreadySelected");
+            fairnessReservedSector = *oldest;
+          } else {
+            fairnessReservedSector = *oldest;
+          }
+        }
+      }
+    }
+
+    if (persistentPriorityPreview && fairnessReservedSector && !m_generationPersistentPriority
+        && !visibleChainContinuationReservedSector) {
+      if (auto request = m_generationRequests.ptr(*fairnessReservedSector)) {
+        m_generationPersistentPriority = PersistentGenerationPriority{*fairnessReservedSector, request->sequence};
+        if (m_explorationProfile) {
+          m_explorationProfile->count("generation.persistentPriority.stored");
+          recordGenerationRequest(*fairnessReservedSector, "persistentPriorityStored");
+        }
+      }
+    }
+
+    // Observe an oldest-request opportunity without changing execution order.
+    // Identity exists without instrumentation; the extra scan is diagnostic only.
+    if (m_explorationProfile && m_explorationProfile->regionalDetailsEnabled() && !m_generationQueue.empty()) {
+      auto selected = m_generationQueue.firstKey();
+      Maybe<Sector> oldest;
+      uint64_t oldestSequence = 0;
+      for (auto const& entry : m_generationRequests) {
+        if (!m_generationQueue.contains(entry.first))
+          continue;
+        if (!oldest || entry.second.sequence < oldestSequence) {
+          oldest = entry.first;
+          oldestSequence = entry.second.sequence;
+        }
+      }
+      m_explorationProfile->count("generation.selection.samples");
+      if (!m_generationRequests.ptr(selected))
+        m_explorationProfile->count("generation.selection.headWithoutIdentity");
+      else
+        recordGenerationRequest(selected, "selectedHead");
+      if (oldest && *oldest != selected)
+        m_explorationProfile->count("generation.selection.oldestDiffers");
+      if (oldest)
+        recordGenerationRequest(*oldest, "shadowOldest");
+    }
+
+    // This is a bounded shadow of the recursive prerequisite rule below.  It
+    // observes a bounded prefix of queued sectors only and never changes queue order,
+    // loading, generation or worker admission.  The data identifies whether a
+    // future regional scheduler is blocked by stage prerequisites rather than
+    // by its own policy.
+    if (m_explorationProfile && m_explorationProfile->regionalDetailsEnabled() && !m_generationQueue.empty()) {
+      ExplorationProfile::Scope timing(m_explorationProfile.get(), "generation.dependencies.observe");
+      static constexpr size_t MaxObservedRoots = 8;
+      List<WorldGenerationDependencyNode> roots;
+      for (auto const& entry : m_generationQueue) {
+        roots.append(WorldGenerationDependencyNode{Vec2U(entry.first), static_cast<uint8_t>(SectorGenerationLevel::Complete)});
+        if (roots.size() == MaxObservedRoots)
+          break;
+      }
+      auto rootCount = roots.size();
+      auto plan = WorldGenerationDependencyGraph::build(std::move(roots),
+          [this](Vec2U const& observed) {
+            List<Vec2U> result;
+            auto neighbors = adjacentSectors(Sector(observed[0], observed[1]));
+            for (auto const& neighbor : neighbors)
+              result.append(Vec2U(neighbor[0], neighbor[1]));
+            return result;
+          });
+      auto analysis = WorldGenerationDependencyGraph::analyze(plan, [this](Vec2U const& observed) {
+          if (auto metadata = m_sectorMetadata.ptr(Sector(observed[0], observed[1])))
+            return static_cast<uint8_t>(metadata->generationLevel);
+          return uint8_t(0);
+        });
+      m_explorationProfile->count("generation.dependencies.samples");
+      m_explorationProfile->count("generation.dependencies.roots", rootCount);
+      m_explorationProfile->count("generation.dependencies.nodes", plan.nodes.size());
+      m_explorationProfile->count("generation.dependencies.edges", plan.edges.size());
+      m_explorationProfile->count("generation.dependencies.satisfied", analysis.satisfiedNodes);
+      m_explorationProfile->count("generation.dependencies.runnable", analysis.runnableNodes);
+      m_explorationProfile->count("generation.dependencies.blocked", analysis.blockedNodes);
+      m_explorationProfile->count("generation.dependencies.directBlockers", analysis.directBlockers);
+      m_explorationProfile->count("generation.dependencies.frontier", analysis.frontier.size());
+      if (plan.truncated)
+        m_explorationProfile->count("generation.dependencies.truncated");
+    }
+
+    // Drain already loaded BaseTiles before admitting more work. These jobs
+    // have no neighbor-generation prerequisites; routing them through
+    // generateSectorToLevel would also load entities in prefetched sectors.
+    auto readySectors = m_generatorFacade->readyBaseTileSectors(this);
+    if (readyResultSchedulerPreview) {
+      HashMap<Sector, size_t> queueRanks;
+      size_t rank = 0;
+      for (auto const& entry : m_generationQueue)
+        queueRanks[entry.first] = rank++;
+      // A visible request is committed in the same order the owner will use
+      // for its next generation attempt. Background prefetch has no request
+      // identity, so coordinates provide a stable deterministic tie-break.
+      std::sort(readySectors.begin(), readySectors.end(), [&](Sector const& a, Sector const& b) {
+        auto aRank = queueRanks.ptr(a);
+        auto bRank = queueRanks.ptr(b);
+        if (bool(aRank) != bool(bRank))
+          return bool(aRank);
+        if (aRank && *aRank != *bRank)
+          return *aRank < *bRank;
+        return a < b;
+      });
+    } else if (visibleCompletionPreview) {
+      // A ready result for an activated sector unblocks its next generation
+      // stage. Keep those results ahead of background prefetch results, while
+      // retaining the normal distance order within each class.
+      std::stable_sort(readySectors.begin(), readySectors.end(), [&](Sector const& a, Sector const& b) {
+        bool aVisible = m_generationQueue.contains(a);
+        bool bVisible = m_generationQueue.contains(b);
+        if (aVisible != bVisible)
+          return aVisible;
+        return sectorOrdering ? sectorOrdering(a, b) : false;
+      });
+    } else if (sectorOrdering) {
+      std::sort(readySectors.begin(), readySectors.end(), sectorOrdering);
+    }
+    // A promoted request used to be able to remain unattempted when commits
+    // of already prepared BaseTiles consumed the complete generation budget.
+    // Reserve only the tail of a promoted pass: the normal path keeps its
+    // existing deadline and this remains bounded by generationDeadline.
+    double readyResultDeadline = generationDeadline;
+    if (fairnessReservedSector && fairnessReserveMilliseconds > 0) {
+      readyResultDeadline = worldGenerationReadyResultDeadline(Time::monotonicTime(),
+          generationDeadline, true, fairnessReserveMilliseconds);
+      if (m_explorationProfile) {
+        m_explorationProfile->count("generation.fairness.reservePasses");
+        if (expiryRiskReservedSector)
+          m_explorationProfile->count("generation.expiryRisk.reservePasses");
+      }
+    }
+    Maybe<Sector> visibleReadySector;
+    for (auto const& sector : readySectors) {
       if (sectorGenerationLevelLimit && *sectorGenerationLevelLimit == 0)
         break;
+      if (Time::monotonicTime() >= readyResultDeadline) {
+        if (fairnessReservedSector && readyResultDeadline < generationDeadline && m_explorationProfile)
+          m_explorationProfile->count("generation.fairness.readyCommitDeferred");
+        break;
+      }
+      auto metadata = m_sectorMetadata.ptr(sector);
+      if (!metadata || metadata->loadLevel < SectorLoadLevel::Tiles
+          || metadata->generationLevel >= SectorGenerationLevel::BaseTiles)
+        continue;
+      bool readyVisible = m_generationQueue.contains(sector);
+      if (m_explorationProfile) {
+        m_explorationProfile->count(readyVisible
+            ? "generation.readyResults.selectedVisible"
+            : "generation.readyResults.selectedPrefetch");
+        if (readyResultSchedulerPreview && readyVisible)
+          m_explorationProfile->count("generation.readyResults.selectedByQueuePriority");
+      }
+      ExplorationProfile::Scope timing(m_explorationProfile.get(), "generation.baseTiles");
+      auto result = m_generatorFacade->generateSectorLevel(this, sector, SectorGenerationLevel::BaseTiles, true);
+      timing.stop();
+      if (!result.complete)
+        continue;
+      metadata->generationLevel = SectorGenerationLevel::BaseTiles;
+      m_tileArray->markSectorDirty(sector);
+      m_prefetchQueue.remove(sector);
+      if (sectorGenerationLevelLimit)
+        --*sectorGenerationLevelLimit;
+      if (result.workerElapsedSeconds) {
+        recordGenerationProfile(0, *result.workerElapsedSeconds);
+        if (m_explorationProfile)
+          m_explorationProfile->record("generation.baseTiles.worker", *result.workerElapsedSeconds);
+        if (SectorHeatMapExtra::enabled())
+          SectorHeatMapExtra::noteSectorCpuTick(sector[0], sector[1], (float)*result.workerElapsedSeconds);
+      }
+      if (m_explorationProfile)
+        m_explorationProfile->count("generation.baseTiles.readyResultsCommitted");
+      if ((visibleCompletionPreview || readyResultSchedulerPreview) && readyVisible) {
+        if (!visibleReadySector)
+          visibleReadySector = sector;
+        if (m_explorationProfile)
+          m_explorationProfile->count("generation.visibleCompletion.readyResults");
+      }
+      ++readyCommittedThisPass;
+      ++levelsAdvancedThisPass;
+    }
 
-      auto p = generateSectorToLevel(m_generationQueue.firstKey(), SectorGenerationLevel::Complete, sectorGenerationLevelLimit.value(NPos));
-      if (p.first)
-        m_generationQueue.removeFirst();
+    // A committed BaseTiles result satisfies the first prerequisite of its
+    // activated sector. Promote the closest such sector for one normal
+    // complete-generation attempt. Fairness reservations take precedence so
+    // an old request cannot lose the budget it was explicitly granted.
+    if (visibleReadySector && !fairnessReservedSector) {
+      m_generationQueue.toFront(*visibleReadySector);
+      if (m_explorationProfile) {
+        m_explorationProfile->count("generation.visibleCompletion.promoted");
+        recordGenerationRequest(*visibleReadySector, "baseTilesSatisfied");
+      }
+    }
+
+    // A MicroDungeons worker already produced only an immutable plan. Draining
+    // a completed plan here lets its visible sector continue immediately,
+    // rather than waiting until a later full-queue traversal happens to poll
+    // the same sector. The owner still revalidates and applies every tile,
+    // entity and placement effect through generateSectorLevel.
+    bool microDungeonReadyResultSchedulerPreview = readyResultSchedulerPreview
+        && threading.getBool("generationMicroDungeonReadyResultSchedulerPreview", false);
+    if (microDungeonReadyResultSchedulerPreview) {
+      auto readyMicroDungeonSectors = m_generatorFacade->readyMicroDungeonPlanSectors(this);
+      HashMap<Sector, size_t> queueRanks;
+      size_t rank = 0;
+      for (auto const& entry : m_generationQueue)
+        queueRanks[entry.first] = rank++;
+      std::sort(readyMicroDungeonSectors.begin(), readyMicroDungeonSectors.end(), [&](Sector const& a, Sector const& b) {
+        auto aRank = queueRanks.ptr(a);
+        auto bRank = queueRanks.ptr(b);
+        if (bool(aRank) != bool(bRank))
+          return bool(aRank);
+        if (aRank && *aRank != *bRank)
+          return *aRank < *bRank;
+        return a < b;
+      });
+      for (auto const& sector : readyMicroDungeonSectors) {
+        if ((sectorGenerationLevelLimit && *sectorGenerationLevelLimit == 0)
+            || Time::monotonicTime() >= generationDeadline)
+          break;
+        // Only an activated sector is eligible. A speculative plan for a
+        // support sector remains pending until the normal dependency path
+        // owns that sector's generation lifetime.
+        if (!m_generationQueue.contains(sector))
+          continue;
+        auto metadata = m_sectorMetadata.ptr(sector);
+        if (!metadata || metadata->loadLevel < SectorLoadLevel::Tiles
+            || metadata->generationLevel != SectorGenerationLevel::BaseTiles)
+          continue;
+        if (m_explorationProfile)
+          m_explorationProfile->count("generation.microDungeonPlan.readyResultsSelectedVisible");
+        ExplorationProfile::Scope timing(m_explorationProfile.get(), "generation.microDungeonPlan.readyResultApply");
+        auto result = m_generatorFacade->generateSectorLevel(this, sector, SectorGenerationLevel::MicroDungeons, true);
+        timing.stop();
+        if (!result.complete)
+          continue;
+        metadata->generationLevel = SectorGenerationLevel::MicroDungeons;
+        m_tileArray->markSectorDirty(sector);
+        if (sectorGenerationLevelLimit)
+          --*sectorGenerationLevelLimit;
+        if (m_explorationProfile)
+          m_explorationProfile->count("generation.microDungeonPlan.readyResultsCommitted");
+        ++levelsAdvancedThisPass;
+      }
+    }
+
+    // The regular queue traversal couples admission with attempts to advance
+    // Complete and its neighbor prerequisites. Take a bounded snapshot of the
+    // current order and admit independent BaseTiles separately. Loading only
+    // to Tiles preserves the no-entity contract used by background prefetch;
+    // the worker reservation remains the authority for task and byte limits.
+    if (preparationFeederPreview && !m_generationQueue.empty() && preparationFeederMilliseconds > 0) {
+      ExplorationProfile::Scope timing(m_explorationProfile.get(), "generation.preparationFeeder");
+      List<Sector> candidates;
+      List<Sector> microDungeonCandidates;
+      auto appendCandidate = [&](Sector const& sector) {
+        if (candidates.size() >= preparationFeederCandidateLimit
+            || std::find(candidates.begin(), candidates.end(), sector) != candidates.end())
+          return;
+        candidates.append(sector);
+      };
+      auto appendMicroDungeonCandidate = [&](Sector const& sector) {
+        if (microDungeonCandidates.size() >= dependencyMicroDungeonCandidateLimit
+            || std::find(microDungeonCandidates.begin(), microDungeonCandidates.end(), sector) != microDungeonCandidates.end())
+          return;
+        microDungeonCandidates.append(sector);
+      };
+      if (dependencyPreparationPreview) {
+        static constexpr size_t DependencyPreparationMaxNodes = 512;
+        size_t roots = 0;
+        for (auto const& entry : m_generationQueue) {
+          if (roots++ >= dependencyPreparationRootLimit || candidates.size() >= preparationFeederCandidateLimit)
+            break;
+          // Preserve the activated root ahead of its support ring. This also
+          // makes the preview useful for a sector whose neighbors were already
+          // prepared before the graph observation.
+          appendCandidate(entry.first);
+          if (m_explorationProfile)
+            m_explorationProfile->count("generation.preparationFeeder.dependencyRoots");
+          auto plan = WorldGenerationDependencyGraph::build(Vec2U(entry.first),
+              static_cast<uint8_t>(SectorGenerationLevel::Complete),
+              [this](Vec2U const& observed) {
+                List<Vec2U> result;
+                for (auto const& neighbor : adjacentSectors(Sector(observed[0], observed[1])))
+                  result.append(Vec2U(neighbor));
+                return result;
+              }, DependencyPreparationMaxNodes);
+          if (plan.truncated) {
+            // A partial graph must never authorize extra preparation: it may
+            // omit an earlier dependency and would make observed priority
+            // misleading. The ordinary visible feeder remains the fallback.
+            if (m_explorationProfile)
+              m_explorationProfile->count("generation.preparationFeeder.dependencyPlanTruncated");
+            continue;
+          }
+          auto analysis = WorldGenerationDependencyGraph::analyze(plan, [this](Vec2U const& observed) {
+              if (auto metadata = m_sectorMetadata.ptr(Sector(observed[0], observed[1])))
+                return static_cast<uint8_t>(metadata->generationLevel);
+              return uint8_t(0);
+            });
+          if (m_explorationProfile) {
+            m_explorationProfile->count("generation.preparationFeeder.dependencyPlans");
+            m_explorationProfile->count("generation.preparationFeeder.dependencyFrontier", analysis.frontier.size());
+          }
+          // Frontier nodes have all earlier graph prerequisites satisfied. Only
+          // BaseTiles is worker-safe in this preview; later stages retain the
+          // current owner-thread contract and will be attempted normally.
+          for (auto const& node : analysis.frontier) {
+            if (node.level == static_cast<uint8_t>(SectorGenerationLevel::BaseTiles))
+              appendCandidate(Sector(node.sector[0], node.sector[1]));
+            else if (dependencyMicroDungeonPreparationPreview
+                && node.level == static_cast<uint8_t>(SectorGenerationLevel::MicroDungeons))
+              appendMicroDungeonCandidate(Sector(node.sector[0], node.sector[1]));
+          }
+        }
+      }
+      for (auto const& entry : m_generationQueue) {
+        appendCandidate(entry.first);
+        if (candidates.size() >= preparationFeederCandidateLimit)
+          break;
+      }
+      double feederDeadline = min(generationDeadline,
+          Time::monotonicTime() + preparationFeederMilliseconds / 1000.0);
+      if (m_explorationProfile)
+        m_explorationProfile->count("generation.preparationFeeder.passes");
+      for (auto const& sector : candidates) {
+        if (Time::monotonicTime() >= feederDeadline) {
+          if (m_explorationProfile)
+            m_explorationProfile->count("generation.preparationFeeder.deadlineReached");
+          break;
+        }
+        // Dependency candidates intentionally need not be queue members: they
+        // inherit priority for private BaseTiles work only, not activation.
+        if (m_explorationProfile)
+          m_explorationProfile->count("generation.preparationFeeder.candidatesExamined");
+        auto metadata = m_sectorMetadata.ptr(sector);
+        if (metadata && metadata->generationLevel >= SectorGenerationLevel::BaseTiles)
+          continue;
+        loadSectorToLevel(sector, SectorLoadLevel::Tiles);
+        metadata = m_sectorMetadata.ptr(sector);
+        if (!metadata || metadata->loadLevel < SectorLoadLevel::Tiles
+            || metadata->generationLevel >= SectorGenerationLevel::BaseTiles)
+          continue;
+        if (m_explorationProfile)
+          m_explorationProfile->count("generation.preparationFeeder.baseTilesAttempted");
+        if (m_generatorFacade->admitBaseTilesPreparation(this, sector)) {
+          if (m_explorationProfile)
+            m_explorationProfile->count("generation.preparationFeeder.baseTilesAdmitted");
+        }
+      }
+      for (auto const& sector : microDungeonCandidates) {
+        if (Time::monotonicTime() >= feederDeadline) {
+          if (m_explorationProfile)
+            m_explorationProfile->count("generation.preparationFeeder.deadlineReached");
+          break;
+        }
+        auto metadata = m_sectorMetadata.ptr(sector);
+        if (!metadata || metadata->generationLevel < SectorGenerationLevel::BaseTiles
+            || metadata->generationLevel >= SectorGenerationLevel::MicroDungeons)
+          continue;
+        if (m_explorationProfile)
+          m_explorationProfile->count("generation.preparationFeeder.microDungeonPlanAttempted");
+        if (m_generatorFacade->admitMicroDungeonPlanPreparation(this, sector)) {
+          if (m_explorationProfile)
+            m_explorationProfile->count("generation.preparationFeeder.microDungeonPlanAdmitted");
+        }
+      }
+    }
+
+    bool schedulingOnly = false;
+    size_t visitedSectors = 0;
+    bool dependencyPriorityAttempted = false;
+    bool fairnessReservedAttempted = false;
+    bool expiryRiskReservedAttempted = false;
+    bool visibleChainContinuationReservedAttempted = false;
+    WorldGenerationPass<Sector> pass(visibleBlockedAdvancePreview, visibleBlockedCandidateLimit);
+    size_t repeatedCandidates = 0;
+    while (!m_generationQueue.empty()) {
+      if ((sectorGenerationLevelLimit && *sectorGenerationLevelLimit == 0) || Time::monotonicTime() >= generationDeadline)
+        break;
+
+      auto sector = m_generationQueue.firstKey();
+      if (!pass.tryVisit(sector)) {
+        m_generationQueue.toBack(sector);
+        if (m_explorationProfile)
+          m_explorationProfile->count("generation.visibleBlockedAdvance.repeatedCandidateSkipped");
+        if (++repeatedCandidates >= m_generationQueue.size()) {
+          if (m_explorationProfile)
+            m_explorationProfile->count("generation.visibleBlockedAdvance.distinctCandidatesExhausted");
+          break;
+        }
+        continue;
+      }
+      repeatedCandidates = 0;
+      bool dependencyTarget = !schedulingOnly && dependencyPriority && !dependencyPriorityAttempted
+          && sector == Sector(dependencyPriority->sector[0], dependencyPriority->sector[1]);
+      bool fairnessReservedTarget = !schedulingOnly && fairnessReservedSector && !fairnessReservedAttempted
+          && sector == *fairnessReservedSector;
+      bool expiryRiskReservedTarget = !schedulingOnly && expiryRiskReservedSector && !expiryRiskReservedAttempted
+          && sector == *expiryRiskReservedSector;
+      bool visibleChainContinuationReservedTarget = !schedulingOnly && visibleChainContinuationReservedSector
+          && !visibleChainContinuationReservedAttempted && sector == *visibleChainContinuationReservedSector;
+      auto targetLevel = schedulingOnly ? SectorGenerationLevel::BaseTiles
+          : dependencyTarget ? static_cast<SectorGenerationLevel>(dependencyPriority->level)
+                             : SectorGenerationLevel::Complete;
+      m_traceOldestQueueAttempt = m_explorationProfile && m_oldestQueueDiagnosticSector
+          && sector == *m_oldestQueueDiagnosticSector;
+      if (m_traceOldestQueueAttempt) {
+        ++m_oldestQueueAttempts;
+        if (!schedulingOnly)
+          ++m_oldestQueueFullAttempts;
+        m_oldestQueueBlockReason = "none";
+        m_oldestQueueBlockRecorded = false;
+        m_oldestQueueBlockingNeighbor.reset();
+      }
+      // Unlike the oldest-request log, this bounded regional trace covers
+      // every real Complete attempt. The recursive generator writes only the
+      // first blocker, which is the prerequisite currently preventing visible
+      // delivery rather than a later consequence of that block.
+      m_traceVisibleQueueAttempt = m_explorationProfile && m_explorationProfile->regionalDetailsEnabled()
+          && !schedulingOnly && targetLevel == SectorGenerationLevel::Complete;
+      if (m_traceVisibleQueueAttempt) {
+        m_visibleQueueBlockReason = "none";
+        m_visibleQueueBlockRecorded = false;
+        m_visibleQueueBlockingNeighbor.reset();
+        m_explorationProfile->count("generation.visibleAttempt.completeAttempted");
+        recordGenerationRequest(sector, "visibleCompleteAttempted");
+      }
+      auto p = generateSectorToLevel(sector, targetLevel,
+          sectorGenerationLevelLimit.value(NPos), true, generationDeadline);
+      if (m_traceVisibleQueueAttempt) {
+        if (p.first) {
+          m_explorationProfile->count("generation.visibleAttempt.completeFinished");
+          recordGenerationRequest(sector, "visibleCompleteFinished");
+        } else {
+          auto reason = m_visibleQueueBlockReason;
+          m_explorationProfile->count(strf("generation.visibleAttempt.blocked.{}", reason).c_str());
+          recordGenerationRequest(sector, strf("visibleBlocked.{}", reason).c_str());
+        }
+      }
+      m_traceVisibleQueueAttempt = false;
+      if (dependencyTarget)
+        dependencyPriorityAttempted = true;
+      if (fairnessReservedTarget) {
+        fairnessReservedAttempted = true;
+        if (expiryRiskReservedTarget)
+          expiryRiskReservedAttempted = true;
+        if (visibleChainContinuationReservedTarget) {
+          visibleChainContinuationReservedAttempted = true;
+          m_generationVisibleChainContinuation.reset();
+          if (m_explorationProfile)
+            m_explorationProfile->count("generation.visibleChainContinuation.attempted");
+        }
+        if (persistentPriorityPreview && m_generationPersistentPriority
+            && m_generationPersistentPriority->sector == sector) {
+          m_generationPersistentPriority.reset();
+          if (m_explorationProfile)
+            m_explorationProfile->count("generation.persistentPriority.attempted");
+        }
+        if (m_explorationProfile) {
+          m_explorationProfile->count("generation.fairness.reservedAttempted");
+          if (p.second)
+            m_explorationProfile->count("generation.fairness.reservedAdvanced");
+          if (expiryRiskReservedTarget) {
+            m_explorationProfile->count("generation.expiryRisk.reservedAttempted");
+            if (p.second)
+              m_explorationProfile->count("generation.expiryRisk.reservedAdvanced");
+          }
+        }
+      }
+      if (m_traceOldestQueueAttempt && p.second)
+        ++m_oldestQueueAdvances;
+      m_traceOldestQueueAttempt = false;
+      bool scheduleVisibleChainContinuation = visibleChainContinuationPreview && !schedulingOnly
+          && targetLevel == SectorGenerationLevel::Complete && !p.first && p.second > 0
+          && m_generationQueue.contains(sector);
+      if (scheduleVisibleChainContinuation) {
+        if (auto request = m_generationRequests.ptr(sector)) {
+          // Advancing other roots must not replace the first chain that
+          // earned the next pass's reserved follow-up.
+          if (pass.reserveContinuation()) {
+            m_generationVisibleChainContinuation = PersistentGenerationPriority{sector, request->sequence};
+            if (m_explorationProfile) {
+              m_explorationProfile->count("generation.visibleChainContinuation.scheduled");
+              recordGenerationRequest(sector, "visibleChainContinuationScheduled");
+            }
+          }
+        }
+      }
+      bool stopForContinuation = false;
+      if (!schedulingOnly && targetLevel == SectorGenerationLevel::Complete && p.first) {
+        ++completedThisPass;
+        // generateSectorToLevel can reach code that reprioritizes the queue.
+        // Remove the sector actually processed, never whichever entry happens
+        // to be first when it returns; otherwise the request map and queue can
+        // describe different lifecycles.
+        if (m_generationQueue.contains(sector)) {
+          if (m_generationQueue.firstKey() != sector && m_explorationProfile)
+            m_explorationProfile->count("generation.requests.completionHeadChanged");
+          m_generationQueue.remove(sector);
+        } else if (m_explorationProfile) {
+          m_explorationProfile->count("generation.requests.completionMissingFromQueue");
+        }
+        if (auto request = m_generationRequests.ptr(sector)) {
+          double wait = Time::monotonicTime() - request->queuedAt;
+          if (m_explorationProfile) {
+            m_explorationProfile->record("generation.sectorWait", wait);
+            m_explorationProfile->recordCompletedSector(Vec2I((int)sector[0], (int)sector[1]), wait);
+            m_explorationProfile->count("generation.sectorsCompleted");
+          }
+          if (m_performanceSamplingEnabled) {
+            m_performanceMaximumQueuedSeconds = max(m_performanceMaximumQueuedSeconds, wait);
+            if (wait >= 0.1)
+              ++m_performanceLateCompletedSectors;
+          }
+          recordGenerationRequest(sector, "completed");
+          m_generationRequests.remove(sector);
+        } else if (m_explorationProfile) {
+          m_explorationProfile->count("generation.requests.completedWithoutIdentity");
+        }
+      } else if (dependencyTarget) {
+        // A dependency stage was given one bounded chance. Keep its activation
+        // request alive, then return to normal distance ordering next pass.
+        m_generationQueue.toBack(sector);
+      } else if (!schedulingOnly) {
+        auto decision = pass.afterBlockedVisible(targetLevel == SectorGenerationLevel::Complete,
+            scheduleVisibleChainContinuation);
+        stopForContinuation = decision.stopForContinuation;
+        if (decision.continueVisible) {
+          // Do not immediately retry the same blocked sector. Scan the next
+          // ordered visible candidate, bounded above, so a ready independent
+          // chain can use the remaining owner-thread budget.
+          m_generationQueue.toBack(sector);
+          if (m_explorationProfile)
+            m_explorationProfile->count("generation.visibleBlockedAdvance.continued");
+          if (scheduleVisibleChainContinuation && !stopForContinuation && m_explorationProfile)
+            m_explorationProfile->count("generation.visibleBlockedAdvance.continuedWithContinuation");
+        } else {
+          // Preserve ordered processing of higher generation levels. Once the
+          // first requested sector blocks on asynchronous base tiles, later
+          // sectors may only schedule or commit their independent BaseTiles
+          // stage during this pass.
+          schedulingOnly = true;
+          if (visibleBlockedAdvancePreview && targetLevel == SectorGenerationLevel::Complete
+              && m_explorationProfile)
+            m_explorationProfile->count("generation.visibleBlockedAdvance.limitReached");
+          if (scheduleVisibleChainContinuation)
+            m_generationQueue.toFront(sector);
+          else
+            m_generationQueue.toBack(sector);
+        }
+      } else {
+        m_generationQueue.toBack(sector);
+      }
       if (sectorGenerationLevelLimit)
         *sectorGenerationLevelLimit -= p.second;
+      levelsAdvancedThisPass += p.second;
+      // Stop only when policy requires it; a visible advance may use other
+      // distinct roots without consuming this chain's reserved follow-up.
+      if (stopForContinuation)
+        break;
+      if (schedulingOnly && ++visitedSectors >= m_generationQueue.size())
+        break;
+    }
+    if (!m_generationQueue.empty() && Time::monotonicTime() >= generationDeadline && m_explorationProfile)
+      m_explorationProfile->count("generation.timeBudgetExhausted");
+    if (m_explorationProfile && queueDepthAtStart) {
+      m_explorationProfile->count("generation.visiblePasses");
+      m_explorationProfile->count("generation.visiblePassQueueDepthEndTotal", m_generationQueue.size());
+      m_explorationProfile->count("generation.visiblePassSectorsCompleted", completedThisPass);
+      m_explorationProfile->count("generation.visiblePassReadyCommitted", readyCommittedThisPass);
+      m_explorationProfile->count("generation.visiblePassLevelsAdvanced", levelsAdvancedThisPass);
+      m_explorationProfile->record("generation.visiblePass", Time::monotonicTime() - visiblePassStart);
+      if (!completedThisPass && !levelsAdvancedThisPass)
+        m_explorationProfile->count("generation.visiblePassesWithoutProgress");
+      else if (!completedThisPass)
+        m_explorationProfile->count("generation.visiblePassesWithPartialProgress");
+    }
+    // Background preparation uses only time left after visible sectors. It
+    // never initializes entities or runs the shared microdungeon stages.
+    size_t examined = 0;
+    size_t pending = m_prefetchQueue.size();
+    while (m_generationQueue.empty() && !m_prefetchQueue.empty()
+        && examined++ < pending && Time::monotonicTime() < generationDeadline) {
+      auto sector = m_prefetchQueue.firstKey();
+      if (m_generationQueue.contains(sector)) {
+        m_prefetchQueue.removeFirst();
+        continue;
+      }
+      loadSectorToLevel(sector, SectorLoadLevel::Tiles);
+      auto& metadata = m_sectorMetadata[sector];
+      if (metadata.loadLevel >= SectorLoadLevel::Tiles
+          && metadata.generationLevel < SectorGenerationLevel::BaseTiles) {
+        auto result = m_generatorFacade->generateSectorLevel(this, sector, SectorGenerationLevel::BaseTiles, true);
+        if (result.complete) {
+          metadata.generationLevel = SectorGenerationLevel::BaseTiles;
+          m_tileArray->markSectorDirty(sector);
+          if (m_explorationProfile)
+            m_explorationProfile->count("generation.prefetchCompleted");
+        }
+      }
+      if (metadata.generationLevel >= SectorGenerationLevel::BaseTiles)
+        m_prefetchQueue.removeFirst();
+      else
+        m_prefetchQueue.toBack(sector);
     }
   } catch (std::exception const& e) {
     m_db.rollback();
@@ -276,7 +1859,23 @@ void WorldStorage::generateQueue(Maybe<size_t> sectorGenerationLevelLimit, funct
 void WorldStorage::tick(float dt, String const* worldId) {
   try {
     // Tick down generation queue entries, and erase any that are expired.
-    eraseWhere(m_generationQueue, [dt](auto& p) {
+    eraseWhere(m_generationQueue, [this, dt](auto& p) {
+        p.second -= dt;
+        if (p.second <= 0.0f) {
+          if (m_performanceSamplingEnabled) {
+            if (auto request = m_generationRequests.ptr(p.first))
+              m_performanceMaximumQueuedSeconds = max(m_performanceMaximumQueuedSeconds,
+                  Time::monotonicTime() - request->queuedAt);
+          }
+          recordGenerationRequest(p.first, "expired");
+          m_generationRequests.remove(p.first);
+          if (m_explorationProfile)
+            m_explorationProfile->count("generation.sectorsExpired");
+          return true;
+        }
+        return false;
+      });
+    eraseWhere(m_prefetchQueue, [dt](auto& p) {
         p.second -= dt;
         return p.second <= 0.0f;
       });
@@ -314,6 +1913,8 @@ void WorldStorage::tick(float dt, String const* worldId) {
         });
 
       if (keepAlive) {
+        if (needsUnload && m_explorationProfile)
+          m_explorationProfile->count("storage.unloadDeferred.keepAlive");
         setSectorTimeToLive(sector, randomizedSectorTTL());
       } else if (needsUnload) {
         (unloadSectorToLevel(sector, SectorLoadLevel::None) ? unloaded : skipped)++;
@@ -384,6 +1985,11 @@ void WorldStorage::unloadAll(bool force) {
     for (auto& sector : sectors)
       unloadSectorToLevel(sector, SectorLoadLevel::None, force);
 
+    // Workers retain only snapshots, so dropping every owner-side promise is
+    // sufficient to make teardown results unpublishable.
+    for (auto const& sector : m_pendingSavedTileDecodes.keys())
+      cancelSavedTileDecode(sector, "unloadAll");
+
   } catch (std::exception const& e) {
     m_db.rollback();
     m_db.close();
@@ -392,9 +1998,12 @@ void WorldStorage::unloadAll(bool force) {
 }
 
 void WorldStorage::sync() {
+  STAR_TRACE_ZONE("WorldStorage sync");
+  ExplorationProfile::Scope timing(m_explorationProfile.get(), "storage.sync.total");
   try {
     for (auto const& pair : m_sectorMetadata)
       syncSector(pair.first);
+    ExplorationProfile::Scope commitTiming(m_explorationProfile.get(), "storage.sync.commit");
     m_db.commit();
   } catch (std::exception const& e) {
     m_db.rollback();
@@ -469,8 +2078,10 @@ ByteArray WorldStorage::entitySectorKey(Sector const& sector) {
   return ds.takeData();
 }
 
-WorldStorage::EntitySectorStore WorldStorage::readEntitySector(ByteArray const& data) {
+WorldStorage::EntitySectorStore WorldStorage::readEntitySector(ByteArray const& data, ExplorationProfile* profile) {
+  ExplorationProfile::Scope timing(profile, "storage.entities.decompress");
   DataStreamBuffer ds(uncompressData(data));
+  timing.next("storage.entities.deserialize");
   auto store = ds.read<EntitySectorStore>();
   for (auto& entity : store) {
     VersionedJson::readSubVersioning(ds, entity);
@@ -495,13 +2106,10 @@ ByteArray WorldStorage::tileSectorKey(Sector const& sector) {
   return ds.takeData();
 }
 
-WorldStorage::TileSectorStore WorldStorage::readTileSector(ByteArray const& data) {
-  auto& root = Root::singleton();
-  auto matDatabase = root.materialDatabase();
-  auto liqDatabase = root.liquidsDatabase();
-  auto storageConfig = root.assets()->json("/worldstorage.config");
-
+WorldStorage::TileSectorStore WorldStorage::deserializeTileSector(ByteArray const& data, ExplorationProfile* profile) {
+  ExplorationProfile::Scope timing(profile, "storage.tiles.decompress");
   DataStreamBuffer ds(uncompressData(data));
+  timing.next("storage.tiles.deserialize");
   TileSectorStore store;
   ds.vuread(store.generationLevel);
   ds.vuread(store.tileSerializationVersion);
@@ -511,7 +2119,28 @@ WorldStorage::TileSectorStore WorldStorage::readTileSector(ByteArray const& data
     for (size_t x = 0; x < WorldSectorSize; ++x) {
       ServerTile tile;
       tile.read(ds, store.tileSerializationVersion);
+      (*store.tiles)(x, y) = tile;
+    }
+  }
 
+  return store;
+}
+
+WorldStorage::TileSectorStore WorldStorage::readTileSector(ByteArray const& data, ExplorationProfile* profile) {
+  auto store = deserializeTileSector(data, profile);
+  normalizeTileSector(store, profile);
+  return store;
+}
+
+void WorldStorage::normalizeTileSector(TileSectorStore& store, ExplorationProfile* profile) {
+  auto& root = Root::singleton();
+  auto matDatabase = root.materialDatabase();
+  auto liqDatabase = root.liquidsDatabase();
+  auto storageConfig = root.assets()->json("/worldstorage.config");
+  ExplorationProfile::Scope timing(profile, "storage.tiles.normalize");
+  for (size_t y = 0; y < WorldSectorSize; ++y) {
+    for (size_t x = 0; x < WorldSectorSize; ++x) {
+      auto& tile = (*store.tiles)(x, y);
       if (!matDatabase->isValidMaterialId(tile.foreground))
         tile.foreground = storageConfig.getUInt("replacementMaterialId");
       if (!matDatabase->isValidMaterialId(tile.background))
@@ -527,12 +2156,8 @@ WorldStorage::TileSectorStore WorldStorage::readTileSector(ByteArray const& data
         else
           tile.liquid.liquid = replacementLiquid;
       }
-
-      (*store.tiles)(x, y) = tile;
     }
   }
-
-  return store;
 }
 
 ByteArray WorldStorage::writeTileSector(TileSectorStore const& store) {
@@ -603,9 +2228,19 @@ void WorldStorage::openDatabase(BTreeDatabase& db, IODevicePtr device) {
 }
 
 WorldStorage::WorldStorage() {
+  static std::atomic<uint64_t> nextRequestEpoch{0};
+  m_generationRequestEpoch = nextRequestEpoch.fetch_add(1, std::memory_order_relaxed) + 1;
   auto storageConfig = Root::singleton().assets()->json("/worldstorage.config");
   m_sectorTimeToLive = jsonToVec2F(storageConfig.get("sectorTimeToLive"));
   m_generationQueueTimeToLive = storageConfig.getFloat("generationQueueTimeToLive");
+  auto threading = Root::singleton().configuration()->get("worldThreading", JsonObject());
+  bool lifecyclePreview = threading.getBool("logicalRegionThreadLifecyclePreview",
+      threading.getBool("sectorThreadLifecyclePreview", false));
+  if (lifecyclePreview) {
+    bool mailboxPreview = threading.getBool("logicalRegionThreadMailboxPreview",
+        threading.getBool("sectorThreadMailboxPreview", false));
+    m_sectorThreads = make_unique<WorldSectorThreads>(mailboxPreview);
+  }
 }
 
 bool WorldStorage::belongsInSector(Sector const& sector, Vec2F const& position) const {
@@ -613,21 +2248,92 @@ bool WorldStorage::belongsInSector(Sector const& sector, Vec2F const& position) 
   return RectF(m_tileArray->sectorRegion(sector)).belongs(geometry.limit(position));
 }
 
+void WorldStorage::recordGenerationRequest(Sector const& sector, char const* event) {
+  if (!m_explorationProfile)
+    return;
+  if (auto request = m_generationRequests.ptr(sector)) {
+    auto metadata = m_sectorMetadata.ptr(sector);
+    m_explorationProfile->recordGenerationRequest(m_generationRequestEpoch, request->sequence,
+        Vec2I((int)sector[0], (int)sector[1]), event,
+        max(0.0, Time::monotonicTime() - request->queuedAt),
+        metadata ? static_cast<int>(metadata->generationLevel) : -1);
+  }
+}
+
 float WorldStorage::randomizedSectorTTL() const {
   return Random::randf(m_sectorTimeToLive[0], m_sectorTimeToLive[1]);
 }
 
-pair<bool, size_t> WorldStorage::generateSectorToLevel(Sector const& sector, SectorGenerationLevel targetGenerationLevel, size_t sectorGenerationLevelLimit) {
-  if (!m_tileArray->sectorValid(sector))
+pair<bool, size_t> WorldStorage::generateSectorToLevel(Sector const& sector, SectorGenerationLevel targetGenerationLevel,
+    size_t sectorGenerationLevelLimit, bool allowAsync, double generationDeadline) {
+  STAR_TRACE_ZONE("WorldStorage generate sector");
+  TileRevisionScope revisionScope(TileRevisionCause::WorldGeneration, m_tileArray->revisionTrackingEnabled());
+  auto recordBlockedAttempt = [&](char const* reason, Maybe<Sector> blocker = {}, char const* oldestReason = nullptr) {
+    if (m_traceOldestQueueAttempt && !m_oldestQueueBlockRecorded) {
+      m_oldestQueueBlockReason = oldestReason ? oldestReason : reason;
+      m_oldestQueueBlockingNeighbor = blocker;
+      m_oldestQueueBlockRecorded = true;
+    }
+    if (m_traceVisibleQueueAttempt && !m_visibleQueueBlockRecorded) {
+      m_visibleQueueBlockReason = reason;
+      m_visibleQueueBlockingNeighbor = blocker;
+      m_visibleQueueBlockRecorded = true;
+    }
+  };
+  if (Time::monotonicTime() >= generationDeadline) {
+    recordBlockedAttempt("deadline");
+    if (m_explorationProfile)
+      m_explorationProfile->count("generation.blocked.deadline");
     return {false, 0};
+  }
+
+  if (!m_tileArray->sectorValid(sector)) {
+    recordBlockedAttempt("invalidSector", sector);
+    if (m_explorationProfile)
+      m_explorationProfile->count("generation.blocked.invalidSector");
+    return {false, 0};
+  }
 
   loadSectorToLevel(sector, SectorLoadLevel::Loaded);
 
   auto& metadata = m_sectorMetadata[sector];
+  // Request lifecycle events are intentionally emitted only for activated
+  // sectors. Recursive neighbor work remains implementation detail, while a
+  // visible request gains an exact owner-thread timestamp when its prerequisites
+  // first become available. The bounded profile recorder controls retention.
+  auto observeRequestMilestones = [&]() {
+    if (!m_explorationProfile)
+      return;
+    auto request = m_generationRequests.ptr(sector);
+    if (!request)
+      return;
+    if (!request->tilesObserved && metadata.loadLevel >= SectorLoadLevel::Tiles) {
+      request->tilesObserved = true;
+      recordGenerationRequest(sector, "tilesAvailable");
+    }
+    static char const* const readyEvents[] = {
+      nullptr, "baseTilesReady", "microDungeonsReady", "caveLiquidReady", "finalizeReady", "terraformReady"
+    };
+    auto observedLevel = min<uint8_t>(request->generationLevelObserved,
+        static_cast<uint8_t>(SectorGenerationLevel::Terraform));
+    auto currentLevel = min<uint8_t>(static_cast<uint8_t>(metadata.generationLevel),
+        static_cast<uint8_t>(SectorGenerationLevel::Terraform));
+    while (observedLevel < currentLevel) {
+      ++observedLevel;
+      request->generationLevelObserved = observedLevel;
+      recordGenerationRequest(sector, readyEvents[observedLevel]);
+    }
+  };
+  observeRequestMilestones();
 
   if (targetGenerationLevel == SectorGenerationLevel::Complete && metadata.generationLevel == SectorGenerationLevel::Terraform) {
+    ExplorationProfile::Scope timing(m_explorationProfile.get(), "generation.terraform");
+    double profileStart = m_generationProfilingEnabled ? Time::monotonicTime() : 0.0;
     m_generatorFacade->terraformSector(this, sector);
+    if (m_generationProfilingEnabled)
+      recordGenerationProfile(4, Time::monotonicTime() - profileStart);
     metadata.generationLevel = SectorGenerationLevel::Complete;
+    m_tileArray->markSectorDirty(sector);
     metadata.timeToLive = randomizedSectorTTL();
     return {true, 1};
   }
@@ -644,25 +2350,76 @@ pair<bool, size_t> WorldStorage::generateSectorToLevel(Sector const& sector, Sec
 
     if (stepDownGeneration != SectorGenerationLevel::None) {
       for (auto adjacentSector : adjacentSectors(sector)) {
-        auto p = generateSectorToLevel(adjacentSector, stepDownGeneration, sectorGenerationLevelLimit - totalGeneratedLevels);
+        auto p = generateSectorToLevel(adjacentSector, stepDownGeneration,
+            sectorGenerationLevelLimit - totalGeneratedLevels, allowAsync, generationDeadline);
         totalGeneratedLevels += p.second;
-        if (!p.first || totalGeneratedLevels >= sectorGenerationLevelLimit)
+        if (!p.first || totalGeneratedLevels >= sectorGenerationLevelLimit) {
+          recordBlockedAttempt(!p.first ? "neighbor" : "levelLimit", adjacentSector);
+          if (m_explorationProfile)
+            m_explorationProfile->count(!p.first ? "generation.blocked.neighbor" : "generation.blocked.levelLimit");
           return {false, totalGeneratedLevels};
+        }
       }
     }
 
-    m_generatorFacade->generateSectorLevel(this, sector, currentGeneration);
+    static char const* const generationStages[] = {
+      "generation.baseTiles", "generation.microDungeons", "generation.caveLiquid", "generation.finalize", "generation.terraform"
+    };
+    static char const* const workerStages[] = {
+      "generation.baseTiles.worker", "generation.microDungeons.worker",
+      "generation.caveLiquid.worker", "generation.finalize.worker", "generation.terraform.worker"
+    };
+    size_t stageIndex = (size_t)currentGeneration - 1;
+    ExplorationProfile::Scope timing(m_explorationProfile.get(), generationStages[stageIndex]);
+    double profileStart = m_generationProfilingEnabled ? Time::monotonicTime() : 0.0;
+    auto generationResult = m_generatorFacade->generateSectorLevel(this, sector, currentGeneration, allowAsync);
+    if (!generationResult.complete) {
+      static char const* const blockedReasonNames[] = {
+        "baseTiles", "microDungeons", "caveLiquid", "finalize", "terraform"
+      };
+      recordBlockedAttempt(blockedReasonNames[stageIndex], sector, generationStages[stageIndex]);
+      if (m_explorationProfile) {
+        static char const* const blockedStages[] = {
+          "generation.blocked.baseTiles", "generation.blocked.microDungeons",
+          "generation.blocked.caveLiquid", "generation.blocked.finalize", "generation.blocked.terraform"
+        };
+        m_explorationProfile->count(blockedStages[stageIndex]);
+      }
+      timing.stop();
+      return {false, totalGeneratedLevels};
+    }
+    timing.stop();
+    if (generationResult.workerElapsedSeconds) {
+      if (m_explorationProfile)
+        m_explorationProfile->record(workerStages[stageIndex], *generationResult.workerElapsedSeconds);
+      recordGenerationProfile(stageIndex, *generationResult.workerElapsedSeconds);
+      if (SectorHeatMapExtra::enabled())
+        SectorHeatMapExtra::noteSectorCpuTick(sector[0], sector[1], (float)*generationResult.workerElapsedSeconds);
+    } else if (m_generationProfilingEnabled) {
+      recordGenerationProfile(stageIndex, Time::monotonicTime() - profileStart);
+    }
     metadata.generationLevel = currentGeneration;
+    // A generation stage can alter an array directly or update its persisted
+    // generation level without passing through modifyTile().
+    m_tileArray->markSectorDirty(sector);
+    observeRequestMilestones();
 
     ++totalGeneratedLevels;
-    if (totalGeneratedLevels >= sectorGenerationLevelLimit)
+    if (totalGeneratedLevels >= sectorGenerationLevelLimit || Time::monotonicTime() >= generationDeadline) {
+      recordBlockedAttempt(totalGeneratedLevels >= sectorGenerationLevelLimit ? "levelLimit" : "deadline");
+      if (m_explorationProfile)
+        m_explorationProfile->count(totalGeneratedLevels >= sectorGenerationLevelLimit
+            ? "generation.blocked.levelLimit" : "generation.blocked.deadline");
       return {metadata.generationLevel == targetGenerationLevel, totalGeneratedLevels};
+    }
   }
 
   return {true, totalGeneratedLevels};
 }
 
 void WorldStorage::loadSectorToLevel(Sector const& sector, SectorLoadLevel targetLoadLevel) {
+  STAR_TRACE_ZONE("WorldStorage load sector");
+  TileRevisionScope revisionScope(TileRevisionCause::Storage, m_tileArray->revisionTrackingEnabled());
   if (!m_tileArray->sectorValid(sector))
     return;
 
@@ -684,24 +2441,91 @@ void WorldStorage::loadSectorToLevel(Sector const& sector, SectorLoadLevel targe
     }
 
     if (currentLoad == SectorLoadLevel::Tiles) {
-      if (auto res = m_db.find(tileSectorKey(sector))) {
-        TileSectorStore sectorStore = readTileSector(*res);
-
+      ExplorationProfile::Scope total(m_explorationProfile.get(), "storage.tiles.total");
+      // A full load may immediately proceed to entities and callbacks. Keep
+      // that legacy contract synchronous; only background Tiles-only callers
+      // may defer immutable-byte decoding to the sector worker pool.
+      bool decodePreview = targetLoadLevel == SectorLoadLevel::Tiles
+          && Root::singleton().configuration()->get("worldThreading", JsonObject())
+              .getBool("savedTileDecodeAsyncPreview", false)
+          && worldSectorWorkerPool().getWorkerCount() > 0;
+      if (decodePreview) {
+        if (applySavedTileDecode(sector))
+          continue;
+        if (m_pendingSavedTileDecodes.contains(sector))
+          return;
+      }
+      ExplorationProfile::Scope timing(m_explorationProfile.get(), "storage.tiles.read");
+      auto res = m_db.find(tileSectorKey(sector));
+      timing.stop();
+      if (res) {
+        if (m_explorationProfile) {
+          m_explorationProfile->count("tileSectorsFromStorage");
+          m_explorationProfile->count("tileBytesFromStorage", res->size());
+        }
+        if (decodePreview) {
+          auto& workerPool = worldSectorWorkerPool();
+          size_t pendingLimit = max<size_t>(1, workerPool.getWorkerCount() * 2);
+          auto threading = Root::singleton().configuration()->get("worldThreading", JsonObject());
+          pendingLimit = threading.getUInt("savedTileDecodePendingLimit", pendingLimit);
+          if (pendingLimit != 0 && m_pendingSavedTileDecodes.size() < pendingLimit) {
+            auto snapshot = make_shared<SavedTileSectorSnapshot>();
+            snapshot->sector = sector;
+            snapshot->storageEpoch = m_savedTileDecodeEpoch;
+            snapshot->ticket = ++m_nextSavedTileDecodeTicket;
+            snapshot->bytes = std::move(*res);
+            auto promise = workerPool.addProducer<shared_ptr<TileSectorStore>>([snapshot]() {
+              return make_shared<TileSectorStore>(deserializeTileSector(snapshot->bytes));
+            });
+            m_pendingSavedTileDecodes.insert(sector, {snapshot, std::move(promise)});
+            if (m_explorationProfile) {
+              m_explorationProfile->count("storage.tiles.async.scheduled");
+              m_explorationProfile->count("storage.tiles.async.snapshotBytes", snapshot->bytes.size());
+            }
+            return;
+          }
+          if (m_explorationProfile)
+            m_explorationProfile->count("storage.tiles.async.pendingLimit");
+        }
+        TileSectorStore sectorStore = readTileSector(*res, m_explorationProfile.get());
+        timing.next("storage.tiles.install");
         m_tileArray->loadSector(sector, std::move(sectorStore.tiles));
+        markTileSectorSynced(sector);
 
         metadata.generationLevel = sectorStore.generationLevel;
       } else {
+        if (m_explorationProfile)
+          m_explorationProfile->count("tileSectorsDefault");
+        timing.next("storage.tiles.installDefault");
         if (!m_tileArray->sectorLoaded(sector))
           m_tileArray->loadDefaultSector(sector);
+        // New sectors have no database record yet. Persist the default state
+        // on the next sync so a crash cannot change their generation history.
+        m_tileArray->markSectorDirty(sector);
+        m_syncedTileRevisions.remove(sector);
       }
 
       metadata.loadLevel = currentLoad;
+      if (m_sectorThreads)
+    m_sectorThreads->loaded(sector, m_tileArray->size());
+      if (m_regionObservation)
+        m_regionObservation->changed(Vec2U(sector));
+      timing.next("storage.tiles.callbacks");
       m_generatorFacade->sectorLoadLevelChanged(this, sector, currentLoad);
 
     } else if (currentLoad == SectorLoadLevel::Entities) {
+      ExplorationProfile::Scope total(m_explorationProfile.get(), "storage.entities.total");
       List<EntityPtr> addedEntities;
-      if (auto res = m_db.find(entitySectorKey(sector))) {
-        EntitySectorStore sectorStore = readEntitySector(*res);
+      ExplorationProfile::Scope timing(m_explorationProfile.get(), "storage.entities.read");
+      auto res = m_db.find(entitySectorKey(sector));
+      timing.stop();
+      if (res) {
+        if (m_explorationProfile) {
+          m_explorationProfile->count("entitySectorsFromStorage");
+          m_explorationProfile->count("entityBytesFromStorage", res->size());
+        }
+        EntitySectorStore sectorStore = readEntitySector(*res, m_explorationProfile.get());
+        timing.next("storage.entities.create");
         for (auto const& entityStore : sectorStore) {
           try {
             addedEntities.append(entityFactory->loadVersionedEntity(entityStore));
@@ -711,6 +2535,9 @@ void WorldStorage::loadSectorToLevel(Sector const& sector, SectorLoadLevel targe
         }
       }
 
+      timing.next("storage.entities.init");
+      if (m_explorationProfile)
+        m_explorationProfile->count("entitiesLoaded", addedEntities.size());
       UniqueIndexStore readUniques;
       for (auto const& entity : addedEntities) {
         m_generatorFacade->initEntity(this, m_entityMap->reserveEntityId(), entity);
@@ -721,17 +2548,77 @@ void WorldStorage::loadSectorToLevel(Sector const& sector, SectorLoadLevel targe
 
       // Update the stored unique ids on load, in case a desync has happened
       // and there are stale entries in the index.
+      timing.next("storage.entities.uniqueIndex");
       updateSectorUniques(sector, readUniques);
 
       metadata.loadLevel = currentLoad;
+      if (m_regionObservation)
+        m_regionObservation->changed(Vec2U(sector));
+      timing.next("storage.entities.callbacks");
       m_generatorFacade->sectorLoadLevelChanged(this, sector, currentLoad);
     }
   }
 }
 
+bool WorldStorage::applySavedTileDecode(Sector const& sector) {
+  auto pending = m_pendingSavedTileDecodes.ptr(sector);
+  if (!pending)
+    return false;
+  if (!pending->promise.poll())
+    return false;
+
+  // Copy the completed value before releasing the owner-side promise. The
+  // worker owns no live-world pointer, so cancellation can safely just drop
+  // this record while the worker finishes its private calculation.
+  auto snapshot = pending->snapshot;
+  auto store = pending->promise.get();
+  m_pendingSavedTileDecodes.remove(sector);
+  auto metadata = m_sectorMetadata.ptr(sector);
+  bool valid = snapshot && snapshot->storageEpoch == m_savedTileDecodeEpoch
+      && snapshot->sector == sector && metadata
+      && metadata->loadLevel == SectorLoadLevel::None
+      && !m_tileArray->sectorLoaded(sector);
+  if (!valid) {
+    if (m_explorationProfile)
+      m_explorationProfile->count("storage.tiles.async.stale");
+    return false;
+  }
+
+  ExplorationProfile::Scope timing(m_explorationProfile.get(), "storage.tiles.async.install");
+  normalizeTileSector(*store, m_explorationProfile.get());
+  m_tileArray->loadSector(sector, std::move(store->tiles));
+  markTileSectorSynced(sector);
+  metadata->generationLevel = store->generationLevel;
+  metadata->loadLevel = SectorLoadLevel::Tiles;
+  if (m_sectorThreads)
+    m_sectorThreads->loaded(sector, m_tileArray->size());
+  if (m_regionObservation)
+    m_regionObservation->changed(Vec2U(sector));
+  m_generatorFacade->sectorLoadLevelChanged(this, sector, SectorLoadLevel::Tiles);
+  if (m_explorationProfile) {
+    m_explorationProfile->count("storage.tiles.async.resultsApplied");
+    m_explorationProfile->count("storage.tiles.async.ticketAccepted");
+  }
+  return true;
+}
+
+void WorldStorage::cancelSavedTileDecode(Sector const& sector, char const* reason) {
+  if (!m_pendingSavedTileDecodes.remove(sector))
+    return;
+  if (m_explorationProfile) {
+    m_explorationProfile->count("storage.tiles.async.cancelled");
+    m_explorationProfile->count(String(reason) == "unload"
+        ? "storage.tiles.async.cancelledUnload" : "storage.tiles.async.cancelledUnloadAll");
+  }
+}
+
 bool WorldStorage::unloadSectorToLevel(Sector const& sector, SectorLoadLevel targetLoadLevel, bool force) {
+  ExplorationProfile::Scope timing(m_explorationProfile.get(), "storage.unloadAttempt");
   if (!m_tileArray->sectorValid(sector) || targetLoadLevel == SectorLoadLevel::Loaded)
     return true;
+
+  if (targetLoadLevel == SectorLoadLevel::None)
+    cancelSavedTileDecode(sector, "unload");
 
   auto& metadata = m_sectorMetadata[sector];
   bool entitiesOverlap = false;
@@ -754,8 +2641,11 @@ bool WorldStorage::unloadSectorToLevel(Sector const& sector, SectorLoadLevel tar
       }
 
       bool keepAlive = m_generatorFacade->entityKeepAlive(this, entity);
-      if (keepAlive && !force)
+      if (keepAlive && !force) {
+        if (m_explorationProfile)
+          m_explorationProfile->count("storage.unloadDeferred.keepAlive");
         return false;
+      }
 
       if (m_generatorFacade->entityPersistent(this, entity))
         entitiesToStore.append(std::move(entity));
@@ -796,18 +2686,30 @@ bool WorldStorage::unloadSectorToLevel(Sector const& sector, SectorLoadLevel tar
 
       if (metadata.loadLevel == SectorLoadLevel::Entities) {
         metadata.loadLevel = SectorLoadLevel::Tiles;
+        if (m_regionObservation)
+          m_regionObservation->changed(Vec2U(sector));
         m_generatorFacade->sectorLoadLevelChanged(this, sector, SectorLoadLevel::Tiles);
       }
     }
   }
 
   if (targetLoadLevel == SectorLoadLevel::None) {
+    if (entitiesOverlap && m_explorationProfile)
+      m_explorationProfile->count("storage.unloadDeferred.overlap");
     if (metadata.loadLevel > SectorLoadLevel::None && !entitiesOverlap) {
       TileSectorStore sectorStore;
       sectorStore.tiles = m_tileArray->unloadSector(sector);
       sectorStore.generationLevel = metadata.generationLevel;
       m_db.insert(tileSectorKey(sector), writeTileSector(sectorStore));
+      m_syncedTileRevisions.remove(sector);
+      // Unloading does not remove existing queue interest. Preserve the request
+      // identity and report an observation rather than a false terminal event.
+      recordGenerationRequest(sector, "unloaded");
       m_sectorMetadata.remove(sector);
+      if (m_regionObservation)
+        m_regionObservation->changed(Vec2U(sector));
+      if (m_sectorThreads)
+        m_sectorThreads->unloaded(sector);
       m_generatorFacade->sectorLoadLevelChanged(this, sector, SectorLoadLevel::None);
       return true;
     }
@@ -817,6 +2719,8 @@ bool WorldStorage::unloadSectorToLevel(Sector const& sector, SectorLoadLevel tar
 }
 
 void WorldStorage::syncSector(Sector const& sector) {
+  STAR_TRACE_ZONE("WorldStorage sync sector");
+  ExplorationProfile::Scope timing(m_explorationProfile.get(), "storage.sync.sector");
   if (!m_tileArray->sectorValid(sector))
     return;
 
@@ -845,12 +2749,26 @@ void WorldStorage::syncSector(Sector const& sector) {
     updateSectorUniques(sector, storedUniques);
   }
 
-  if (metadata.loadLevel >= SectorLoadLevel::Tiles) {
+  if (metadata.loadLevel >= SectorLoadLevel::Tiles && tileSectorDirty(sector)) {
+    ExplorationProfile::Scope tileTiming(m_explorationProfile.get(), "storage.sync.tiles");
     TileSectorStore sectorStore;
     sectorStore.tiles = m_tileArray->copySector(sector);
     sectorStore.generationLevel = metadata.generationLevel;
     m_db.insert(tileSectorKey(sector), writeTileSector(sectorStore));
+    markTileSectorSynced(sector);
+    if (m_explorationProfile)
+      m_explorationProfile->count("storage.sync.dirtyTiles");
+  } else if (metadata.loadLevel >= SectorLoadLevel::Tiles && m_explorationProfile) {
+    m_explorationProfile->count("storage.sync.cleanTiles");
   }
+}
+
+bool WorldStorage::tileSectorDirty(Sector const& sector) const {
+  return m_tileArray->sectorRevision(sector) != m_syncedTileRevisions.value(sector, 0);
+}
+
+void WorldStorage::markTileSectorSynced(Sector const& sector) {
+  m_syncedTileRevisions[sector] = m_tileArray->sectorRevision(sector);
 }
 
 List<WorldStorage::Sector> WorldStorage::adjacentSectors(Sector const& sector) const {

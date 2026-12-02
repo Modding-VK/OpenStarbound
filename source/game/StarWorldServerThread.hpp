@@ -1,12 +1,15 @@
 #pragma once
 
 #include "StarWorldServer.hpp"
+#include "StarWorldGenerationComputeRuntime.hpp"
+#include "StarWorldGenerationWorldThreadScale.hpp"
 #include "StarThread.hpp"
 #include "StarRpcPromise.hpp"
 
 namespace Star {
 
 STAR_CLASS(WorldServerThread);
+class NpcActorBridge;
 
 // Runs a WorldServer in a separate thread and guards exceptions that occur in
 // it.  All methods are designed to not throw exceptions, but will instead log
@@ -17,6 +20,8 @@ public:
     String message;
     JsonArray args;
     RpcPromiseKeeper<Json> promise;
+    uint64_t traceId = 0;
+    int64_t queuedAtMicroseconds = 0;
   };
 
   typedef function<void(WorldServerThread*, WorldServer*)> WorldServerAction;
@@ -79,6 +84,13 @@ public:
   // into memory, useful for the ship.
   WorldChunks readChunks();
 
+  // H5: inject provenanced Desktop gain_pipeline costs for live (!rehearsal) pumps.
+  // Default unset — rehearsal/cloud never invents delivery timings.
+  void setWorldThreadCalibratedGainSample(WorldGenerationCalibratedGainSample sample);
+  WorldGenerationWorldThreadScaleSnapshot worldThreadScaleSnapshot() const;
+  // Last H4 SelectionQuery decision from a calibrated live pump (GPU-05).
+  WorldGenerationComputeSelectionRecord lastGpu05Selection() const;
+
 protected:
   virtual void run();
 
@@ -91,6 +103,13 @@ private:
   HashSet<ConnectionId> m_clients;
 
   WorldServerPtr m_worldServer;
+  unique_ptr<NpcActorBridge> m_npcActorBridge;
+  // GPU-02 opt-in: owned/pumped only on this world thread; never publishes to the live world.
+  unique_ptr<WorldGenerationComputeRuntime> m_computeRuntime;
+  // H5 / GPU-05: observe pump signals; SelectionQuery on calibrated live pumps.
+  WorldGenerationWorldThreadScaleRecorder m_worldThreadScale;
+  Maybe<WorldGenerationCalibratedGainSample> m_worldThreadCalibratedGain;
+  WorldGenerationComputeSelectionRecord m_lastGpu05Selection;
   WorldId m_worldId;
   WorldServerAction m_updateAction;
 

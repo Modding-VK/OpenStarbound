@@ -29,6 +29,11 @@ endif()
 project(starbound)
 set(CMAKE_MODULE_PATH ${PROJECT_SOURCE_DIR}/../cmake)
 
+# Align language mode across targets/PCH (avoid gnu++17 vs c++17 mismatch on REUSE_FROM).
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+
 set(CMAKE_CONFIGURATION_TYPES Debug RelWithAsserts RelWithDebInfo Release)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON CACHE INTERNAL "")
 set(CMAKE_EXE_LINKER_FLAGS_RELWITHASSERTS "" CACHE STRING "" FORCE)
@@ -139,9 +144,25 @@ if(STAR_BUILD_GUI)
 endif()
 
 option(STAR_LUA_APICHECK "Use lua api checks" OFF)
+option(STAR_ENABLE_TRACY "Enable diagnostic Tracy profiling" OFF)
+option(STAR_ENABLE_WORLDGEN_GL_COMPUTE "Opt-in OpenGL compute probe/harness for worldgen (diagnostic; Windows/RTX)" OFF)
 option(STAR_USE_JEMALLOC "Use jemalloc allocators" OFF)
 option(STAR_USE_MIMALLOC "Use mimalloc allocators" OFF)
 option(STAR_USE_RPMALLOC "Use rpmalloc allocators" OFF)
+
+if(STAR_ENABLE_TRACY)
+  include(FetchContent)
+  set(TRACY_ENABLE ON CACHE BOOL "Enable Tracy profiling" FORCE)
+  set(TRACY_ON_DEMAND ON CACHE BOOL "Capture Tracy data on demand" FORCE)
+  set(TRACY_ONLY_LOCALHOST ON CACHE BOOL "Restrict Tracy to localhost" FORCE)
+  set(TRACY_NO_BROADCAST ON CACHE BOOL "Disable Tracy LAN discovery" FORCE)
+  set(TRACY_STATIC ON CACHE BOOL "Link Tracy statically" FORCE)
+  FetchContent_Declare(star_tracy
+    URL https://github.com/wolfpld/tracy/archive/b8c2e25c3d02009059e09f623072921677dd6bb4.tar.gz
+    URL_HASH SHA256=f425f5006cf83159fb0b05e1540e865593e340460e295459a23790785d4a7410
+    DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
+  FetchContent_MakeAvailable(star_tracy)
+endif()
 
 # Report all the discovered system / environment settings and all options.
 
@@ -573,6 +594,19 @@ if(STAR_BUILD_GUI)
   endif()
 endif()
 
+# Diagnostic worldgen GL compute: real probe/dispatch. Keep OFF for normal builds.
+# Requires GUI deps (SDL3/OpenGL/GLEW). Local Windows/RTX validator enables this.
+if(STAR_ENABLE_WORLDGEN_GL_COMPUTE)
+  if(NOT STAR_BUILD_GUI)
+    message(FATAL_ERROR "STAR_ENABLE_WORLDGEN_GL_COMPUTE requires STAR_BUILD_GUI=ON")
+  endif()
+  add_definitions(-DSTAR_ENABLE_WORLDGEN_GL_COMPUTE)
+  set(STAR_EXT_LIBS ${STAR_EXT_LIBS} ${STAR_EXT_GUI_LIBS})
+  message(STATUS "Worldgen OpenGL compute probe: ON (diagnostic; not a normal-build claim)")
+else()
+  message(STATUS "Worldgen OpenGL compute probe: OFF")
+endif()
+
 # Set basic build flags, include all the relevant source directories, based on
 # build settings...
 
@@ -631,6 +665,13 @@ endif()
 # Starbound stand-alone server.
 add_subdirectory(server)
 
+if(STAR_ENABLE_TRACY)
+  foreach(star_tracy_target star_core star_game starbound_server)
+    target_link_libraries(${star_tracy_target} PRIVATE Tracy::TracyClient)
+    target_compile_definitions(${star_tracy_target} PRIVATE STAR_ENABLE_TRACY)
+  endforeach()
+endif()
+
 # cmdline utilities
 add_subdirectory(utility)
 
@@ -654,6 +695,13 @@ if(STAR_BUILD_GUI)
 
   # Starbound game / client
   add_subdirectory(client)
+
+  if(STAR_ENABLE_TRACY)
+    foreach(star_tracy_target star_rendering star_frontend starbound)
+      target_link_libraries(${star_tracy_target} PRIVATE Tracy::TracyClient)
+      target_compile_definitions(${star_tracy_target} PRIVATE STAR_ENABLE_TRACY)
+    endforeach()
+  endif()
 
   # Qt GUI tools
   if(STAR_BUILD_QT_TOOLS)

@@ -1,5 +1,14 @@
 #include "StarWorldGeneration.hpp"
+#include "StarWorldGenerationLookupResolver.hpp"
+#include "StarWorldGenerationBaseTileLiquid.hpp"
+#include "StarWorldGenerationBaseTileInput.hpp"
+#include "StarWorldGenerationMemoryEnvelope.hpp"
+#include "StarWorldGenerationWorkerCache.hpp"
+#include "StarWorldGenerationPayloadBuffer.hpp"
+#include "StarWorldGenerationTemporaryMemory.hpp"
+#include "StarBiomeItemSelection.hpp"
 #include "StarWorldServer.hpp"
+#include "StarExplorationProfile.hpp"
 #include "StarMaterialItem.hpp"
 #include "StarMaterialDatabase.hpp"
 #include "StarNpcDatabase.hpp"
@@ -25,12 +34,44 @@
 #include "StarLiquidsDatabase.hpp"
 #include "StarStagehand.hpp"
 #include "StarVehicleDatabase.hpp"
+#include "StarTime.hpp"
+#include "StarTrace.hpp"
+#include "StarXXHash.hpp"
+
+#include <thread>
+#include <type_traits>
 
 namespace Star {
 
 static int const PlantAdjustmentLimit = 2;
 
 namespace {
+
+struct DistributionBackingSizer {
+  template <typename Values>
+  WorldGenerationBackingEstimate operator()(Values const& values) const {
+    WorldGenerationBackingEstimate result;
+    for (auto const& distribution : values) result.add(distribution.generationBackingEstimate());
+    return result;
+  }
+};
+
+struct CandidateBackingSizer {
+  template <typename Candidate>
+  WorldGenerationBackingEstimate operator()(Candidate const& value) const noexcept {
+    return estimateBiomeItemGenerationBacking(value.first.item);
+  }
+};
+
+bool crossesLiquidSector(WorldGeometry const& geometry, Vec2I a, Vec2I b) {
+  a = geometry.xwrap(a);
+  b = geometry.xwrap(b);
+  if (a[1] < 0 || b[1] < 0 || static_cast<unsigned>(a[1]) >= geometry.height()
+      || static_cast<unsigned>(b[1]) >= geometry.height())
+    return false;
+  return a[0] / WorldSectorSize != b[0] / WorldSectorSize
+      || a[1] / WorldSectorSize != b[1] / WorldSectorSize;
+}
 
 bool isPreservedTileCollisionOverride(CollisionKind collision) {
   return collision == CollisionKind::None
@@ -48,6 +89,96 @@ CollisionKind biomeForegroundCollision(MaterialDatabaseConstPtr const& materialD
   return newCollision;
 }
 
+void prepareBaseTileArray(WorldTemplatePtr const& planet, MaterialDatabaseConstPtr const& materialDatabase,
+    RectI const& sectorRegion, ServerTileSectorArray::Array& tiles) {
+  STAR_TRACE_ZONE("Base tiles worker prepare");
+  WorldGenerationLookupResolver resolver{*planet, *materialDatabase};
+  for (int x = sectorRegion.xMin(); x < sectorRegion.xMax(); ++x) {
+    for (int y = sectorRegion.yMin(); y < sectorRegion.yMax(); ++y) {
+      ServerTile& tile = tiles(x - sectorRegion.xMin(), y - sectorRegion.yMin());
+      auto blockInfo = planet->blockInfo(x, y);
+
+      WorldGenerationBaseTileInput input{blockInfo.blockBiomeIndex, blockInfo.environmentBiomeIndex,
+          blockInfo.biomeTransition, {blockInfo.foreground, blockInfo.foregroundMod},
+          {blockInfo.background, blockInfo.backgroundMod}, blockInfo.oceanLiquid,
+          blockInfo.oceanLiquidLevel, blockInfo.encloseLiquids, y};
+      applyWorldGenerationBaseTile(tile, input, resolver);
+    }
+  }
+}
+
+auto workerWorldTemplate(WorldTemplatePtr const& sourceTemplate,
+    uint64_t sourceRevision, WorldGenerationJsonSnapshotPtr const& templateStore,
+    WorldGenerationMemoryLedger& ledger, std::shared_ptr<WorldGenerationMemoryReservation> preparedMemory = {}) {
+  static thread_local WorldGenerationWorkerCache<WorldTemplate, WorldTemplate> cache;
+  auto measure = +[](WorldTemplate const& value) { return value.generationCacheStorageBytes(); };
+  auto produce = [&] { return make_shared<WorldTemplate>(templateStore->value); };
+  auto use = preparedMemory
+      ? cache.getReserved(sourceTemplate, sourceRevision, ledger, sizeof(WorldTemplate), std::move(preparedMemory), measure, produce)
+      : cache.get(sourceTemplate, sourceRevision, ledger, sizeof(WorldTemplate), measure, produce);
+  if (!use) throw StarException("Could not track worker template storage");
+  return use;
+}
+
+WorkerPool& sectorGenerationWorkerPool() {
+  static WorkerPool pool = [] {
+    auto threadingConfig = Root::singleton().configuration()->get("worldThreading", JsonObject());
+    unsigned sectorWorkers = threadingConfig.getUInt("sectorWorkers", 0);
+    auto performanceMode = threadingConfig.getString("performanceMode", "legacy");
+    if (sectorWorkers == 0 && (performanceMode == "adaptive" || performanceMode == "aggressive" || performanceMode == "dynamic")) {
+      unsigned hardwareWorkers = max(1u, std::thread::hardware_concurrency());
+      unsigned reservedWorkers = min<unsigned>(threadingConfig.getUInt("reservedSystemWorkers", 1), hardwareWorkers - 1);
+      unsigned automaticWorkers = max(1u, hardwareWorkers - reservedWorkers);
+      unsigned maximumWorkers = threadingConfig.getUInt("maxSectorWorkers", 0);
+      if (maximumWorkers != 0)
+        automaticWorkers = min(automaticWorkers, maximumWorkers);
+      sectorWorkers = automaticWorkers;
+    }
+    // The pool retains snapshots and results while work is in flight.  Keep a
+    // hard process-local ceiling even in aggressive mode; an explicit worker
+    // count remains useful for repeatable A/B tests.
+    sectorWorkers = clamp<unsigned>(sectorWorkers, 0, 32);
+    return WorkerPool("WorldSectorGeneration", sectorWorkers);
+  }();
+  return pool;
+}
+
+JsonObject revisionReasonJson(ServerTileSectorArray::RevisionCounts const& counts, ExplorationProfile* profile, bool stale) {
+  static char const* const reasonNames[] = {
+    "other", "collisionQuery", "collisionCache", "worldGeneration", "liquid", "entity", "storage"
+  };
+  static char const* const staleCounterNames[] = {
+    "generation.baseTiles.staleRevision.other", "generation.baseTiles.staleRevision.collisionQuery",
+    "generation.baseTiles.staleRevision.collisionCache", "generation.baseTiles.staleRevision.worldGeneration",
+    "generation.baseTiles.staleRevision.liquid", "generation.baseTiles.staleRevision.entity",
+    "generation.baseTiles.staleRevision.storage"
+  };
+  static char const* const evictedCounterNames[] = {
+    "generation.baseTiles.evictedRevision.other", "generation.baseTiles.evictedRevision.collisionQuery",
+    "generation.baseTiles.evictedRevision.collisionCache", "generation.baseTiles.evictedRevision.worldGeneration",
+    "generation.baseTiles.evictedRevision.liquid", "generation.baseTiles.evictedRevision.entity",
+    "generation.baseTiles.evictedRevision.storage"
+  };
+  static_assert(sizeof(reasonNames) / sizeof(*reasonNames) == static_cast<size_t>(TileRevisionCause::Count),
+      "Tile revision reason labels");
+  static_assert(sizeof(staleCounterNames) / sizeof(*staleCounterNames) == static_cast<size_t>(TileRevisionCause::Count),
+      "Stale revision counter labels");
+  static_assert(sizeof(evictedCounterNames) / sizeof(*evictedCounterNames) == static_cast<size_t>(TileRevisionCause::Count),
+      "Evicted revision counter labels");
+  JsonObject reasons;
+  for (size_t i = 0; i < counts.size(); ++i) {
+    if (counts[i]) {
+      reasons.set(reasonNames[i], counts[i]);
+      profile->count(stale ? staleCounterNames[i] : evictedCounterNames[i], counts[i]);
+    }
+  }
+  return reasons;
+}
+
+}
+
+WorkerPool& worldSectorWorkerPool() {
+  return sectorGenerationWorkerPool();
 }
 
 LiquidWorld::LiquidWorld(WorldServer* world) {
@@ -116,13 +247,19 @@ void LiquidWorld::setFlow(Vec2I const& location, CellularLiquidFlowCell<LiquidId
 }
 
 void LiquidWorld::liquidInteraction(Vec2I const& a, LiquidId aLiquid, Vec2I const& b, LiquidId bLiquid) {
-  auto handleInteraction = [this](Vec2I const& target, Maybe<LiquidInteractionResult> interaction) {
+  auto profile = m_worldServer->explorationProfile();
+  bool crosses = profile && crossesLiquidSector(m_worldServer->geometry(), a, b);
+  auto handleInteraction = [this, profile, crosses](Vec2I const& target, Maybe<LiquidInteractionResult> interaction) {
     if (interaction) {
       if (interaction->isLeft()) {
-        m_worldServer->modifyTile(target, PlaceMaterial{TileLayer::Foreground, interaction->left(), 0}, false);
+        bool changed = m_worldServer->modifyTile(target, PlaceMaterial{TileLayer::Foreground, interaction->left(), 0}, false);
+        if (crosses && changed)
+          profile->count("liquid.crossSectorInteractionEffects");
       } else {
         auto liquidLevel = m_worldServer->liquidLevel(target);
         m_worldServer->setLiquid(target, interaction->right(), liquidLevel.level, liquidLevel.level);
+        if (crosses)
+          profile->count("liquid.crossSectorInteractionEffects");
       }
     }
   };
@@ -132,6 +269,8 @@ void LiquidWorld::liquidInteraction(Vec2I const& a, LiquidId aLiquid, Vec2I cons
 }
 
 void LiquidWorld::liquidCollision(Vec2I const& liquidPos, LiquidId liquidId, Vec2I const& blockPos) {
+  auto profile = m_worldServer->explorationProfile();
+  bool crosses = profile && crossesLiquidSector(m_worldServer->geometry(), liquidPos, blockPos);
   auto const& blockTile = m_worldServer->getServerTile(blockPos);
 
   if (auto materialInteraction = m_materialDatabase->liquidMaterialInteraction(liquidId, blockTile.foreground)) {
@@ -139,6 +278,8 @@ void LiquidWorld::liquidCollision(Vec2I const& liquidPos, LiquidId liquidId, Vec
       auto modifyLiquidTile = m_worldServer->modifyServerTile(liquidPos);
       auto modifyBlockTile = m_worldServer->modifyServerTile(blockPos);
       if (modifyLiquidTile && modifyBlockTile) {
+        if (crosses)
+          profile->count("liquid.crossSectorCollisionEffects");
         modifyLiquidTile->liquid.take(materialInteraction->consumeLiquid);
         modifyBlockTile->foreground = materialInteraction->transformTo;
         if (!m_materialDatabase->isMultiColor(materialInteraction->transformTo))
@@ -152,6 +293,8 @@ void LiquidWorld::liquidCollision(Vec2I const& liquidPos, LiquidId liquidId, Vec
       auto modifyLiquidTile = m_worldServer->modifyServerTile(liquidPos);
       auto modifyBlockTile = m_worldServer->modifyServerTile(blockPos);
       if (modifyLiquidTile && modifyBlockTile) {
+        if (crosses)
+          profile->count("liquid.crossSectorCollisionEffects");
         modifyLiquidTile->liquid.take(modInteraction->consumeLiquid);
         modifyBlockTile->foregroundMod = modInteraction->transformTo;
         m_worldServer->activateLiquidLocation(liquidPos);
@@ -212,7 +355,15 @@ WorldGeometry DungeonGeneratorWorld::getWorldGeometry() const {
   return m_worldServer->geometry();
 }
 
+void DungeonGeneratorWorld::recordMicroDungeonFacade(char const* counter, uint64_t amount) const {
+  if (m_markForActivation)
+    return;
+  if (auto profile = m_worldServer->explorationProfile(); profile && profile->regionalDetailsEnabled())
+    profile->count(counter, amount);
+}
+
 void DungeonGeneratorWorld::markRegion(RectI const& region) {
+  recordMicroDungeonFacade("generation.microDungeonFacade.markRegion");
   if (!m_markForActivation)
     return;
 
@@ -223,6 +374,7 @@ void DungeonGeneratorWorld::markRegion(RectI const& region) {
 }
 
 void DungeonGeneratorWorld::markTerrain(PolyF const& region) {
+  recordMicroDungeonFacade("generation.microDungeonFacade.markTerrain");
   if (!m_markForActivation)
     return;
 
@@ -231,6 +383,7 @@ void DungeonGeneratorWorld::markTerrain(PolyF const& region) {
 }
 
 void DungeonGeneratorWorld::markSpace(PolyF const& region) {
+  recordMicroDungeonFacade("generation.microDungeonFacade.markSpace");
   if (!m_markForActivation)
     return;
 
@@ -239,6 +392,7 @@ void DungeonGeneratorWorld::markSpace(PolyF const& region) {
 }
 
 void DungeonGeneratorWorld::setForegroundMaterial(Vec2I const& position, MaterialId material, MaterialHue hueshift, MaterialColorVariant colorVariant) {
+  recordMicroDungeonFacade("generation.microDungeonFacade.foregroundMaterialWrite");
   if (ServerTile* tile = m_worldServer->modifyServerTile(position)) {
     m_worldServer->modifyLiquid(position, EmptyLiquidId, 0);
     tile->foreground = material;
@@ -252,6 +406,7 @@ void DungeonGeneratorWorld::setForegroundMaterial(Vec2I const& position, Materia
 }
 
 void DungeonGeneratorWorld::setBackgroundMaterial(Vec2I const& position, MaterialId material, MaterialHue hueshift, MaterialColorVariant colorVariant) {
+  recordMicroDungeonFacade("generation.microDungeonFacade.backgroundMaterialWrite");
   if (ServerTile* tile = m_worldServer->modifyServerTile(position)) {
     m_worldServer->modifyLiquid(position, EmptyLiquidId, 0);
     tile->background = material;
@@ -263,16 +418,23 @@ void DungeonGeneratorWorld::setBackgroundMaterial(Vec2I const& position, Materia
 }
 
 void DungeonGeneratorWorld::placeObject(Vec2I const& pos, String const& objectName, Star::Direction direction, Json const& parameters) {
+  recordMicroDungeonFacade("generation.microDungeonFacade.objectPlacement");
+  ExplorationProfile::Scope phase(m_worldServer->explorationProfile(), "dungeon.object.signalRegion");
   m_worldServer->signalRegion(RectI::withSize(pos, {1, 1}));
 
+  phase.next("dungeon.object.createForPlacement");
   auto objectDatabase = Root::singleton().objectDatabase();
-  if (auto object = objectDatabase->createForPlacement(m_worldServer, objectName, pos, direction, parameters))
+  if (auto object = objectDatabase->createForPlacement(m_worldServer, objectName, pos, direction, parameters)) {
+    phase.next("dungeon.object.addEntity");
     m_worldServer->addEntity(object);
-  else
+  } else {
+    phase.stop();
     Logger::warn("Failed to place dungeon object: {} direction: {} position: {}", objectName, (int)direction, pos);
+  }
 }
 
 void DungeonGeneratorWorld::placeVehicle(Vec2F const& pos, String const& vehicleName, Json const& parameters) {
+  recordMicroDungeonFacade("generation.microDungeonFacade.vehiclePlacement");
   m_worldServer->signalRegion(RectI::withSize(Vec2I(pos), {1, 1}));
 
   auto vehicleDatabase = Root::singleton().vehicleDatabase();
@@ -282,11 +444,13 @@ void DungeonGeneratorWorld::placeVehicle(Vec2F const& pos, String const& vehicle
 }
 
 void DungeonGeneratorWorld::placeSurfaceBiomeItems(Vec2I const& pos) {
+  recordMicroDungeonFacade("generation.microDungeonFacade.surfaceBiomeItems");
   List<BiomeItemPlacement> surfaceItems = m_worldServer->worldTemplate()->potentialBiomeItemsAt(pos[0], pos[1]).surfaceBiomeItems;
   placeBiomeItems(pos, surfaceItems);
 }
 
 void DungeonGeneratorWorld::placeBiomeTree(Vec2I const& pos) {
+  recordMicroDungeonFacade("generation.microDungeonFacade.biomeTree");
   if (auto biome = m_worldServer->worldTemplate()->blockBiome(pos[0], pos[1])) {
     m_worldServer->signalRegion(RectI::withSize(pos, {1, 1}));
     auto seed = m_worldServer->worldTemplate()->seedFor(pos[0], pos[1]);
@@ -297,6 +461,7 @@ void DungeonGeneratorWorld::placeBiomeTree(Vec2I const& pos) {
 
 // yay, copy paste coding, kyren WILL kill me
 void DungeonGeneratorWorld::placePlant(PlantPtr const& plant, Vec2I const& position) {
+  recordMicroDungeonFacade("generation.microDungeonFacade.plantPlacement");
   if (!plant)
     return;
 
@@ -414,12 +579,15 @@ void DungeonGeneratorWorld::placeBiomeItems(Vec2I const& pos, List<BiomeItemPlac
 }
 
 void DungeonGeneratorWorld::addDrop(Vec2F const& position, ItemDescriptor const& item) {
+  recordMicroDungeonFacade("generation.microDungeonFacade.dropSpawn");
   m_worldServer->addEntity(ItemDrop::createRandomizedDrop(item, position));
 }
 
 void DungeonGeneratorWorld::spawnNpc(Vec2F const& position, Json const& parameters) {
+  recordMicroDungeonFacade("generation.microDungeonFacade.spawn");
   auto kind = parameters.getString("kind");
   if (kind.equals("npc", String::CaseInsensitive)) {
+    recordMicroDungeonFacade("generation.microDungeonFacade.npcSpawn");
     auto npcDatabase = Root::singleton().npcDatabase();
     uint64_t seed = parameters.getUInt("seed", Random::randu64());
     String species = parameters.getString("species");
@@ -431,6 +599,7 @@ void DungeonGeneratorWorld::spawnNpc(Vec2F const& position, Json const& paramete
     npc->setPosition(position - npc->feetOffset());
     m_worldServer->addEntity(npc);
   } else if (kind.equals("monster", String::CaseInsensitive)) {
+    recordMicroDungeonFacade("generation.microDungeonFacade.monsterSpawn");
     auto monsterDatabase = Root::singleton().monsterDatabase();
     uint64_t seed = parameters.getUInt("seed", Random::randu64());
     String typeName = parameters.getString("typeName");
@@ -445,12 +614,14 @@ void DungeonGeneratorWorld::spawnNpc(Vec2F const& position, Json const& paramete
 }
 
 void DungeonGeneratorWorld::spawnStagehand(Vec2F const& position, Json const& definition) {
+  recordMicroDungeonFacade("generation.microDungeonFacade.stagehandSpawn");
   auto stagehand = Root::singleton().stagehandDatabase()->createStagehand(definition.getString("type"), definition.get("parameters", Json()));
   stagehand->setPosition(position);
   m_worldServer->addEntity(stagehand);
 }
 
 void DungeonGeneratorWorld::setLiquid(Vec2I const& pos, LiquidStore const& liquid) {
+  recordMicroDungeonFacade("generation.microDungeonFacade.liquidWrite");
   ServerTile* tile = m_worldServer->modifyServerTile(pos);
   starAssert(tile);
   if (tile)
@@ -458,10 +629,13 @@ void DungeonGeneratorWorld::setLiquid(Vec2I const& pos, LiquidStore const& liqui
 }
 
 void DungeonGeneratorWorld::setPlayerStart(Vec2F const& startPosition) {
+  recordMicroDungeonFacade("generation.microDungeonFacade.playerStart");
   m_worldServer->setPlayerStart(startPosition);
 }
 
 void DungeonGeneratorWorld::connectWireGroup(List<Vec2I> const& wireGroup) {
+  recordMicroDungeonFacade("generation.microDungeonFacade.wireGroup");
+  recordMicroDungeonFacade("generation.microDungeonFacade.wireEndpoints", wireGroup.size());
   List<WireConnection> outbounds;
   List<WireConnection> inbounds;
 
@@ -503,6 +677,7 @@ void DungeonGeneratorWorld::connectWireGroup(List<Vec2I> const& wireGroup) {
 }
 
 void DungeonGeneratorWorld::setForegroundMod(Vec2I const& position, ModId mod, MaterialHue hueshift) {
+  recordMicroDungeonFacade("generation.microDungeonFacade.foregroundModWrite");
   ServerTile* tile = m_worldServer->modifyServerTile(position);
   if (tile) {
     tile->foregroundMod = mod;
@@ -511,6 +686,7 @@ void DungeonGeneratorWorld::setForegroundMod(Vec2I const& position, ModId mod, M
 }
 
 void DungeonGeneratorWorld::setBackgroundMod(Vec2I const& position, ModId mod, MaterialHue hueshift) {
+  recordMicroDungeonFacade("generation.microDungeonFacade.backgroundModWrite");
   ServerTile* tile = m_worldServer->modifyServerTile(position);
   if (tile) {
     tile->backgroundMod = mod;
@@ -519,34 +695,44 @@ void DungeonGeneratorWorld::setBackgroundMod(Vec2I const& position, ModId mod, M
 }
 
 void DungeonGeneratorWorld::setTileProtection(DungeonId dungeonId, bool isProtected) {
+  recordMicroDungeonFacade("generation.microDungeonFacade.tileProtectionWrite");
   m_worldServer->setTileProtection(dungeonId, isProtected);
 }
 
 bool DungeonGeneratorWorld::checkSolid(Vec2I const& position, TileLayer layer) {
+  recordMicroDungeonFacade("generation.microDungeonFacade.solidRead");
   auto const& tile = m_worldServer->getServerTile(position);
   return tile.material(layer) != EmptyMaterialId && tile.material(layer) != NullMaterialId;
 }
 
 bool DungeonGeneratorWorld::checkOpen(Vec2I const& position, TileLayer layer) {
+  recordMicroDungeonFacade("generation.microDungeonFacade.openRead");
   auto const& tile = m_worldServer->getServerTile(position);
   return tile.material(layer) == EmptyMaterialId || tile.material(layer) == NullMaterialId;
 }
 
 bool DungeonGeneratorWorld::checkOceanLiquid(Vec2I const& position) {
+  recordMicroDungeonFacade("generation.microDungeonFacade.oceanRead");
   auto const& block = m_worldServer->worldTemplate()->blockInfo(position[0], position[1]);
   return block.oceanLiquid != EmptyLiquidId && position[1] < block.oceanLiquidLevel;
 }
 
 DungeonId DungeonGeneratorWorld::getDungeonIdAt(Vec2I const& position) {
+  recordMicroDungeonFacade("generation.microDungeonFacade.dungeonIdRead");
   return m_worldServer->getServerTile(position).dungeonId;
 }
 
 void DungeonGeneratorWorld::setDungeonIdAt(Vec2I const& position, DungeonId dungeonId) {
+  recordMicroDungeonFacade("generation.microDungeonFacade.dungeonIdWrite");
   if (auto tile = m_worldServer->modifyServerTile(position))
     tile->dungeonId = dungeonId;
 }
 
 void DungeonGeneratorWorld::clearTileEntities(RectI const& bounds, Set<Vec2I> const& positions, bool clearAnchoredObjects) {
+  recordMicroDungeonFacade("generation.microDungeonFacade.clearTileEntities");
+  recordMicroDungeonFacade("generation.microDungeonFacade.clearTilePositions", positions.size());
+  if (clearAnchoredObjects)
+    recordMicroDungeonFacade("generation.microDungeonFacade.clearAnchoredObjects");
   auto entities = m_worldServer->entityQuery(RectF(bounds).padded(1), entityTypeFilter<TileEntity>());
   auto geometry = m_worldServer->geometry();
   entities.filter([positions, geometry, clearAnchoredObjects](EntityPtr entity) {
@@ -667,28 +853,307 @@ WorldGenerator::WorldGenerator(WorldServer* server) : m_worldServer(server) {
   m_microDungeonFactory = make_shared<MicroDungeonFactory>();
 }
 
-void WorldGenerator::generateSectorLevel(WorldStorage* worldStorage, Sector const& sector, SectorGenerationLevel generationLevel) {
+SectorGenerationResult WorldGenerator::generateSectorLevel(WorldStorage* worldStorage, Sector const& sector,
+    SectorGenerationLevel generationLevel, bool allowAsync) {
+  STAR_TRACE_ZONE("Generate sector level");
+  TileRevisionScope revisionScope(TileRevisionCause::WorldGeneration,
+      worldStorage->tileArray()->revisionTrackingEnabled());
   if (generationLevel == SectorGenerationLevel::BaseTiles) {
-    prepareTiles(worldStorage, sector);
+    STAR_TRACE_ZONE("Generate base tiles");
+    return prepareTilesAsync(worldStorage, sector, allowAsync);
   } else if (generationLevel == SectorGenerationLevel::MicroDungeons) {
+    STAR_TRACE_ZONE("Generate microdungeons");
     if (!worldStorage->floatingDungeonWorld())
-      generateMicroDungeons(worldStorage, sector);
+      return generateMicroDungeons(worldStorage, sector, allowAsync);
   } else if (generationLevel == SectorGenerationLevel::CaveLiquid) {
+    STAR_TRACE_ZONE("Generate cave liquid");
     if (!worldStorage->floatingDungeonWorld())
       generateCaveLiquid(worldStorage, sector);
   } else if (generationLevel == SectorGenerationLevel::Finalize) {
+    STAR_TRACE_ZONE("Finalize sector");
     if (!worldStorage->floatingDungeonWorld())
       prepareSector(worldStorage, sector);
     else
       prepareSectorBiomeBlocks(worldStorage, sector);
     m_worldServer->activateLiquidRegion(worldStorage->tileArray()->sectorRegion(sector));
   }
+  return {true, {}};
 }
 
 void WorldGenerator::sectorLoadLevelChanged(WorldStorage* worldStorage, Sector const& sector, SectorLoadLevel loadLevel) {
+  if (loadLevel == SectorLoadLevel::None) {
+    if (auto pending = m_pendingBaseTiles.ptr(sector)) {
+      // Keep the key until the producer finishes: reload must not start a
+      // second job for the same sector. Null also prevents pointer ABA reuse.
+      pending->sourceTiles = nullptr;
+      pending->task->invalidate();
+      if (auto profile = m_worldServer->explorationProfile()) {
+        profile->count("generation.baseTiles.pendingInvalidatedOnUnload");
+        profile->recordGenerationTask(pending->task->identity, "invalidated", pending->task->reservedBytes);
+      }
+      worldStorage->tileArray()->takeRevisionTracking(sector);
+    }
+    if (auto pending = m_pendingMicroDungeonPlans.ptr(sector)) {
+      pending->task->invalidate();
+      m_readyMicroDungeonPlans.remove(sector);
+      if (auto profile = m_worldServer->explorationProfile()) {
+        profile->count("generation.microDungeonPlan.pendingInvalidatedOnUnload");
+        profile->recordGenerationTask(pending->task->identity, "invalidated", pending->task->reservedBytes);
+      }
+    }
+  }
+
   if (loadLevel == SectorLoadLevel::Loaded) {
     if (worldStorage->sectorGenerationLevel(sector) == SectorGenerationLevel::Complete)
       m_worldServer->activateLiquidRegion(worldStorage->tileArray()->sectorRegion(sector));
+  }
+}
+
+List<WorldGenerator::Sector> WorldGenerator::readyBaseTileSectors(WorldStorage* worldStorage) {
+  List<Sector> ready;
+  double now = Time::monotonicTime();
+  profileGenerationMemory(now);
+  eraseWhere(m_pendingBaseTiles, [&](auto& entry) {
+    if (!entry.second.promise->done())
+      return false;
+    if (!entry.second.sourceTiles) {
+      worldStorage->tileArray()->takeRevisionTracking(entry.first);
+      retireBaseTileTask(entry.second.task, entry.second.task->state() == WorldGenerationTaskState::Failed
+          ? WorldGenerationTaskOutcome::Failed : WorldGenerationTaskOutcome::Cancelled);
+      bool wasReady = m_readyBaseTiles.remove(entry.first);
+      if (auto profile = m_worldServer->explorationProfile()) {
+        profile->count("generation.baseTiles.unloadedResultsDiscarded");
+        if (wasReady)
+          profile->count("generation.readyResults.cancelled");
+      }
+      return true;
+    }
+    if (!m_readyBaseTiles.contains(entry.first)) {
+      m_readyBaseTiles[entry.first] = ReadyBaseTiles{entry.second.task, now};
+      if (auto profile = m_worldServer->explorationProfile()) {
+        profile->count("generation.readyResults.enqueued");
+        profile->count("generation.readyResults.bytes", entry.second.task->reservedBytes);
+        profile->recordGenerationTask(entry.second.task->identity, "ready", entry.second.task->reservedBytes);
+      }
+    }
+    return false;
+  });
+  for (auto const& entry : m_readyBaseTiles)
+    ready.append(entry.first);
+  if (auto profile = m_worldServer->explorationProfile()) {
+    profile->count("generation.readyResults.pendingSamples");
+    profile->count("generation.readyResults.pendingTotal", m_readyBaseTiles.size());
+  }
+  eraseWhere(m_pendingMicroDungeonPlans, [&](auto& entry) {
+    if (!entry.second.promise->done() || entry.second.task->valid())
+      return false;
+    try {
+      entry.second.promise->get();
+    } catch (...) {}
+    retireBaseTileTask(entry.second.task, entry.second.task->state() == WorldGenerationTaskState::Failed
+        ? WorldGenerationTaskOutcome::Failed : WorldGenerationTaskOutcome::Cancelled);
+    if (auto profile = m_worldServer->explorationProfile())
+      profile->count("generation.microDungeonPlan.unloadedResultsDiscarded");
+    return true;
+  });
+  return ready;
+}
+
+List<WorldGenerator::Sector> WorldGenerator::readyMicroDungeonPlanSectors(WorldStorage* worldStorage) {
+  List<Sector> ready;
+  double now = Time::monotonicTime();
+  eraseWhere(m_readyMicroDungeonPlans, [&](auto const& entry) {
+    auto pending = m_pendingMicroDungeonPlans.ptr(entry.first);
+    return !pending || pending->task != entry.second.task || !pending->task->valid();
+  });
+  for (auto const& entry : m_pendingMicroDungeonPlans) {
+    auto const& pending = entry.second;
+    if (!pending.promise->done() || !pending.task->valid())
+      continue;
+    if (!m_readyMicroDungeonPlans.contains(entry.first)) {
+      m_readyMicroDungeonPlans[entry.first] = ReadyMicroDungeonPlan{pending.task, now};
+      if (auto profile = m_worldServer->explorationProfile()) {
+        profile->count("generation.microDungeonPlan.readyResultsEnqueued");
+        profile->recordGenerationTask(pending.task->identity, "ready", pending.task->reservedBytes);
+      }
+    }
+    ready.append(entry.first);
+  }
+  if (auto profile = m_worldServer->explorationProfile()) {
+    profile->count("generation.microDungeonPlan.readyResultsPendingSamples");
+    profile->count("generation.microDungeonPlan.readyResultsPendingTotal", ready.size());
+  }
+  return ready;
+}
+
+bool WorldGenerator::admitBaseTilesPreparation(WorldStorage* worldStorage, Sector const& sector) {
+  // The feeder must only add new private work. Polling an existing promise can
+  // apply its result, which remains exclusively the normal owner-thread drain
+  // path in WorldStorage::generateQueue.
+  auto tileArray = worldStorage->tileArray();
+  bool tilesInstalled = worldStorage->sectorLoadLevel(sector) >= SectorLoadLevel::Tiles
+      && static_cast<ServerTileSectorArray const&>(*tileArray).sectorArray(sector);
+  if (m_pendingBaseTiles.contains(sector) || worldSectorWorkerPool().getWorkerCount() == 0 || !tilesInstalled) {
+    if (!tilesInstalled) {
+      if (auto profile = m_worldServer->explorationProfile())
+        profile->count("generation.baseTiles.tilesUnavailable");
+    }
+    return false;
+  }
+  prepareTilesAsync(worldStorage, sector, true);
+  return m_pendingBaseTiles.contains(sector);
+}
+
+bool WorldGenerator::admitMicroDungeonPlanPreparation(WorldStorage* worldStorage, Sector const& sector) {
+  // Never poll an existing promise here: consuming it applies dungeon changes,
+  // entities and placement promises, which remain on the normal owner-thread
+  // generation path. This feeder is scheduling-only.
+  if (m_pendingMicroDungeonPlans.contains(sector) || worldSectorWorkerPool().getWorkerCount() == 0)
+    return false;
+  auto threading = Root::singleton().configuration()->get("worldThreading", JsonObject());
+  if (!threading.getBool("microDungeonPlanPreview", false)
+      || !threading.getBool("microDungeonPlanningWorkerPreview", false))
+    return false;
+  auto tileArray = worldStorage->tileArray();
+  if (worldStorage->sectorLoadLevel(sector) < SectorLoadLevel::Tiles
+      || !static_cast<ServerTileSectorArray const&>(*tileArray).sectorArray(sector))
+    return false;
+  // The planning snapshot copies and revalidates the complete padded 3x3
+  // halo. The dependency graph's cardinal stage rule alone is insufficient:
+  // admitting while a diagonal is still preparing BaseTiles would almost
+  // certainly make this private snapshot stale before its normal apply path.
+  auto tileHalo = tileArray->sectorRegion(sector).padded(WorldSectorSize - 1);
+  for (auto const& haloSector : tileArray->validSectorsFor(tileHalo)) {
+    auto level = worldStorage->sectorGenerationLevel(haloSector);
+    if (!level || *level < SectorGenerationLevel::BaseTiles) {
+      if (auto profile = m_worldServer->explorationProfile())
+        profile->count("generation.microDungeonPlan.haloBaseTilesUnavailable");
+      return false;
+    }
+  }
+  generateMicroDungeons(worldStorage, sector, true);
+  if (auto pending = m_pendingMicroDungeonPlans.ptr(sector)) {
+    pending->dependencyPrepared = true;
+    return true;
+  }
+  return false;
+}
+
+void WorldGenerator::profileGenerationMemory(double now) {
+  auto profile = m_worldServer->explorationProfile();
+  if (!profile || now - m_lastGenerationMemoryProfileTime < 1.0)
+    return;
+  m_lastGenerationMemoryProfileTime = now;
+  auto usage = worldGenerationMemoryLedger().snapshot();
+  auto envelope = worldGenerationMemoryEnvelope(usage);
+  profile->maximum("generation.memory.envelope.modelVersion", WorldGenerationMemoryEnvelope::ModelVersion);
+  profile->count("generation.memory.envelope.samples");
+  profile->count("generation.memory.envelope.partialHeapSamples");
+  if (envelope.coherent) {
+    profile->count("generation.memory.envelope.coherentSamples");
+    profile->count("generation.memory.envelope.sampledArrayPayloadBytesTotal", envelope.arrayPayloadBytes);
+    profile->count("generation.memory.envelope.sampledAllocatorRequestBytesTotal", envelope.allocatorRequestBytes);
+    profile->count("generation.memory.envelope.sampledEstimatedBytesTotal", envelope.estimatedBytes);
+    profile->count("generation.memory.envelope.sampledAlwaysEstimatedBytesTotal", envelope.alwaysEstimatedBytes);
+    profile->count("generation.memory.envelope.sampledProfilingEstimatedBytesTotal", envelope.profilingEstimatedBytes);
+    profile->count("generation.memory.envelope.sampledTrackedBytesTotal", envelope.trackedBytes);
+  } else profile->count("generation.memory.envelope.incoherentSamples");
+  profile->count("generation.memory.process.samples");
+  profile->count("generation.memory.process.sampledReservedArrayBytesTotal", usage.reservedArrayBytes);
+  profile->count("generation.memory.process.sampledResourcesTotal", usage.classResources[0] + usage.classResources[1]);
+  profile->count("generation.memory.process.sampledBaseTilesArrayBytesTotal",
+      usage.classBytes[static_cast<size_t>(WorldGenerationMemoryClass::BaseTilesArray)]);
+  profile->count("generation.memory.process.sampledMicroDungeonHaloArrayBytesTotal",
+      usage.classBytes[static_cast<size_t>(WorldGenerationMemoryClass::MicroDungeonHalo)]);
+  profile->maximum("generation.memory.process.sampleMaximumReservedArrayBytes", usage.reservedArrayBytes);
+  profile->maximum("generation.memory.process.lifetimePeakReservedArrayBytes", usage.peakReservedArrayBytes);
+  profile->count("generation.memory.process.sampledEstimatedBytesTotal", usage.estimatedBytes);
+  profile->count("generation.memory.process.sampledSharedJsonNodesTotal", usage.sharedResources);
+  profile->count("generation.memory.process.sampledTemplateJsonEstimateTotal", usage.classBytes[2]);
+  profile->count("generation.memory.process.sampledMetadataEstimateTotal", usage.classBytes[3]);
+  profile->count("generation.memory.process.sampledPlanEstimateTotal", usage.classBytes[4]);
+  profile->count("generation.memory.process.sampledWorkerTemplateEstimateTotal", usage.classBytes[5]);
+  profile->count("generation.memory.process.sampledWorkerTemplatesTotal", usage.classResources[5]);
+  profile->maximum("generation.memory.process.lifetimeIncompleteEstimateUpdates", usage.incompleteEstimateUpdates);
+  profile->count("generation.memory.process.sampledReservedBufferBytesTotal", usage.reservedBufferBytes);
+  profile->count("generation.memory.process.sampledPlanBufferRequestBytesTotal", usage.classBytes[6]);
+  profile->count("generation.memory.process.sampledCandidateBufferRequestBytesTotal", usage.classBytes[7]);
+  profile->count("generation.memory.process.sampledDistributionBufferRequestBytesTotal", usage.classBytes[8]);
+  profile->count("generation.memory.process.sampledDistributionEstimateTotal", usage.classBytes[9]);
+  profile->count("generation.memory.process.sampledNameBufferRequestBytesTotal", usage.classBytes[10]);
+  profile->count("generation.memory.process.sampledNameEstimateTotal", usage.classBytes[11]);
+  profile->count("generation.memory.process.sampledCandidatePayloadEstimateTotal", usage.classBytes[12]);
+  profile->maximum("generation.memory.candidatePayloads.modelVersion", 2);
+  profile->count("generation.memory.process.sampledTemporaryEstimateTotal", usage.classBytes[13]);
+  profile->maximum("generation.memory.temporaries.modelVersion", 2);
+  profile->count("generation.memory.process.sampledBufferResourcesTotal",
+      usage.classResources[6] + usage.classResources[7] + usage.classResources[8] + usage.classResources[10]);
+  profile->maximum("generation.memory.names.modelVersion", 1);
+  profile->maximum("generation.memory.process.lifetimePeakReservedBufferBytes", usage.peakReservedBufferBytes);
+  profile->maximum("generation.memory.buffers.modelVersion", 1);
+  profile->maximum("generation.memory.process.lifetimePeakEstimatedBytes", usage.peakEstimatedBytes);
+  profile->maximum("generation.memory.estimates.modelVersion", WorldGenerationSizeEstimate::ModelVersion);
+  profile->maximum("generation.memory.estimates.workerCacheModelVersion", 1);
+  if (profile->regionalDetailsEnabled()) profile->count("generation.memory.estimates.enabledSamples");
+}
+
+WorldGenerationJsonSnapshotPtr WorldGenerator::templateStoreSnapshot(TemplateStoreCache& cache,
+    WorldTemplatePtr const& source, uint64_t revision) {
+  auto profile = m_worldServer->explorationProfile();
+  bool measure = profile && profile->regionalDetailsEnabled();
+  bool changed = cache.source != source || cache.revision != revision || !cache.store;
+  if (!changed && (!measure || cache.store->measured)) return cache.store;
+  auto value = changed ? source->store() : cache.store->value;
+  ExplorationProfile::Scope sizing(measure ? profile : nullptr, "generation.memory.estimates.templateSizing");
+  auto store = captureWorldGenerationJson(worldGenerationMemoryLedger(), std::move(value), measure);
+  // Publish cache identity only after capture succeeds. A failed allocation
+  // must not tag an old/empty store as the new revision.
+  cache.source = source;
+  cache.revision = revision;
+  cache.store = std::move(store);
+  if (measure) {
+    profile->maximum("generation.memory.estimates.jsonModelVersion", WorldGenerationSizeEstimate::JsonModelVersion);
+    profile->count("generation.memory.estimates.templateMeasurements");
+    profile->count("generation.memory.estimates.templateObjectKeys", cache.store->sizedObjectKeys);
+    profile->count("generation.memory.estimates.templateOmittedObjects", cache.store->omittedObjects);
+    if (!cache.store->complete) profile->count("generation.memory.estimates.templateIncomplete");
+  }
+  return cache.store;
+}
+
+shared_ptr<WorldGenerationMemoryReservation> WorldGenerator::trackMemoryEstimate(
+    WorldGenerationMemoryClass kind, WorldGenerationSizeEstimate const& estimate) {
+  auto profile = m_worldServer->explorationProfile();
+  if (!profile || !profile->regionalDetailsEnabled()) return {};
+  auto memory = estimate.complete ? worldGenerationMemoryLedger().reserve(kind, estimate.bytes) : nullptr;
+  if (!memory) profile->count("generation.memory.estimates.reservationIncomplete");
+  return memory;
+}
+
+void WorldGenerator::retireBaseTileTask(shared_ptr<WorldGenerationTask> const& task, WorldGenerationTaskOutcome outcome) {
+  if (!m_generationTasks || !m_generationTasks->retire(task, outcome))
+    throw StarException("Invalid generation task retirement");
+  if (auto profile = m_worldServer->explorationProfile()) {
+    char const* event = "failed";
+    char const* counter = "generation.tasks.failed";
+    switch (outcome) {
+      case WorldGenerationTaskOutcome::Committed:
+        event = "committed";
+        counter = "generation.tasks.committed";
+        break;
+      case WorldGenerationTaskOutcome::Stale:
+        event = "stale";
+        counter = "generation.tasks.stale";
+        break;
+      case WorldGenerationTaskOutcome::Cancelled:
+        event = "cancelled";
+        counter = "generation.tasks.cancelled";
+        break;
+      case WorldGenerationTaskOutcome::Failed:
+        break;
+    }
+    profile->count(counter);
+    profile->recordGenerationTask(task->identity, event, task->reservedBytes);
   }
 }
 
@@ -720,14 +1185,57 @@ bool WorldGenerator::entityPersistent(WorldStorage*, EntityPtr const& entity) co
 }
 
 RpcPromise<Vec2I> WorldGenerator::enqueuePlacement(List<BiomeItemDistribution> distributions, Maybe<DungeonId> id) {
+  auto profile = m_worldServer->explorationProfile();
+  bool measure = profile && profile->regionalDetailsEnabled();
+  WorldGenerationJsonSnapshotPtr json;
+  {
+    ExplorationProfile::Scope sizing(measure ? profile : nullptr, "generation.memory.distributions.jsonSizing");
+    json = captureBiomeDistributionGenerationJson(worldGenerationMemoryLedger(),
+        distributions.data(), distributions.size(), measure);
+  }
+  WorldGenerationSnapshotCache<BiomeItemDistribution, List<BiomeItemDistribution>> input(
+      worldGenerationMemoryLedger(), std::move(distributions), DistributionBackingSizer{}, json);
   auto promise = RpcPromise<Vec2I>::createPair();
   m_queuedPlacements.append(QueuedPlacement {
-    std::move(distributions),
+    std::move(input),
     id,
     promise.second,
-    false,
   });
+  if (json) {
+    profile->maximum("generation.memory.distributions.jsonModelVersion", WorldGenerationSizeEstimate::DistributionJsonModelVersion);
+    profile->count("generation.memory.distributions.jsonCaptures");
+    profile->count("generation.memory.distributions.jsonRoots", json->roots.size());
+    profile->count("generation.memory.distributions.jsonVisitedValues", json->visitedValues);
+    profile->count("generation.memory.distributions.jsonObjectKeys", json->sizedObjectKeys);
+    profile->count("generation.memory.distributions.jsonOmittedObjects", json->omittedObjects);
+    if (!json->rootsComplete) profile->count("generation.memory.distributions.jsonRootCollectionIncomplete");
+    if (!json->complete) profile->count("generation.memory.distributions.jsonIncomplete");
+  }
   return promise.first;
+}
+
+List<WorldGenerator::QueuedMicroDungeonPlacementSnapshot> WorldGenerator::queuedPlacementSnapshot() {
+  List<QueuedMicroDungeonPlacementSnapshot> result;
+  result.reserve(m_queuedPlacements.entries().size());
+  auto profile = m_worldServer->explorationProfile();
+  m_queuedPlacements.prepareSnapshots([&](WorldGenerationPlacementId id, QueuedPlacement& placement) {
+    bool first = !placement.distributions.frozen();
+    ExplorationProfile::Scope timing(first ? profile : nullptr, "generation.memory.distributions.freeze");
+    auto distributions = placement.distributions.freeze(DistributionBackingSizer{});
+    result.append({distributions, id});
+    if (profile) {
+      profile->count("generation.memory.distributions.sharedSnapshots");
+      profile->maximum("generation.memory.distributions.modelVersion", 3);
+      if (first) {
+        profile->count("generation.memory.distributions.frozenBundles");
+        profile->count("generation.memory.distributions.items", distributions->values().size());
+        profile->count("generation.memory.distributions.opaqueItems", distributions->opaqueItems());
+        if (!distributions->estimateComplete())
+          profile->count("generation.memory.distributions.incomplete");
+      }
+    }
+  });
+  return result;
 }
 
 void WorldGenerator::replaceBiomeBlocks(ServerTile* tile) {
@@ -784,112 +1292,704 @@ void WorldGenerator::replaceBiomeBlocks(ServerTile* tile) {
 void WorldGenerator::prepareTiles(WorldStorage* worldStorage, ServerTileSectorArray::Sector const& sector) {
   auto materialDatabase = Root::singleton().materialDatabase();
   auto planet = m_worldServer->worldTemplate();
-  // Generate sector.
   auto tileArray = worldStorage->tileArray();
   RectI sectorRegion = tileArray->sectorRegion(sector);
-  for (int x = sectorRegion.xMin(); x < sectorRegion.xMax(); ++x) {
-    for (int y = sectorRegion.yMin(); y < sectorRegion.yMax(); ++y) {
-      Vec2I pos(x, y);
-      ServerTile* tile = tileArray->modifyTile(pos);
-      starAssert(tile);
-      if (!tile)
-        continue;
-
-      auto blockInfo = planet->blockInfo(pos[0], pos[1]);
-
-      tile->blockBiomeIndex = blockInfo.blockBiomeIndex;
-      tile->environmentBiomeIndex = blockInfo.environmentBiomeIndex;
-      tile->biomeTransition = blockInfo.biomeTransition;
-
-      if (tile->foreground == NullMaterialId) {
-        tile->foreground = blockInfo.foreground;
-        tile->foregroundColorVariant = DefaultMaterialColorVariant;
-        tile->foregroundHueShift = planet->biomeMaterialHueShift(tile->blockBiomeIndex, tile->foreground);
-
-        if (materialDatabase->supportsMod(tile->foreground, blockInfo.foregroundMod)) {
-          tile->foregroundMod = blockInfo.foregroundMod;
-          tile->foregroundModHueShift = planet->biomeModHueShift(tile->blockBiomeIndex, tile->foregroundMod);
-        }
-      }
-
-      if (tile->background == NullMaterialId) {
-        tile->background = blockInfo.background;
-        tile->backgroundColorVariant = DefaultMaterialColorVariant;
-        tile->backgroundHueShift = planet->biomeMaterialHueShift(tile->blockBiomeIndex, tile->background);
-
-        if (materialDatabase->supportsMod(tile->background, blockInfo.backgroundMod)) {
-          tile->backgroundMod = blockInfo.backgroundMod;
-          tile->backgroundModHueShift = planet->biomeModHueShift(tile->blockBiomeIndex, tile->backgroundMod);
-        }
-      }
-
-      if (tile->foreground != EmptyMaterialId) {
-        tile->liquid = LiquidStore();
-      } else if (blockInfo.oceanLiquid != EmptyLiquidId && pos[1] < blockInfo.oceanLiquidLevel) {
-        float pressure = blockInfo.oceanLiquidLevel - pos[1];
-        if (tile->background == EmptyMaterialId)
-          tile->liquid = LiquidStore::endless(blockInfo.oceanLiquid, pressure);
-        else if (blockInfo.encloseLiquids)
-          tile->liquid = LiquidStore::filled(blockInfo.oceanLiquid, 1.0f, pressure);
-      }
-    }
-  }
+  auto tiles = tileArray->sectorArray(sector);
+  starAssert(tiles);
+  prepareBaseTileArray(planet, materialDatabase, sectorRegion, *tiles);
 }
 
-void WorldGenerator::generateMicroDungeons(WorldStorage* worldStorage, ServerTileSectorArray::Sector const& sector) {
-  auto facade = make_shared<DungeonGeneratorWorld>(m_worldServer, false);
-
-  RectI sectorTiles = worldStorage->tileArray()->sectorRegion(sector);
-  RectI bounds = sectorTiles.padded(WorldSectorSize - 1);
-
-  List<pair<BiomeItemPlacement, QueuedPlacement*>> placementQueue;
-  for (int x = sectorTiles.xMin(); x < sectorTiles.xMax(); ++x) {
-    for (int y = sectorTiles.yMin(); y < sectorTiles.yMax(); ++y) {
-      auto potential = m_worldServer->worldTemplate()->potentialBiomeItemsAt(x, y);
-      for (auto const& placement : m_worldServer->worldTemplate()->validBiomeItems(x, y, potential))
-        placementQueue.append({placement, {}});
-
-      for (auto& p : m_queuedPlacements) {
-        WorldTemplate::PotentialBiomeItems queuedItems;
-        m_worldServer->worldTemplate()->addPotentialBiomeItems(x, y, queuedItems, p.distributions, BiomePlacementArea::Surface);
-        m_worldServer->worldTemplate()->addPotentialBiomeItems(x, y, queuedItems, p.distributions, BiomePlacementArea::Underground);
-        for (auto placement : m_worldServer->worldTemplate()->validBiomeItems(x, y, queuedItems))
-          placementQueue.append({std::move(placement), &p});
-      }
+SectorGenerationResult WorldGenerator::prepareTilesAsync(WorldStorage* worldStorage,
+    ServerTileSectorArray::Sector const& sector, bool allowAsync) {
+  STAR_TRACE_ZONE("Prepare tiles async");
+  double now = Time::monotonicTime();
+  auto profile = m_worldServer->explorationProfile();
+  if (profile && allowAsync) {
+    profile->count("generation.baseTiles.pendingDepthSamples");
+    profile->count("generation.baseTiles.pendingDepthTotal", m_pendingBaseTiles.size());
+    if (now - m_lastPoolProfileTime >= 1.0) {
+      auto state = worldSectorWorkerPool().diagnosticState();
+      profile->count("generation.baseTiles.poolSamples");
+      profile->count("generation.baseTiles.poolWorkersTotal", state.workers);
+      profile->count("generation.baseTiles.poolActiveTotal", state.active);
+      profile->count("generation.baseTiles.poolQueuedTotal", state.queued);
+      m_lastPoolProfileTime = now;
     }
   }
+  auto pending = m_pendingBaseTiles.ptr(sector);
+  if (pending) {
+    Maybe<double> readyAt;
+    if (auto ready = m_readyBaseTiles.ptr(sector)) {
+      if (ready->task == pending->task)
+        readyAt = ready->readyAt;
+    }
+    if (allowAsync && !pending->promise->done()) {
+      if (profile) {
+        profile->count("generation.baseTiles.pendingPolls");
+        profile->record("generation.baseTiles.pendingAge", now - pending->scheduledAt);
+      }
+      return {false, {}};
+    }
 
-  sort(placementQueue);
-  for (auto const& p : placementQueue) {
-    auto& placement = p.first;
-    auto queued = p.second;
-    if (queued && queued->fulfilled)
-      continue;
+    PreparedBaseTiles result;
+    try {
+      result = std::move(pending->promise->get());
+    } catch (...) {
+      retireBaseTileTask(pending->task, WorldGenerationTaskOutcome::Failed);
+      m_readyBaseTiles.remove(sector);
+      m_pendingBaseTiles.remove(sector);
+      throw;
+    }
+    bool taskCurrent = m_generationTasks->contains(pending->task) && pending->task->valid()
+        && pending->task->identity.worldEpoch == m_worldServer->instanceEpoch();
+    bool tilesCurrent = taskCurrent && pending->sourceTiles && static_cast<ServerTileSectorArray const&>(*worldStorage->tileArray()).sectorArray(sector) == pending->sourceTiles;
+    bool revisionCurrent = worldStorage->tileArray()->sectorRevision(sector) == pending->identity.tileRevision;
+    bool templateCurrent = m_worldServer->worldTemplate().get() == pending->sourceTemplate;
+    bool templateRevisionCurrent = m_worldServer->worldTemplate()->generationRevision() == pending->identity.templateRevision;
+    bool productCurrent = pending->identity.matches(result.identity) && pending->identity.task == pending->task->identity
+        && pending->identity.worldSize == worldStorage->tileArray()->size()
+        && pending->identity.tileRegion == worldStorage->tileArray()->sectorRegion(sector);
+    bool snapshotStillCurrent = tilesCurrent && revisionCurrent && templateCurrent && templateRevisionCurrent && productCurrent;
+    if (profile) {
+      auto revisions = worldStorage->tileArray()->takeRevisionTracking(sector);
+      profile->count("generation.baseTiles.resultsReady");
+      profile->record("generation.baseTiles.queueDelay", result.queueSeconds);
+      profile->record("generation.baseTiles.commitDelay", Time::monotonicTime() - result.completedAt);
+      profile->record("generation.baseTiles.resultAge", Time::monotonicTime() - pending->scheduledAt);
+      if (!tilesCurrent)
+        profile->count("generation.baseTiles.staleTiles");
+      if (!revisionCurrent)
+        profile->count("generation.baseTiles.staleRevision");
+      if (!templateCurrent)
+        profile->count("generation.baseTiles.staleTemplate");
+      if (!templateRevisionCurrent)
+        profile->count("generation.baseTiles.staleTemplateRevision");
+      if (!productCurrent)
+        profile->count("generation.baseTiles.staleProductIdentity");
+      if (!snapshotStillCurrent) {
+        auto currentRevision = worldStorage->tileArray()->sectorRevision(sector);
+        profile->recordBaseTileOutcome(Vec2I((int)sector[0], (int)sector[1]), true,
+            currentRevision - pending->identity.tileRevision,
+            revisionReasonJson(revisions, profile, true), now - pending->scheduledAt);
+      }
+    }
+    if (!snapshotStillCurrent) {
+      retireBaseTileTask(pending->task, pending->task->valid()
+          ? WorldGenerationTaskOutcome::Stale : WorldGenerationTaskOutcome::Cancelled);
+      m_readyBaseTiles.remove(sector);
+      m_pendingBaseTiles.remove(sector);
+      if (profile) {
+        profile->count("generation.baseTiles.staleResults");
+        if (readyAt)
+          profile->count("generation.readyResults.stale");
+      }
+      if (!allowAsync) {
+        prepareTiles(worldStorage, sector);
+        return {true, {}};
+      }
+      return prepareTilesAsync(worldStorage, sector, true);
+    }
+    auto tileArray = worldStorage->tileArray();
+    tileArray->loadSector(sector, std::move(result.tiles->value));
+    auto collisionRegion = tileArray->sectorRegion(sector).padded(CollisionGenerator::BlockInfluenceRadius);
+    for (int x = collisionRegion.xMin(); x < collisionRegion.xMax(); ++x) {
+      for (int y = collisionRegion.yMin(); y < collisionRegion.yMax(); ++y)
+        tileArray->modifyCollisionCache({x, y}, [](bool& dirty, auto&) { dirty = true; });
+    }
+    if (profile) {
+      profile->count("generation.baseTiles.resultsApplied");
+      if (readyAt) {
+        profile->count("generation.readyResults.committed");
+        profile->record("generation.readyResults.commitDelay", Time::monotonicTime() - *readyAt);
+      }
+    }
+    retireBaseTileTask(pending->task, WorldGenerationTaskOutcome::Committed);
+    m_readyBaseTiles.remove(sector);
+    m_pendingBaseTiles.remove(sector);
+    return {true, result.elapsedSeconds};
+  }
 
-    if (placement.item.is<MicroDungeonNames>()) {
-      auto seed = m_worldServer->worldTemplate()->seedFor(placement.position[0], placement.position[1]);
-      auto const& dungeonName = staticRandomFrom(placement.item.get<MicroDungeonNames>(), seed);
-      Maybe<DungeonId> dungeonId;
-      starAssert(!dungeonName.empty());
-      if (auto generateResult = m_microDungeonFactory->generate(bounds, dungeonName, placement.position, seed, m_worldServer->threatLevel(), facade)) {
-        if (queued) {
-          dungeonId = queued->dungeonId;
-          queued->promise.fulfill(placement.position);
-          queued->fulfilled = true;
-        }
-        for (auto position : generateResult->second) {
-          if (ServerTile* tile = m_worldServer->modifyServerTile(position)) {
-            replaceBiomeBlocks(tile);
-            tile->dungeonId = dungeonId.value(tile->dungeonId);
+  auto tileArray = worldStorage->tileArray();
+  if (worldStorage->sectorLoadLevel(sector) < SectorLoadLevel::Tiles
+      || !static_cast<ServerTileSectorArray const&>(*tileArray).sectorArray(sector)) {
+    if (profile)
+      profile->count("generation.baseTiles.tilesUnavailable");
+    return {false, {}};
+  }
+
+  auto& workerPool = worldSectorWorkerPool();
+  if (!allowAsync || workerPool.getWorkerCount() == 0) {
+    prepareTiles(worldStorage, sector);
+    return {true, {}};
+  }
+
+  auto threading = Root::singleton().configuration()->get("worldThreading", JsonObject());
+  bool baseTilesDeliveryCapacityPreview = threading.getBool("generationBaseTilesDeliveryCapacityPreview", false);
+  unsigned baseTilesPendingMultiplier = baseTilesDeliveryCapacityPreview
+      ? clamp<unsigned>(threading.getUInt("generationBaseTilesPendingMultiplier", 4), 2, 4)
+      : 2;
+  size_t pendingLimit = workerPool.getWorkerCount() * baseTilesPendingMultiplier;
+  if (profile)
+    profile->maximum("generation.baseTiles.pendingLimit", pendingLimit);
+  if (m_pendingBaseTiles.size() >= pendingLimit) {
+    // WorldStorage drains ready BaseTiles before requesting new work. Retain
+    // completed results rather than evicting a neighbor needed by the queue.
+    // WorldGenerationTasks bounds retained arrays, bytes and task identities.
+    if (profile)
+      profile->count("generation.baseTiles.admissionDeferred");
+    return {false, {}};
+  }
+
+  auto maximumBytes = worldGenerationSnapshotBytes(pendingLimit,
+      9 * WorldSectorSize * WorldSectorSize * sizeof(ServerTile));
+  if (!maximumBytes)
+    return {false, {}};
+  if (!m_generationTasks) {
+    m_generationTasks = make_unique<WorldGenerationTasks>(m_worldServer->instanceEpoch(),
+        WorldRegionPartition(WorldGeometry(tileArray->size())), pendingLimit, *maximumBytes);
+  }
+  WorldGenerationTaskPreparation preparation(*m_generationTasks, Vec2U(sector),
+      WorldGenerationTaskStage::BaseTiles, sizeof(ServerTileSectorArray::Array));
+  auto task = preparation.task();
+  if (!task) {
+    if (profile)
+      profile->count("generation.tasks.admissionDeferred");
+    return {false, {}};
+  }
+  if (profile) {
+    profile->count("generation.tasks.reserved");
+    profile->recordGenerationTask(task->identity, "reserved", task->reservedBytes);
+  }
+  // The reservation outlives every private input declared below, so failed
+  // preparation destroys its copies before reclaiming the unsubmitted bytes.
+  auto sourceTiles = static_cast<ServerTileSectorArray const&>(*tileArray).sectorArray(sector);
+  auto sourceTileRevision = tileArray->sectorRevision(sector);
+  // BaseTiles mutates its private input in place and returns that same array.
+  // Reserve it once, together with a potential worker-template replacement,
+  // before copying anything. Old worker cache entries remain charged as overlap.
+  auto memoryLedger = worldGenerationMemoryLedger().withDemand(WorldGenerationMemoryDemand::Visible);
+  auto memory = memoryLedger.reserveBatch(std::array<WorldGenerationMemoryRequest, 2>{{
+      {WorldGenerationMemoryClass::BaseTilesArray, sizeof(ServerTileSectorArray::Array)},
+      {WorldGenerationMemoryClass::WorkerTemplateEstimate, sizeof(WorldTemplate)}}});
+  if (!memory) {
+    if (profile)
+      profile->count("generation.memory.process.admissionDeferred");
+    return {false, {}};
+  }
+  auto tilesHolder = std::make_shared<WorldGenerationTrackedResource<ServerTileSectorArray::ArrayPtr>>(std::move((*memory)[0]));
+  tilesHolder->value = tileArray->copySector(sector);
+  starAssert(sourceTiles);
+  if (!tilesHolder->value)
+    return {false, {}};
+  auto sectorRegion = tileArray->sectorRegion(sector);
+  auto planet = m_worldServer->worldTemplate();
+  auto templateRevision = planet->generationRevision();
+  WorldGenerationBaseTilesIdentity identity{task->identity, sourceTileRevision, templateRevision, tileArray->size(), sectorRegion};
+  auto templateStore = templateStoreSnapshot(m_baseTileTemplateCache, planet, templateRevision);
+  auto materialDatabase = Root::singleton().materialDatabase();
+  double scheduledAt = profile ? Time::monotonicTime() : now;
+  try {
+    // Allocate the owner record before dispatch: a map allocation after the
+    // pool accepted the producer must not orphan its promise/reservation.
+    auto& pendingRecord = m_pendingBaseTiles[sector];
+    WorldGenerationSizeEstimate metadata;
+    metadata.add(sizeof(PendingBaseTiles));
+    pendingRecord = PendingBaseTiles{trackMemoryEstimate(WorldGenerationMemoryClass::SnapshotMetadataEstimate, metadata),
+        task, sourceTiles, planet.get(), identity, scheduledAt, {}};
+    if (profile)
+      tileArray->beginRevisionTracking(sector);
+    auto promise = workerPool.addProducer<PreparedBaseTiles>(
+      [task, planet, templateRevision, templateStore, materialDatabase, sectorRegion, tilesHolder, identity, scheduledAt,
+          memoryLedger, workerMemory = std::move((*memory)[1])]() mutable {
+        if (!task->start())
+          throw StarException("Generation task started more than once");
+        try {
+          STAR_TRACE_ZONE("Base tiles worker");
+          double start = Time::monotonicTime();
+          // Invalidation keeps the reservation until this producer exits. A
+          // queued task unloaded in the meantime need not calculate terrain.
+          if (task->valid()) {
+            auto workerPlanet = workerWorldTemplate(planet, templateRevision, templateStore, memoryLedger, std::move(workerMemory));
+            prepareBaseTileArray(workerPlanet.value(), materialDatabase, sectorRegion, *tilesHolder->value);
           }
+          double completedAt = Time::monotonicTime();
+          PreparedBaseTiles result{tilesHolder, identity, completedAt - start, start - scheduledAt, completedAt};
+          if (!task->ready())
+            throw StarException("Generation task completed in an invalid state");
+          return result;
+        } catch (...) {
+          task->fail();
+          throw;
         }
+      });
+    preparation.handoff();
+    // The optional is empty; emplacement only moves a shared promise handle.
+    static_assert(std::is_nothrow_move_constructible<WorkerPoolPromise<PreparedBaseTiles>>::value,
+        "Generation promise handoff must not allocate or throw");
+    pendingRecord.promise.emplace(std::move(promise));
+  } catch (...) {
+    if (preparation.task()) {
+      m_pendingBaseTiles.remove(sector);
+      if (profile)
+        tileArray->takeRevisionTracking(sector);
+    }
+    // Unsubmitted inputs unwind before the preparation guard rolls back.
+    // Once handed off, only normal promise completion/drain may retire it.
+    throw;
+  }
+  if (profile)
+    profile->count("generation.baseTiles.scheduled");
+  return {false, {}};
+}
+
+SectorGenerationResult WorldGenerator::generateMicroDungeons(WorldStorage* worldStorage,
+    ServerTileSectorArray::Sector const& sector, bool allowAsync) {
+  STAR_TRACE_ZONE("Microdungeon placements");
+  auto profile = m_worldServer->explorationProfile();
+  auto threading = Root::singleton().configuration()->get("worldThreading", JsonObject());
+  bool planPreview = threading.getBool("microDungeonPlanPreview", false);
+  bool workerPreview = threading.getBool("microDungeonPlanningWorkerPreview", false);
+  double now = Time::monotonicTime();
+  if (profile && workerPreview && allowAsync) {
+    profile->count("generation.microDungeonPlan.pendingDepthSamples");
+    profile->count("generation.microDungeonPlan.pendingDepthTotal", m_pendingMicroDungeonPlans.size());
+  }
+
+  if (auto pending = m_pendingMicroDungeonPlans.ptr(sector)) {
+    if (allowAsync && !pending->promise->done()) {
+      if (profile) {
+        profile->count("generation.microDungeonPlan.pendingPolls");
+        profile->record("generation.microDungeonPlan.pendingAge", now - pending->scheduledAt);
+      }
+      return {false, {}};
+    }
+    PreparedMicroDungeonPlan const* preparedResult = nullptr;
+    try {
+      preparedResult = &pending->promise->get();
+    } catch (...) {
+      retireBaseTileTask(pending->task, WorldGenerationTaskOutcome::Failed);
+      m_pendingMicroDungeonPlans.remove(sector);
+      m_readyMicroDungeonPlans.remove(sector);
+      throw;
+    }
+    bool current = m_generationTasks->contains(pending->task) && pending->task->valid()
+        && pending->task->identity.worldEpoch == m_worldServer->instanceEpoch()
+        && m_worldServer->worldTemplate().get() == pending->sourceTemplate
+        && m_worldServer->worldTemplate()->generationRevision() == pending->sourceTemplateRevision;
+    {
+      ExplorationProfile::Scope timing(profile, "generation.microDungeonPlan.apply.revalidate");
+      for (auto const& revision : pending->sourceSectorRevisions)
+        current = current && worldStorage->tileArray()->sectorRevision(revision.first) == revision.second;
+    }
+    if (!current) {
+      bool dependencyPrepared = pending->dependencyPrepared;
+      retireBaseTileTask(pending->task, pending->task->valid()
+          ? WorldGenerationTaskOutcome::Stale : WorldGenerationTaskOutcome::Cancelled);
+      m_pendingMicroDungeonPlans.remove(sector);
+      m_readyMicroDungeonPlans.remove(sector);
+      if (profile) {
+        profile->count("generation.microDungeonPlan.staleResults");
+        if (dependencyPrepared)
+          profile->count("generation.preparationFeeder.microDungeonPlanStale");
+        profile->count("generation.microDungeonPlan.retry");
+      }
+      return allowAsync ? generateMicroDungeons(worldStorage, sector, true) : SectorGenerationResult{false, {}};
+    }
+    // A definition can take a long first load but requires no world mutation.
+    // Keep this owner-thread-only preview separate from applying the plan so a
+    // selected visible plan can warm its bounded list before the commit pass.
+    // The time limit controls admission between definitions; an individual
+    // asset read remains non-preemptible and is recorded as an overrun.
+    auto threading = Root::singleton().configuration()->get("worldThreading", JsonObject());
+    bool definitionPrewarmPreview = allowAsync && planPreview && workerPreview
+        && threading.getBool("generationMicroDungeonDefinitionPrewarmPreview", false);
+    if (definitionPrewarmPreview && !pending->definitionsPrewarmed) {
+      // Empty plans have no definition to materialize. Applying them now
+      // avoids adding an otherwise useless owner-thread round trip.
+      if (preparedResult->plans.empty()) {
+        pending->definitionsPrewarmed = true;
+        if (profile)
+          profile->count("generation.microDungeonDefinitionPrewarm.skippedEmptyPlans");
+      } else {
+        unsigned prewarmMilliseconds = clamp<unsigned>(
+            threading.getUInt("generationMicroDungeonDefinitionPrewarmMilliseconds", 1), 1, 8);
+        unsigned prewarmCandidateLimit = clamp<unsigned>(
+            threading.getUInt("generationMicroDungeonDefinitionPrewarmCandidateLimit", 1), 1, 8);
+        double deadline = Time::monotonicTime() + prewarmMilliseconds / 1000.0;
+        unsigned warmed = 0;
+        if (profile)
+          profile->count("generation.microDungeonDefinitionPrewarm.passes");
+        while (pending->definitionPrewarmNextPlan < preparedResult->plans.size()
+            && warmed < prewarmCandidateLimit && Time::monotonicTime() < deadline) {
+          auto const& plan = preparedResult->plans[pending->definitionPrewarmNextPlan++];
+          DungeonDefinitionLoadTiming definitionTiming;
+          double started = Time::monotonicTime();
+          Root::singleton().dungeonDefinitions()->get(plan.dungeonName->value(), &definitionTiming);
+          double elapsed = Time::monotonicTime() - started;
+          if (profile) {
+            profile->count("generation.microDungeonDefinitionPrewarm.attempted");
+            profile->count(definitionTiming.cacheHit
+                ? "generation.microDungeonDefinitionPrewarm.cacheHits"
+                : "generation.microDungeonDefinitionPrewarm.cacheMisses");
+            if (definitionTiming.cacheEvicted)
+              profile->count("generation.microDungeonDefinitionPrewarm.evictions");
+            profile->record("generation.microDungeonDefinitionPrewarm.definition", elapsed);
+            if (Time::monotonicTime() >= deadline)
+              profile->count("generation.microDungeonDefinitionPrewarm.deadlineReached");
+          }
+          ++warmed;
+        }
+        pending->definitionsPrewarmed = pending->definitionPrewarmNextPlan >= preparedResult->plans.size();
+        if (profile && !pending->definitionsPrewarmed)
+          profile->count("generation.microDungeonDefinitionPrewarm.deferred");
+        return {false, {}};
+      }
+    }
+    // Keep the ready payload alive through owner callbacks without copying
+    // its vectors/strings or destructively consuming it before apply succeeds.
+    auto resultOwner = *pending->promise;
+    auto const& result = resultOwner.get();
+    auto task = pending->task;
+    bool dependencyPrepared = pending->dependencyPrepared;
+    if (profile && !result.memoryEstimateComplete)
+      profile->count("generation.memory.estimates.planIncomplete");
+    if (profile && result.memoryEstimateSeconds > 0)
+      profile->record("generation.memory.estimates.planSizing", result.memoryEstimateSeconds);
+    ExplorationProfile::Scope facadeTiming(profile, "generation.microDungeonPlan.apply.facade");
+    auto facade = make_shared<DungeonGeneratorWorld>(m_worldServer, false);
+    facadeTiming.stop();
+    ExplorationProfile::Scope plansTiming(profile, "generation.microDungeonPlan.apply.plans");
+    for (auto const& plan : result.plans)
+      applyMicroDungeonPlan(worldStorage, plan, facade, profile, planPreview);
+    plansTiming.stop();
+    retireBaseTileTask(task, WorldGenerationTaskOutcome::Committed);
+    m_pendingMicroDungeonPlans.remove(sector);
+    Maybe<double> readyAt;
+    if (auto ready = m_readyMicroDungeonPlans.ptr(sector))
+      readyAt = ready->readyAt;
+    m_readyMicroDungeonPlans.remove(sector);
+    if (profile) {
+      profile->count("generation.microDungeonPlan.resultsApplied");
+      if (readyAt)
+        profile->record("generation.microDungeonPlan.readyResultDelay", now - *readyAt);
+      if (dependencyPrepared)
+        profile->count("generation.preparationFeeder.microDungeonPlanCommitted");
+      profile->record("generation.microDungeonPlan.queueDelay", result.queueSeconds);
+    }
+    return {true, result.elapsedSeconds};
+  }
+
+  auto& workerPool = worldSectorWorkerPool();
+  if (workerPreview && allowAsync && workerPool.getWorkerCount() > 0) {
+    size_t pendingLimit = workerPool.getWorkerCount() * 2;
+    if (m_pendingMicroDungeonPlans.size() >= pendingLimit)
+      return {false, {}};
+    auto tileArray = worldStorage->tileArray();
+    RectI sectorTiles = tileArray->sectorRegion(sector);
+    RectI tileHalo = sectorTiles.padded(WorldSectorSize - 1);
+    auto haloSectors = tileArray->validSectorsFor(tileHalo);
+    // Enumerate/check metadata without allocating the private tile buffers.
+    for (auto const& haloSector : haloSectors) {
+      if (!static_cast<ServerTileSectorArray const&>(*tileArray).sectorArray(haloSector))
+        return {false, {}};
+    }
+    auto bytes = worldGenerationSnapshotBytes(haloSectors.size(), sizeof(ServerTileSectorArray::Array));
+    bool baseTilesDeliveryCapacityPreview = threading.getBool("generationBaseTilesDeliveryCapacityPreview", false);
+    unsigned baseTilesPendingMultiplier = baseTilesDeliveryCapacityPreview
+        ? clamp<unsigned>(threading.getUInt("generationBaseTilesPendingMultiplier", 4), 2, 4)
+        : 2;
+    size_t taskPendingLimit = max(pendingLimit, workerPool.getWorkerCount() * (size_t)baseTilesPendingMultiplier);
+    auto maximumBytes = worldGenerationSnapshotBytes(taskPendingLimit,
+        9 * WorldSectorSize * WorldSectorSize * sizeof(ServerTile));
+    if (!bytes || !maximumBytes)
+      return {false, {}};
+    if (!m_generationTasks)
+      m_generationTasks = make_unique<WorldGenerationTasks>(m_worldServer->instanceEpoch(),
+          WorldRegionPartition(WorldGeometry(tileArray->size())), taskPendingLimit, *maximumBytes);
+    WorldGenerationTaskPreparation preparation(*m_generationTasks, Vec2U(sector),
+        WorldGenerationTaskStage::MicroDungeonPlan, *bytes);
+    auto task = preparation.task();
+    if (!task) {
+      if (profile)
+        profile->count("generation.tasks.admissionDeferred");
+      return {false, {}};
+    }
+    auto snapshotHolder = makeWorldGenerationTrackedResource<MicroDungeonPlanSnapshot>(
+        worldGenerationMemoryLedger(), WorldGenerationMemoryClass::MicroDungeonHalo, *bytes);
+    if (!snapshotHolder) {
+      if (profile)
+        profile->count("generation.memory.process.admissionDeferred");
+      return {false, {}};
+    }
+    auto templateSource = m_worldServer->worldTemplate();
+    auto templateRevision = templateSource->generationRevision();
+    auto templateStore = templateStoreSnapshot(m_microDungeonTemplateCache, templateSource, templateRevision);
+    auto& snapshot = snapshotHolder->value;
+    snapshot = MicroDungeonPlanSnapshot{{}, templateStore, templateRevision, sector,
+        sectorTiles, tileHalo, {}, {}, {}};
+    for (auto const& haloSector : haloSectors) {
+      snapshot.sectorRevisions[haloSector] = tileArray->sectorRevision(haloSector);
+      auto tiles = tileArray->copySector(haloSector);
+      if (!tiles)
+        return {false, {}};
+      snapshot.haloTiles.append({haloSector, std::move(tiles)});
+    }
+    snapshot.queuedPlacements = queuedPlacementSnapshot();
+    if (profile && profile->regionalDetailsEnabled()) {
+      ExplorationProfile::Scope sizing(profile, "generation.memory.estimates.snapshotSizing");
+      WorldGenerationSizeEstimate metadata;
+      metadata.add(sizeof(MicroDungeonPlanSnapshot));
+      metadata.add(snapshot.sectorRevisions.size(), sizeof(decltype(snapshot.sectorRevisions)::value_type));
+      metadata.add(snapshot.haloTiles.capacity(), sizeof(decltype(snapshot.haloTiles)::value_type));
+      metadata.add(snapshot.queuedPlacements.capacity(), sizeof(QueuedMicroDungeonPlacementSnapshot));
+      // Distribution buffers/backing are retained once by their shared bundle.
+      snapshot.metadataMemory = trackMemoryEstimate(WorldGenerationMemoryClass::SnapshotMetadataEstimate, metadata);
+    }
+    auto revisions = snapshot.sectorRevisions;
+    WorldGenerationSizeEstimate pendingMetadata;
+    pendingMetadata.add(sizeof(PendingMicroDungeonPlan));
+    pendingMetadata.add(revisions.size(), sizeof(decltype(revisions)::value_type));
+    auto pendingMemory = trackMemoryEstimate(WorldGenerationMemoryClass::SnapshotMetadataEstimate, pendingMetadata);
+    bool measurePlan = profile && profile->regionalDetailsEnabled();
+    auto planMemory = measurePlan
+        ? trackMemoryEstimate(WorldGenerationMemoryClass::MicroDungeonPlanEstimate, {}) : nullptr;
+    MicroDungeonPlanAllocator planAllocator(worldGenerationMemoryLedger(), WorldGenerationMemoryClass::MicroDungeonPlanBuffer);
+    try {
+      auto& pendingRecord = m_pendingMicroDungeonPlans[sector];
+      pendingRecord = PendingMicroDungeonPlan{pendingMemory, task, std::move(revisions), templateSource.get(), templateRevision, now, {}};
+      auto promise = workerPool.addProducer<PreparedMicroDungeonPlan>([task, templateSource, templateRevision, templateStore, snapshotHolder, planMemory, planAllocator, measurePlan, now,
+          memoryLedger = worldGenerationMemoryLedger()]() mutable {
+        if (!task->start())
+          throw StarException("Generation task started more than once");
+        try {
+          double started = Time::monotonicTime();
+          MicroDungeonPlans plans(planAllocator);
+          if (task->valid()) {
+            auto workerPlanet = workerWorldTemplate(templateSource, templateRevision, templateStore, memoryLedger);
+            plans = planMicroDungeons(workerPlanet.value(), snapshotHolder->value, planAllocator, memoryLedger);
+          }
+          bool estimateComplete = true;
+          double estimateSeconds = 0;
+          if (measurePlan) {
+            double sizingStarted = Time::monotonicTime();
+            WorldGenerationSizeEstimate estimate;
+            estimate.add(sizeof(PreparedMicroDungeonPlan));
+            // Descriptor buffers and unique names already have their own tokens.
+            estimateComplete = estimate.complete && planMemory && planMemory->resizeEstimate(estimate.bytes);
+            estimateSeconds = Time::monotonicTime() - sizingStarted;
+          }
+          double completed = Time::monotonicTime();
+          if (!task->ready())
+            throw StarException("Generation task completed in an invalid state");
+          return PreparedMicroDungeonPlan{planMemory, std::move(plans), completed - started,
+              started - now, completed, estimateComplete, estimateSeconds};
+        } catch (...) { task->fail(); throw; }
+      });
+      preparation.handoff();
+      static_assert(std::is_nothrow_move_constructible<WorkerPoolPromise<PreparedMicroDungeonPlan>>::value,
+          "Generation promise handoff must not allocate or throw");
+      pendingRecord.promise.emplace(std::move(promise));
+    } catch (...) {
+      if (preparation.task())
+        m_pendingMicroDungeonPlans.remove(sector);
+      throw;
+    }
+    if (profile) {
+      profile->count("generation.microDungeonPlan.scheduled");
+      profile->count("generation.microDungeonPlan.snapshotBytes", *bytes);
+      profile->recordGenerationTask(task->identity, "reserved", *bytes);
+    }
+    return {false, {}};
+  }
+
+  auto facade = make_shared<DungeonGeneratorWorld>(m_worldServer, false);
+  ExplorationProfile::Scope phase(profile, "generation.microDungeonPlan.collect");
+
+  auto templateSource = m_worldServer->worldTemplate();
+  auto templateRevision = templateSource->generationRevision();
+  auto templateStore = templateStoreSnapshot(m_microDungeonTemplateCache, templateSource, templateRevision);
+  auto tileArray = worldStorage->tileArray();
+  RectI sectorTiles = tileArray->sectorRegion(sector);
+  MicroDungeonPlanSnapshot snapshot{{}, templateStore, templateRevision, sector,
+      sectorTiles, sectorTiles.padded(WorldSectorSize - 1), {}, {}, {}};
+  // Planning does not inspect tiles yet, but the captured halo and revisions
+  // establish the revalidation footprint required before moving it to a
+  // worker. The worker will receive copied tiles only when a private dungeon
+  // writer can consume them without touching the live world.
+  for (auto const& haloSector : tileArray->validSectorsFor(snapshot.tileHalo))
+    snapshot.sectorRevisions[haloSector] = tileArray->sectorRevision(haloSector);
+  snapshot.queuedPlacements = queuedPlacementSnapshot();
+
+  phase.next("generation.microDungeonPlan.describe");
+  auto plans = planMicroDungeons(templateSource, snapshot,
+      MicroDungeonPlanAllocator(worldGenerationMemoryLedger(), WorldGenerationMemoryClass::MicroDungeonPlanBuffer),
+      worldGenerationMemoryLedger());
+
+  if (profile && planPreview) {
+    profile->count("generation.microDungeonPlan.candidates", plans.size());
+    for (auto const& plan : plans) {
+      if (plan.queuedPlacementId)
+        profile->count("generation.microDungeonPlan.queuedCandidates");
+    }
+  }
+
+  // The factory below is the live-world boundary. Keep it explicit in the
+  // profile: selection above is value-only, while this phase can write tiles,
+  // create entities and fulfil placement promises.
+  phase.next("generation.microDungeonPlan.apply");
+  for (auto const& plan : plans) {
+    applyMicroDungeonPlan(worldStorage, plan, facade, profile, planPreview);
+  }
+
+  return {true, {}};
+}
+
+WorldGenerator::MicroDungeonPlans WorldGenerator::planMicroDungeons(WorldTemplatePtr const& templateSource,
+    MicroDungeonPlanSnapshot const& snapshot, MicroDungeonPlanAllocator const& allocator,
+    WorldGenerationMemoryLedger& ledger) {
+  STAR_TRACE_ZONE("Microdungeon plan candidates");
+  starAssert(templateSource);
+  RectI bounds = snapshot.sectorTiles.padded(WorldSectorSize - 1);
+  using Candidate = pair<BiomeItemPlacement, Maybe<WorldGenerationPlacementId>>;
+  WorldGenerationPayloadBuffer<Candidate, CandidateBackingSizer> candidates(ledger, CandidateBackingSizer{});
+  WorldGenerationTemporaryMemory temporaryMemory(ledger);
+  using Potential = WorldTemplate::PotentialBiomeItems;
+  using PotentialScope = WorldGenerationScopedTemporary<Potential, PotentialBiomeItemBackingSizer>;
+  WorldGenerationScopedTemporary<List<BiomeItemPlacement>, BiomeItemListBackingSizer> validItems(
+      temporaryMemory, WorldGenerationTemporarySlot::Output, {},
+      [] { return List<BiomeItemPlacement>{}; }, BiomeItemListBackingSizer{});
+  for (int x = snapshot.sectorTiles.xMin(); x < snapshot.sectorTiles.xMax(); ++x) {
+    for (int y = snapshot.sectorTiles.yMin(); y < snapshot.sectorTiles.yMax(); ++y) {
+      PotentialScope potential(temporaryMemory, WorldGenerationTemporarySlot::Ambient, {},
+          [&] { return templateSource->potentialBiomeItemsAt(x, y); }, PotentialBiomeItemBackingSizer{});
+      auto validate = [&](Potential&& input, List<BiomeItemPlacement>& output) {
+        templateSource->validBiomeItemsInto(x, y, std::move(input), output);
+      };
+      validateWorldGenerationTemporaryCopy(temporaryMemory, potential, validItems, validate);
+      for (auto const& placement : validItems.value())
+        candidates.append(estimateBiomeItemGenerationBacking(placement.item), [&] {
+          return Candidate{placement, {}};
+        });
+      validItems.mutate([](auto& values) { values.clear(); }); // Keep only scratch capacity.
+      for (auto const& queued : snapshot.queuedPlacements) {
+        PotentialScope queuedItems(temporaryMemory, WorldGenerationTemporarySlot::Queued, {},
+            [] { return Potential{}; }, PotentialBiomeItemBackingSizer{});
+        auto const& distributions = queued.distributions->values();
+        queuedItems.mutate([&](Potential& values) {
+          templateSource->addPotentialBiomeItemsFromArray(x, y, values,
+              distributions.data(), distributions.size(), BiomePlacementArea::Surface);
+          templateSource->addPotentialBiomeItemsFromArray(x, y, values,
+              distributions.data(), distributions.size(), BiomePlacementArea::Underground);
+        });
+        validateWorldGenerationTemporaryCopy(temporaryMemory, queuedItems, validItems, validate);
+        for (auto placement : validItems.value())
+          candidates.append(estimateBiomeItemGenerationBacking(placement.item), [&] {
+            return Candidate{std::move(placement), queued.queuedPlacementId};
+          });
+        validItems.mutate([](auto& values) { values.clear(); });
       }
     }
   }
-  
-  m_queuedPlacements = m_queuedPlacements.filtered([&](QueuedPlacement& p) {
-      return !p.fulfilled;
-    });
+  candidates.sort();
+  MicroDungeonPlans plans(allocator);
+  auto planCount = std::count_if(candidates.begin(), candidates.end(), [](Candidate const& candidate) {
+    return candidate.first.item.is<MicroDungeonNames>();
+  });
+  plans.reserve(planCount);
+  WorldGenerationNamePool names(ledger);
+  for (auto const& candidate : candidates) {
+    auto const& placement = candidate.first;
+    if (!placement.item.is<MicroDungeonNames>())
+      continue;
+    auto seed = templateSource->seedFor(placement.position[0], placement.position[1]);
+    auto const& dungeonName = staticRandomFrom(placement.item.get<MicroDungeonNames>(), seed);
+    starAssert(!dungeonName.empty());
+    plans.push_back(MicroDungeonPlan{bounds, placement.position, seed, names.intern(dungeonName), candidate.second});
+  }
+  return plans;
+}
+
+void WorldGenerator::applyMicroDungeonPlan(WorldStorage* worldStorage, MicroDungeonPlan const& plan,
+    DungeonGeneratorWorldPtr const& facade, ExplorationProfile* profile, bool planPreview) {
+  // A plan may outlive other plans' successful placements. Never resolve an
+  // asynchronous descriptor through an index into a compacted container.
+  if (plan.queuedPlacementId && !m_queuedPlacements.contains(*plan.queuedPlacementId))
+    return;
+
+  // This is the only live-world generation call in the microdungeon pipeline.
+  // Planning above is value-only; all tiles, entities and promises remain in
+  // the legacy owner-thread path below.
+  ExplorationProfile::Scope factoryTiming(profile, "generation.microDungeonPlan.apply.factory");
+  double factoryStarted = profile ? Time::monotonicTime() : 0.0;
+  MicroDungeonFactory::GenerationTiming factoryDetails;
+  auto generateResult = m_microDungeonFactory->generate(plan.bounds, plan.dungeonName->value(), plan.position,
+      plan.seed, m_worldServer->threatLevel(), facade, false,
+      profile && profile->regionalDetailsEnabled() ? &factoryDetails : nullptr);
+  factoryTiming.stop();
+  double factorySeconds = profile ? Time::monotonicTime() - factoryStarted : 0.0;
+  if (profile) {
+    if (profile->regionalDetailsEnabled()) {
+      profile->count(factoryDetails.definitionCacheHit
+          ? "generation.microDungeonDefinitionCache.hits"
+          : "generation.microDungeonDefinitionCache.misses");
+      if (factoryDetails.definitionCacheEvicted)
+        profile->count("generation.microDungeonDefinitionCache.evictions");
+      profile->maximum("generation.microDungeonDefinitionCache.entries", factoryDetails.definitionCacheEntries);
+      profile->maximum("generation.microDungeonDefinitionCache.capacity", factoryDetails.definitionCacheCapacity);
+    }
+    Vec2I sector(-1, -1);
+    if (auto planSector = worldStorage->sectorForPosition(plan.position))
+      sector = Vec2I((int)(*planSector)[0], (int)(*planSector)[1]);
+    profile->recordSlowMicroDungeonFactory(xxHash3(plan.dungeonName->value()), sector,
+        generateResult ? generateResult->second.size() : 0, bool(generateResult), factorySeconds,
+        factoryDetails.definitionSeconds, factoryDetails.definitionCacheLookupSeconds,
+        factoryDetails.definitionPathResolveSeconds, factoryDetails.definitionReadAndBuildSeconds,
+        factoryDetails.definitionAssetJsonSeconds, factoryDetails.definitionMetadataSeconds,
+        factoryDetails.definitionTilesetSeconds, factoryDetails.definitionPartsSeconds,
+        factoryDetails.definitionImagePartsSeconds, factoryDetails.definitionTmxPartsSeconds,
+        factoryDetails.definitionImagePartCount, factoryDetails.definitionTmxPartCount,
+        factoryDetails.definitionTmxAssetJsonSeconds, factoryDetails.definitionTmxMapSeconds,
+        factoryDetails.definitionTmxTilesetsSeconds, factoryDetails.definitionTmxTileLayersSeconds,
+        factoryDetails.definitionTmxObjectGroupsSeconds, factoryDetails.definitionTmxMapCount,
+        factoryDetails.definitionTmxTileLayerCount, factoryDetails.definitionTmxObjectGroupCount,
+        factoryDetails.definitionCacheMiss, factoryDetails.anchorSeconds, factoryDetails.collisionSeconds,
+        factoryDetails.canPlaceSeconds, factoryDetails.buildSeconds, factoryDetails.placementAttempts,
+        factoryDetails.boundsRejected, factoryDetails.collisionRejected, factoryDetails.placementRejected,
+        factoryDetails.anchorFound);
+  }
+  if (!generateResult)
+    return;
+
+  if (profile && planPreview) {
+    profile->count("generation.microDungeonPlan.accepted");
+    profile->count("generation.microDungeonPlan.footprintTiles", generateResult->second.size());
+    HashSet<WorldStorage::Sector> footprintSectors;
+    for (auto const& position : generateResult->second) {
+      if (auto affectedSector = worldStorage->sectorForPosition(position))
+        footprintSectors.add(*affectedSector);
+    }
+    profile->record("generation.microDungeonPlan.footprintSectors", footprintSectors.size());
+    if (footprintSectors.size() > 1)
+      profile->count("generation.microDungeonPlan.crossSectorAccepted");
+  }
+
+  Maybe<DungeonId> dungeonId;
+  ExplorationProfile::Scope publishTiming(profile, "generation.microDungeonPlan.apply.publish");
+  if (plan.queuedPlacementId) {
+    // Reacquire only after the factory returns: its facade can enqueue more
+    // placements. No pointer/reference into the registry crosses that call.
+    auto queued = m_queuedPlacements.take(*plan.queuedPlacementId);
+    starAssert(queued);
+    dungeonId = queued->dungeonId;
+    queued->promise.fulfill(plan.position);
+  }
+  for (auto position : generateResult->second) {
+    if (ServerTile* tile = m_worldServer->modifyServerTile(position)) {
+      replaceBiomeBlocks(tile);
+      tile->dungeonId = dungeonId.value(tile->dungeonId);
+    }
+  }
+  publishTiming.stop();
 }
 
 void WorldGenerator::generateCaveLiquid(WorldStorage* worldStorage, ServerTileSectorArray::Sector const& sector) {

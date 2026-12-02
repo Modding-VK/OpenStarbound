@@ -40,6 +40,10 @@ public:
   Float get(Float x, Float y) const;
   Float get(Float x, Float y, Float z) const;
 
+  // Requested bytes of the owned lookup arrays, excluding this object and
+  // allocator overhead. Also valid for default/moved-from objects.
+  size_t allocatedStorageBytes() const;
+
   PerlinType type() const;
 
   unsigned octaves() const;
@@ -216,6 +220,17 @@ template <typename Float>
 Perlin<Float>& Perlin<Float>::operator=(Perlin const& perlin) {
   if (perlin.m_type == PerlinType::Uninitialized) {
     m_type = PerlinType::Uninitialized;
+    // The copy constructor delegates here too. Empty noises still have
+    // initialized, serializable metadata; do not leave it stale/indeterminate.
+    m_seed = perlin.m_seed;
+    m_octaves = perlin.m_octaves;
+    m_frequency = perlin.m_frequency;
+    m_amplitude = perlin.m_amplitude;
+    m_bias = perlin.m_bias;
+    m_alpha = perlin.m_alpha;
+    m_beta = perlin.m_beta;
+    m_offset = perlin.m_offset;
+    m_gain = perlin.m_gain;
     p.reset();
     g3.reset();
     g2.reset();
@@ -280,6 +295,15 @@ Float Perlin<Float>::get(Float x) const {
     default:
       throw PerlinException("::get called on uninitialized Perlin");
   }
+}
+
+template <typename Float>
+size_t Perlin<Float>::allocatedStorageBytes() const {
+  constexpr size_t count = PerlinSampleSize + PerlinSampleSize + 2;
+  return (p ? count * sizeof(int) : 0)
+      + (g3 ? count * 3 * sizeof(Float) : 0)
+      + (g2 ? count * 2 * sizeof(Float) : 0)
+      + (g1 ? count * sizeof(Float) : 0);
 }
 
 template <typename Float>
