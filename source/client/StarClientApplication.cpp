@@ -1007,7 +1007,7 @@ void ClientApplication::pollAgentUiBridge() {
       // Game-side capture not wired yet; Desktop MCP may OS-capture the window.
       String hintPath = File::relativeTo(bridgeDir, "screenshot.png");
       return AgentUi::errorResult(Json(), "screenshot_unavailable",
-          strf("Use Desktop OS capture or write PNG to {}", hintPath));
+          String(strf("Use Desktop OS capture or write PNG to {}", hintPath)));
     }
 
     return AgentUi::errorResult(Json(), "unknown_method", method);
