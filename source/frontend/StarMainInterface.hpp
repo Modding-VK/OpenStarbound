@@ -160,16 +160,18 @@ public:
 
   // Extra 5 — Window/Modal open (inventory, options, escape, etc.).
   bool gamepadMenusOpen() const;
-  // Directional focus among ButtonWidgets on the top Window/Modal.
+  // Directional focus among ButtonWidgets + ItemSlotWidgets on the top Window/Modal.
   // Used by gamepad (D-pad/stick) and keyboard (arrows). Caller gates pad.
   bool gamepadNavigateButtons(Vec2F direction);
-  // Tab / Shift+Tab: cycle focus by button list order (delta +1 / -1).
+  // Tab / Shift+Tab: cycle focus by focusable list order (delta +1 / -1).
   bool menuCycleFocus(int delta);
   bool gamepadConfirmFocusedButton();
   // Esc / GuiClose / Back: dismiss top Window/Modal, else toggle escape dialog.
   bool gamepadCloseOrEscape();
   // Clear Extra focus/highlight (pad unplug or preference OFF).
   void gamepadClearHudFocus();
+  // Toggle chat input (play; DPadDown default). Returns true if handled.
+  bool gamepadToggleChat();
 
   struct ScriptPaneInfo {
     ScriptPanePtr scriptPane;
@@ -255,8 +257,8 @@ private:
   ItemSlotWidgetPtr m_cursorItem;
   Maybe<String> m_cursorTooltip;
 
-  // Extra 5 — weak focus for gamepad menu navigation (cleared when pane goes away).
-  ButtonWidget* m_gamepadFocusButton = nullptr;
+  // Extra 5 — weak focus for gamepad/keyboard menu navigation (Button or ItemSlot).
+  Widget* m_gamepadFocusWidget = nullptr;
 
   LabelWidgetPtr m_planetText;
   GameTimer m_planetNameTimer;

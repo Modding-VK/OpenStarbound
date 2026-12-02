@@ -1292,6 +1292,9 @@ void ClientApplication::updateRunning(float dt) {
           m_mainInterface->paneManager()->toggleRegisteredPane(MainInterfacePanes::Inventory);
         if (m_input->bindDown("gamepad", "menu"))
           m_mainInterface->paneManager()->toggleRegisteredPane(MainInterfacePanes::EscapeDialog);
+        // Chat uses DPadDown in play; menus reclaim DPadDown for nav when open.
+        if (!menusOpen && m_input->bindDown("gamepad", "chat"))
+          m_mainInterface->gamepadToggleChat();
 
         if (menusOpen) {
           Vec2F navDir;

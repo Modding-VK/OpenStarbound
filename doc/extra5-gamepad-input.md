@@ -38,9 +38,10 @@ project store `internal/extra5-joystick-forks-inventory.md`):
 | Shoulders + LT/RT | Primary/alt fire (triggers use axis threshold) |
 | Y / Start | Inventory / escape menu |
 | Back | Close top Window/Modal, else toggle Escape (Esc / GuiClose) |
-| D-Pad / left stick (menus open) | Navigate ButtonWidgets on top Window/Modal; A confirms |
+| D-Pad / left stick (menus open) | Navigate **ButtonWidgets + ItemSlotWidgets** on top Window/Modal; A confirms (activates / clicks slot) |
 | Keyboard (menus open) | **Arrows** spatial nav · **Tab** / **Shift+Tab** cycle · **Enter** confirm · **Esc** / GuiClose dismiss-top (works **without** pad) |
 | D-Pad L/R (play) | Hotbar cycle |
+| D-Pad Down (play) | **Chat toggle** (`chat` bind); menus open → D-Pad Down drives menu nav instead |
 | Unplug | Clears Extra stick/trigger state and gamepad HUD focus → normal HUD |
 
 Tunables (configuration): `controllerDeadzone` (0.20), `controllerAimRange` (8),

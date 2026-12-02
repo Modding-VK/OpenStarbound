@@ -289,32 +289,39 @@ bool MainInterface::gamepadMenusOpen() const {
 }
 
 namespace {
-void collectButtons(Widget* root, List<ButtonWidget*>& out) {
-  if (!root || !root->active() || !root->visibility())
-    return;
-  if (auto button = as<ButtonWidget>(root)) {
-    // Skip invisible / disabled / zero-size decorations.
-    if (button->active() && button->visibility() && !button->mouseTransparent()
-        && button->size()[0] > 0 && button->size()[1] > 0)
-      out.append(button);
-  }
-  for (size_t i = 0; i < root->numChildren(); ++i)
-    collectButtons(root->getChildNum(i).get(), out);
-}
+bool isMenuFocusable(Widget* widget) {
+  if (!widget || !widget->active() || !widget->visibility() || widget->mouseTransparent())
+    return false;
+  if (widget->size()[0] <= 0 || widget->size()[1] <= 0)
+    return false;
+  return (bool)as<ButtonWidget>(widget) || (bool)as<ItemSlotWidget>(widget);
 }
 
-namespace {
-size_t resolveMenuFocusIndex(List<ButtonWidget*> const& buttons, ButtonWidget* focus) {
+void collectFocusables(Widget* root, List<Widget*>& out) {
+  if (!root || !root->active() || !root->visibility())
+    return;
+  if (isMenuFocusable(root))
+    out.append(root);
+  for (size_t i = 0; i < root->numChildren(); ++i)
+    collectFocusables(root->getChildNum(i).get(), out);
+}
+
+size_t resolveMenuFocusIndex(List<Widget*> const& widgets, Widget* focus) {
   size_t current = NPos;
-  for (size_t i = 0; i < buttons.size(); ++i) {
-    if (buttons[i] == focus) {
+  for (size_t i = 0; i < widgets.size(); ++i) {
+    if (widgets[i] == focus) {
       current = i;
       break;
     }
   }
   if (current == NPos) {
-    for (size_t i = 0; i < buttons.size(); ++i) {
-      if (buttons[i]->isHovered() || buttons[i]->isHighlighted() || buttons[i]->hasFocus()) {
+    for (size_t i = 0; i < widgets.size(); ++i) {
+      if (auto button = as<ButtonWidget>(widgets[i])) {
+        if (button->isHovered() || button->isHighlighted() || button->hasFocus()) {
+          current = i;
+          break;
+        }
+      } else if (widgets[i]->hasFocus()) {
         current = i;
         break;
       }
@@ -325,16 +332,48 @@ size_t resolveMenuFocusIndex(List<ButtonWidget*> const& buttons, ButtonWidget* f
   return current;
 }
 
-void applyMenuFocus(ButtonWidget*& focusSlot, ButtonWidget* next) {
-  if (focusSlot && focusSlot != next) {
-    focusSlot->mouseOut();
-    focusSlot->setHighlighted(false);
-    focusSlot->blur();
+void clearMenuFocusVisual(Widget* widget) {
+  if (!widget)
+    return;
+  if (auto button = as<ButtonWidget>(widget)) {
+    button->mouseOut();
+    button->setHighlighted(false);
+    button->blur();
+  } else if (auto slot = as<ItemSlotWidget>(widget)) {
+    slot->setHighlightEnabled(false);
+    slot->blur();
+  } else {
+    widget->blur();
   }
+}
+
+void applyMenuFocus(Widget*& focusSlot, Widget* next) {
+  if (focusSlot && focusSlot != next)
+    clearMenuFocusVisual(focusSlot);
   focusSlot = next;
-  focusSlot->focus();
-  focusSlot->setHighlighted(true);
-  focusSlot->mouseOver();
+  if (auto button = as<ButtonWidget>(next)) {
+    button->focus();
+    button->setHighlighted(true);
+    button->mouseOver();
+  } else if (auto slot = as<ItemSlotWidget>(next)) {
+    slot->focus();
+    slot->setHighlightEnabled(true);
+  } else {
+    next->focus();
+  }
+}
+
+bool activateFocusedWidget(Widget* widget, float interfaceScale) {
+  if (auto button = as<ButtonWidget>(widget)) {
+    button->activate();
+    return true;
+  }
+  if (auto slot = as<ItemSlotWidget>(widget)) {
+    // Synthesize a left-click at the slot center (window coords).
+    Vec2F windowPos = Vec2F(slot->screenBoundRect().center()) * interfaceScale;
+    return slot->sendEvent(MouseButtonDownEvent{MouseButton::Left, windowPos});
+  }
+  return false;
 }
 }
 
@@ -344,17 +383,17 @@ bool MainInterface::gamepadNavigateButtons(Vec2F direction) {
   if (!top)
     return false;
 
-  List<ButtonWidget*> buttons;
-  collectButtons(top.get(), buttons);
-  if (buttons.empty())
+  List<Widget*> focusables;
+  collectFocusables(top.get(), focusables);
+  if (focusables.empty())
     return false;
 
-  size_t current = resolveMenuFocusIndex(buttons, m_gamepadFocusButton);
+  size_t current = resolveMenuFocusIndex(focusables, m_gamepadFocusWidget);
 
   List<Vec2F> centers;
-  centers.reserve(buttons.size());
-  for (auto* b : buttons) {
-    auto rect = b->screenBoundRect();
+  centers.reserve(focusables.size());
+  for (auto* w : focusables) {
+    auto rect = w->screenBoundRect();
     centers.append(Vec2F(rect.center()));
   }
 
@@ -362,7 +401,7 @@ bool MainInterface::gamepadNavigateButtons(Vec2F direction) {
   if (auto picked = GamepadExtra::pickNeighborButton(centers, current, direction))
     next = *picked;
 
-  applyMenuFocus(m_gamepadFocusButton, buttons[next]);
+  applyMenuFocus(m_gamepadFocusWidget, focusables[next]);
   return true;
 }
 
@@ -373,40 +412,39 @@ bool MainInterface::menuCycleFocus(int delta) {
   if (!top)
     return false;
 
-  List<ButtonWidget*> buttons;
-  collectButtons(top.get(), buttons);
-  if (buttons.empty())
+  List<Widget*> focusables;
+  collectFocusables(top.get(), focusables);
+  if (focusables.empty())
     return false;
 
-  size_t current = resolveMenuFocusIndex(buttons, m_gamepadFocusButton);
-  int n = (int)buttons.size();
+  size_t current = resolveMenuFocusIndex(focusables, m_gamepadFocusWidget);
+  int n = (int)focusables.size();
   int next = ((int)current + delta) % n;
   if (next < 0)
     next += n;
-  applyMenuFocus(m_gamepadFocusButton, buttons[(size_t)next]);
+  applyMenuFocus(m_gamepadFocusWidget, focusables[(size_t)next]);
   return true;
 }
 
 bool MainInterface::gamepadConfirmFocusedButton() {
   if (!gamepadMenusOpen())
     return false;
-  if (!m_gamepadFocusButton) {
+  if (!m_gamepadFocusWidget) {
     // Seed focus then confirm.
     if (!gamepadNavigateButtons(Vec2F(0, -1)))
       return false;
   }
   // Ensure the focused widget still belongs to the top pane.
   auto top = m_paneManager.topPane({PaneLayer::Window, PaneLayer::ModalWindow});
-  if (!top || !m_gamepadFocusButton)
+  if (!top || !m_gamepadFocusWidget)
     return false;
-  List<ButtonWidget*> buttons;
-  collectButtons(top.get(), buttons);
-  if (!buttons.contains(m_gamepadFocusButton)) {
-    m_gamepadFocusButton = nullptr;
+  List<Widget*> focusables;
+  collectFocusables(top.get(), focusables);
+  if (!focusables.contains(m_gamepadFocusWidget)) {
+    m_gamepadFocusWidget = nullptr;
     return false;
   }
-  m_gamepadFocusButton->activate();
-  return true;
+  return activateFocusedWidget(m_gamepadFocusWidget, interfaceScale());
 }
 
 bool MainInterface::gamepadCloseOrEscape() {
@@ -421,12 +459,17 @@ bool MainInterface::gamepadCloseOrEscape() {
 }
 
 void MainInterface::gamepadClearHudFocus() {
-  if (m_gamepadFocusButton) {
-    m_gamepadFocusButton->mouseOut();
-    m_gamepadFocusButton->setHighlighted(false);
-    m_gamepadFocusButton->blur();
-    m_gamepadFocusButton = nullptr;
+  clearMenuFocusVisual(m_gamepadFocusWidget);
+  m_gamepadFocusWidget = nullptr;
+}
+
+bool MainInterface::gamepadToggleChat() {
+  if (m_chat->hasFocus()) {
+    m_chat->stopChat();
+    return true;
   }
+  m_chat->startChat();
+  return true;
 }
 
 MerchantPanePtr MainInterface::activeMerchantPane() const {

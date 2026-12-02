@@ -56,6 +56,11 @@
         "group": "play",
         "default": [{ "type": "controller", "value": "DPadRight" }]
       },
+      "chat": {
+        "name": "Chat Toggle",
+        "group": "play",
+        "default": [{ "type": "controller", "value": "DPadDown" }]
+      },
       "menuUp": {
         "name": "Menu Up",
         "group": "menus",
