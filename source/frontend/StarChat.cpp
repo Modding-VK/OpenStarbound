@@ -1,4 +1,5 @@
 #include "StarChat.hpp"
+#include "StarConfiguration.hpp"
 #include "StarGuiReader.hpp"
 #include "StarRoot.hpp"
 #include "StarUniverseClient.hpp"
@@ -150,6 +151,10 @@ void Chat::setCommandAutocomplete(function<Maybe<String>(String const& text, siz
 
 Maybe<String> Chat::tryAutocompleteCommand() {
   if (!m_commandAutocomplete || m_scripted)
+    return {};
+  // Extra 7 toggle — Options → Extras `opensbChatCommandAutocomplete` (default ON).
+  // OFF = zero autocomplete (Extra 3 Tab path disabled).
+  if (!Root::singleton().configuration()->get("opensbChatCommandAutocomplete").optBool().value(true))
     return {};
   String text = currentChat();
   if (!text.beginsWith("/"))
