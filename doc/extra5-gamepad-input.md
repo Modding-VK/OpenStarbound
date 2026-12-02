@@ -1,6 +1,6 @@
 # Extra 5 — joystick / gamepad play controls (original)
 
-**Branch tip:** `cursor/extra5-gt2-grid-snap-b87c` (G-T2 atop G-T1/G-T0)  
+**Branch tip:** `cursor/extra5-gt4-smart-placement-b87c` (G-T4 atop G-T2…G-T0)  
 **PR base:** `cursor/integration-sector-runtime-7342` (Extras → INT; never `main`)  
 **DenseUint32:** OFF  
 **ORDER Focus Q1:** **B Hybrid-Deck + B1** (2026-12-02)
@@ -30,7 +30,7 @@ only; see project store Extra 5 docs):
 
 | Control | Behaviour |
 |---|---|
-| Preference / mode | `/gamepad` toggles **Off** ↔ **HybridDeck** (`controllerInput`). Default **Off**. |
+| Preference / mode | `/gamepad` toggles **Off** ↔ **HybridDeck** (`controllerInput`). Default **Off**. `/gamepadsmart` toggles Smart-ish place-assist (default **Off**). |
 | Device gate | SDL add/remove → device set. **Play + HUD Extra** when mode≠Off ∧ ≥1 pad (`GamepadExtra::active()`). |
 | **HybridDeck (G-T0)** | R stick tilt = **world aim**; trackpad/mouse = **UI pointer** (stick never warps cursor); focus D-pad menus unchanged |
 | **Primary lock** | First pad with significant axis locks; other pads’ axes ignored until idle timeout (`controllerPrimaryIdleFrames`, default 120) — Deck dual-pad |
@@ -52,12 +52,14 @@ only; see project store Extra 5 docs):
 Tunables: `controllerDeadzone` (0.20), `controllerAimRange` (**12**, G-T1),
 `controllerAimSensitivity` (1.0 power curve), `controllerAimAccel` (0 OFF),
 `controllerAimRetainFrames` (0), `controllerAimGridSnap` (**false**, G-T2 —
-floor tile under world aim when ON), `controllerVerticalMoveThreshold` (0.55),
-`controllerTriggerThreshold` (0.50), `controllerPrimaryIdleFrames` (120),
-`controllerPrimaryAcquireThreshold` (0.15).
+floor tile under world aim when ON), `controllerAimSmartAssist` (**false**, G-T4 —
+surface empty tile along aim ray when ON), `controllerAimSmartMaxSteps` (12),
+`controllerVerticalMoveThreshold` (0.55), `controllerTriggerThreshold` (0.50),
+`controllerPrimaryIdleFrames` (120), `controllerPrimaryAcquireThreshold` (0.15).
 
-Placement aim: `hybridAimOffset` → optional `maybeSnapAim` (floor quantize).
-Snap applies during R3 hold too (B1 cam-while-aiming). Visual grid preview = later tip.
+Placement aim: `hybridAimOffset` → optional `maybeSnapAim` → optional Smart-ish
+surface stick (`maybeSmartAim`). Applies during R3 hold too (B1). **Not** Terraria
+Smart Cursor (no tool rules / R3 bind). Build-menu pad = later tip.
 
 ## Files
 
@@ -66,7 +68,7 @@ Snap applies during R3 hold too (B1 cam-while-aiming). Visual grid preview = lat
 - `source/application/StarMainApplication_sdl.cpp` — emit add/remove
 - `source/client/StarClientApplication.*` — Hybrid aim, R3 camera B1, primary axis filter, menu wiring
 - `source/frontend/StarMainInterface.*` — menu focus / keyboard
-- `source/frontend/StarClientCommandProcessor.*` — `/gamepad`
+- `source/frontend/StarClientCommandProcessor.*` — `/gamepad`, `/gamepadsmart`
 - `assets/opensb/binds/gamepad.binds` — binds (`cameraClick` = RightStick / R3)
 - `source/test/gamepad_extra_test.cpp` — NoAssets unit tests
 
@@ -74,10 +76,10 @@ Snap applies during R3 hold too (B1 cam-while-aiming). Visual grid preview = lat
 
 - Keyboard/mouse unchanged when mode Off or no pad.
 - HybridDeck: mouse/trackpad still moves UI; stick aim overrides world aim only while R stick is outside deadzone (after `preUpdate` cursor aim).
-- Terraria-like radial/Smart-ish (**G-T3+**) remain future tips.
+- Radial hotbar / build menu / mine-aware Smart remain later tips.
 - No DenseUint32 / GPU / regional-runtime changes. **¬copy neon.**
 
 ## Validation
 
-- Unit: `gamepad_extra` (NoAssets) — mode gate, HybridDeck, primary lock/idle, deadzone, aim/pan Y invert, sens/retain, floor snap, neighbor pick.
-- Manual: Desktop / Steam Deck — `/gamepad`, dual-pad, stick aim + trackpad UI, R3+stick camera, `controllerAimGridSnap` ON/OFF place, menus, Esc.
+- Unit: `gamepad_extra` (NoAssets) — mode, HybridDeck, primary lock, deadzone, aim/pan, sens/retain, floor snap, Smart surface path, neighbor pick.
+- Manual: Desktop / Steam Deck — `/gamepad`, `/gamepadsmart`, dual-pad, stick aim + trackpad UI, R3 camera, snap/smart ON/OFF place, menus, Esc.

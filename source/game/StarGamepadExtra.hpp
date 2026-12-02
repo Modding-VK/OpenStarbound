@@ -81,6 +81,16 @@ public:
   // Passthrough when snap OFF; floor tile when ON.
   static Vec2F maybeSnapAim(Vec2F worldAim);
 
+  // G-T4 Fase A Smart-ish place-assist (default OFF). Surface-stick along aim ray.
+  // No R3/L3 bind — config + /gamepadsmart. Not Terraria Smart Cursor.
+  static bool aimSmartAssist(); // controllerAimSmartAssist
+  static void setAimSmartAssist(bool enabled);
+  static unsigned aimSmartMaxSteps(); // controllerAimSmartMaxSteps, default 12
+  static List<Vec2I> tilesAlongAim(Vec2I fromTile, Vec2I toTile, unsigned maxSteps);
+  static Maybe<Vec2I> firstSurfaceEmptyOnPath(List<Vec2I> const& path, HashSet<Vec2I> const& occupiedForeground);
+  // If assist OFF or no surface tile → passthrough worldAim; else centerOfTile(surface).
+  static Vec2F maybeSmartAim(Vec2F playerPos, Vec2F worldAim, HashSet<Vec2I> const& occupiedForeground);
+
   static Maybe<size_t> pickNeighborButton(List<Vec2F> const& centers, size_t current, Vec2F direction);
 };
 
