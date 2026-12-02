@@ -18,9 +18,9 @@ public:
 
   void toggleFullscreen();
 
-  // Extra 4 Agent UI
+  // Extra 4 Agent UI — shadersMenu() defined in .cpp (ShadersMenu:Pane visible there)
   void displayShaders();
-  PanePtr shadersMenu() const { return m_shadersMenu; }
+  PanePtr shadersMenu() const;
 
 private:
   static StringList const ConfigKeys;
