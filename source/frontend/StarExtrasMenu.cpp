@@ -24,6 +24,10 @@ ExtrasMenu::ExtrasMenu() {
     if (m_controllerInputButton)
       applyControllerInput(m_controllerInputButton->isChecked());
   });
+  reader.registerCallback("chatCommandAutocomplete", [=](Widget*) {
+    if (m_chatCommandAutocompleteButton)
+      applyChatCommandAutocomplete(m_chatCommandAutocompleteButton->isChecked());
+  });
   reader.registerCallback("syncCloud", [=](Widget*) {
     if (m_syncCloudButton)
       applySyncCloud(m_syncCloudButton->isChecked());
@@ -39,6 +43,7 @@ ExtrasMenu::ExtrasMenu() {
 
   m_logoOverwriteButton = fetchChild<ButtonWidget>("logoOverwriteCheckbox");
   m_controllerInputButton = fetchChild<ButtonWidget>("controllerInputCheckbox");
+  m_chatCommandAutocompleteButton = fetchChild<ButtonWidget>("chatCommandAutocompleteCheckbox");
   m_syncCloudButton = fetchChild<ButtonWidget>("syncCloudCheckbox");
   m_syncCloudPathBox = fetchChild<TextBoxWidget>("syncCloudPath");
   m_applySyncCloudButton = fetchChild<ButtonWidget>("applySyncCloud");
@@ -61,12 +66,15 @@ void ExtrasMenu::syncGuiFromConf() {
   auto configuration = Root::singleton().configuration();
   bool logoOverwrite = configuration->get("opensbOverwriteTitleLogo").optBool().value(true);
   bool controllerInput = configuration->get("controllerInput").optBool().value(false);
+  bool chatAc = configuration->get("opensbChatCommandAutocomplete").optBool().value(true);
   bool syncCloud = configuration->get("opensbSyncCloud").optBool().value(false);
 
   if (m_logoOverwriteButton)
     m_logoOverwriteButton->setChecked(logoOverwrite);
   if (m_controllerInputButton)
     m_controllerInputButton->setChecked(controllerInput);
+  if (m_chatCommandAutocompleteButton)
+    m_chatCommandAutocompleteButton->setChecked(chatAc);
   if (m_syncCloudButton)
     m_syncCloudButton->setChecked(syncCloud);
 
@@ -88,6 +96,10 @@ void ExtrasMenu::applyLogoOverwrite(bool enabled) {
 void ExtrasMenu::applyControllerInput(bool enabled) {
   // Keep Extra 5 runtime mode + persisted controllerInput flag aligned.
   GamepadExtra::setEnabled(enabled);
+}
+
+void ExtrasMenu::applyChatCommandAutocomplete(bool enabled) {
+  Root::singleton().configuration()->set("opensbChatCommandAutocomplete", enabled);
 }
 
 void ExtrasMenu::applySyncCloud(bool enabled) {
@@ -140,6 +152,7 @@ void ExtrasMenu::confirmResetExtras() {
   // Allowlist Extra 7/8 Reset — distinct from Keybindings setDefault / Programs.
   applyLogoOverwrite(true);
   applyControllerInput(false);
+  applyChatCommandAutocomplete(true);
   applySyncCloud(false);
   Root::singleton().configuration()->set("opensbSyncCloudPath", "");
   if (m_syncCloudPathBox)
