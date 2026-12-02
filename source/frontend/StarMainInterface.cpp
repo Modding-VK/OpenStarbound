@@ -1561,27 +1561,30 @@ void MainInterface::renderDebug() {
 }
 
 void MainInterface::renderPerformance() {
-  // Anchor to the bottom right with the same 20-pixel bottom and side margins.
-  float width = min(560.0f, max(1.0f, windowWidth() - 40.0f));
-  float left = max(0.0f, windowWidth() - width - 20.0f);
+  // Soft-cite: bottom-right WorldPerformanceOverlay pie (Generation slice +
+  // queuedSectors text). Compact + honest labels — queue ≠ "loading entities".
+  float width = min(420.0f, max(1.0f, windowWidth() - 40.0f));
+  float panelHeight = 300.0f;
+  float left = max(0.0f, windowWidth() - width - 16.0f);
   float right = left + width;
-  float top = min(385.0f, windowHeight() - 10.0f);
-  m_guiContext->drawQuad(RectF::withSize(Vec2F(left, top - 365.0f), Vec2F(width, 365.0f)),
+  float top = min(panelHeight + 16.0f, windowHeight() - 10.0f);
+  m_guiContext->drawQuad(RectF::withSize(Vec2F(left, top - panelHeight), Vec2F(width, panelHeight)),
       Vec4B{12, 18, 28, 205});
   m_guiContext->setTextStyle(m_config->debugTextStyle);
   m_guiContext->setFontColor(Vec4B{235, 240, 245, 255});
-  m_guiContext->renderText("World performance: elapsed time", TextPositioning{Vec2F(left + 12, top - 22)});
+  m_guiContext->renderText("World thread time (local)", TextPositioning{Vec2F(left + 10, top - 18)});
 
   if (!m_performanceSnapshot) {
-    m_guiContext->renderText("Waiting for local world data...",
-        TextPositioning{Vec2F(left + 12, top - 52)});
+    m_guiContext->renderText("Waiting for local world sample...",
+        TextPositioning{Vec2F(left + 10, top - 42)});
     return;
   }
 
   auto const& sample = *m_performanceSnapshot;
+  // Title rename only for slice names: Generation = stage wall time, not entity load.
   static std::array<char const*, WorldPerformanceCategoryCount> const names{{
     "NPCs", "Objects", "Other entities", "World scripts",
-    "Generation", "Storage", "Other", "Idle"
+    "Sector gen", "Storage", "Other", "Idle"
   }};
   static std::array<Vec4B, WorldPerformanceCategoryCount> const colors{{
     Vec4B{241, 113, 96, 255}, Vec4B{244, 174, 73, 255},
@@ -1598,7 +1601,7 @@ void MainInterface::renderPerformance() {
     cache.windowWidth = windowWidth();
     cache.windowHeight = windowHeight();
     double total = sample.busySeconds + sample.idleSeconds;
-    Vec2F center(left + 72.0f, top - 100.0f);
+    Vec2F center(left + 58.0f, top - 88.0f);
     double angle = -1.5707963267948966;
     for (size_t category = 0; category < WorldPerformanceCategoryCount; ++category) {
       double fraction = total > 0 ? sample.seconds[category] / total : 0;
@@ -1607,33 +1610,37 @@ void MainInterface::renderPerformance() {
       for (int segment = 0; segment < segments && fraction > 0; ++segment) {
         double a = angle + (end - angle) * segment / segments;
         double b = angle + (end - angle) * (segment + 1) / segments;
-        Vec2F first(center[0] + 58.0f * std::cos(a), center[1] + 58.0f * std::sin(a));
-        Vec2F second(center[0] + 58.0f * std::cos(b), center[1] + 58.0f * std::sin(b));
+        Vec2F first(center[0] + 46.0f * std::cos(a), center[1] + 46.0f * std::sin(a));
+        Vec2F second(center[0] + 46.0f * std::cos(b), center[1] + 46.0f * std::sin(b));
         cache.pie.append({center, first, second, colors[category]});
       }
       angle = end;
-      cache.labels[category] = strf("{} {:4.1f}%", names[category], fraction * 100.0);
+      // Omit near-zero slices from the legend to avoid a false "many loading" clutter.
+      cache.labels[category] = fraction >= 0.005
+          ? strf("{} {:4.1f}%", names[category], fraction * 100.0)
+          : String();
     }
     cache.tickText = strf("Ticks: {} / {} over {:.1f} ms; peak {:.1f} ms",
         sample.overBudgetTicks, sample.ticks, ServerGlobalTimestep * 1000.0, sample.maximumTickMilliseconds);
     cache.slowText = sample.detailed
         ? strf("Slow updates: {} NPCs, {} objects", sample.slowNpcUpdates, sample.slowObjectUpdates)
         : String("Slow updates: use /debug perf to measure");
-    cache.queueText = strf("Sectors: {} queued; {} over 100 ms; oldest wait {:.0f} ms",
+    // Queue depth is gen/prefetch backlog — not entity count / "loading".
+    cache.queueText = strf("Gen queue: {}  |  overdue>100ms: {}  |  oldest {:.0f} ms",
         sample.queuedSectors, sample.overdueSectors, sample.oldestQueuedMilliseconds);
-    cache.queuePeakText = strf("Peak queue: {}; completed >100 ms: {}; max wait {:.0f} ms",
+    cache.queuePeakText = strf("Peak gen queue: {}  |  late completes: {}  |  max wait {:.0f} ms",
         sample.peakQueuedSectors, sample.lateCompletedSectors, sample.maximumQueuedMilliseconds);
-    float baseline = top - 347.0f;
-    float chartHeight = 55.0f;
+    float baseline = top - panelHeight + 12.0f;
+    float chartHeight = 44.0f;
     float budgetMilliseconds = ServerGlobalTimestep * 1000.0f;
     size_t count = min<uint64_t>(sample.ticks, WorldPerformanceTickHistory);
     for (size_t i = 0; i < count; ++i) {
       size_t index = (sample.ticks - count + i) % WorldPerformanceTickHistory;
       float milliseconds = sample.tickBusyMilliseconds[index];
       float barHeight = min(chartHeight, milliseconds / (budgetMilliseconds * 2.0f) * chartHeight);
-      float x = left + 12.0f + i * ((width - 24.0f) / WorldPerformanceTickHistory);
+      float x = left + 10.0f + i * ((width - 20.0f) / WorldPerformanceTickHistory);
       cache.bars.append({RectF::withSize(Vec2F(x, baseline),
-          Vec2F((width - 24.0f) / WorldPerformanceTickHistory - 1.0f, barHeight)),
+          Vec2F((width - 20.0f) / WorldPerformanceTickHistory - 1.0f, barHeight)),
           milliseconds > budgetMilliseconds ? Vec4B{241, 113, 96, 255} : Vec4B{75, 202, 186, 255}});
     }
   }
@@ -1642,21 +1649,25 @@ void MainInterface::renderPerformance() {
     m_guiContext->renderer()->immediatePrimitives().emplace_back(
         std::in_place_type_t<RenderTriangle>(), triangle.center, triangle.first, triangle.second,
         triangle.color, 0.0f);
+  size_t labelRow = 0;
   for (size_t category = 0; category < WorldPerformanceCategoryCount; ++category) {
+    if (cache.labels[category].empty())
+      continue;
     m_guiContext->setFontColor(colors[category]);
     m_guiContext->renderText(cache.labels[category],
-        TextPositioning{Vec2F(left + 142.0f, top - 51.0f - category * 18.0f)});
+        TextPositioning{Vec2F(left + 118.0f, top - 42.0f - labelRow * 16.0f)});
+    ++labelRow;
   }
 
   m_guiContext->setFontColor(Vec4B{235, 240, 245, 255});
-  m_guiContext->renderText(cache.tickText, TextPositioning{Vec2F(left + 12, top - 214)});
-  m_guiContext->renderText(cache.slowText, TextPositioning{Vec2F(left + 12, top - 232)});
-  m_guiContext->renderText(cache.queueText, TextPositioning{Vec2F(left + 12, top - 250)});
-  m_guiContext->renderText(cache.queuePeakText, TextPositioning{Vec2F(left + 12, top - 268)});
+  m_guiContext->renderText(cache.tickText, TextPositioning{Vec2F(left + 10, top - 176)});
+  m_guiContext->renderText(cache.slowText, TextPositioning{Vec2F(left + 10, top - 192)});
+  m_guiContext->renderText(cache.queueText, TextPositioning{Vec2F(left + 10, top - 208)});
+  m_guiContext->renderText(cache.queuePeakText, TextPositioning{Vec2F(left + 10, top - 224)});
   for (auto const& bar : cache.bars)
     m_guiContext->drawQuad(bar.rect, bar.color);
-  m_guiContext->drawLine(Vec2F(left + 12.0f, top - 347.0f + 27.5f),
-      Vec2F(right - 12.0f, top - 347.0f + 27.5f), Vec4B{245, 245, 245, 180});
+  m_guiContext->drawLine(Vec2F(left + 10.0f, top - panelHeight + 12.0f + 22.0f),
+      Vec2F(right - 10.0f, top - panelHeight + 12.0f + 22.0f), Vec4B{245, 245, 245, 180});
 }
 
 void MainInterface::renderThreads() {
@@ -1683,30 +1694,32 @@ void MainInterface::renderThreads() {
     m_threadPanelNextRead = now + 0.5;
   }
 
-  float width = min(760.0f, max(1.0f, windowWidth() - 32.0f));
-  float left = (windowWidth() - width) / 2.0f;
-  float rowHeight = 84.0f;
+  // Soft-cite: world-thread bar = row0 "Local world thread". Panel docks
+  // RIGHT / mid-Y (was centered); tighter rows for readable density.
+  float width = min(520.0f, max(1.0f, windowWidth() - 32.0f));
+  float left = max(0.0f, windowWidth() - width - 16.0f);
+  float rowHeight = 64.0f;
   size_t total = m_threadSnapshots.size() + 1; // The local world thread is the first row.
-  size_t rowsPerPage = max<size_t>(1, (size_t)max(1.0f, (windowHeight() - 100.0f) / rowHeight));
+  size_t rowsPerPage = max<size_t>(1, (size_t)max(1.0f, (windowHeight() - 80.0f) / rowHeight));
   size_t pages = (total + rowsPerPage - 1) / rowsPerPage;
   size_t page = m_clientCommandProcessor->threadPanelPage() % pages;
   size_t first = page * rowsPerPage;
   size_t last = min(total, first + rowsPerPage);
-  float height = 44.0f + (last - first) * rowHeight;
+  float height = 36.0f + (last - first) * rowHeight;
   float top = (windowHeight() + height) / 2.0f;
   m_guiContext->drawQuad(RectF::withSize(Vec2F(left, top - height), Vec2F(width, height)),
       Vec4B{12, 18, 28, 225});
   m_guiContext->setTextStyle(m_config->debugTextStyle);
   m_guiContext->setFontColor(Vec4B{235, 240, 245, 255});
-  m_guiContext->renderText(strf("Threads and pools  |  page {}/{}  |  /debug threads next",
-      page + 1, pages), TextPositioning{Vec2F(left + 14, top - 24)});
+  m_guiContext->renderText(strf("Threads  |  {}/{}  |  /debug threads next",
+      page + 1, pages), TextPositioning{Vec2F(left + 10, top - 20)});
 
   for (size_t index = first; index < last; ++index) {
-    float rowTop = top - 40.0f - (index - first) * rowHeight;
-    float graphX = left + 14.0f;
-    float graphWidth = min(150.0f, max(50.0f, width * 0.25f));
-    float textX = graphX + graphWidth + 18.0f;
-    m_guiContext->drawQuad(RectF::withSize(Vec2F(left + 8, rowTop - 76), Vec2F(width - 16, 76)),
+    float rowTop = top - 32.0f - (index - first) * rowHeight;
+    float graphX = left + 10.0f;
+    float graphWidth = min(120.0f, max(48.0f, width * 0.22f));
+    float textX = graphX + graphWidth + 12.0f;
+    m_guiContext->drawQuad(RectF::withSize(Vec2F(left + 6, rowTop - 58), Vec2F(width - 12, 56)),
         Vec4B{32, 42, 56, 225});
     String title, firstLine, secondLine, thirdLine;
     float busyFraction = 0, queueFraction = 0;
@@ -1716,16 +1729,19 @@ void MainInterface::renderThreads() {
       if (auto sample = WorldPerformanceOverlay::latest(worldId)) {
         busyFraction = sample->windowSeconds > 0
             ? clamp((float)(sample->busySeconds / sample->windowSeconds), 0.0f, 1.0f) : 0;
+        // Peak==0 with queued==0 → empty bar; peak==0 with queued>0 was misleading.
         queueFraction = sample->peakQueuedSectors > 0
-            ? (float)sample->queuedSectors / sample->peakQueuedSectors : 0;
-        firstLine = strf("Busy: {:.0f}%  |  ticks: {}  |  over budget: {}",
+            ? clamp((float)sample->queuedSectors / (float)sample->peakQueuedSectors, 0.0f, 1.0f)
+            : (sample->queuedSectors > 0 ? 1.0f : 0.0f);
+        firstLine = strf("Busy {:.0f}%  ·  ticks {}  ·  over {}",
             busyFraction * 100, sample->ticks, sample->overBudgetTicks);
-        secondLine = strf("Sector queue: {}  |  peak: {}  |  oldest: {:.0f} ms",
+        secondLine = strf("Gen queue {}  ·  peak {}  ·  oldest {:.0f} ms",
             sample->queuedSectors, sample->peakQueuedSectors, sample->oldestQueuedMilliseconds);
-        thirdLine = strf("Longest tick: {:.1f} ms", sample->maximumTickMilliseconds);
+        thirdLine = strf("Longest tick {:.1f} ms", sample->maximumTickMilliseconds);
       } else {
         firstLine = "Waiting for a local world sample";
-        secondLine = "Remote server threads are not available on this client";
+        secondLine = "Remote server threads unavailable here";
+        thirdLine = "";
       }
     } else {
       auto const& pool = m_threadSnapshots[index - 1];
@@ -1733,38 +1749,40 @@ void MainInterface::renderThreads() {
       // and line breaks changing the layout of neighboring cards.
       title = pool.name.replace("^", "_").replace("\n", " ").replace("\r", " ");
       busyFraction = m_threadUtilization[index - 1];
-      queueFraction = pool.peakQueued ? (float)pool.queued / pool.peakQueued : 0;
+      queueFraction = pool.peakQueued ? (float)pool.queued / pool.peakQueued
+          : (pool.queued > 0 ? 1.0f : 0.0f);
       firstLine = pool.dedicated
-          ? strf("Measured work: {:.0f}%  |  dedicated thread", busyFraction * 100)
-          : strf("Busy time: {:.0f}%  |  active: {}/{} workers",
+          ? strf("Work {:.0f}%  ·  dedicated", busyFraction * 100)
+          : strf("Busy {:.0f}%  ·  active {}/{}",
               busyFraction * 100, pool.active, pool.workers);
       secondLine = pool.dedicated
-          ? strf("Dedicated thread  |  measured calls: {}", pool.submitted)
-          : strf("Queued: {}  |  peak: {}  |  submitted: {}",
+          ? strf("Calls {}", pool.submitted)
+          : strf("Queued {}  ·  peak {}  ·  submitted {}",
               pool.queued, pool.peakQueued, pool.submitted);
-      thirdLine = strf("Completed: {}  |  cumulative work: {:.0f} ms",
+      thirdLine = strf("Done {}  ·  work {:.0f} ms",
           pool.completed, pool.busyMicroseconds / 1000.0);
     }
-    size_t maxChars = max<size_t>(12, (size_t)max(12.0f, (width - (textX - left) - 18.0f) / 8.0f));
+    size_t maxChars = max<size_t>(12, (size_t)max(12.0f, (width - (textX - left) - 12.0f) / 8.0f));
     auto fit = [maxChars](String value) {
       return value.size() > maxChars ? value.substr(0, maxChars - 3) + "..." : value;
     };
     m_guiContext->setFontColor(Vec4B{235, 240, 245, 255});
-    m_guiContext->renderText(fit(title), TextPositioning{Vec2F(textX, rowTop - 14)});
-    m_guiContext->renderText(fit(firstLine), TextPositioning{Vec2F(textX, rowTop - 31)});
-    m_guiContext->renderText(fit(secondLine), TextPositioning{Vec2F(textX, rowTop - 48)});
-    m_guiContext->renderText(fit(thirdLine), TextPositioning{Vec2F(textX, rowTop - 65)});
-    m_guiContext->renderText("Busy", TextPositioning{Vec2F(graphX, rowTop - 13)});
-    m_guiContext->drawQuad(RectF::withSize(Vec2F(graphX, rowTop - 30), Vec2F(graphWidth, 13)),
+    m_guiContext->renderText(fit(title), TextPositioning{Vec2F(textX, rowTop - 10)});
+    m_guiContext->renderText(fit(firstLine), TextPositioning{Vec2F(textX, rowTop - 24)});
+    m_guiContext->renderText(fit(secondLine), TextPositioning{Vec2F(textX, rowTop - 38)});
+    if (!thirdLine.empty())
+      m_guiContext->renderText(fit(thirdLine), TextPositioning{Vec2F(textX, rowTop - 52)});
+    m_guiContext->renderText("Busy", TextPositioning{Vec2F(graphX, rowTop - 10)});
+    m_guiContext->drawQuad(RectF::withSize(Vec2F(graphX, rowTop - 24), Vec2F(graphWidth, 11)),
         Vec4B{75, 85, 100, 255});
-    m_guiContext->drawQuad(RectF::withSize(Vec2F(graphX, rowTop - 30),
-        Vec2F(graphWidth * busyFraction, 13)), Vec4B{75, 202, 186, 255});
-    m_guiContext->renderText(index > 0 && m_threadSnapshots[index - 1].dedicated ? "No queue" : "Queue",
-        TextPositioning{Vec2F(graphX, rowTop - 41)});
-    m_guiContext->drawQuad(RectF::withSize(Vec2F(graphX, rowTop - 58), Vec2F(graphWidth, 13)),
+    m_guiContext->drawQuad(RectF::withSize(Vec2F(graphX, rowTop - 24),
+        Vec2F(graphWidth * busyFraction, 11)), Vec4B{75, 202, 186, 255});
+    m_guiContext->renderText(index > 0 && m_threadSnapshots[index - 1].dedicated ? "—" : "Queue",
+        TextPositioning{Vec2F(graphX, rowTop - 36)});
+    m_guiContext->drawQuad(RectF::withSize(Vec2F(graphX, rowTop - 50), Vec2F(graphWidth, 11)),
         Vec4B{75, 85, 100, 255});
-    m_guiContext->drawQuad(RectF::withSize(Vec2F(graphX, rowTop - 58),
-        Vec2F(graphWidth * clamp(queueFraction, 0.0f, 1.0f), 13)), Vec4B{244, 174, 73, 255});
+    m_guiContext->drawQuad(RectF::withSize(Vec2F(graphX, rowTop - 50),
+        Vec2F(graphWidth * clamp(queueFraction, 0.0f, 1.0f), 11)), Vec4B{244, 174, 73, 255});
   }
 }
 
@@ -1783,48 +1801,58 @@ void MainInterface::renderSectorHeatMap() {
   };
   Vec4B const gray{90, 98, 110, 255};
 
-  float width = min(720.0f, max(1.0f, windowWidth() - 40.0f));
-  float height = min(360.0f, max(1.0f, windowHeight() - 80.0f));
-  float left = (windowWidth() - width) / 2.0f;
+  // Sectors debug window: RIGHT edge + mid Y (was centered); tighter frame.
+  float width = min(480.0f, max(1.0f, windowWidth() - 32.0f));
+  float height = min(280.0f, max(1.0f, windowHeight() - 64.0f));
+  float left = max(0.0f, windowWidth() - width - 16.0f);
   float top = (windowHeight() + height) / 2.0f;
   m_guiContext->drawQuad(RectF::withSize(Vec2F(left, top - height), Vec2F(width, height)),
       Vec4B{12, 18, 28, 230});
 
   m_guiContext->setTextStyle(m_config->debugTextStyle);
   m_guiContext->setFontColor(Vec4B{235, 240, 245, 255});
-  m_guiContext->renderText("Sector heat map  |  /debug heatmap",
-      TextPositioning{Vec2F(left + 14, top - 24)});
+  // Title rename only.
+  m_guiContext->renderText("Sectors  |  /debug heatmap",
+      TextPositioning{Vec2F(left + 10, top - 20)});
 
   auto view = SectorHeatMapExtra::view();
   bool cpuSelected = view == SectorHeatMapView::CpuTick;
-  m_heatMapCpuButton = RectF::withSize(Vec2F(left + 14, top - 58), Vec2F(96, 22));
-  m_heatMapQueueButton = RectF::withSize(Vec2F(left + 118, top - 58), Vec2F(72, 22));
+  m_heatMapCpuButton = RectF::withSize(Vec2F(left + 10, top - 48), Vec2F(78, 20));
+  m_heatMapQueueButton = RectF::withSize(Vec2F(left + 94, top - 48), Vec2F(56, 20));
   m_guiContext->drawQuad(m_heatMapCpuButton,
       cpuSelected ? Vec4B{32, 72, 68, 220} : Vec4B{40, 48, 60, 200});
   m_guiContext->drawQuad(m_heatMapQueueButton,
       !cpuSelected ? Vec4B{32, 72, 68, 220} : Vec4B{40, 48, 60, 200});
   m_guiContext->setFontColor(cpuSelected ? Vec4B{75, 202, 186, 255} : Vec4B{166, 177, 192, 255});
-  m_guiContext->renderText("CPU tick", TextPositioning{Vec2F(left + 22, top - 46)});
+  m_guiContext->renderText("CPU", TextPositioning{Vec2F(left + 28, top - 38)});
   m_guiContext->setFontColor(!cpuSelected ? Vec4B{75, 202, 186, 255} : Vec4B{166, 177, 192, 255});
-  m_guiContext->renderText("Fila", TextPositioning{Vec2F(left + 130, top - 46)});
+  m_guiContext->renderText("Fila", TextPositioning{Vec2F(left + 106, top - 38)});
 
-  float contentTop = top - 64.0f;
-  float contentHeight = height - 96.0f;
-  float worldWidth = width * 0.22f;
-  float gap = 12.0f;
-  float gridLeft = left + 14.0f + worldWidth + gap;
-  float gridWidth = width - (gridLeft - left) - 14.0f;
+  float contentTop = top - 56.0f;
+  float contentHeight = height - 80.0f;
+  float worldWidth = 56.0f;
+  float gap = 8.0f;
+  float gridLeft = left + 10.0f + worldWidth + gap;
+  float gridWidth = width - (gridLeft - left) - 10.0f;
 
   auto snap = SectorHeatMapExtra::latest();
-  float worldLoad = snap ? snap->worldThreadLoad : 0.0f;
-  m_guiContext->drawQuad(RectF::withSize(Vec2F(left + 14.0f, contentTop - contentHeight),
-      Vec2F(worldWidth, contentHeight)), heatToColor(worldLoad));
+  float worldLoad = snap ? clamp(snap->worldThreadLoad, 0.0f, 1.0f) : 0.0f;
+  // World-thread bar: track + fill (state = busy fraction of ServerGlobalTimestep).
+  RectF worldTrack = RectF::withSize(Vec2F(left + 10.0f, contentTop - contentHeight),
+      Vec2F(worldWidth, contentHeight));
+  m_guiContext->drawQuad(worldTrack, Vec4B{40, 48, 60, 230});
+  float fillH = contentHeight * worldLoad;
+  m_guiContext->drawQuad(RectF::withSize(Vec2F(left + 10.0f, contentTop - contentHeight),
+      Vec2F(worldWidth, fillH)), heatToColor(worldLoad));
   m_guiContext->setFontColor(Vec4B{235, 240, 245, 255});
-  m_guiContext->renderText(strf("World\nthread\n{:.0f}%", worldLoad * 100.0f),
-      TextPositioning{Vec2F(left + 22.0f, contentTop - 28.0f)});
+  m_guiContext->renderText(strf("WT\n{:.0f}%", worldLoad * 100.0f),
+      TextPositioning{Vec2F(left + 18.0f, contentTop - 22.0f)});
+  m_guiContext->setFontColor(Vec4B{166, 177, 192, 255});
+  m_guiContext->renderText(snap ? "live" : "—",
+      TextPositioning{Vec2F(left + 18.0f, contentTop - contentHeight + 14.0f)});
 
   size_t n = SectorHeatMapExtra::StubGridN;
-  float cellGap = 2.0f;
+  float cellGap = 1.0f;
   float cellW = (gridWidth - cellGap * (n - 1)) / n;
   float cellH = (contentHeight - cellGap * (n - 1)) / n;
 
@@ -1879,8 +1907,8 @@ void MainInterface::renderSectorHeatMap() {
   }
 
   m_guiContext->setFontColor(Vec4B{166, 177, 192, 255});
-  m_guiContext->renderText("cinza = nao carregado / nao gerado  |  clique CPU/Fila  |  min/max viewport",
-      TextPositioning{Vec2F(left + 14, top - height + 18)});
+  m_guiContext->renderText("cinza=nao gerado  ·  CPU/Fila  ·  min/max viewport",
+      TextPositioning{Vec2F(left + 10, top - height + 14)});
 }
 
 void MainInterface::updateCursor() {
