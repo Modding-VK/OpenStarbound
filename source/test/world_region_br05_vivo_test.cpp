@@ -782,3 +782,105 @@ TEST(WorldRegionBr05VivoTest, OwnersHandoff_Tokens_StringContracts) {
   EXPECT_STRNE(WorldRegionBr05OwnersVivoTokens::Skip, WorldRegionBr05OwnersHandoffTokens::Skip);
   EXPECT_FALSE(WorldRegionBr05VivoFlags::DenseUint32);
 }
+
+// A4-OWNERS-RELEASE: FakeHost Miss/Skip drain/retire/pending/reclaim · Dense OFF.
+TEST(WorldRegionBr05VivoTest, OwnersRelease_FakeHost_HarnessMiss) {
+  WorldRegionFakeHeadlessWstHost host(42, partition(), true);
+  WorldRegionBr05OwnersReleaseRequest req;
+  req.interest = tilesBatch({0, 0}, {2, 1});
+  req.requireLiveWorldServer = true;
+  auto result = WorldRegionBr05OwnersReleaseDriver::run(host, req);
+  EXPECT_TRUE(result.ran);
+  EXPECT_EQ(WorldRegionBr05VivoSurface::FakeHost, result.surface);
+  EXPECT_STREQ(WorldRegionBr05OwnersReleaseTokens::Miss, result.token);
+  EXPECT_EQ(0u, result.noted);
+  EXPECT_FALSE(result.drainStarted);
+  EXPECT_TRUE(WorldRegionBr05OwnersReleaseDriver::probePass(result));
+  EXPECT_FALSE(WorldRegionBr05VivoFlags::DenseUint32);
+}
+
+TEST(WorldRegionBr05VivoTest, OwnersRelease_FakeHost_Skip_DrainRetire) {
+  WorldRegionFakeHeadlessWstHost host(42, partition(), true);
+  WorldRegionBr05OwnersReleaseRequest req;
+  req.interest = tilesBatch({0, 0}, {2, 1});
+  req.requireLiveWorldServer = false;
+  req.injectPendingWork = false;
+  req.reclaimAfterRetire = false;
+  req.ticks = 2;
+  auto result = WorldRegionBr05OwnersReleaseDriver::run(host, req);
+  EXPECT_STREQ(WorldRegionBr05OwnersReleaseTokens::Skip, result.token);
+  EXPECT_NE(WorldRegionBr05OwnersReleaseTokens::Ok, result.token);
+  EXPECT_GE(result.noted, 1u);
+  EXPECT_TRUE(result.drainStarted);
+  EXPECT_TRUE(result.retired);
+  EXPECT_FALSE(result.pendingBlocked);
+  EXPECT_FALSE(result.reclaimed);
+  EXPECT_EQ(0u, result.ownersAfter);
+  EXPECT_EQ(WorldRegionOwnerPhase::Absent, result.phaseAfter);
+  EXPECT_EQ(2u, result.ticksRan);
+  EXPECT_EQ(0u, result.liveUpdates);
+  EXPECT_TRUE(WorldRegionBr05OwnersReleaseDriver::probePass(result));
+  EXPECT_FALSE(WorldRegionBr05VivoFlags::DenseUint32);
+}
+
+TEST(WorldRegionBr05VivoTest, OwnersRelease_FakeHost_Skip_PendingBlocksThenRetire) {
+  WorldRegionFakeHeadlessWstHost host(42, partition(), true);
+  WorldRegionBr05OwnersReleaseRequest req;
+  req.interest = tilesBatch({0, 0}, {2, 1});
+  req.requireLiveWorldServer = false;
+  req.injectPendingWork = true;
+  req.reclaimAfterRetire = false;
+  auto result = WorldRegionBr05OwnersReleaseDriver::run(host, req);
+  EXPECT_STREQ(WorldRegionBr05OwnersReleaseTokens::Skip, result.token);
+  EXPECT_TRUE(result.drainStarted);
+  EXPECT_TRUE(result.pendingBlocked);
+  EXPECT_GE(result.pendingUnits, 1u);
+  EXPECT_TRUE(result.retired);
+  EXPECT_EQ(0u, result.ownersAfter);
+  EXPECT_TRUE(WorldRegionBr05OwnersReleaseDriver::probePass(result));
+}
+
+TEST(WorldRegionBr05VivoTest, OwnersRelease_FakeHost_Skip_ReclaimNewGeneration) {
+  WorldRegionFakeHeadlessWstHost host(42, partition(), true);
+  WorldRegionBr05OwnersReleaseRequest req;
+  req.interest = tilesBatch({0, 0}, {2, 1});
+  req.requireLiveWorldServer = false;
+  req.injectPendingWork = true;
+  req.reclaimAfterRetire = true;
+  auto result = WorldRegionBr05OwnersReleaseDriver::run(host, req);
+  EXPECT_STREQ(WorldRegionBr05OwnersReleaseTokens::Skip, result.token);
+  EXPECT_TRUE(result.retired);
+  EXPECT_TRUE(result.reclaimed);
+  EXPECT_GT(result.generationAfter, result.generationBefore);
+  EXPECT_EQ(1u, result.ownersAfter);
+  EXPECT_EQ(WorldRegionOwnerPhase::Active, result.phaseAfter);
+  EXPECT_TRUE(WorldRegionBr05OwnersReleaseDriver::probePass(result));
+  EXPECT_FALSE(WorldRegionBr05VivoFlags::DenseUint32);
+}
+
+TEST(WorldRegionBr05VivoTest, OwnersRelease_FakeHost_Miss_EmptyInterest) {
+  WorldRegionFakeHeadlessWstHost host(42, partition(), true);
+  WorldRegionBr05OwnersReleaseRequest req;
+  req.requireLiveWorldServer = false;
+  auto result = WorldRegionBr05OwnersReleaseDriver::run(host, req);
+  EXPECT_STREQ(WorldRegionBr05OwnersReleaseTokens::Miss, result.token);
+  EXPECT_EQ(0u, result.noted);
+  EXPECT_TRUE(WorldRegionBr05OwnersReleaseDriver::probePass(result));
+}
+
+TEST(WorldRegionBr05VivoTest, OwnersRelease_Tokens_StringContracts) {
+  EXPECT_STREQ("HARNESS_OK", WorldRegionBr05OwnersReleaseTokens::Ok);
+  EXPECT_STREQ("HARNESS_MISS_OWNERS_RELEASE", WorldRegionBr05OwnersReleaseTokens::Miss);
+  EXPECT_STREQ("OWNERS_RELEASE_SKIP", WorldRegionBr05OwnersReleaseTokens::Skip);
+  EXPECT_STRNE(WorldRegionBr05OwnersHandoffTokens::Miss, WorldRegionBr05OwnersReleaseTokens::Miss);
+  EXPECT_STRNE(WorldRegionBr05OwnersHandoffTokens::Skip, WorldRegionBr05OwnersReleaseTokens::Skip);
+  EXPECT_STRNE(WorldRegionBr05OwnersVivoTokens::Miss, WorldRegionBr05OwnersReleaseTokens::Miss);
+  EXPECT_FALSE(WorldRegionBr05VivoFlags::DenseUint32);
+  EXPECT_FALSE(WorldRegionBr05VivoFlags::OpensMultiplayer);
+
+  WorldRegionBr05OwnersReleaseResult okIncomplete;
+  okIncomplete.ran = true;
+  okIncomplete.token = WorldRegionBr05OwnersReleaseTokens::Ok;
+  okIncomplete.retired = false;
+  EXPECT_FALSE(WorldRegionBr05OwnersReleaseDriver::probePass(okIncomplete));
+}

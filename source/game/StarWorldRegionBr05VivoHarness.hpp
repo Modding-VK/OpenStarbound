@@ -1265,4 +1265,170 @@ public:
     return result;
   }
 };
+
+// A4-OWNERS-RELEASE: admit→release→drain→retire(+pending/reclaim) observability
+// multi-tick ≠ promote-only. FakeHost → Miss/Skip. DenseUint32 OFF · V3 OUT.
+class WorldRegionBr05OwnersReleaseTokens {
+public:
+  static constexpr char const* Ok = "HARNESS_OK";
+  static constexpr char const* Miss = "HARNESS_MISS_OWNERS_RELEASE";
+  static constexpr char const* Skip = "OWNERS_RELEASE_SKIP";
+};
+
+struct WorldRegionBr05OwnersReleaseRequest {
+  List<WorldRegionInterestRequest> interest;
+  uint32_t ticks = 2;
+  float dt = 1.f / 60.f;
+  bool requireLiveWorldServer = true;
+  bool injectPendingWork = true;
+  bool reclaimAfterRetire = true;
+};
+
+struct WorldRegionBr05OwnersReleaseResult {
+  bool ran = false;
+  uint32_t ticksRan = 0;
+  uint64_t noted = 0;
+  uint64_t ownersBefore = 0;
+  uint64_t ownersAfter = 0;
+  uint64_t membersReleased = 0;
+  uint64_t generationBefore = 0;
+  uint64_t generationAfter = 0;
+  uint64_t pendingUnits = 0;
+  uint64_t liveUpdates = 0;
+  bool drainStarted = false;
+  bool pendingBlocked = false;
+  bool retired = false;
+  bool reclaimed = false;
+  WorldRegionOwnerPhase phaseAfter = WorldRegionOwnerPhase::Absent;
+  Vec2U region{};
+  char const* token = WorldRegionBr05OwnersReleaseTokens::Miss;
+  WorldRegionBr05VivoSurface surface = WorldRegionBr05VivoSurface::FakeHost;
+};
+
+// ---------------------------------------------------------------------------
+// A4-OWNERS-RELEASE — membership release / drain / retire (+pending/reclaim).
+// FakeHost + requireLive → MISS_OWNERS_RELEASE. FakeHost !requireLive → Skip.
+// LiveWST → Ok when drain+retire (+optional pending block + reclaim). Dense OFF.
+// ---------------------------------------------------------------------------
+class WorldRegionBr05OwnersReleaseDriver {
+public:
+  static bool probePass(WorldRegionBr05OwnersReleaseResult const& result) {
+    return result.ran && !WorldRegionBr05VivoFlags::DenseUint32
+        && !WorldRegionBr05VivoFlags::OpensMultiplayer
+        && ((result.token == WorldRegionBr05OwnersReleaseTokens::Ok && result.retired)
+            || (result.token == WorldRegionBr05OwnersReleaseTokens::Miss)
+            || (result.token == WorldRegionBr05OwnersReleaseTokens::Skip));
+  }
+
+  static WorldRegionBr05OwnersReleaseResult run(WorldRegionHeadlessWstHost& host,
+      WorldRegionBr05OwnersReleaseRequest const& request) {
+    WorldRegionBr05OwnersReleaseResult result;
+    result.surface = host.surface();
+    result.ran = true;
+    result.token = WorldRegionBr05OwnersReleaseTokens::Miss;
+
+    if (host.surface() == WorldRegionBr05VivoSurface::FakeHost && request.requireLiveWorldServer) {
+      result.token = WorldRegionBr05OwnersReleaseTokens::Miss;
+      return result;
+    }
+
+    if (request.interest.empty()) {
+      result.token = WorldRegionBr05OwnersReleaseTokens::Miss;
+      return result;
+    }
+
+    WorldRegionFakeWstTickRequest shadowReq;
+    shadowReq.interest = request.interest;
+    shadowReq.promoteLevel = WorldRegionSectorLoadLevel::Tiles;
+    shadowReq.promoteInstalled = true;
+    shadowReq.captureSnapshots = false;
+    shadowReq.consumeByActiveOwner = false;
+
+    auto tick = host.shadowTick(shadowReq);
+    result.noted = tick.noted;
+
+    auto& runtime = host.runtime();
+    auto regionMaybe = runtime.owners().partition().regionForSector(request.interest[0].sector);
+    if (!regionMaybe || result.noted == 0 || runtime.ownerCount() == 0) {
+      result.token = WorldRegionBr05OwnersReleaseTokens::Miss;
+      return result;
+    }
+    result.region = *regionMaybe;
+    result.ownersBefore = runtime.ownerCount();
+    if (auto id = runtime.owners().identity(result.region))
+      result.generationBefore = id->regionGeneration;
+
+    auto members = runtime.owners().members(result.region);
+    if (members.empty()) {
+      result.token = WorldRegionBr05OwnersReleaseTokens::Miss;
+      return result;
+    }
+
+    for (size_t i = 0; i < members.size(); ++i) {
+      auto releaseResult = runtime.releaseInterest(members[i].sector);
+      if (releaseResult == WorldRegionOwnerReleaseResult::MemberRemoved)
+        ++result.membersReleased;
+      else if (releaseResult == WorldRegionOwnerReleaseResult::DrainStarted) {
+        ++result.membersReleased;
+        result.drainStarted = true;
+      }
+    }
+
+    result.phaseAfter = runtime.owners().phase(result.region);
+    if (!result.drainStarted || result.phaseAfter != WorldRegionOwnerPhase::Draining) {
+      if (host.surface() == WorldRegionBr05VivoSurface::FakeHost) {
+        result.token = WorldRegionBr05OwnersReleaseTokens::Skip;
+        return result;
+      }
+      result.token = WorldRegionBr05OwnersReleaseTokens::Miss;
+      return result;
+    }
+
+    if (request.injectPendingWork) {
+      if (runtime.addPendingWork(result.region, 1)) {
+        result.pendingUnits = runtime.owners().pendingWork(result.region);
+        auto blocked = runtime.completeDrain(result.region);
+        result.pendingBlocked = blocked == WorldRegionOwnerReleaseResult::PendingWork;
+        runtime.clearPendingWork(result.region, result.pendingUnits == 0 ? 1 : result.pendingUnits);
+      }
+    }
+
+    auto retire = runtime.completeDrain(result.region);
+    result.retired = retire == WorldRegionOwnerReleaseResult::OwnerRetired;
+    result.ownersAfter = runtime.ownerCount();
+    result.phaseAfter = runtime.owners().phase(result.region);
+
+    uint32_t ticks = request.ticks == 0 ? 1u : request.ticks;
+    for (uint32_t i = 0; i < ticks; ++i) {
+      result.liveUpdates += host.liveUpdateOnce(request.dt);
+      ++result.ticksRan;
+    }
+
+    if (request.reclaimAfterRetire && result.retired) {
+      auto reclaim = runtime.noteInterest(request.interest[0].sector, WorldRegionMemberLevel::Tiles);
+      if (reclaim == WorldRegionRuntimeInterestResult::Noted && runtime.ownerCount() > 0) {
+        if (auto id = runtime.owners().identity(result.region)) {
+          result.generationAfter = id->regionGeneration;
+          result.reclaimed = result.generationAfter > result.generationBefore;
+          result.ownersAfter = runtime.ownerCount();
+          result.phaseAfter = runtime.owners().phase(result.region);
+        }
+      }
+    }
+
+    if (host.surface() == WorldRegionBr05VivoSurface::FakeHost) {
+      result.token = WorldRegionBr05OwnersReleaseTokens::Skip;
+      return result;
+    }
+
+    bool pendingOk = !request.injectPendingWork || result.pendingBlocked;
+    bool reclaimOk = !request.reclaimAfterRetire || result.reclaimed;
+    bool liveOk = host.surface() == WorldRegionBr05VivoSurface::LiveWorldServerThread
+        && result.noted > 0 && result.drainStarted && result.retired && pendingOk && reclaimOk
+        && result.ticksRan == ticks && result.liveUpdates > 0
+        && !WorldRegionBr05VivoFlags::DenseUint32;
+    result.token = liveOk ? WorldRegionBr05OwnersReleaseTokens::Ok : WorldRegionBr05OwnersReleaseTokens::Miss;
+    return result;
+  }
+};
 }

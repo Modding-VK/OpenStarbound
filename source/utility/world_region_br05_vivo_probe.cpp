@@ -28,7 +28,7 @@ List<WorldRegionInterestRequest> tilesBatch(Vec2U origin, Vec2U size) {
 void usage(char const* argv0) {
   std::printf(
       "usage: %s <assetDirectory> <storageDir> "
-      "[--v1-only|--v2-only|--v3-only|--gq-entities|--own-live|--pc-live|--br05-cont|--owners-vivo|--owners-handoff|--d3-reopen]\n"
+      "[--v1-only|--v2-only|--v3-only|--gq-entities|--own-live|--pc-live|--br05-cont|--owners-vivo|--owners-handoff|--owners-release|--d3-reopen]\n"
       "Desktop BR-05 vivo: V1 scratch .world; V2 WST headless; V3 FakePeer in-process.\n"
       "R1-GQ-ENTITIES: --gq-entities → WorldServer generateRegion + entityIds (post H0 Complete).\n"
       "A4-OWN-LIVE: --own-live → install owners + promoteAuthoritative + ops gate on live WST.\n"
@@ -36,6 +36,7 @@ void usage(char const* argv0) {
       "A4-BR05-CONT: --br05-cont → N-tick continuous shadowTick+liveUpdate on live WST.\n"
       "A4-OWNERS-VIVO: --owners-vivo → multi-tick multi-region donas observability on live WST.\n"
       "A4-OWNERS-HANDOFF: --owners-handoff → entity prepare→commit cross-region under owners ledger.\n"
+      "A4-OWNERS-RELEASE: --owners-release → admit/release/drain/retire(+pending/reclaim) on live WST.\n"
       "A4-D3: --d3-reopen (or with --v1-only) close→AdoptKeepFile reopen before wipeScratch.\n"
       "V3 = FakePeer FakeHost (no OS sockets / Steam). Zero mouse. DenseUint32 off.\n"
       "Sandbox only under storageDir (never storage-instalaveis / Programs).\n",
@@ -65,6 +66,7 @@ int main(int argc, char** argv) {
   bool br05Cont = false;
   bool ownersVivo = false;
   bool ownersHandoff = false;
+  bool ownersRelease = false;
   bool d3Reopen = false;
   for (int i = 3; i < argc; ++i) {
     if (!std::strcmp(argv[i], "--v1-only"))
@@ -85,6 +87,8 @@ int main(int argc, char** argv) {
       ownersVivo = true;
     else if (!std::strcmp(argv[i], "--owners-handoff"))
       ownersHandoff = true;
+    else if (!std::strcmp(argv[i], "--owners-release"))
+      ownersRelease = true;
     else if (!std::strcmp(argv[i], "--d3-reopen"))
       d3Reopen = true;
   }
@@ -306,6 +310,45 @@ int main(int argc, char** argv) {
       if (!host.lastError().empty())
         std::printf("A4-OWNERS-HANDOFF err=%s\n", host.lastError().utf8Ptr());
       std::printf("br05_vivo: owners_handoff=%s verdict=%s DenseUint32=0 V3sockets=OUT\n",
+          pass ? "PASS" : "FAIL", pass ? "PASS" : "FAIL");
+      std::fflush(stdout);
+      return pass ? 0 : 1;
+    }
+
+    if (ownersRelease) {
+      String scratchPath = File::relativeTo(storageDir, "scratch-br05-owners-release.world");
+      WorldRegionLiveHeadlessWstHost host(42, partition(), WorldRegionLiveHeadlessWstHost::DefaultDungeonWorld,
+          true);
+      if (!host.openScratch(scratchPath)) {
+        std::printf("FAIL A4-OWNERS-RELEASE: openScratch WorldServer err=%s\n", host.lastError().utf8Ptr());
+        std::fflush(stdout);
+        return 1;
+      }
+      WorldRegionBr05OwnersReleaseRequest req;
+      // Two sectors in one region (SectorsPerRegion=2): MemberRemoved then DrainStarted.
+      req.interest = tilesBatch({0, 0}, {2, 1});
+      req.ticks = 2;
+      req.dt = 1.f / 60.f;
+      req.requireLiveWorldServer = true;
+      req.injectPendingWork = true;
+      req.reclaimAfterRetire = true;
+      auto result = WorldRegionBr05OwnersReleaseDriver::run(host, req);
+      host.closeScratch();
+      host.wipeScratch();
+      bool pass = WorldRegionBr05OwnersReleaseDriver::probePass(result)
+          && result.token == WorldRegionBr05OwnersReleaseTokens::Ok;
+      std::printf(
+          "A4-OWNERS-RELEASE: surface=LiveWorldServerThread noted=%llu drain=%d pendingBlocked=%d "
+          "retired=%d reclaimed=%d gen=%llu→%llu owners=%llu→%llu liveUpdates=%llu dense=0 "
+          "V3sockets=OUT token=%s pass=%d\n",
+          (unsigned long long)result.noted, result.drainStarted ? 1 : 0, result.pendingBlocked ? 1 : 0,
+          result.retired ? 1 : 0, result.reclaimed ? 1 : 0, (unsigned long long)result.generationBefore,
+          (unsigned long long)result.generationAfter, (unsigned long long)result.ownersBefore,
+          (unsigned long long)result.ownersAfter, (unsigned long long)result.liveUpdates, result.token,
+          pass ? 1 : 0);
+      if (!host.lastError().empty())
+        std::printf("A4-OWNERS-RELEASE err=%s\n", host.lastError().utf8Ptr());
+      std::printf("br05_vivo: owners_release=%s verdict=%s DenseUint32=0 V3sockets=OUT\n",
           pass ? "PASS" : "FAIL", pass ? "PASS" : "FAIL");
       std::fflush(stdout);
       return pass ? 0 : 1;
