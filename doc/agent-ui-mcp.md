@@ -115,6 +115,7 @@ Stub + smoke: `tools/agent-ui-mcp/` (`npm run smoke:dry`).
 
 - `/ui list [filter]`
 - `/ui invoke <id> [action] [key=value...]`
+- `/ui events <enable|disable|status|clear|tail> [limit]` — G4 · mirrors bridge `ui.events` (**default OFF**)
 - `/ui sectors <grid|heatmap|open|close|dock left|dock right|cpu|queue>`
 - Documented in `/help` (`openSbCommands.ui`) + Extra 3 autocomplete (`ui` public builtin)
 

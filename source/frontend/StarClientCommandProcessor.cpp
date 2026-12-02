@@ -356,10 +356,33 @@ Json ClientCommandProcessor::agentUiInvoke(String const& id, Maybe<String> actio
 }
 
 String ClientCommandProcessor::ui(String const& argumentsString) {
-  // Extra 4 — /ui list|invoke without mouse coords. Privilege: public (openSbCommands).
+  // Extra 4 — /ui list|invoke|events without mouse coords. Privilege: public (openSbCommands).
   auto arguments = m_parser.tokenizeToStringList(argumentsString);
   if (arguments.empty() || arguments.at(0).equalsIgnoreCase("help")) {
-    return "Usage: /ui list [context|filter] [filter] | /ui invoke <id> [action] [args...] | /ui sectors <grid|heatmap|open|close|dock left|dock right|cpu|queue>";
+    return "Usage: /ui list [context|filter] [filter] | /ui invoke <id> [action] [args...] | /ui events <enable|disable|status|clear|tail> [limit] | /ui sectors <grid|heatmap|open|close|dock left|dock right|cpu|queue>";
+  }
+
+  if (arguments.at(0).equalsIgnoreCase("events")) {
+    // G4: mirror bridge ui.events (focus/click/value log · default OFF)
+    AgentUi::bindEventLogBridge(Root::singleton().toStoragePath(AgentUi::BridgeDirName));
+    JsonObject params{{"action", "status"}};
+    if (arguments.size() > 1) {
+      String a = arguments.at(1);
+      if (a.equalsIgnoreCase("on"))
+        a = "enable";
+      else if (a.equalsIgnoreCase("off"))
+        a = "disable";
+      else if (a.equalsIgnoreCase("read"))
+        a = "tail";
+      params["action"] = a;
+    }
+    if (arguments.size() > 2) {
+      try {
+        params["limit"] = lexicalCast<int>(arguments.at(2));
+      } catch (...) {
+      }
+    }
+    return AgentUi::handleEventsRequest(params).printJson(0, true);
   }
 
   if (arguments.at(0).equalsIgnoreCase("list")) {
@@ -424,7 +447,7 @@ String ClientCommandProcessor::ui(String const& argumentsString) {
     return agentUiInvoke(id, action, args).printJson(0, true);
   }
 
-  return "Usage: /ui list [context|filter] [filter] | /ui invoke <id> [action] | /ui sectors ...";
+  return "Usage: /ui list [context|filter] [filter] | /ui invoke <id> [action] | /ui events <enable|disable|status|clear|tail> [limit] | /ui sectors ...";
 }
 
 String ClientCommandProcessor::fullbright() {
