@@ -870,6 +870,23 @@ Json WorldStorage::generationProfilingData() const {
   return profile;
 }
 
+void WorldStorage::sampleSectorHeatMapQueues() const {
+  if (!SectorHeatMapExtra::enabled())
+    return;
+  // Rank weight: front of queue = higher load. Prefetch counts at half weight.
+  size_t rank = m_generationQueue.size();
+  for (auto const& entry : m_generationQueue) {
+    float weight = (float)rank + max(0.0f, entry.second);
+    SectorHeatMapExtra::noteSectorQueueLoad(entry.first[0], entry.first[1], weight);
+    if (rank > 0)
+      --rank;
+  }
+  for (auto const& entry : m_prefetchQueue) {
+    SectorHeatMapExtra::noteSectorQueueLoad(entry.first[0], entry.first[1],
+        0.5f + max(0.0f, entry.second) * 0.25f);
+  }
+}
+
 WorldGenerationQueueSnapshot WorldStorage::generationQueueSnapshot(double overdueSeconds) {
   WorldGenerationQueueSnapshot snapshot;
   snapshot.queuedSectors = m_generationQueue.size();

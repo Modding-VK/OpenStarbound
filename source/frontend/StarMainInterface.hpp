@@ -187,6 +187,7 @@ private:
   void renderCursor();
 
   bool overButton(PolyI const& buttonPoly, Vec2F const& mousePos) const;
+  bool overHeatMapButton(RectF const& rect, Vec2F const& mousePos) const;
 
   bool overlayClick(Vec2F const& mousePos, MouseButton mouseButton);
 
@@ -248,6 +249,8 @@ private:
   double m_threadPanelLastRead = 0;
   std::vector<WorkerPool::Snapshot> m_threadSnapshots;
   std::vector<float> m_threadUtilization;
+  RectF m_heatMapCpuButton{RectF::null()};
+  RectF m_heatMapQueueButton{RectF::null()};
 
   NameplatePainterPtr m_nameplatePainter;
   QuestIndicatorPainterPtr m_questIndicatorPainter;

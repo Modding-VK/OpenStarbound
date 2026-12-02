@@ -1797,12 +1797,16 @@ void MainInterface::renderSectorHeatMap() {
 
   auto view = SectorHeatMapExtra::view();
   bool cpuSelected = view == SectorHeatMapView::CpuTick;
+  m_heatMapCpuButton = RectF::withSize(Vec2F(left + 14, top - 58), Vec2F(96, 22));
+  m_heatMapQueueButton = RectF::withSize(Vec2F(left + 118, top - 58), Vec2F(72, 22));
+  m_guiContext->drawQuad(m_heatMapCpuButton,
+      cpuSelected ? Vec4B{32, 72, 68, 220} : Vec4B{40, 48, 60, 200});
+  m_guiContext->drawQuad(m_heatMapQueueButton,
+      !cpuSelected ? Vec4B{32, 72, 68, 220} : Vec4B{40, 48, 60, 200});
   m_guiContext->setFontColor(cpuSelected ? Vec4B{75, 202, 186, 255} : Vec4B{166, 177, 192, 255});
-  m_guiContext->renderText(cpuSelected ? "[CPU tick]" : " CPU tick ",
-      TextPositioning{Vec2F(left + 14, top - 46)});
+  m_guiContext->renderText("CPU tick", TextPositioning{Vec2F(left + 22, top - 46)});
   m_guiContext->setFontColor(!cpuSelected ? Vec4B{75, 202, 186, 255} : Vec4B{166, 177, 192, 255});
-  m_guiContext->renderText(!cpuSelected ? "[Fila]" : " Fila ",
-      TextPositioning{Vec2F(left + 120, top - 46)});
+  m_guiContext->renderText("Fila", TextPositioning{Vec2F(left + 130, top - 46)});
 
   float contentTop = top - 64.0f;
   float contentHeight = height - 96.0f;
@@ -1824,24 +1828,35 @@ void MainInterface::renderSectorHeatMap() {
   float cellW = (gridWidth - cellGap * (n - 1)) / n;
   float cellH = (contentHeight - cellGap * (n - 1)) / n;
 
-  float cpuMin = 0;
-  float cpuMax = 0;
-  bool haveCpu = false;
-  if (snap && cpuSelected) {
+  float metricMin = 0;
+  float metricMax = 0;
+  bool haveMetric = false;
+  if (snap) {
     for (size_t i = 0; i < n * n; ++i) {
       auto const& cell = snap->cells[i];
-      if (cell.state != SectorHeatMapCellState::Loaded)
+      float value = 0;
+      bool usable = false;
+      if (cpuSelected) {
+        if (cell.state == SectorHeatMapCellState::Loaded) {
+          value = cell.cpuTick;
+          usable = true;
+        }
+      } else if (cell.queueLoad > 0 || cell.state == SectorHeatMapCellState::Loaded) {
+        value = cell.queueLoad;
+        usable = cell.queueLoad > 0 || cell.state == SectorHeatMapCellState::Loaded;
+      }
+      if (!usable)
         continue;
-      if (!haveCpu) {
-        cpuMin = cpuMax = cell.cpuTick;
-        haveCpu = true;
+      if (!haveMetric) {
+        metricMin = metricMax = value;
+        haveMetric = true;
       } else {
-        cpuMin = min(cpuMin, cell.cpuTick);
-        cpuMax = max(cpuMax, cell.cpuTick);
+        metricMin = min(metricMin, value);
+        metricMax = max(metricMax, value);
       }
     }
   }
-  float cpuSpan = haveCpu ? max(cpuMax - cpuMin, 1e-9f) : 1.0f;
+  float metricSpan = haveMetric ? max(metricMax - metricMin, 1e-9f) : 1.0f;
 
   for (size_t y = 0; y < n; ++y) {
     for (size_t x = 0; x < n; ++x) {
@@ -1850,11 +1865,13 @@ void MainInterface::renderSectorHeatMap() {
       Vec4B color = gray;
       if (snap) {
         auto const& cell = snap->cells[y * n + x];
-        if (cell.state == SectorHeatMapCellState::Loaded) {
-          if (cpuSelected && haveCpu)
-            color = heatToColor((cell.cpuTick - cpuMin) / cpuSpan);
-          else
-            color = heatToColor(0.0f); // loaded, Fila vista still S2 → cold
+        if (cpuSelected) {
+          if (cell.state == SectorHeatMapCellState::Loaded && haveMetric)
+            color = heatToColor((cell.cpuTick - metricMin) / metricSpan);
+        } else if (cell.queueLoad > 0 && haveMetric) {
+          color = heatToColor((cell.queueLoad - metricMin) / metricSpan);
+        } else if (cell.state == SectorHeatMapCellState::Loaded) {
+          color = heatToColor(0.0f);
         }
       }
       m_guiContext->drawQuad(RectF::withSize(Vec2F(cx, cy), Vec2F(cellW, cellH)), color);
@@ -1862,7 +1879,7 @@ void MainInterface::renderSectorHeatMap() {
   }
 
   m_guiContext->setFontColor(Vec4B{166, 177, 192, 255});
-  m_guiContext->renderText("cinza = nao carregado / nao gerado  |  escala min/max viewport",
+  m_guiContext->renderText("cinza = nao carregado / nao gerado  |  clique CPU/Fila  |  min/max viewport",
       TextPositioning{Vec2F(left + 14, top - height + 18)});
 }
 
@@ -1963,7 +1980,22 @@ bool MainInterface::overButton(PolyI const& buttonPoly, Vec2F const& mousePos) c
   return poly.contains(mousePos);
 }
 
+bool MainInterface::overHeatMapButton(RectF const& rect, Vec2F const& mousePos) const {
+  return !rect.isNull() && rect.contains(mousePos);
+}
+
 bool MainInterface::overlayClick(Vec2F const& mousePos, MouseButton) {
+  if (m_clientCommandProcessor->sectorHeatMapEnabled()) {
+    if (overHeatMapButton(m_heatMapCpuButton, mousePos)) {
+      SectorHeatMapExtra::setView(SectorHeatMapView::CpuTick);
+      return true;
+    }
+    if (overHeatMapButton(m_heatMapQueueButton, mousePos)) {
+      SectorHeatMapExtra::setView(SectorHeatMapView::Queue);
+      return true;
+    }
+  }
+
   PolyF mainBarPoly = (PolyF)m_config->mainBarPoly;
   Vec2F barPos = mainBarPosition();
   mainBarPoly.translate(barPos);

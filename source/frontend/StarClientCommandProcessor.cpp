@@ -232,7 +232,23 @@ String ClientCommandProcessor::debug(String const& argumentsString) {
   }
   if (!arguments.empty() && (arguments.at(0).equalsIgnoreCase("heatmap")
           || arguments.at(0).equalsIgnoreCase("sectorheatmap"))) {
-    // Extra 1: Sector heat map — ON opens stub panel; OFF closes + clears Extra state.
+    // Extra 1: Sector heat map — ON opens panel; OFF closes + clears Extra state.
+    // Subcommands: cpu | queue|fila switch the grid view without reopening.
+    if (arguments.size() > 1) {
+      if (!m_sectorHeatMapEnabled) {
+        m_sectorHeatMapEnabled = true;
+        SectorHeatMapExtra::setEnabled(true);
+      }
+      if (arguments.at(1).equalsIgnoreCase("cpu")) {
+        SectorHeatMapExtra::setView(SectorHeatMapView::CpuTick);
+        return "Sector heat map view: CPU tick";
+      }
+      if (arguments.at(1).equalsIgnoreCase("queue") || arguments.at(1).equalsIgnoreCase("fila")) {
+        SectorHeatMapExtra::setView(SectorHeatMapView::Queue);
+        return "Sector heat map view: Fila";
+      }
+      return "Usage: /debug heatmap [cpu|queue]";
+    }
     m_sectorHeatMapEnabled = !m_sectorHeatMapEnabled;
     SectorHeatMapExtra::setEnabled(m_sectorHeatMapEnabled);
     return strf("Sector heat map {}", m_sectorHeatMapEnabled ? "enabled" : "disabled");

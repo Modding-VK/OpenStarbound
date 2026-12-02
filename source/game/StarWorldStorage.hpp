@@ -275,6 +275,8 @@ public:
   // Owner-thread-only snapshot for the performance policy.  Unlike
   // generationQueueSnapshot, this does not reset performance-window counters.
   size_t generationQueueSize() const { return m_generationQueue.size(); }
+  // Extra 1 S2: push generation/prefetch queue weights into SectorHeatMapExtra (no-op if OFF).
+  void sampleSectorHeatMapQueues() const;
   void setPerformanceSamplingEnabled(bool enabled);
   void setExplorationProfile(ExplorationProfilePtr profile);
   ExplorationProfile* explorationProfile() const { return m_explorationProfile.get(); }

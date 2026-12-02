@@ -57,6 +57,8 @@ public:
   static void noteWorldThreadLoad(float busyFraction01);
   static void noteSectorLoaded(int32_t sx, int32_t sy);
   static void noteSectorCpuTick(int32_t sx, int32_t sy, float seconds);
+  // queueLoad weight (generation/prefetch queue). No-op when OFF.
+  static void noteSectorQueueLoad(int32_t sx, int32_t sy, float weight);
   // Builds viewport snapshot around anchor, publishes for UI, clears window.
   static void publishViewport(int32_t anchorX, int32_t anchorY);
 

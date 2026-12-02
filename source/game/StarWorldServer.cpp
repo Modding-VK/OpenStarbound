@@ -1066,6 +1066,9 @@ void WorldServer::recordSectorHeatMapTick(double busySeconds) {
     }
   }
 
+  // S2: generation/prefetch queue weights per sector (gated inside).
+  m_worldStorage->sampleSectorHeatMapQueues();
+
   if (anchor)
     SectorHeatMapExtra::publishViewport((*anchor)[0], (*anchor)[1]);
   else

@@ -18,6 +18,7 @@ std::atomic<uint64_t> heatMapSampleCount{0};
 float accumWorldLoad = 0;
 uint32_t accumWorldSamples = 0;
 std::map<std::pair<int32_t, int32_t>, float> accumCpu;
+std::map<std::pair<int32_t, int32_t>, float> accumQueue;
 std::map<std::pair<int32_t, int32_t>, SectorHeatMapCellState> accumState;
 
 std::mutex snapshotMutex;
@@ -27,6 +28,7 @@ void clearAccumulators() {
   accumWorldLoad = 0;
   accumWorldSamples = 0;
   accumCpu.clear();
+  accumQueue.clear();
   accumState.clear();
 }
 
@@ -105,6 +107,19 @@ void SectorHeatMapExtra::noteSectorCpuTick(int32_t sx, int32_t sy, float seconds
   heatMapSampleCount.fetch_add(1, std::memory_order_relaxed);
 }
 
+void SectorHeatMapExtra::noteSectorQueueLoad(int32_t sx, int32_t sy, float weight) {
+  if (!enabled())
+    return;
+  if (weight <= 0)
+    return;
+  auto key = std::make_pair(sx, sy);
+  accumQueue[key] += weight;
+  auto& state = accumState[key];
+  if (state == SectorHeatMapCellState::Missing)
+    state = SectorHeatMapCellState::Unloaded;
+  heatMapSampleCount.fetch_add(1, std::memory_order_relaxed);
+}
+
 void SectorHeatMapExtra::publishViewport(int32_t anchorX, int32_t anchorY) {
   if (!enabled())
     return;
@@ -129,16 +144,14 @@ void SectorHeatMapExtra::publishViewport(int32_t anchorX, int32_t anchorY) {
       cell.sy = sy;
       auto key = std::make_pair(sx, sy);
       auto stateIt = accumState.find(key);
-      if (stateIt == accumState.end()) {
+      auto cpuIt = accumCpu.find(key);
+      auto queueIt = accumQueue.find(key);
+      cell.cpuTick = cpuIt == accumCpu.end() ? 0.f : cpuIt->second;
+      cell.queueLoad = queueIt == accumQueue.end() ? 0.f : queueIt->second;
+      if (stateIt == accumState.end())
         cell.state = SectorHeatMapCellState::Missing;
-        cell.cpuTick = 0;
-        cell.queueLoad = 0;
-      } else {
+      else
         cell.state = stateIt->second;
-        auto cpuIt = accumCpu.find(key);
-        cell.cpuTick = cpuIt == accumCpu.end() ? 0.f : cpuIt->second;
-        cell.queueLoad = 0;
-      }
     }
   }
 
