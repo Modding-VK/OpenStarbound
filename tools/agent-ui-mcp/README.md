@@ -20,6 +20,10 @@ Protocol-only (no game):
 npm run smoke:dry --prefix tools/agent-ui-mcp
 ```
 
+Dry samples cover Extra4 **G7–G13** request shapes (`context=all|cinematic`, cinematic skip,
+confirmation/join/httptrust, escape, char page/list/open, tabSet/scrollArea) plus earlier
+G1–G6 inventory/quest/charcreate/listItem IDs. DenseUint32 OFF.
+
 Live bridge (client must be running on Title/World):
 
 ```bash

@@ -118,7 +118,7 @@ Toggle via `ui.events` (`enable` / `disable` / `status` / `clear` / `tail`). **D
 | `screenshot` | `method=screenshot` (game may return `screenshot_unavailable`; Desktop stub can OS-capture) |
 | `ui.events` | `method=ui.events` · params `action`=`enable\|disable\|status\|clear\|tail` (+ `limit`) · **default OFF** |
 
-Stub + smoke: `tools/agent-ui-mcp/` (`npm run smoke:dry`).
+Stub + smoke: `tools/agent-ui-mcp/` (`npm run smoke:dry` — G14 covers G7–G13 request shapes).
 
 ## In-game chat (world)
 
