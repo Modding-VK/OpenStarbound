@@ -185,3 +185,20 @@ TEST_F(GamepadExtraTest, DefaultAimRangeIsTwelve) {
   EXPECT_NEAR(GamepadExtra::aimAccel(), 0.0f, 1e-5f);
   EXPECT_EQ(GamepadExtra::aimRetainFrames(), 0u);
 }
+
+TEST_F(GamepadExtraTest, SnapAimToTileFloor) {
+  auto snapped = GamepadExtra::snapAimToTile(Vec2F(10.2f, 20.7f));
+  EXPECT_NEAR(snapped[0], 10.0f, 1e-5f);
+  EXPECT_NEAR(snapped[1], 20.0f, 1e-5f);
+
+  auto neg = GamepadExtra::snapAimToTile(Vec2F(-1.2f, -0.1f));
+  EXPECT_NEAR(neg[0], -2.0f, 1e-5f);
+  EXPECT_NEAR(neg[1], -1.0f, 1e-5f);
+
+  // Default controllerAimGridSnap OFF → maybeSnapAim passthrough
+  EXPECT_FALSE(GamepadExtra::aimGridSnap());
+  auto raw = Vec2F(10.2f, 20.7f);
+  auto pass = GamepadExtra::maybeSnapAim(raw);
+  EXPECT_NEAR(pass[0], raw[0], 1e-5f);
+  EXPECT_NEAR(pass[1], raw[1], 1e-5f);
+}

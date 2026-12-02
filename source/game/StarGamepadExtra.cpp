@@ -45,6 +45,16 @@ unsigned configUnsignedAllowZero(char const* key, unsigned fallback) {
   return fallback;
 }
 
+bool configBool(char const* key, bool fallback) {
+  if (auto root = Root::singletonPtr()) {
+    if (auto configuration = root->configuration()) {
+      if (auto v = configuration->get(key))
+        return v.toBool();
+    }
+  }
+  return fallback;
+}
+
 // G-T1 aim assist state (HybridDeck placement).
 float s_aimHoldSeconds = 0.0f;
 Maybe<Vec2F> s_retainedAimOffset;
@@ -263,6 +273,21 @@ Maybe<Vec2F> GamepadExtra::hybridAimOffset(Vec2F rightStick, float dt) {
   s_retainedAimOffset = offset;
   s_retainFramesLeft = aimRetainFrames();
   return offset;
+}
+
+bool GamepadExtra::aimGridSnap() {
+  return configBool("controllerAimGridSnap", false);
+}
+
+Vec2F GamepadExtra::snapAimToTile(Vec2F worldAim) {
+  // Floor = tile under aim point (OSB-ish). Not tile-center.
+  return Vec2F(floor(worldAim[0]), floor(worldAim[1]));
+}
+
+Vec2F GamepadExtra::maybeSnapAim(Vec2F worldAim) {
+  if (!aimGridSnap())
+    return worldAim;
+  return snapAimToTile(worldAim);
 }
 
 Maybe<size_t> GamepadExtra::pickNeighborButton(List<Vec2F> const& centers, size_t current, Vec2F direction) {

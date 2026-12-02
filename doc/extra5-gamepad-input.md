@@ -1,6 +1,6 @@
 # Extra 5 — joystick / gamepad play controls (original)
 
-**Branch tip:** `cursor/extra5-gt1-aim-placement-b87c` (G-T1 atop G-T0)  
+**Branch tip:** `cursor/extra5-gt2-grid-snap-b87c` (G-T2 atop G-T1/G-T0)  
 **PR base:** `cursor/integration-sector-runtime-7342` (Extras → INT; never `main`)  
 **DenseUint32:** OFF  
 **ORDER Focus Q1:** **B Hybrid-Deck + B1** (2026-12-02)
@@ -51,11 +51,13 @@ only; see project store Extra 5 docs):
 
 Tunables: `controllerDeadzone` (0.20), `controllerAimRange` (**12**, G-T1),
 `controllerAimSensitivity` (1.0 power curve), `controllerAimAccel` (0 OFF),
-`controllerAimRetainFrames` (0), `controllerVerticalMoveThreshold` (0.55),
+`controllerAimRetainFrames` (0), `controllerAimGridSnap` (**false**, G-T2 —
+floor tile under world aim when ON), `controllerVerticalMoveThreshold` (0.55),
 `controllerTriggerThreshold` (0.50), `controllerPrimaryIdleFrames` (120),
 `controllerPrimaryAcquireThreshold` (0.15).
 
-Placement aim uses `hybridAimOffset` (sens/accel/retain). Grid snap = **G-T2**.
+Placement aim: `hybridAimOffset` → optional `maybeSnapAim` (floor quantize).
+Snap applies during R3 hold too (B1 cam-while-aiming). Visual grid preview = later tip.
 
 ## Files
 
@@ -72,10 +74,10 @@ Placement aim uses `hybridAimOffset` (sens/accel/retain). Grid snap = **G-T2**.
 
 - Keyboard/mouse unchanged when mode Off or no pad.
 - HybridDeck: mouse/trackpad still moves UI; stick aim overrides world aim only while R stick is outside deadzone (after `preUpdate` cursor aim).
-- Terraria-like placement/radial/Smart-ish (**G-T1+**) remain future tips — G-T0 does not cancel them.
+- Terraria-like radial/Smart-ish (**G-T3+**) remain future tips.
 - No DenseUint32 / GPU / regional-runtime changes. **¬copy neon.**
 
 ## Validation
 
-- Unit: `gamepad_extra` (NoAssets) — mode gate, HybridDeck, primary lock/idle, deadzone, aim/pan Y invert, neighbor pick.
-- Manual: Desktop / Steam Deck — `/gamepad`, dual-pad stutter absent, stick aim + trackpad UI, R3+stick camera, menus, Esc.
+- Unit: `gamepad_extra` (NoAssets) — mode gate, HybridDeck, primary lock/idle, deadzone, aim/pan Y invert, sens/retain, floor snap, neighbor pick.
+- Manual: Desktop / Steam Deck — `/gamepad`, dual-pad, stick aim + trackpad UI, R3+stick camera, `controllerAimGridSnap` ON/OFF place, menus, Esc.

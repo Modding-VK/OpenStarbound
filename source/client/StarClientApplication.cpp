@@ -1590,13 +1590,14 @@ void ClientApplication::updateRunning(float dt) {
 
     m_mainInterface->preUpdate(dt);
 
-    // Extra 5 G-T0/G-T1 HybridDeck B1: R3 = Ctrl (cam while aiming). Stick aim
-    // uses G-T1 hybridAimOffset (sens/accel/retain); never drives UI cursor.
+    // Extra 5 G-T0…G-T2 HybridDeck B1: R3 = Ctrl (cam while aiming). Stick aim
+    // uses hybridAimOffset then optional G-T2 tile snap; never drives UI cursor.
     if (m_controllerInput && m_player && !m_mainInterface->inputFocus()
         && !m_cinematicOverlay->suppressInput() && !m_mainInterface->gamepadMenusOpen()) {
       if (GamepadExtra::usesStickAim()) {
         if (auto offset = GamepadExtra::hybridAimOffset(m_controllerRightStick, dt)) {
-          m_player->aim(m_player->position() + *offset);
+          Vec2F worldAim = m_player->position() + *offset;
+          m_player->aim(GamepadExtra::maybeSnapAim(worldAim));
         }
       } else {
         GamepadExtra::resetAimAssistState();
