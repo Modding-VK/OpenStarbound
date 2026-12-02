@@ -1117,7 +1117,7 @@ Json ClientApplication::handleAgentPlayMethod(String const& method, Json const& 
   auto itemJson = [](ItemPtr const& item) -> Json {
     if (!item)
       return Json();
-    return JsonObject{{"name", item->name()}, {"count", (Json::Int)item->count()},
+    return JsonObject{{"name", item->name()}, {"count", (int64_t)item->count()},
         {"friendlyName", item->friendlyName()}, {"descriptor", item->descriptor().toJson()}};
   };
 
@@ -1131,7 +1131,7 @@ Json ClientApplication::handleAgentPlayMethod(String const& method, Json const& 
         return m_root->materialDatabase()->materialName(id);
     } catch (...) {
     }
-    return (Json::Int)id;
+    return (int64_t)id;
   };
 
   auto modJson = [&](ModId id) -> Json {
@@ -1142,7 +1142,7 @@ Json ClientApplication::handleAgentPlayMethod(String const& method, Json const& 
         return m_root->materialDatabase()->modName(id);
     } catch (...) {
     }
-    return (Json::Int)id;
+    return (int64_t)id;
   };
 
   if (method == "world.query") {
@@ -1183,7 +1183,7 @@ Json ClientApplication::handleAgentPlayMethod(String const& method, Json const& 
     if (!inWorld)
       return notInWorld();
     String detail = params.getString("detail", "bounds");
-    int limit = clamp(params.getInt("limit", 256), 1, 256);
+    int limit = (int)clamp(params.getInt("limit", 256), (int64_t)1, (int64_t)256);
     Maybe<float> radius;
     if (params.contains("radius") && !params.get("radius").isNull())
       radius = params.getFloat("radius");
@@ -1207,7 +1207,7 @@ Json ClientApplication::handleAgentPlayMethod(String const& method, Json const& 
         truncated = true;
         break;
       }
-      JsonObject entry{{"sx", (Json::Int)sector[0]}, {"sy", (Json::Int)sector[1]}};
+      JsonObject entry{{"sx", (int64_t)sector[0]}, {"sy", (int64_t)sector[1]}};
       if (detail != "ids") {
         auto corner = world->sectorCornerTile(sector);
         entry["x0"] = corner[0];
@@ -1219,8 +1219,8 @@ Json ClientApplication::handleAgentPlayMethod(String const& method, Json const& 
     }
     return JsonObject{{"ok", true},
         {"result",
-            JsonObject{{"count", (Json::Int)out.size()}, {"truncated", truncated},
-                {"sectorSize", (Json::Int)WorldSectorSize}, {"sectors", out}}}};
+            JsonObject{{"count", (int64_t)out.size()}, {"truncated", truncated},
+                {"sectorSize", (int64_t)WorldSectorSize}, {"sectors", out}}}};
   }
 
   if (method == "tile.get") {
@@ -1235,8 +1235,8 @@ Json ClientApplication::handleAgentPlayMethod(String const& method, Json const& 
     if (layerName.equalsIgnoreCase("background"))
       layer = TileLayer::Background;
     else if (!layerName.equalsIgnoreCase("foreground"))
-      return AgentUi::errorResult(Json(), "missing_param", "layer must be foreground|background");
-    int radius = clamp(params.getInt("radius", 0), 0, 7);
+      return AgentUi::errorResult(Json(), "missing_param", String("layer must be foreground|background"));
+    int radius = (int)clamp(params.getInt("radius", 0), (int64_t)0, (int64_t)7);
     JsonArray include = params.getArray("include", JsonArray{"material", "mod", "liquid"});
     HashSet<String> want;
     for (auto const& v : include)
@@ -1262,7 +1262,7 @@ Json ClientApplication::handleAgentPlayMethod(String const& method, Json const& 
           if (want.contains("liquid")) {
             auto liq = world->liquidLevel(pos);
             if (liq.liquid != EmptyLiquidId) {
-              Json liquidIdJson = (Json::Int)liq.liquid;
+              Json liquidIdJson = (int64_t)liq.liquid;
               try {
                 if (m_root)
                   liquidIdJson = m_root->liquidsDatabase()->liquidName(liq.liquid);
@@ -1312,7 +1312,7 @@ Json ClientApplication::handleAgentPlayMethod(String const& method, Json const& 
       if (hand != "primary" && hand != "alt")
         return missingParam("hand must be primary|alt");
       if (action == "fire") {
-        int hold = clamp(params.getInt("holdTicks", 1), 1, 60);
+        int hold = (int)clamp(params.getInt("holdTicks", 1), (int64_t)1, (int64_t)60);
         if (hand == "alt")
           player->beginAltFire();
         else
@@ -1346,7 +1346,7 @@ Json ClientApplication::handleAgentPlayMethod(String const& method, Json const& 
     }
 
     if (method == "play.move") {
-      int ticks = clamp(params.getInt("ticks", 1), 1, 60);
+      int ticks = (int)clamp(params.getInt("ticks", 1), (int64_t)1, (int64_t)60);
       bool shift = params.getBool("shift", false);
       AgentPlayMoveArm arm;
       arm.shift = shift;
@@ -1394,7 +1394,7 @@ Json ClientApplication::handleAgentPlayMethod(String const& method, Json const& 
       return notInWorld();
     auto inv = player->inventory();
     if (!inv)
-      return AgentUi::errorResult(Json(), "not_in_world", "no inventory");
+      return AgentUi::errorResult(Json(), "not_in_world", String("no inventory"));
 
     JsonArray include = params.getArray("include", JsonArray{"bags", "hands", "swap"});
     HashSet<String> want;
@@ -1405,7 +1405,7 @@ Json ClientApplication::handleAgentPlayMethod(String const& method, Json const& 
       want.add("hands");
       want.add("swap");
     }
-    int limit = clamp(params.getInt("limit", 128), 1, 512);
+    int limit = (int)clamp(params.getInt("limit", 128), (int64_t)1, (int64_t)512);
     Maybe<String> bagFilter = params.optString("bag");
 
     JsonObject result;
@@ -1437,7 +1437,7 @@ Json ClientApplication::handleAgentPlayMethod(String const& method, Json const& 
           bag = "trash";
         }
         slots.append(JsonObject{{"bag", bag}, {"index", index}, {"name", item->name()},
-            {"count", (Json::Int)item->count()}, {"friendlyName", item->friendlyName()},
+            {"count", (int64_t)item->count()}, {"friendlyName", item->friendlyName()},
             {"descriptor", item->descriptor().toJson()}});
       });
       result["slots"] = slots;
@@ -1452,7 +1452,7 @@ Json ClientApplication::handleAgentPlayMethod(String const& method, Json const& 
     if (want.contains("currency")) {
       JsonObject currency;
       for (auto const& p : inv->availableCurrencies())
-        currency[p.first] = (Json::Int)p.second;
+        currency[p.first] = (int64_t)p.second;
       result["currency"] = currency;
     }
     return JsonObject{{"ok", true}, {"result", result}};
