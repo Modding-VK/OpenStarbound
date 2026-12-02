@@ -75,6 +75,12 @@ Example: `ui.invoke` id=`world.pane.Inventory.widget.itemGrid` action=`click` ar
 | `action.radio.interrupt` / `action.radio.skip` | — | `RadioMessagePopup::interrupt` → AnimateOut (fail `radio_idle`) |
 | `action.radio.dismiss` | — | dismiss registered pane |
 | `world.pane.RadioMessagePopup` | `interrupt` / `skip` / `next` / `dismiss` / `close` | pane aliases |
+**TabSet / ScrollArea (G13):** typed `tabSet` / `scrollArea` in `ui.list`.
+
+| Target | action | args |
+| --- | --- | --- |
+| `….widget.<tabSet>` | `select` / `next` / `prev` / `click` · or `setVal` | `index` / `tab` / `value` |
+| `….widget.<scrollArea>` | `up` / `down` / `left` / `right` / `pageUp` / `pageDown` / `scroll` | `delta`/`step` · or `dx`/`dy` · or `offset:{x,y}` · `setVal` `{x,y}` or `{dx,dy}` |
 
 ## Bridge protocol (game ↔ MCP)
 
