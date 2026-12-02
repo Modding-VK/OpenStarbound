@@ -17,6 +17,7 @@
 #include "StarGlShareDonor.hpp"
 #include "StarWorldGenerationComputeGl.hpp"
 #include "StarWorldGenerationComputeRuntime.hpp"
+#include "StarSectorHeatMapExtra.hpp"
 
 namespace Star {
 
@@ -69,6 +70,8 @@ ClientCommandProcessor::~ClientCommandProcessor() {
   WorldPerformanceOverlay::setEnabled(false);
   WorldPerformanceOverlay::setDetailed(false);
   WorkerPool::setMonitoringEnabled(false);
+  SectorHeatMapExtra::setEnabled(false);
+  m_sectorHeatMapEnabled = false;
 }
 
 bool ClientCommandProcessor::adminCommandAllowed() const {
@@ -170,6 +173,10 @@ unsigned ClientCommandProcessor::threadPanelPage() const {
   return m_threadPanelPage;
 }
 
+bool ClientCommandProcessor::sectorHeatMapEnabled() const {
+  return m_sectorHeatMapEnabled;
+}
+
 void ClientCommandProcessor::setHudVisible(bool visible) {
   m_hudVisible = visible;
   updatePerformanceOverlay();
@@ -222,6 +229,13 @@ String ClientCommandProcessor::debug(String const& argumentsString) {
     m_threadPanelPage = 0;
     updatePerformanceOverlay();
     return strf("Thread panel {}", m_debugThreadsEnabled ? "enabled" : "disabled");
+  }
+  if (!arguments.empty() && (arguments.at(0).equalsIgnoreCase("heatmap")
+          || arguments.at(0).equalsIgnoreCase("sectorheatmap"))) {
+    // Extra 1: Sector heat map — ON opens stub panel; OFF closes + clears Extra state.
+    m_sectorHeatMapEnabled = !m_sectorHeatMapEnabled;
+    SectorHeatMapExtra::setEnabled(m_sectorHeatMapEnabled);
+    return strf("Sector heat map {}", m_sectorHeatMapEnabled ? "enabled" : "disabled");
   }
   if (!arguments.empty() && arguments.at(0).equalsIgnoreCase("perf")) {
     m_debugPerformanceDetailed = !m_debugPerformanceDetailed;

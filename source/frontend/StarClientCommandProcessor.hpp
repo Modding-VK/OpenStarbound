@@ -23,6 +23,7 @@ public:
   bool debugHudEnabled() const;
   bool threadPanelEnabled() const;
   unsigned threadPanelPage() const;
+  bool sectorHeatMapEnabled() const;
   void setHudVisible(bool visible);
   bool fixedCameraEnabled() const;
 
@@ -83,6 +84,7 @@ private:
   bool m_debugPerformanceDetailed = false;
   bool m_debugThreadsEnabled = false;
   unsigned m_threadPanelPage = 0;
+  bool m_sectorHeatMapEnabled = false;
   bool m_fixedCameraEnabled = false;
 };
 

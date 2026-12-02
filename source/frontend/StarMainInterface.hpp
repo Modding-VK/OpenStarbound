@@ -8,6 +8,7 @@
 #include "StarMainInterfaceTypes.hpp"
 #include "StarWarping.hpp"
 #include "StarWorldPerformance.hpp"
+#include "StarSectorHeatMapExtra.hpp"
 #include "StarWorkerPool.hpp"
 
 #include <array>
@@ -180,6 +181,7 @@ private:
   void renderDebug();
   void renderPerformance();
   void renderThreads();
+  void renderSectorHeatMap();
 
   void updateCursor();
   void renderCursor();

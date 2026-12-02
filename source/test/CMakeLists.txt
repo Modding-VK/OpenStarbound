@@ -474,6 +474,23 @@ FOREACH(world_region_test_suite
     PROPERTIES LABELS "NoAssets" TIMEOUT 120)
 ENDFOREACH()
 
+# Extra 1 S0 — Sector heat map flag/toggle (NoAssets; ¬sampling when OFF).
+ADD_EXECUTABLE(sector_heat_map_extra_tests
+  $<TARGET_OBJECTS:star_extern> $<TARGET_OBJECTS:star_core> $<TARGET_OBJECTS:star_base>
+  ../game/StarSectorHeatMapExtra.cpp
+  gtest/gtest-all.cc
+  core_tests_main.cpp
+  sector_heat_map_extra_test.cpp)
+IF(STAR_ENABLE_TRACY)
+  TARGET_LINK_LIBRARIES(sector_heat_map_extra_tests PRIVATE ${STAR_EXT_LIBS} Tracy::TracyClient)
+ELSE()
+  TARGET_LINK_LIBRARIES(sector_heat_map_extra_tests PRIVATE ${STAR_EXT_LIBS})
+ENDIF()
+ADD_TEST(NAME sector_heat_map_extra
+  COMMAND $<TARGET_FILE:sector_heat_map_extra_tests>
+    --gtest_filter=SectorHeatMapExtraTest.*)
+SET_TESTS_PROPERTIES(sector_heat_map_extra PROPERTIES LABELS "NoAssets" TIMEOUT 60)
+
 # Full Root lifecycle, deliberately opt-in: uses real game methods plus minimal
 # first-party fixture files, not an installed Starbound asset package. Section
 # GC drops unrelated services; it does not substitute symbols or sanitizers.
