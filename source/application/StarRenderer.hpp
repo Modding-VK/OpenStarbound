@@ -166,6 +166,9 @@ public:
   virtual void renderBuffer(RenderBufferPtr const& renderBuffer, Mat3F const& transformation = Mat3F::identity()) = 0;
 
   virtual void flush(Mat3F const& transformation = Mat3F::identity()) = 0;
+
+  // Extra 4 Agent UI — optional screen capture (default unavailable).
+  virtual ImagePtr captureScreenshot() const { return {}; }
 };
 
 }

@@ -19,6 +19,6 @@
     "respawninworld": "Usage /respawninworld. Sets the respawn flag for the current world until you teleport away.",
     "sectors": "Usage /sectors. Toggles Extra sector boundary grid overlay on the world (client debug draw; no admin required).",
     "gamepad": "Usage /gamepad. Toggles Extra 5 preference (aim, R3 camera, binds, menu nav). Play/HUD Extra only while a gamepad is connected; no pad → normal HUD. Persists as controllerInput.",
-    "ui": "Usage /ui list [filter] | /ui invoke <id> [action] [key=value...] | /ui sectors <grid|heatmap|open|close|dock left|dock right|cpu|queue>. Extra 4 agent UI (stable IDs; no mouse coords). IDs: title.state.* title.pane.* world.pane.* .widget.* action.*"
+    "ui": "Usage /ui list [context|filter] [filter] | /ui invoke <id> [action] [key=value...] | /ui sectors <grid|heatmap|open|close|dock left|dock right|cpu|queue>. Extra 4 agent UI (stable IDs; no mouse coords). context=title|world|options|widgets|error|all. IDs: title.state.* title.pane.* world.pane.* world.transient.* options.child.* error.pane.* .widget.* action.*"
   }
 }

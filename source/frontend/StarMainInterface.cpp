@@ -2755,6 +2755,14 @@ Json MainInterface::agentUiInvoke(String const& id, Maybe<String> action, Json c
     auto paneId = paneFromName(parsed->name);
     if (!paneId)
       return fail("unknown_pane");
+    // F6: Cockpit/Tech stay unregistered while DenseUint32 OFF — typed refuse.
+    if (parsed->name.equalsIgnoreCase("Cockpit") || parsed->name.equalsIgnoreCase("Tech")) {
+      auto pane = m_paneManager.maybeRegisteredPane(*paneId);
+      if (!pane) {
+        return JsonObject{{"ok", false}, {"error", "pane_reserved_dense_uint32_off"},
+            {"hint", "Cockpit/Tech are reserved_unregistered; DenseUint32 stays OFF"}};
+      }
+    }
     auto pane = m_paneManager.maybeRegisteredPane(*paneId);
     if (!pane)
       return fail("pane_unregistered");

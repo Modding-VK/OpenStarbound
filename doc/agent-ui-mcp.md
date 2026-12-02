@@ -46,8 +46,13 @@ Inventory source: Project store `internal/extra4-ui-inventory-h4.md`.
 
 Directory: `<storage>/agent-ui/` (`Root::toStoragePath("agent-ui")`).
 
-1. MCP writes `request.json`
-2. Client polls each Title/World tick, consumes request, writes `response.json`
+1. MCP writes `inbox/<id>.json` (F8 queue; also legacy `request.json`)
+2. Client polls each Title/World/Error tick, consumes **one** request, writes `response.json` + `outbox/<id>.json`
+3. `screenshot`: deferred until after `render()` · PNG path under `agent-ui/` (F3)
+
+## Error host
+
+When `MainAppState::Error`: `error.pane.error` · `action.error.ok` · widgets under `error.pane.error.widget.*`.
 
 ### Request
 
@@ -86,7 +91,6 @@ Stub + smoke: `tools/agent-ui-mcp/` (`npm run smoke:dry`).
 
 ## Known limits
 
-- Cockpit/Tech: listed `reserved_unregistered` (DenseUint32 OFF — do not fake-register)
-- Screenshot: typed `screenshot_unavailable` until game capture lands
-- Bridge: single `request.json` (no multi-queue yet)
-- ErrorScreen / Cinematic: not AgentUi hosts yet
+- Cockpit/Tech: listed `reserved_unregistered`; invoke → `pane_reserved_dense_uint32_off` (F6 · DenseUint32 OFF)
+- Cinematic overlay: not an AgentUi host
+- ItemSlot/ItemGrid: generic widget typing only

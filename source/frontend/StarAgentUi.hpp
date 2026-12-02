@@ -21,6 +21,8 @@ namespace AgentUi {
 String const BridgeDirName = "agent-ui";
 String const RequestFileName = "request.json";
 String const ResponseFileName = "response.json";
+String const InboxDirName = "inbox"; // F8 queue: inbox/<id>.json
+String const OutboxDirName = "outbox"; // F8: outbox/<id>.json (+ legacy response.json)
 
 struct WidgetInfo {
   String id;
@@ -56,7 +58,9 @@ struct ParsedId {
 Maybe<ParsedId> parseId(String const& id);
 
 String bridgeDirectory(String const& storageDirectory);
+// Prefer oldest inbox/*.json; fall back to legacy request.json (F8).
 Maybe<Json> takeRequest(String const& bridgeDir);
+// Writes response.json and, when response.id is set, outbox/<id>.json (F8).
 void writeResponse(String const& bridgeDir, Json const& response);
 
 Json handleRequest(Json const& request, function<Json(String const& method, Json const& params)> const& hostHandle);

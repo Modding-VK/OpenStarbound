@@ -359,14 +359,25 @@ String ClientCommandProcessor::ui(String const& argumentsString) {
   // Extra 4 — /ui list|invoke without mouse coords. Privilege: public (openSbCommands).
   auto arguments = m_parser.tokenizeToStringList(argumentsString);
   if (arguments.empty() || arguments.at(0).equalsIgnoreCase("help")) {
-    return "Usage: /ui list [filter] | /ui invoke <id> [action] [args...] | /ui sectors <grid|heatmap|open|close|dock left|dock right|cpu|queue>";
+    return "Usage: /ui list [context|filter] [filter] | /ui invoke <id> [action] [args...] | /ui sectors <grid|heatmap|open|close|dock left|dock right|cpu|queue>";
   }
 
   if (arguments.at(0).equalsIgnoreCase("list")) {
+    // F9: /ui list [context] [filter] — context=title|world|options|widgets|error|all
+    Maybe<String> context = String("world");
     Maybe<String> filter;
-    if (arguments.size() > 1)
-      filter = arguments.at(1);
-    auto result = agentUiList(String("world"), filter);
+    if (arguments.size() > 1) {
+      String a1 = arguments.at(1);
+      if (a1.equalsIgnoreCase("title") || a1.equalsIgnoreCase("world") || a1.equalsIgnoreCase("options")
+          || a1.equalsIgnoreCase("widgets") || a1.equalsIgnoreCase("error") || a1.equalsIgnoreCase("all")) {
+        context = a1;
+        if (arguments.size() > 2)
+          filter = arguments.at(2);
+      } else {
+        filter = a1;
+      }
+    }
+    auto result = agentUiList(context, filter);
     return result.printJson(0, true);
   }
 
@@ -413,7 +424,7 @@ String ClientCommandProcessor::ui(String const& argumentsString) {
     return agentUiInvoke(id, action, args).printJson(0, true);
   }
 
-  return "Usage: /ui list [filter] | /ui invoke <id> [action] | /ui sectors ...";
+  return "Usage: /ui list [context|filter] [filter] | /ui invoke <id> [action] | /ui sectors ...";
 }
 
 String ClientCommandProcessor::fullbright() {

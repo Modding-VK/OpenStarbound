@@ -4,6 +4,8 @@
 #include "StarString.hpp"
 #include "StarInterfaceCursor.hpp"
 #include "StarInputEvent.hpp"
+#include "StarJson.hpp"
+#include "StarMaybe.hpp"
 
 namespace Star {
 
@@ -26,6 +28,11 @@ public:
 
   bool handleInputEvent(InputEvent const& event);
   void update(float dt);
+
+  // Extra 4 Agent UI host (Error state)
+  String agentUiScreenId() const { return "error"; }
+  Json agentUiList(Maybe<String> context = {}, Maybe<String> filter = {}) const;
+  Json agentUiInvoke(String const& id, Maybe<String> action = {}, Json const& args = JsonObject{});
 
 private:
   void renderCursor();

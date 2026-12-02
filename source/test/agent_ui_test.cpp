@@ -98,6 +98,30 @@ TEST(AgentUiTest, HandleRequestAndBridgeRoundTrip) {
 
   AgentUi::writeResponse(bridge, response);
   EXPECT_TRUE(File::isFile(File::relativeTo(bridge, AgentUi::ResponseFileName)));
+  EXPECT_TRUE(File::isFile(File::relativeTo(File::relativeTo(bridge, AgentUi::OutboxDirName), "42.json")));
+
+  File::removeDirectoryRecursive(dir);
+}
+
+TEST(AgentUiTest, InboxQueuePreferredOverLegacy) {
+  String dir = File::temporaryDirectory();
+  String bridge = AgentUi::bridgeDirectory(dir);
+  String inbox = File::relativeTo(bridge, AgentUi::InboxDirName);
+  File::makeDirectoryRecursive(inbox);
+
+  Json legacy = JsonObject{{"id", "legacy"}, {"method", "ui.list"}, {"params", JsonObject{}}};
+  Json queued = JsonObject{{"id", "queued"}, {"method", "ui.invoke"}, {"params", JsonObject{{"id", "x"}}}};
+  File::writeFile(legacy.printJson(0, true), File::relativeTo(bridge, AgentUi::RequestFileName));
+  File::writeFile(queued.printJson(0, true), File::relativeTo(inbox, "a-queued.json"));
+
+  auto taken = AgentUi::takeRequest(bridge);
+  ASSERT_TRUE(taken);
+  EXPECT_EQ(taken->getString("id"), "queued");
+  EXPECT_TRUE(File::isFile(File::relativeTo(bridge, AgentUi::RequestFileName)));
+
+  auto taken2 = AgentUi::takeRequest(bridge);
+  ASSERT_TRUE(taken2);
+  EXPECT_EQ(taken2->getString("id"), "legacy");
 
   File::removeDirectoryRecursive(dir);
 }

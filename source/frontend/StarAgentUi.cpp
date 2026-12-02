@@ -86,6 +86,31 @@ String bridgeDirectory(String const& storageDirectory) {
 }
 
 Maybe<Json> takeRequest(String const& bridgeDir) {
+  // F8: drain oldest inbox/*.json first (stable multi-request queue).
+  String inbox = File::relativeTo(bridgeDir, InboxDirName);
+  if (File::isDirectory(inbox)) {
+    List<String> files;
+    for (auto const& entry : File::dirList(inbox)) {
+      if (!entry.second && entry.first.endsWith(".json"))
+        files.append(entry.first);
+    }
+    files.sort();
+    for (auto const& name : files) {
+      String path = File::relativeTo(inbox, name);
+      try {
+        Json request = Json::parseJson(File::readFileString(path));
+        File::remove(path);
+        return request;
+      } catch (std::exception const& e) {
+        Logger::warn("AgentUi: failed to read inbox {}: {}", path, e.what());
+        try {
+          File::remove(path);
+        } catch (...) {
+        }
+      }
+    }
+  }
+
   String path = File::relativeTo(bridgeDir, RequestFileName);
   if (!File::isFile(path))
     return {};
@@ -109,6 +134,28 @@ void writeResponse(String const& bridgeDir, Json const& response) {
       File::makeDirectoryRecursive(bridgeDir);
     String path = File::relativeTo(bridgeDir, ResponseFileName);
     File::writeFile(response.printJson(2, true), path);
+
+    // F8: also write outbox/<id>.json when id is a non-empty string
+    String idStr;
+    if (response.contains("id") && response.get("id").isType(Json::Type::String))
+      idStr = response.getString("id");
+    if (!idStr.empty()) {
+      String outbox = File::relativeTo(bridgeDir, OutboxDirName);
+      if (!File::isDirectory(outbox))
+        File::makeDirectoryRecursive(outbox);
+      // Sanitize path segment
+      String safe;
+      for (char c : idStr.utf8()) {
+        char buf[2] = {(c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-'
+                || c == '_' || c == '.'
+            ? c
+            : '_',
+            0};
+        safe.append(buf);
+      }
+      if (!safe.empty())
+        File::writeFile(response.printJson(2, true), File::relativeTo(outbox, safe + ".json"));
+    }
   } catch (std::exception const& e) {
     Logger::warn("AgentUi: failed to write response: {}", e.what());
   }
