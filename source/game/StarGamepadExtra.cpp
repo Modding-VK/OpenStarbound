@@ -37,7 +37,7 @@ unsigned configUnsignedAllowZero(char const* key, unsigned fallback) {
   if (auto root = Root::singletonPtr()) {
     if (auto configuration = root->configuration()) {
       if (auto v = configuration->get(key))
-        return (unsigned)max(0, v.toInt());
+        return (unsigned)max<int64_t>(0, v.toInt());
     }
   }
   return fallback;
