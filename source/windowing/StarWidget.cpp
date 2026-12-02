@@ -256,10 +256,38 @@ bool Widget::hasFocus() const {
   return m_focus;
 }
 
+namespace {
+UiNativeEventHook g_uiNativeEventHook = nullptr;
+bool g_uiNativeEventHookSuppressed = false;
+}
+
+void Widget::setUiNativeEventHook(UiNativeEventHook hook) {
+  g_uiNativeEventHook = hook;
+}
+
+UiNativeEventHook Widget::uiNativeEventHook() {
+  return g_uiNativeEventHook;
+}
+
+void Widget::suppressUiNativeEventHook(bool suppress) {
+  g_uiNativeEventHookSuppressed = suppress;
+}
+
+bool Widget::uiNativeEventHookSuppressed() {
+  return g_uiNativeEventHookSuppressed;
+}
+
+void Widget::emitUiNativeEvent(char const* kind, Widget* widget) {
+  if (!g_uiNativeEventHook || g_uiNativeEventHookSuppressed || !kind || !widget)
+    return;
+  g_uiNativeEventHook(kind, widget);
+}
+
 void Widget::focus() {
   m_focus = true;
   if (auto w = window())
     w->setFocus(this);
+  emitUiNativeEvent("focus", this);
 }
 
 void Widget::blur() {

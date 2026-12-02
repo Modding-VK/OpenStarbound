@@ -23,11 +23,33 @@
 #include "StarVerticalLayout.hpp"
 #include "StarImageStretchWidget.hpp"
 #include "StarLayout.hpp"
+#include "StarWidget.hpp"
 
 namespace Star {
 namespace AgentUi {
 
 namespace {
+
+// G8: when ui.events enabled, native Widget::focus / Button setPressed→callback → events.jsonl
+void agentUiNativeEventHook(char const* kind, Widget* widget) {
+  if (!kind || !widget || !eventLogEnabled())
+    return;
+  String id = widget->fullName();
+  if (id.empty())
+    id = widget->name();
+  if (id.empty())
+    id = "widget";
+  logUiEvent(String(kind), id, JsonObject{{"source", "native"}});
+}
+
+void agentUiNativeHookRegistrar(bool enabled) {
+  Widget::setUiNativeEventHook(enabled ? &agentUiNativeEventHook : nullptr);
+}
+
+struct AgentUiNativeHookInit {
+  AgentUiNativeHookInit() { setEventLogNativeHookRegistrar(&agentUiNativeHookRegistrar); }
+};
+AgentUiNativeHookInit const g_agentUiNativeHookInit;
 
 String widgetTypeName(Widget* widget) {
   if (as<ItemGridWidget>(widget))
@@ -89,10 +111,10 @@ Maybe<String> widgetText(Widget* widget) {
       return item->friendlyName();
   }
   if (auto grid = as<ItemGridWidget>(widget)) {
-    return strf("slots:{}", grid->effectiveSize());
+    return String(strf("slots:{}", grid->effectiveSize()));
   }
   if (auto list = as<ListWidget>(widget)) {
-    return strf("items:{}", list->listSize());
+    return String(strf("items:{}", list->listSize()));
   }
   // Prefer first non-empty label under a list item / composite
   for (size_t i = 0; i < widget->numChildren(); ++i) {
@@ -321,6 +343,8 @@ WidgetPtr findByPath(Widget* root, String const& dottedPath) {
 
 bool invokeWidget(Widget* root, String const& dottedPath, Maybe<String> const& eventId,
     Maybe<String> const& action, Json const& args) {
+  // Agent-sourced ops already log via logUiEvent — suppress G8 native hook reentrancy.
+  Widget::SuppressUiNativeEventHook suppressNative;
   auto widget = findByPath(root, dottedPath);
   if (!widget)
     return false;
@@ -348,7 +372,7 @@ bool invokeWidget(Widget* root, String const& dottedPath, Maybe<String> const& e
     else if (args.contains("slot"))
       index = (size_t)args.getUInt("slot");
     // else index 0 — grid-relative (matches child names "0","1",…)
-    ok = fireItemGrid(grid.get(), index, kind);
+    ok = fireItemGrid(grid, index, kind);
     eventFields = JsonObject{{"item", "grid"}, {"index", index}, {"shift", wantShift}, {"button", buttonName}};
   } else if (auto slot = as<ItemSlotWidget>(widget.get())) {
     // Child of ItemGrid named "N" → fire parent grid at N (grid owns inventory callbacks)
@@ -360,7 +384,7 @@ bool invokeWidget(Widget* root, String const& dottedPath, Maybe<String> const& e
             JsonObject{{"item", "gridSlot"}, {"index", *idx}, {"shift", wantShift}, {"button", buttonName}};
       }
     } else {
-      ok = fireItemSlot(slot.get(), kind);
+      ok = fireItemSlot(slot, kind);
       eventFields = JsonObject{{"item", "slot"}, {"shift", wantShift}, {"button", buttonName}};
     }
   } else if (auto list = as<ListWidget>(widget.get())) {
@@ -408,6 +432,7 @@ bool setWidgetText(Widget* root, String const& dottedPath, String const& text, M
 }
 
 bool focusWidget(Widget* root, String const& dottedPath, Maybe<String> const& eventId) {
+  Widget::SuppressUiNativeEventHook suppressNative;
   auto widget = findByPath(root, dottedPath);
   if (!widget || !widget->visibility())
     return false;
@@ -418,6 +443,7 @@ bool focusWidget(Widget* root, String const& dottedPath, Maybe<String> const& ev
 }
 
 bool setWidgetValue(Widget* root, String const& dottedPath, Json const& value, Maybe<String> const& eventId) {
+  Widget::SuppressUiNativeEventHook suppressNative;
   auto widget = findByPath(root, dottedPath);
   if (!widget)
     return false;

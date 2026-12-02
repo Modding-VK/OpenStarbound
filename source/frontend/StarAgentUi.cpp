@@ -10,6 +10,7 @@ namespace {
 
 bool g_eventLogEnabled = false; // default OFF
 String g_eventLogBridge;
+void (*g_nativeHookRegistrar)(bool) = nullptr;
 
 String eventsPath() {
   if (g_eventLogBridge.empty())
@@ -265,8 +266,16 @@ bool eventLogEnabled() {
   return g_eventLogEnabled;
 }
 
+void setEventLogNativeHookRegistrar(void (*registrar)(bool enabled)) {
+  g_nativeHookRegistrar = registrar;
+  if (g_nativeHookRegistrar)
+    g_nativeHookRegistrar(g_eventLogEnabled);
+}
+
 void setEventLogEnabled(bool enabled) {
   g_eventLogEnabled = enabled;
+  if (g_nativeHookRegistrar)
+    g_nativeHookRegistrar(enabled);
 }
 
 void bindEventLogBridge(String const& bridgeDir) {

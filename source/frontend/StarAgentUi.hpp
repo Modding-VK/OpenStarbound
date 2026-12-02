@@ -58,6 +58,8 @@ bool setListSelected(Widget* root, String const& dottedPath, size_t index, Maybe
 // UI event log on bridge (events.jsonl). Toggle habilitável; default OFF.
 bool eventLogEnabled();
 void setEventLogEnabled(bool enabled);
+// G8: Widgets.cpp registers native focus/click → events.jsonl when enabled.
+void setEventLogNativeHookRegistrar(void (*registrar)(bool enabled));
 void bindEventLogBridge(String const& bridgeDir);
 String eventLogPath();
 void clearEventLog();

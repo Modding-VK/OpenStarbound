@@ -88,12 +88,16 @@ When `MainAppState::Error`: `error.pane.error` · `action.error.ok` · widgets u
 
 ### UI event log (`events.jsonl`)
 
-Toggle via `ui.events` (`enable` / `disable` / `status` / `clear` / `tail`). **Default OFF** — complements MCP without mouse by recording successful focus/click/value ops as JSONL lines:
+Toggle via `ui.events` (`enable` / `disable` / `status` / `clear` / `tail`). **Default OFF** — complements MCP without mouse by recording focus/click/value as JSONL lines:
+
+- **Agent ops** (`ui.invoke` / focus / value): logged with the bridge id when successful.
+- **G8 native mouse/keyboard**: `Widget::focus` and `ButtonWidget` release/`activate` also append lines with `"source":"native"` and the widget `fullName` (still **default OFF** with the toggle).
 
 ```json
 {"t":1733145600123,"kind":"focus","id":"title.pane.charSelectionMenu.widget.search"}
 {"t":1733145600456,"kind":"click","id":"title.pane.charSelectionMenu.widget.charSelector1"}
 {"t":1733145600789,"kind":"value","id":"options.child.GraphicsMenu.widget.resSlider","value":2}
+{"t":1733145601001,"kind":"click","id":"btnOk","source":"native"}
 ```
 
 ### Response
@@ -128,3 +132,4 @@ Stub + smoke: `tools/agent-ui-mcp/` (`npm run smoke:dry`).
 - Cinematic overlay: not an AgentUi host
 - ItemSlot/ItemGrid: typed + invoke (G1); shift uses `GuiContext::setShiftHeld` for inventory/merchant/container callbacks
 - `ui.list` context=`widgets`: G2 `widget.type.*` catalog + live instances with richer types (tabSet/stack/progress/portrait/fuel/layouts/itemSlot/itemGrid/…)
+- Native UI → `events.jsonl` (G8): only while `ui.events` enabled; agent invoke/focus/value suppress the native hook to avoid double-log

@@ -239,6 +239,8 @@ void ButtonWidget::setPressed(bool pressed) {
       if (m_callback) {
         auto unlocker = Input::singleton().unlockClipboard();
         m_callback(this);
+        // G8: native/agent click path (covers mouse release + activate())
+        Widget::emitUiNativeEvent("click", this);
       }
     }
     m_pressed = pressed;
