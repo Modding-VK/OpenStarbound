@@ -1283,7 +1283,7 @@ Json ClientApplication::handleAgentPlayMethod(String const& method, Json const& 
     }
 
     if (radius == 0 && cells.size() == 1 && !cells[0].getBool("loaded"))
-      return AgentUi::errorResult(Json(), "not_loaded", strf("tile {},{}", x, y));
+      return AgentUi::errorResult(Json(), "not_loaded", String(strf("tile {},{}", x, y)));
     return JsonObject{{"ok", true}, {"result", JsonObject{{"cells", cells}}}};
   }
 
@@ -1377,7 +1377,7 @@ Json ClientApplication::handleAgentPlayMethod(String const& method, Json const& 
         EntityId eid = params.getInt("entityId");
         target = as<InteractiveEntity>(world->entity(eid));
         if (!target)
-          return AgentUi::errorResult(Json(), "nothing_in_range", strf("entityId {}", eid));
+          return AgentUi::errorResult(Json(), "nothing_in_range", String(strf("entityId {}", eid)));
       } else {
         target = player->bestInteractionEntity(true);
         if (!target)
