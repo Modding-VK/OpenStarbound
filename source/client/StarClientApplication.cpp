@@ -1653,6 +1653,52 @@ void ClientApplication::updateRunning(float dt) {
         m_player->endAltFire();
       m_gamepadPrimaryFireHeld = wantPrimary;
       m_gamepadAltFireHeld = wantAlt;
+
+      // Extra 5 G-T7: opt-in auto-select BeamAxe while stick-aiming occupied FG.
+      if (GamepadExtra::usesStickAim() && GamepadExtra::autoSelectBeam()) {
+        bool wantBeam = stickAiming;
+        if (wantBeam) {
+          if (auto* world = m_player->world())
+            wantBeam = world->tileIsOccupied(Vec2I::floor(m_player->aimPosition()), TileLayer::Foreground);
+          else
+            wantBeam = false;
+        }
+        auto inventory = m_player->inventory();
+        if (wantBeam && inventory->essentialItem(EssentialItem::BeamAxe)) {
+          if (!m_gamepadAutoBeamLatched) {
+            m_gamepadAutoBeamRestore = inventory->selectedActionBarLocation();
+            inventory->selectActionBarLocation(EssentialItem::BeamAxe);
+            m_gamepadAutoBeamLatched = true;
+          }
+        } else if (m_gamepadAutoBeamLatched) {
+          if (m_gamepadAutoBeamRestore)
+            inventory->selectActionBarLocation(*m_gamepadAutoBeamRestore);
+          m_gamepadAutoBeamRestore = {};
+          m_gamepadAutoBeamLatched = false;
+        }
+      } else if (m_gamepadAutoBeamLatched) {
+        auto inventory = m_player->inventory();
+        if (m_gamepadAutoBeamRestore)
+          inventory->selectActionBarLocation(*m_gamepadAutoBeamRestore);
+        m_gamepadAutoBeamRestore = {};
+        m_gamepadAutoBeamLatched = false;
+      }
+
+      // Extra 5 G-T7: essentialCycle bind (default unbound) cycles essentials with items.
+      if (m_input->bindDown("gamepad", "essentialCycle")) {
+        auto inventory = m_player->inventory();
+        unsigned hasMask = 0;
+        for (unsigned i = 0; i < EssentialItemCount; ++i) {
+          if (inventory->essentialItem((EssentialItem)i))
+            hasMask |= (1u << i);
+        }
+        Maybe<unsigned> cur;
+        auto abl = inventory->selectedActionBarLocation();
+        if (abl.is<EssentialItem>())
+          cur = (unsigned)abl.get<EssentialItem>();
+        if (auto next = GamepadExtra::nextEssentialIndex(cur, hasMask))
+          inventory->selectActionBarLocation((EssentialItem)*next);
+      }
     } else if (!m_controllerInput) {
       if (m_gamepadPrimaryFireHeld) {
         m_player->endPrimaryFire();
@@ -1663,6 +1709,8 @@ void ClientApplication::updateRunning(float dt) {
         m_gamepadAltFireHeld = false;
       }
       m_gamepadInteractHeld = false;
+      m_gamepadAutoBeamLatched = false;
+      m_gamepadAutoBeamRestore = {};
     }
 
     m_universeClient->update(dt);

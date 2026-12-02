@@ -1,6 +1,6 @@
 # Extra 5 — joystick / gamepad play controls (original)
 
-**Branch tip:** `cursor/extra5-gt6-aim-mode-b87c` (G-T6 atop G-T4…G-T0)  
+**Branch tip:** `cursor/extra5-gt7-essential-cycle-b87c` (G-T7 atop G-T6…G-T0)  
 **PR base:** `cursor/integration-sector-runtime-7342` (Extras → INT; never `main`)  
 **DenseUint32:** OFF  
 **ORDER Focus Q1:** **B Hybrid-Deck + B1** (2026-12-02)
@@ -56,8 +56,10 @@ floor tile under world aim when ON), `controllerAimSmartAssist` (**false**, G-T4
 surface empty tile along aim ray when ON), `controllerAimSmartMaxSteps` (12),
 `controllerAimUseWhileAiming` (**false**, G-T6 — stick aim also primary fire),
 `controllerMoveStickAim` (**false**, G-T6 — L stick aims when R idle),
+`controllerAutoSelectBeam` (**false**, G-T7 — auto BeamAxe while aim on solid),
 `controllerVerticalMoveThreshold` (0.55), `controllerTriggerThreshold` (0.50),
 `controllerPrimaryIdleFrames` (120), `controllerPrimaryAcquireThreshold` (0.15).
+Bind `essentialCycle` (default unbound) cycles essential tools with items.
 
 Placement aim: `hybridAimOffset` → optional `maybeSnapAim` → optional Smart-ish
 surface stick (`maybeSmartAim`). G-T6 opt-in: AimUse while R aiming; MoveStickAim
@@ -72,7 +74,7 @@ Terraria Smart Cursor. Build-menu pad = later tip.
 - `source/client/StarClientApplication.*` — Hybrid aim, R3 camera B1, primary axis filter, menu wiring
 - `source/frontend/StarMainInterface.*` — menu focus / keyboard
 - `source/frontend/StarClientCommandProcessor.*` — `/gamepad`, `/gamepadsmart`
-- `assets/opensb/binds/gamepad.binds` — binds (`cameraClick` = RightStick / R3)
+- `assets/opensb/binds/gamepad.binds` — binds (`cameraClick` = RightStick / R3; `essentialCycle` unbound)
 - `source/test/gamepad_extra_test.cpp` — NoAssets unit tests
 
 ## Compatibility
