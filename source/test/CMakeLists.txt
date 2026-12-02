@@ -494,9 +494,11 @@ ADD_TEST(NAME sector_heat_map_extra
 SET_TESTS_PROPERTIES(sector_heat_map_extra PROPERTIES LABELS "NoAssets" TIMEOUT 60)
 
 # Extra 5 — Gamepad deadzone/aim helpers (NoAssets; OFF by default).
+# Links Root::singletonPtr/configuration stubs — does not pull star_game/Root.
 ADD_EXECUTABLE(gamepad_extra_tests
   $<TARGET_OBJECTS:star_extern> $<TARGET_OBJECTS:star_core> $<TARGET_OBJECTS:star_base>
   ../game/StarGamepadExtra.cpp
+  gamepad_extra_root_stub.cpp
   gtest/gtest-all.cc
   core_tests_main.cpp
   gamepad_extra_test.cpp)
