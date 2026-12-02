@@ -160,6 +160,8 @@ SET (star_game_HEADERS
     StarUniverseConnection.hpp
     StarUniverseServer.hpp
     StarUniverseSettings.hpp
+    StarCloudStorageConfig.hpp
+    StarConsistentStorage.hpp
     StarVehicle.hpp
     StarVehicleDatabase.hpp
     StarVersioningDatabase.hpp
@@ -589,6 +591,8 @@ SET (star_game_SOURCES
     StarUniverseConnection.cpp
     StarUniverseServer.cpp
     StarUniverseSettings.cpp
+    StarCloudStorageConfig.cpp
+    StarConsistentStorage.cpp
     StarVehicle.cpp
     StarVehicleDatabase.cpp
     StarVersioningDatabase.cpp

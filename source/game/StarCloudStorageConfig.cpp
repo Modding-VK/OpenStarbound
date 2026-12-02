@@ -1,0 +1,56 @@
+#include "StarCloudStorageConfig.hpp"
+#include "StarException.hpp"
+#include "StarFile.hpp"
+#include "StarLogging.hpp"
+
+namespace Star {
+
+String CloudStorageConfig::sidecarFileName() {
+  return "opensb-cloud-storage.json";
+}
+
+Maybe<CloudStorageConfig> CloudStorageConfig::tryLoad(String const& searchDirectory) {
+  String file = File::relativeTo(searchDirectory, sidecarFileName());
+  if (!File::isFile(file))
+    return {};
+
+  try {
+    Json json = Json::parseJson(File::readFileString(file));
+    CloudStorageConfig config;
+    config.enabled = json.getBool("enabled", false);
+    config.path = json.getString("path", "");
+    return config;
+  } catch (std::exception const& e) {
+    Logger::warn("OpenStarbound Sync Cloud: failed to read {}: {}", file, outputException(e, false));
+    return {};
+  }
+}
+
+void CloudStorageConfig::save(String const& searchDirectory, CloudStorageConfig const& config) {
+  JsonObject obj{
+    {"enabled", config.enabled},
+    {"path", config.path},
+    {"note", "Extra 8 Sync Cloud — relaunch required after changing path"}
+  };
+  String file = File::relativeTo(searchDirectory, sidecarFileName());
+  File::overwriteFileWithRename(Json(obj).printJson(2), file);
+  Logger::info("OpenStarbound Sync Cloud: wrote {}", file);
+}
+
+bool CloudStorageConfig::detectExistingSave(String const& storagePath) {
+  if (storagePath.empty() || !File::isDirectory(storagePath))
+    return false;
+  String playerDir = File::relativeTo(storagePath, "player");
+  String universeDir = File::relativeTo(storagePath, "universe");
+  if (File::isDirectory(playerDir)) {
+    for (auto const& entry : File::dirList(playerDir)) {
+      if (!entry.second && entry.first.endsWith(".player"))
+        return true;
+    }
+  }
+  if (File::isFile(File::relativeTo(universeDir, "universe.dat")))
+    return true;
+  return false;
+}
+
+}

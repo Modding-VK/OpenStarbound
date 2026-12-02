@@ -6,10 +6,11 @@ namespace Star {
 
 STAR_CLASS(ButtonWidget);
 STAR_CLASS(LabelWidget);
+STAR_CLASS(TextBoxWidget);
 STAR_CLASS(ExtrasMenu);
 
 // Extra 7 — Options → Extras. First-party toggles + Reset defaults allowlist.
-// Does not edit Extra 6 title.config.patch.lua; only get/set config keys.
+// Extra 8 — Sync Cloud toggle + folder path (sidecar; OAuth providers park).
 class ExtrasMenu : public Pane {
 public:
   ExtrasMenu();
@@ -20,6 +21,8 @@ private:
   void syncGuiFromConf();
   void applyLogoOverwrite(bool enabled);
   void applyControllerInput(bool enabled);
+  void applySyncCloud(bool enabled);
+  void applySyncCloudSidecar();
   void beginResetConfirm();
   void cancelResetConfirm();
   void confirmResetExtras();
@@ -27,6 +30,10 @@ private:
 
   ButtonWidgetPtr m_logoOverwriteButton;
   ButtonWidgetPtr m_controllerInputButton;
+  ButtonWidgetPtr m_syncCloudButton;
+  TextBoxWidgetPtr m_syncCloudPathBox;
+  ButtonWidgetPtr m_applySyncCloudButton;
+  LabelWidgetPtr m_syncCloudStatusLabel;
   ButtonWidgetPtr m_resetExtrasButton;
   ButtonWidgetPtr m_confirmResetButton;
   ButtonWidgetPtr m_cancelResetButton;
