@@ -4,6 +4,14 @@
 
 namespace Star {
 
+bool ChatCommandAutocomplete::enabledFromConfigValue(Json const& value) {
+  if (value.isNull())
+    return true;
+  if (auto b = value.optBool())
+    return *b;
+  return true;
+}
+
 namespace {
 
 void appendObjectKeys(Json const& object, HashSet<String>& into) {

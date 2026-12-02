@@ -58,3 +58,11 @@ TEST(ChatCommandAutocompleteTest, NoCompleteOnArgsOrNonSlash) {
   EXPECT_FALSE(ChatCommandAutocomplete::complete("hello", allowed, cycle));
   EXPECT_FALSE(ChatCommandAutocomplete::complete("/debug foo", allowed, cycle));
 }
+
+// Residual vs Extra7 #178: runtime gate + RootLoader live there; NoAssets covers key contract.
+TEST(ChatCommandAutocompleteTest, ExtrasToggleConfigGate) {
+  EXPECT_EQ(String(ChatCommandAutocomplete::ConfigKey), String("opensbChatCommandAutocomplete"));
+  EXPECT_TRUE(ChatCommandAutocomplete::enabledFromConfigValue(Json()));
+  EXPECT_TRUE(ChatCommandAutocomplete::enabledFromConfigValue(Json(true)));
+  EXPECT_FALSE(ChatCommandAutocomplete::enabledFromConfigValue(Json(false)));
+}
