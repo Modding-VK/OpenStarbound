@@ -500,7 +500,8 @@ ADD_EXECUTABLE(chat_command_autocomplete_tests
   gtest/gtest-all.cc
   core_tests_main.cpp
   chat_command_autocomplete_test.cpp)
-TARGET_INCLUDE_DIRECTORIES(chat_command_autocomplete_tests PRIVATE ${STAR_FRONTEND_INCLUDES})
+# test/ is configured before STAR_FRONTEND_INCLUDES is set in source/CMakeLists.txt.
+TARGET_INCLUDE_DIRECTORIES(chat_command_autocomplete_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../frontend)
 IF(STAR_ENABLE_TRACY)
   TARGET_LINK_LIBRARIES(chat_command_autocomplete_tests PRIVATE ${STAR_EXT_LIBS} Tracy::TracyClient)
 ELSE()
