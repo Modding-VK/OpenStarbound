@@ -65,6 +65,14 @@ Inventory source: Project store `internal/extra4-ui-inventory-h4.md`.
 
 Example: `ui.invoke` id=`world.pane.Inventory.widget.itemGrid` action=`click` args=`{"index":3}` · shift-move: action=`shiftClick` or `args.shift=true`.
 
+**RadioMessagePopup (G16):** semantic interrupt / dismiss without mouse.
+
+| Target | action | notes |
+| --- | --- | --- |
+| `action.radio.interrupt` / `action.radio.skip` | — | `RadioMessagePopup::interrupt` → AnimateOut (fail `radio_idle`) |
+| `action.radio.dismiss` | — | dismiss registered pane |
+| `world.pane.RadioMessagePopup` | `interrupt` / `skip` / `next` / `dismiss` / `close` | pane aliases |
+
 ## Bridge protocol (game ↔ MCP)
 
 Directory: `<storage>/agent-ui/` (`Root::toStoragePath("agent-ui")`).
