@@ -110,6 +110,11 @@ function dryProtocol() {
       params: { id: "world.transient.NewQuestInterface", action: "accept" },
     },
     { id: "9", method: "ui.list", params: { context: "widgets", filter: "ItemGrid" } },
+    {
+      id: "10",
+      method: "ui.invoke",
+      params: { id: "action.charcreate.species", args: { name: "human" } },
+    },
   ];
 
   for (const req of samples) {

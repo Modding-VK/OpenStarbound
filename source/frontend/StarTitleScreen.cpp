@@ -849,6 +849,28 @@ Json TitleScreen::agentUiList(Maybe<String> context, Maybe<String> filter) const
   addItem("action.charcreate.randomizeName", "action", "CharCreationPane::randomizeName");
   addItem("action.charcreate.save", "action", "widget saveChar");
   addItem("action.charcreate.cancel", "action", "widget cancel");
+  // G5 curated CharCreate
+  addItem("action.charcreate.state", "action", "current species/gender/spinners");
+  addItem("action.charcreate.species", "action", "args.index|name → set species");
+  addItem("action.charcreate.gender", "action", "args.index → set gender");
+  addItem("action.charcreate.mode", "action", "args.index → set mode");
+  addItem("action.charcreate.spinner", "action", "args.name + up|down|delta");
+  addItem("action.charcreate.spinner.mainSkinColor", "action", "skin color spinner");
+  addItem("action.charcreate.spinner.hairStyle", "action", "hair style spinner");
+  addItem("action.charcreate.spinner.shirt", "action", "shirt spinner");
+  addItem("action.charcreate.spinner.pants", "action", "pants spinner");
+  addItem("action.charcreate.spinner.alty", "action", "alty spinner");
+  addItem("action.charcreate.spinner.heady", "action", "heady spinner");
+  addItem("action.charcreate.spinner.shirtColor", "action", "shirt color spinner");
+  addItem("action.charcreate.spinner.pantsColor", "action", "pants color spinner");
+  addItem("action.charcreate.spinner.personality", "action", "personality spinner");
+  if (auto createPane = as<CharCreationPane>(const_cast<TitleScreen*>(this)->paneManager()->maybeRegisteredPane("charCreationMenu"))) {
+    size_t i = 0;
+    for (auto const& sp : createPane->agentSpeciesList()) {
+      addItem(strf("action.charcreate.species.{}", sp), "action", strf("set species index {}", i));
+      ++i;
+    }
+  }
   addItem("action.multiplayer.connect", "action", "MP connect button");
   addItem("action.multiplayer.setAddress", "action", "args.text → setMultiPlayerAddress");
   addItem("action.multiplayer.setPort", "action", "args.text");
@@ -1022,6 +1044,73 @@ Json TitleScreen::agentUiInvoke(String const& id, Maybe<String> action, Json con
     if (!AgentUi::invokeWidget(createPane.get(), "cancel", t))
       return fail("cancel_button_missing");
     return ok("cancel");
+  }
+
+  // G5 curated CharCreate — species / gender / mode / spinners / state
+  if (t.equalsIgnoreCase("action.charcreate.state") || t.equalsIgnoreCase("action.charcreate.status")) {
+    if (!createPane)
+      return fail("charcreate_unavailable");
+    return JsonObject{{"ok", true}, {"result", createPane->agentState()}};
+  }
+  if (t.equalsIgnoreCase("action.charcreate.species") || t.beginsWith("action.charcreate.species.")) {
+    if (!createPane)
+      return fail("charcreate_unavailable");
+    if (t.beginsWith("action.charcreate.species.") && t != "action.charcreate.species.") {
+      String name = t.substr(String("action.charcreate.species.").size());
+      if (!createPane->agentSetSpeciesByName(name))
+        return fail("species_not_found");
+      return ok(strf("species:{}", name));
+    }
+    if (args.contains("name") || args.contains("species")) {
+      String name = args.optString("name").value(args.optString("species").value(""));
+      if (!createPane->agentSetSpeciesByName(name))
+        return fail("species_not_found");
+      return ok(strf("species:{}", name));
+    }
+    size_t idx = (size_t)args.getUInt("index", args.getUInt("value", 0));
+    if (!createPane->agentSetSpecies(idx))
+      return fail("species_index_oob");
+    return ok(strf("speciesIndex:{}", idx));
+  }
+  if (t.equalsIgnoreCase("action.charcreate.gender")) {
+    if (!createPane)
+      return fail("charcreate_unavailable");
+    size_t idx = (size_t)args.getUInt("index", args.getUInt("value", 0));
+    if (!createPane->agentSetGender(idx))
+      return fail("gender_failed");
+    return ok(strf("genderIndex:{}", idx));
+  }
+  if (t.equalsIgnoreCase("action.charcreate.mode")) {
+    if (!createPane)
+      return fail("charcreate_unavailable");
+    size_t idx = (size_t)args.getUInt("index", args.getUInt("value", 0));
+    if (!createPane->agentSetMode(idx))
+      return fail("mode_failed");
+    return ok(strf("modeIndex:{}", idx));
+  }
+  if (t.equalsIgnoreCase("action.charcreate.spinner") || t.beginsWith("action.charcreate.spinner.")) {
+    if (!createPane)
+      return fail("charcreate_unavailable");
+    String spinner = args.optString("name").value(args.optString("spinner").value(""));
+    if (spinner.empty() && t.beginsWith("action.charcreate.spinner."))
+      spinner = t.substr(String("action.charcreate.spinner.").size());
+    if (spinner.empty())
+      return fail("missing_spinner_name");
+    int dir = 1;
+    if (act.equalsIgnoreCase("down") || act.equalsIgnoreCase("-") || act.equalsIgnoreCase("prev"))
+      dir = -1;
+    else if (act.equalsIgnoreCase("up") || act.equalsIgnoreCase("+") || act.equalsIgnoreCase("next"))
+      dir = 1;
+    if (args.contains("delta"))
+      dir = (int)args.getInt("delta");
+    else if (args.contains("direction")) {
+      String d = args.getString("direction");
+      if (d.equalsIgnoreCase("down") || d.equalsIgnoreCase("-"))
+        dir = -1;
+    }
+    if (!createPane->agentSpinner(spinner, dir))
+      return fail("unknown_spinner");
+    return ok(strf("spinner:{}:{}", spinner, dir > 0 ? "up" : "down"));
   }
 
   if (t.equalsIgnoreCase("action.multiplayer.setAddress")) {

@@ -33,6 +33,7 @@ Inventory source: Project store `internal/extra4-ui-inventory-h4.md`.
 | `action.char.search` | Title + World | `args.text` |
 | `action.char.create` | Title | createCharButton |
 | `action.charcreate.randomize` / `randomizeName` / `save` / `cancel` | Title | CharCreationPane |
+| `action.charcreate.state` / `species` / `gender` / `mode` / `spinner[.name]` | Title | G5 curated · args.index/name/delta · spinner up/down |
 | `action.multiplayer.setAddress/Port/Account/Password` | Title | mirrors TitleScreen setters |
 | `action.multiplayer.connect` | Title | connect button |
 | `action.sectors.*` | World | grid / heatmap / dock / view |
