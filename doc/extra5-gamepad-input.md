@@ -1,6 +1,6 @@
 # Extra 5 — joystick / gamepad play controls (original)
 
-**Branch tip:** `cursor/extra5-gt0-hybrid-deck-b87c` (G-T0 Hybrid-Deck)  
+**Branch tip:** `cursor/extra5-gt1-aim-placement-b87c` (G-T1 atop G-T0)  
 **PR base:** `cursor/integration-sector-runtime-7342` (Extras → INT; never `main`)  
 **DenseUint32:** OFF  
 **ORDER Focus Q1:** **B Hybrid-Deck + B1** (2026-12-02)
@@ -49,9 +49,13 @@ only; see project store Extra 5 docs):
 | Title screen | D-pad/stick + A + Back when Extra active; keyboard always |
 | Unplug | Clears Extra stick/trigger state, primary lock, gamepad HUD focus |
 
-Tunables: `controllerDeadzone` (0.20), `controllerAimRange` (8),
-`controllerVerticalMoveThreshold` (0.55), `controllerTriggerThreshold` (0.50),
-`controllerPrimaryIdleFrames` (120), `controllerPrimaryAcquireThreshold` (0.15).
+Tunables: `controllerDeadzone` (0.20), `controllerAimRange` (**12**, G-T1),
+`controllerAimSensitivity` (1.0 power curve), `controllerAimAccel` (0 OFF),
+`controllerAimRetainFrames` (0), `controllerVerticalMoveThreshold` (0.55),
+`controllerTriggerThreshold` (0.50), `controllerPrimaryIdleFrames` (120),
+`controllerPrimaryAcquireThreshold` (0.15).
+
+Placement aim uses `hybridAimOffset` (sens/accel/retain). Grid snap = **G-T2**.
 
 ## Files
 
