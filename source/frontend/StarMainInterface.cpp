@@ -2418,6 +2418,27 @@ Json MainInterface::agentUiList(Maybe<String> context, Maybe<String> filter) con
   addItem("action.chat.send", "action", "args.text → doChat");
   addItem("action.chat.set", "action", "args.text → Chat::setCurrentChat");
 
+  // G10: Confirmation / JoinRequest / HttpTrust accept·deny (semantic, no mouse)
+  auto modalStatus = [&](MainInterfacePanes paneId) -> String {
+    try {
+      if (!m_paneManager.maybeRegisteredPane(paneId))
+        return "unregistered";
+      return m_paneManager.registeredPaneIsDisplayed(paneId) ? "displayed" : "hidden";
+    } catch (...) {
+      return "unavailable";
+    }
+  };
+  String confStatus = modalStatus(MainInterfacePanes::Confirmation);
+  String joinStatus = modalStatus(MainInterfacePanes::JoinRequest);
+  String httpStatus = modalStatus(MainInterfacePanes::HttpTrustDialog);
+  addItem("action.confirmation.accept", "action", strf("ConfirmationDialog::agentAccept · {}", confStatus));
+  addItem("action.confirmation.deny", "action", strf("ConfirmationDialog::agentDeny · {}", confStatus));
+  addItem("action.join.accept", "action", strf("JoinRequestDialog::agentAccept · {}", joinStatus));
+  addItem("action.join.deny", "action", strf("JoinRequestDialog::agentDeny · {}", joinStatus));
+  addItem("action.join.ignore", "action", strf("JoinRequestDialog::agentIgnore · {}", joinStatus));
+  addItem("action.httptrust.accept", "action", strf("HttpTrustDialog::agentAccept · {} · args.remember", httpStatus));
+  addItem("action.httptrust.deny", "action", strf("HttpTrustDialog::agentDeny · {}", httpStatus));
+
   auto addOptionsChild = [&](String const& name, String const& detail) {
     String status = "closed";
     if (m_optionsMenu && m_optionsMenu->agentChildDisplayed(name))
@@ -2654,6 +2675,94 @@ Json MainInterface::agentUiInvoke(String const& id, Maybe<String> action, Json c
     m_chat->setCurrentChat(text, true);
     return ok("chat_set");
   }
+
+  // G10: Confirmation / JoinRequest / HttpTrust accept·deny without mouse
+  auto httpTrustDialog = [&]() -> HttpTrustDialogPtr {
+    return m_paneManager.maybeRegisteredPane<HttpTrustDialog>(MainInterfacePanes::HttpTrustDialog);
+  };
+  auto g10Accept = [&](String const& which) -> Json {
+    if (which == "confirmation") {
+      if (!m_confirmationDialog || !m_confirmationDialog->agentAccept())
+        return fail("confirmation_idle");
+      return ok("confirmation_accept");
+    }
+    if (which == "join") {
+      if (!m_joinRequestDialog || !m_joinRequestDialog->agentAccept())
+        return fail("join_idle");
+      return ok("join_accept");
+    }
+    if (which == "httptrust") {
+      auto dialog = httpTrustDialog();
+      if (!dialog)
+        return fail("httptrust_unavailable");
+      Maybe<bool> remember;
+      if (args.contains("remember"))
+        remember = args.getBool("remember");
+      else if (args.contains("trust"))
+        remember = args.getBool("trust");
+      if (!dialog->agentAccept(remember))
+        return fail("httptrust_idle");
+      return ok("httptrust_accept");
+    }
+    return fail("unknown_g10");
+  };
+  auto g10Deny = [&](String const& which) -> Json {
+    if (which == "confirmation") {
+      if (!m_confirmationDialog || !m_confirmationDialog->agentDeny())
+        return fail("confirmation_idle");
+      return ok("confirmation_deny");
+    }
+    if (which == "join") {
+      if (!m_joinRequestDialog || !m_joinRequestDialog->agentDeny())
+        return fail("join_idle");
+      return ok("join_deny");
+    }
+    if (which == "httptrust") {
+      auto dialog = httpTrustDialog();
+      if (!dialog)
+        return fail("httptrust_unavailable");
+      if (!dialog->agentDeny())
+        return fail("httptrust_idle");
+      return ok("httptrust_deny");
+    }
+    return fail("unknown_g10");
+  };
+
+  if (t.equalsIgnoreCase("action.confirmation.accept")
+      || (t.equalsIgnoreCase("world.pane.Confirmation")
+          && (act.equalsIgnoreCase("accept") || act.equalsIgnoreCase("ok") || act.equalsIgnoreCase("yes"))))
+    return g10Accept("confirmation");
+  if (t.equalsIgnoreCase("action.confirmation.deny")
+      || (t.equalsIgnoreCase("world.pane.Confirmation")
+          && (act.equalsIgnoreCase("deny") || act.equalsIgnoreCase("cancel") || act.equalsIgnoreCase("no")
+              || act.equalsIgnoreCase("reject"))))
+    return g10Deny("confirmation");
+
+  if (t.equalsIgnoreCase("action.join.accept")
+      || (t.equalsIgnoreCase("world.pane.JoinRequest")
+          && (act.equalsIgnoreCase("accept") || act.equalsIgnoreCase("yes") || act.equalsIgnoreCase("ok"))))
+    return g10Accept("join");
+  if (t.equalsIgnoreCase("action.join.deny")
+      || (t.equalsIgnoreCase("world.pane.JoinRequest")
+          && (act.equalsIgnoreCase("deny") || act.equalsIgnoreCase("no") || act.equalsIgnoreCase("reject"))))
+    return g10Deny("join");
+  if (t.equalsIgnoreCase("action.join.ignore")
+      || (t.equalsIgnoreCase("world.pane.JoinRequest") && act.equalsIgnoreCase("ignore"))) {
+    if (!m_joinRequestDialog || !m_joinRequestDialog->agentIgnore())
+      return fail("join_idle");
+    return ok("join_ignore");
+  }
+
+  if (t.equalsIgnoreCase("action.httptrust.accept")
+      || (t.equalsIgnoreCase("world.pane.HttpTrustDialog")
+          && (act.equalsIgnoreCase("accept") || act.equalsIgnoreCase("allow") || act.equalsIgnoreCase("yes")
+              || act.equalsIgnoreCase("ok"))))
+    return g10Accept("httptrust");
+  if (t.equalsIgnoreCase("action.httptrust.deny")
+      || (t.equalsIgnoreCase("world.pane.HttpTrustDialog")
+          && (act.equalsIgnoreCase("deny") || act.equalsIgnoreCase("no") || act.equalsIgnoreCase("reject")
+              || act.equalsIgnoreCase("cancel"))))
+    return g10Deny("httptrust");
 
   // CharacterSwap reuses CharSelectionPane — support plate/name/search in-world
   if (t.beginsWith("action.char.") || t.contains("CharacterSwap.widget.charSelector")) {

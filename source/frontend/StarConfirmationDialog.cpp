@@ -93,4 +93,18 @@ void ConfirmationDialog::ok() {
   dismiss();
 }
 
+bool ConfirmationDialog::agentAccept() {
+  if (!isDisplayed() || !m_okCallback)
+    return false;
+  ok();
+  return true;
+}
+
+bool ConfirmationDialog::agentDeny() {
+  if (!isDisplayed() || !m_cancelCallback)
+    return false;
+  dismiss();
+  return true;
+}
+
 }
