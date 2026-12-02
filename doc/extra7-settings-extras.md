@@ -17,6 +17,7 @@ crowding the root Options pane. Glyphs / pad indicators remain parked (P9).
 | --- | --- | --- | --- |
 | `opensbOverwriteTitleLogo` | `true` | Overwrite title logo (OpenStarbound) | Extra 6; title logo applies after **relaunch** / asset reload — see `doc/extra6-title-logo-overwrite.md`. Extra 7 only get/set; does **not** edit `title.config.patch.lua`. |
 | `controllerInput` | `false` | Gamepad Extra (HybridDeck) | Extra 5; toggles via `GamepadExtra::setEnabled` (Off ↔ HybridDeck). |
+| `opensbSyncCloud` / path | `false` / `""` | Sync Cloud (Extra 8) | See `doc/extra8-cloud-save.md`. Sidecar `opensb-cloud-storage.json`; relaunch. Save-indicator Options toggle remains **parked**. |
 
 ## Reset Extras defaults
 

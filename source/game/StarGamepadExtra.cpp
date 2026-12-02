@@ -359,6 +359,14 @@ Vec2F GamepadExtra::maybeSmartAim(Vec2F playerPos, Vec2F worldAim, HashSet<Vec2I
   return worldAim;
 }
 
+bool GamepadExtra::aimUseWhileAiming() {
+  return configBool("controllerAimUseWhileAiming", false);
+}
+
+bool GamepadExtra::moveStickAim() {
+  return configBool("controllerMoveStickAim", false);
+}
+
 Maybe<size_t> GamepadExtra::pickNeighborButton(List<Vec2F> const& centers, size_t current, Vec2F direction) {
   if (centers.empty() || current >= centers.size())
     return {};

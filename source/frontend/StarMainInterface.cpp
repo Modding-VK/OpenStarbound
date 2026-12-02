@@ -30,6 +30,8 @@
 #include "StarItemSlotWidget.hpp"
 #include "StarButtonWidget.hpp"
 #include "StarGamepadExtra.hpp"
+#include "StarConsistentStorage.hpp"
+#include "StarConfiguration.hpp"
 #include "StarPlayer.hpp"
 #include "StarPlayerLog.hpp"
 #include "StarMonster.hpp"
@@ -1147,6 +1149,16 @@ void MainInterface::render() {
   renderSpecialDamageBar();
   renderMainBar();
   renderDebug();
+
+  // Extra 8 U1: non-modal "Saving..." at lower-left during consistent world→player flush.
+  bool showSaveIndicator = Root::singleton().configuration()->get("opensbShowSaveIndicator").optBool().value(true);
+  if (showSaveIndicator && ConsistentStorage::savingIndicatorActive()) {
+    m_guiContext->setFontSize(8, interfaceScale());
+    m_guiContext->setFontColor(Vec4B(220, 220, 180, 255));
+    // renderText scales by interfaceScale — pass interface-space coords.
+    m_guiContext->renderText(ConsistentStorage::savingIndicatorText(),
+        {Vec2F(8, 12), HorizontalAnchor::LeftAnchor, VerticalAnchor::BottomAnchor});
+  }
 
   RectI screenRect = RectI::withSize(Vec2I(), Vec2I(m_guiContext->windowSize()));
   for (auto& pair : m_canvases)

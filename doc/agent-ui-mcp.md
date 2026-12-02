@@ -82,6 +82,13 @@ Example: `ui.invoke` id=`world.pane.Inventory.widget.itemGrid` action=`click` ar
 | `….widget.<tabSet>` | `select` / `next` / `prev` / `click` · or `setVal` | `index` / `tab` / `value` |
 | `….widget.<scrollArea>` | `up` / `down` / `left` / `right` / `pageUp` / `pageDown` / `scroll` | `delta`/`step` · or `dx`/`dy` · or `offset:{x,y}` · `setVal` `{x,y}` or `{dx,dy}` |
 
+
+**StackWidget (G15):** typed `stack` in `ui.list`.
+
+| Target | action | args |
+| --- | --- | --- |
+| `….widget.<stack>` | `select` / `next` / `prev` / `show` / `showPage` / `click` · or `setVal` | `index` / `page` / `value` (uint) · or `name` / `page` (string) |
+
 **PopupInterface (G17):** semantic ok / dismiss without mouse (ok+close callbacks both dismiss).
 
 | Target | action | notes |
@@ -89,6 +96,7 @@ Example: `ui.invoke` id=`world.pane.Inventory.widget.itemGrid` action=`click` ar
 | `action.popup.ok` / `action.popup.accept` | — | dismiss displayed Popup (fail `popup_idle`) |
 | `action.popup.dismiss` | — | same dismiss path |
 | `world.pane.Popup` | `ok` / `accept` / `dismiss` / `close` | pane aliases |
+
 
 ## Bridge protocol (game ↔ MCP)
 
@@ -146,7 +154,7 @@ Toggle via `ui.events` (`enable` / `disable` / `status` / `clear` / `tail`). **D
 | `screenshot` | `method=screenshot` (game may return `screenshot_unavailable`; Desktop stub can OS-capture) |
 | `ui.events` | `method=ui.events` · params `action`=`enable\|disable\|status\|clear\|tail` (+ `limit`) · **default OFF** |
 
-Stub + smoke: `tools/agent-ui-mcp/` (`npm run smoke:dry`).
+Stub + smoke: `tools/agent-ui-mcp/` (`npm run smoke:dry` — G14 covers G7–G13 request shapes).
 
 ## In-game chat (world)
 

@@ -123,6 +123,81 @@ function dryProtocol() {
         action: "click",
       },
     },
+    // G7 / G9 — multi-host + cinematic
+    { id: "12", method: "ui.list", params: { context: "all" } },
+    { id: "13", method: "ui.list", params: { context: "cinematic" } },
+    {
+      id: "14",
+      method: "ui.invoke",
+      params: { id: "action.cinematic.skip", action: "skip" },
+    },
+    {
+      id: "15",
+      method: "ui.invoke",
+      params: { id: "action.cinematic.next", action: "segment" },
+    },
+    // G10 — Confirmation / Join / HttpTrust
+    {
+      id: "16",
+      method: "ui.invoke",
+      params: { id: "action.confirmation.accept", action: "accept" },
+    },
+    {
+      id: "17",
+      method: "ui.invoke",
+      params: { id: "action.join.deny", action: "deny" },
+    },
+    {
+      id: "18",
+      method: "ui.invoke",
+      params: { id: "action.httptrust.accept", args: { remember: false } },
+    },
+    // G11 EscapeDialog
+    {
+      id: "19",
+      method: "ui.invoke",
+      params: { id: "action.escape.resume", action: "resume" },
+    },
+    {
+      id: "20",
+      method: "ui.invoke",
+      params: { id: "action.escape.options", action: "options" },
+    },
+    // G12 CharacterSwap deepen
+    {
+      id: "21",
+      method: "ui.invoke",
+      params: { id: "action.char.page.down", args: { delta: 1 } },
+    },
+    {
+      id: "22",
+      method: "ui.invoke",
+      params: { id: "action.char.list", action: "list" },
+    },
+    {
+      id: "23",
+      method: "ui.invoke",
+      params: { id: "action.char.open", action: "open" },
+    },
+    // G13 TabSet / ScrollArea
+    {
+      id: "24",
+      method: "ui.invoke",
+      params: {
+        id: "world.pane.Collections.widget.tabSet",
+        action: "select",
+        args: { index: 0 },
+      },
+    },
+    {
+      id: "25",
+      method: "ui.invoke",
+      params: {
+        id: "world.pane.Codex.widget.scrollArea",
+        action: "down",
+        args: { delta: 40 },
+      },
+    },
   ];
 
   for (const req of samples) {
@@ -159,11 +234,34 @@ function dryProtocol() {
   // Tool catalog expected by Desktop MCP
   const tools = ["ui.list", "ui.invoke", "screenshot", "ui.events"];
   pass(`tool catalog: ${tools.join(", ")}`);
+
+  // G14 coverage markers (ids / contexts present in dry samples)
+  const blob = JSON.stringify(samples);
+  const g14Markers = [
+    ['"context":"all"', "context=all"],
+    ['"context":"cinematic"', "context=cinematic"],
+    ["action.cinematic.skip", "cinematic.skip"],
+    ["action.confirmation.accept", "confirmation.accept"],
+    ["action.join.deny", "join.deny"],
+    ["action.httptrust.accept", "httptrust.accept"],
+    ["action.escape.resume", "escape.resume"],
+    ["action.char.page.down", "char.page.down"],
+    ["action.char.list", "char.list"],
+    ["action.char.open", "char.open"],
+    ["tabSet", "tabSet"],
+    ["scrollArea", "scrollArea"],
+  ];
+  for (const [needle, label] of g14Markers) {
+    if (!blob.includes(needle)) fail(`G14 dry missing marker: ${label}`);
+    else pass(`G14 marker ${label}`);
+  }
+
   console.log(
     JSON.stringify(
       {
         mode: "dry-protocol",
         denseUint32: "OFF",
+        coverage: "G7-G13",
         tools,
         samples: samples.length,
         exitCode: process.exitCode || 0,

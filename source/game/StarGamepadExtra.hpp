@@ -91,6 +91,12 @@ public:
   // If assist OFF or no surface tile → passthrough worldAim; else centerOfTile(surface).
   static Vec2F maybeSmartAim(Vec2F playerPos, Vec2F worldAim, HashSet<Vec2I> const& occupiedForeground);
 
+  // G-T6 Aim Mode / MoveStick Aim (defaults OFF — status quo AimOnly).
+  // aimUseWhileAiming: R stick outside DZ also drives primary fire (mira+use).
+  // moveStickAim: when R idle, L stick pushes world aim via pure aimOffset (not hybrid retain).
+  static bool aimUseWhileAiming(); // controllerAimUseWhileAiming
+  static bool moveStickAim();      // controllerMoveStickAim
+
   static Maybe<size_t> pickNeighborButton(List<Vec2F> const& centers, size_t current, Vec2F direction);
 };
 

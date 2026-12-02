@@ -11,6 +11,7 @@
 #include "StarTime.hpp"
 #include "StarStoryTrace.hpp"
 #include "StarSectorHeatMapExtra.hpp"
+#include "StarConsistentStorage.hpp"
 
 namespace Star {
 
@@ -488,6 +489,8 @@ void WorldServerThread::sync() {
   RecursiveMutexLocker locker(m_mutex);
   Logger::debug("WorldServer: periodic sync to disk of world {}", m_worldId);
   m_worldServer->sync();
+  // Extra 8 C1: world clock is the checkpoint master — request player flush after world commit.
+  ConsistentStorage::notifyWorldSynced();
 }
 
 }
