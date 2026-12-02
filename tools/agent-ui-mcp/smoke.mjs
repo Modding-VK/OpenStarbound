@@ -95,6 +95,15 @@ function dryProtocol() {
     { id: "4", method: "screenshot", params: {} },
     { id: "5", method: "ui.events", params: { action: "status" } },
     { id: "6", method: "ui.events", params: { action: "enable" } },
+    {
+      id: "7",
+      method: "ui.invoke",
+      params: {
+        id: "world.pane.Inventory.widget.itemGrid",
+        action: "click",
+        args: { index: 0 },
+      },
+    },
   ];
 
   for (const req of samples) {

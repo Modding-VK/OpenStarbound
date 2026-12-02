@@ -2664,7 +2664,7 @@ Json MainInterface::agentUiInvoke(String const& id, Maybe<String> action, Json c
         return fail("setValue_failed");
       return ok("setValue");
     }
-    if (!AgentUi::invokeWidget(root, *parsed->widgetPath, eid))
+    if (!AgentUi::invokeWidget(root, *parsed->widgetPath, eid, act, args))
       return fail("widget_invoke_failed");
     return ok("widget_click");
   };

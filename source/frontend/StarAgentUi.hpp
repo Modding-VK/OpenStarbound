@@ -45,7 +45,9 @@ void collectWidgetsPrefixed(Widget* root, String const& idPrefix, List<WidgetInf
 
 WidgetPtr findByPath(Widget* root, String const& dottedPath);
 // Optional eventId: when event log enabled, successful ops append focus/click/value lines.
-bool invokeWidget(Widget* root, String const& dottedPath, Maybe<String> const& eventId = {});
+// action: click|rightClick|middleClick|shiftClick · args.index/slot for ItemGrid · args.shift bool.
+bool invokeWidget(Widget* root, String const& dottedPath, Maybe<String> const& eventId = {},
+    Maybe<String> const& action = {}, Json const& args = JsonObject{});
 bool setWidgetText(Widget* root, String const& dottedPath, String const& text, Maybe<String> const& eventId = {});
 bool focusWidget(Widget* root, String const& dottedPath, Maybe<String> const& eventId = {});
 bool setWidgetValue(Widget* root, String const& dottedPath, Json const& value, Maybe<String> const& eventId = {});

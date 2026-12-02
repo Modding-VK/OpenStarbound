@@ -136,6 +136,27 @@ void ItemSlotWidget::setMiddleClickCallback(WidgetCallbackFunc callback) {
   m_middleClickCallback = callback;
 }
 
+bool ItemSlotWidget::firePrimary() {
+  if (!m_visible || !m_callback)
+    return false;
+  m_callback(this);
+  return true;
+}
+
+bool ItemSlotWidget::fireRight() {
+  if (!m_visible || !m_rightClickCallback)
+    return false;
+  m_rightClickCallback(this);
+  return true;
+}
+
+bool ItemSlotWidget::fireMiddle() {
+  if (!m_visible || !m_middleClickCallback)
+    return false;
+  m_middleClickCallback(this);
+  return true;
+}
+
 void ItemSlotWidget::setItem(ItemPtr const& item) {
   m_item = item;
 }

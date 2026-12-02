@@ -153,6 +153,36 @@ void ItemGridWidget::setMiddleClickCallback(WidgetCallbackFunc callback) {
   m_middleClickCallback = callback;
 }
 
+bool ItemGridWidget::firePrimaryAt(size_t index) {
+  if (!m_visible || !m_callback || !m_bag)
+    return false;
+  if (index >= m_slots.size() || index >= (m_bag->size() - m_bagOffset))
+    return false;
+  m_selectedIndex = index;
+  m_callback(this);
+  return true;
+}
+
+bool ItemGridWidget::fireRightAt(size_t index) {
+  if (!m_visible || !m_rightClickCallback || !m_bag)
+    return false;
+  if (index >= m_slots.size() || index >= (m_bag->size() - m_bagOffset))
+    return false;
+  m_selectedIndex = index;
+  m_rightClickCallback(this);
+  return true;
+}
+
+bool ItemGridWidget::fireMiddleAt(size_t index) {
+  if (!m_visible || !m_middleClickCallback || !m_bag)
+    return false;
+  if (index >= m_slots.size() || index >= (m_bag->size() - m_bagOffset))
+    return false;
+  m_selectedIndex = index;
+  m_middleClickCallback(this);
+  return true;
+}
+
 void ItemGridWidget::setItemBag(ItemBagConstPtr bag) {
   m_bag = bag;
 

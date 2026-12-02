@@ -20,6 +20,10 @@ public:
   void setCallback(WidgetCallbackFunc callback);
   void setRightClickCallback(WidgetCallbackFunc callback);
   void setMiddleClickCallback(WidgetCallbackFunc callback);
+  // Extra4 Agent UI — invoke without mouse coords (G1).
+  bool firePrimary();
+  bool fireRight();
+  bool fireMiddle();
   void setItem(ItemPtr const& item);
   ItemPtr item() const;
   void setProgress(float progress);

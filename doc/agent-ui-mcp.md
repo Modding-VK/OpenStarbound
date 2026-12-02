@@ -42,6 +42,16 @@ Inventory source: Project store `internal/extra4-ui-inventory-h4.md`.
 
 `click`/`activate` (Button + LargeCharPlate), `setText`/`set` (TextBox), `focus`, `setVal`/`setValue`/`setSelected`/`setChecked` (`args.value` / `index` / `checked`).
 
+**ItemSlot / ItemGrid (G1):** types `itemSlot` / `itemGrid` in `ui.list`. Invoke without mouse:
+
+| Target | action | args |
+| --- | --- | --- |
+| `….widget.<grid>` | `click` / `rightClick` / `middleClick` / `shiftClick` | `index` or `slot` (grid-relative; child names `0..N`) · `shift:true` |
+| `….widget.<grid>.<N>` | same | fires parent grid at slot `N` |
+| bare `ItemSlot` (e.g. trash/equip) | `click` / `rightClick` / `middleClick` | optional `shift` |
+
+Example: `ui.invoke` id=`world.pane.Inventory.widget.itemGrid` action=`click` args=`{"index":3}` · shift-move: action=`shiftClick` or `args.shift=true`.
+
 ## Bridge protocol (game ↔ MCP)
 
 Directory: `<storage>/agent-ui/` (`Root::toStoragePath("agent-ui")`).
@@ -107,4 +117,5 @@ Stub + smoke: `tools/agent-ui-mcp/` (`npm run smoke:dry`).
 
 - Cockpit/Tech: listed `reserved_unregistered`; invoke → `pane_reserved_dense_uint32_off` (F6 · DenseUint32 OFF)
 - Cinematic overlay: not an AgentUi host
-- ItemSlot/ItemGrid: generic widget typing only
+- ItemSlot/ItemGrid: typed + invoke (G1); shift uses `GuiContext::setShiftHeld` for inventory/merchant/container callbacks
+- TabSet/Progress/Portrait specialty catalog: still generic (`widget.type.*` backlog G2)

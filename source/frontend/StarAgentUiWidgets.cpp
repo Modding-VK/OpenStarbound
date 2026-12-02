@@ -9,6 +9,11 @@
 #include "StarImageWidget.hpp"
 #include "StarCanvasWidget.hpp"
 #include "StarScrollArea.hpp"
+#include "StarItemSlotWidget.hpp"
+#include "StarItemGridWidget.hpp"
+#include "StarItem.hpp"
+#include "StarGuiContext.hpp"
+#include "StarLexicalCast.hpp"
 
 namespace Star {
 namespace AgentUi {
@@ -16,6 +21,10 @@ namespace AgentUi {
 namespace {
 
 String widgetTypeName(Widget* widget) {
+  if (as<ItemGridWidget>(widget))
+    return "itemGrid";
+  if (as<ItemSlotWidget>(widget))
+    return "itemSlot";
   if (as<LargeCharPlateWidget>(widget))
     return "largeCharPlate";
   if (as<ButtonWidget>(widget))
@@ -48,7 +57,56 @@ Maybe<String> widgetText(Widget* widget) {
     return box->getText();
   if (auto label = as<LabelWidget>(widget))
     return label->text();
+  if (auto slot = as<ItemSlotWidget>(widget)) {
+    if (auto item = slot->item())
+      return item->friendlyName();
+  }
+  if (auto grid = as<ItemGridWidget>(widget)) {
+    return strf("slots:{}", grid->effectiveSize());
+  }
   return {};
+}
+
+enum class ItemClickKind { Primary, Right, Middle };
+
+ItemClickKind parseItemClickKind(Maybe<String> const& action) {
+  if (!action)
+    return ItemClickKind::Primary;
+  String a = action->toLower();
+  if (a == "right" || a == "rightclick" || a == "rclick")
+    return ItemClickKind::Right;
+  if (a == "middle" || a == "middleclick" || a == "mclick")
+    return ItemClickKind::Middle;
+  // click / activate / shiftClick / left → primary
+  return ItemClickKind::Primary;
+}
+
+bool fireItemSlot(ItemSlotWidget* slot, ItemClickKind kind) {
+  if (!slot)
+    return false;
+  if (kind == ItemClickKind::Right)
+    return slot->fireRight();
+  if (kind == ItemClickKind::Middle)
+    return slot->fireMiddle();
+  return slot->firePrimary();
+}
+
+bool fireItemGrid(ItemGridWidget* grid, size_t index, ItemClickKind kind) {
+  if (!grid)
+    return false;
+  if (kind == ItemClickKind::Right)
+    return grid->fireRightAt(index);
+  if (kind == ItemClickKind::Middle)
+    return grid->fireMiddleAt(index);
+  return grid->firePrimaryAt(index);
+}
+
+Maybe<size_t> parseUintToken(String const& token) {
+  try {
+    return lexicalCast<size_t>(token);
+  } catch (...) {
+    return {};
+  }
 }
 
 void collectRecursive(Widget* widget, String const& context, String const& paneName, String const& relPath,
@@ -139,18 +197,61 @@ WidgetPtr findByPath(Widget* root, String const& dottedPath) {
   return current;
 }
 
-bool invokeWidget(Widget* root, String const& dottedPath, Maybe<String> const& eventId) {
+bool invokeWidget(Widget* root, String const& dottedPath, Maybe<String> const& eventId,
+    Maybe<String> const& action, Json const& args) {
   auto widget = findByPath(root, dottedPath);
   if (!widget)
     return false;
-  // LargeCharPlateWidget is a ButtonWidget — activate covers plates.
-  if (auto button = as<ButtonWidget>(widget.get())) {
+
+  ItemClickKind kind = parseItemClickKind(action);
+  bool wantShift = args.getBool("shift", false);
+  if (action && action->equalsIgnoreCase("shiftClick"))
+    wantShift = true;
+
+  String buttonName = kind == ItemClickKind::Right ? "right" : kind == ItemClickKind::Middle ? "middle" : "left";
+
+  auto& guiCtx = GuiContext::singleton();
+  bool prevShift = guiCtx.shiftHeld();
+  if (wantShift)
+    guiCtx.setShiftHeld(true);
+
+  bool ok = false;
+  JsonObject eventFields;
+
+  // G1 ItemGrid: path to grid (+ args.index/slot) or child path "grid.N"
+  if (auto grid = as<ItemGridWidget>(widget.get())) {
+    size_t index = 0;
+    if (args.contains("index"))
+      index = (size_t)args.getUInt("index");
+    else if (args.contains("slot"))
+      index = (size_t)args.getUInt("slot");
+    // else index 0 — grid-relative (matches child names "0","1",…)
+    ok = fireItemGrid(grid.get(), index, kind);
+    eventFields = JsonObject{{"item", "grid"}, {"index", index}, {"shift", wantShift}, {"button", buttonName}};
+  } else if (auto slot = as<ItemSlotWidget>(widget.get())) {
+    // Child of ItemGrid named "N" → fire parent grid at N (grid owns inventory callbacks)
+    if (auto parentGrid = as<ItemGridWidget>(slot->parent())) {
+      auto idx = parseUintToken(slot->name());
+      if (idx) {
+        ok = fireItemGrid(parentGrid, *idx, kind);
+        eventFields =
+            JsonObject{{"item", "gridSlot"}, {"index", *idx}, {"shift", wantShift}, {"button", buttonName}};
+      }
+    } else {
+      ok = fireItemSlot(slot.get(), kind);
+      eventFields = JsonObject{{"item", "slot"}, {"shift", wantShift}, {"button", buttonName}};
+    }
+  } else if (auto button = as<ButtonWidget>(widget.get())) {
+    // LargeCharPlateWidget is a ButtonWidget — activate covers plates.
     button->activate();
-    if (eventId)
-      logUiEvent("click", *eventId);
-    return true;
+    ok = true;
   }
-  return false;
+
+  guiCtx.setShiftHeld(prevShift);
+
+  if (ok && eventId)
+    logUiEvent("click", *eventId, eventFields);
+  return ok;
 }
 
 bool setWidgetText(Widget* root, String const& dottedPath, String const& text, Maybe<String> const& eventId) {

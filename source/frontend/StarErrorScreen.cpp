@@ -163,7 +163,7 @@ Json ErrorScreen::agentUiInvoke(String const& id, Maybe<String> action, Json con
         return fail("setText_failed");
       return ok("setText");
     }
-    if (!AgentUi::invokeWidget(m_errorPane.get(), path, eid))
+    if (!AgentUi::invokeWidget(m_errorPane.get(), path, eid, act, args))
       return fail("widget_invoke_failed");
     return ok("widget_click");
   }
