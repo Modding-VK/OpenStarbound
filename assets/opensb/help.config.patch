@@ -10,7 +10,8 @@
   },
 
   "openSbDebugCommands": {
-    "run": "Usage /run <lua>. Executes a script on the player and outputs the return value to chat."
+    "run": "Usage /run <lua>. Executes a script on the player and outputs the return value to chat.",
+    "debug": "Usage /debug [hud|perf|threads|heatmap [cpu|queue]]. Toggle debug display, HUD, detailed perf, thread panel, or Sector heat map (Extra; OFF clears Extra state; cpu|queue switches grid view)."
   },
 
   "openSbCommands": {

@@ -1,0 +1,172 @@
+#include "StarSectorHeatMapExtra.hpp"
+#include "StarTime.hpp"
+
+#include <atomic>
+#include <map>
+#include <mutex>
+#include <utility>
+
+namespace Star {
+
+namespace {
+
+std::atomic<bool> heatMapEnabled{false};
+std::atomic<uint8_t> heatMapView{static_cast<uint8_t>(SectorHeatMapView::CpuTick)};
+std::atomic<uint64_t> heatMapSampleCount{0};
+
+// World-thread accumulators (single writer). Published under snapshotMutex.
+float accumWorldLoad = 0;
+uint32_t accumWorldSamples = 0;
+std::map<std::pair<int32_t, int32_t>, float> accumCpu;
+std::map<std::pair<int32_t, int32_t>, float> accumQueue;
+std::map<std::pair<int32_t, int32_t>, SectorHeatMapCellState> accumState;
+
+std::mutex snapshotMutex;
+Maybe<SectorHeatMapSnapshot> publishedSnapshot;
+
+void clearAccumulators() {
+  accumWorldLoad = 0;
+  accumWorldSamples = 0;
+  accumCpu.clear();
+  accumQueue.clear();
+  accumState.clear();
+}
+
+} // namespace
+
+bool SectorHeatMapExtra::enabled() {
+  return heatMapEnabled.load(std::memory_order_relaxed);
+}
+
+void SectorHeatMapExtra::setEnabled(bool enabled) {
+  bool previous = heatMapEnabled.exchange(enabled, std::memory_order_relaxed);
+  if (previous == enabled)
+    return;
+  if (!enabled)
+    clear();
+}
+
+SectorHeatMapView SectorHeatMapExtra::view() {
+  return static_cast<SectorHeatMapView>(heatMapView.load(std::memory_order_relaxed));
+}
+
+void SectorHeatMapExtra::setView(SectorHeatMapView view) {
+  if (!enabled())
+    return;
+  heatMapView.store(static_cast<uint8_t>(view), std::memory_order_relaxed);
+}
+
+void SectorHeatMapExtra::clear() {
+  heatMapView.store(static_cast<uint8_t>(SectorHeatMapView::CpuTick), std::memory_order_relaxed);
+  heatMapSampleCount.store(0, std::memory_order_relaxed);
+  clearAccumulators();
+  std::lock_guard<std::mutex> lock(snapshotMutex);
+  publishedSnapshot.reset();
+}
+
+bool SectorHeatMapExtra::trySample() {
+  if (!enabled())
+    return false;
+  return true;
+}
+
+uint64_t SectorHeatMapExtra::sampleCount() {
+  return heatMapSampleCount.load(std::memory_order_relaxed);
+}
+
+void SectorHeatMapExtra::noteWorldThreadLoad(float busyFraction01) {
+  if (!enabled())
+    return;
+  if (busyFraction01 < 0)
+    busyFraction01 = 0;
+  if (busyFraction01 > 1)
+    busyFraction01 = 1;
+  accumWorldLoad += busyFraction01;
+  ++accumWorldSamples;
+  heatMapSampleCount.fetch_add(1, std::memory_order_relaxed);
+}
+
+void SectorHeatMapExtra::noteSectorLoaded(int32_t sx, int32_t sy) {
+  if (!enabled())
+    return;
+  auto key = std::make_pair(sx, sy);
+  auto& state = accumState[key];
+  if (state != SectorHeatMapCellState::Loaded)
+    state = SectorHeatMapCellState::Loaded;
+  heatMapSampleCount.fetch_add(1, std::memory_order_relaxed);
+}
+
+void SectorHeatMapExtra::noteSectorCpuTick(int32_t sx, int32_t sy, float seconds) {
+  if (!enabled())
+    return;
+  if (seconds <= 0)
+    return;
+  auto key = std::make_pair(sx, sy);
+  accumCpu[key] += seconds;
+  accumState[key] = SectorHeatMapCellState::Loaded;
+  heatMapSampleCount.fetch_add(1, std::memory_order_relaxed);
+}
+
+void SectorHeatMapExtra::noteSectorQueueLoad(int32_t sx, int32_t sy, float weight) {
+  if (!enabled())
+    return;
+  if (weight <= 0)
+    return;
+  auto key = std::make_pair(sx, sy);
+  accumQueue[key] += weight;
+  auto& state = accumState[key];
+  if (state == SectorHeatMapCellState::Missing)
+    state = SectorHeatMapCellState::Unloaded;
+  heatMapSampleCount.fetch_add(1, std::memory_order_relaxed);
+}
+
+void SectorHeatMapExtra::publishViewport(int32_t anchorX, int32_t anchorY) {
+  if (!enabled())
+    return;
+
+  SectorHeatMapSnapshot snap;
+  snap.worldThreadLoad = accumWorldSamples ? (accumWorldLoad / accumWorldSamples) : 0;
+  snap.updatedAt = Time::monotonicTime();
+  snap.anchorX = anchorX;
+  snap.anchorY = anchorY;
+  snap.gridN = StubGridN;
+
+  int32_t half = static_cast<int32_t>(StubGridN / 2);
+  int32_t originX = anchorX - half;
+  int32_t originY = anchorY - half;
+
+  for (size_t y = 0; y < StubGridN; ++y) {
+    for (size_t x = 0; x < StubGridN; ++x) {
+      int32_t sx = originX + static_cast<int32_t>(x);
+      int32_t sy = originY + static_cast<int32_t>(y);
+      auto& cell = snap.cells[y * StubGridN + x];
+      cell.sx = sx;
+      cell.sy = sy;
+      auto key = std::make_pair(sx, sy);
+      auto stateIt = accumState.find(key);
+      auto cpuIt = accumCpu.find(key);
+      auto queueIt = accumQueue.find(key);
+      cell.cpuTick = cpuIt == accumCpu.end() ? 0.f : cpuIt->second;
+      cell.queueLoad = queueIt == accumQueue.end() ? 0.f : queueIt->second;
+      if (stateIt == accumState.end())
+        cell.state = SectorHeatMapCellState::Missing;
+      else
+        cell.state = stateIt->second;
+    }
+  }
+
+  {
+    std::lock_guard<std::mutex> lock(snapshotMutex);
+    publishedSnapshot = snap;
+  }
+  clearAccumulators();
+}
+
+Maybe<SectorHeatMapSnapshot> SectorHeatMapExtra::latest() {
+  if (!enabled())
+    return {};
+  std::lock_guard<std::mutex> lock(snapshotMutex);
+  return publishedSnapshot;
+}
+
+}

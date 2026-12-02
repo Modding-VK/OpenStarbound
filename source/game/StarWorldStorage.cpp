@@ -17,6 +17,7 @@
 #include "StarLiquidsDatabase.hpp"
 #include "StarThread.hpp"
 #include "StarTime.hpp"
+#include "StarSectorHeatMapExtra.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -869,6 +870,23 @@ Json WorldStorage::generationProfilingData() const {
   return profile;
 }
 
+void WorldStorage::sampleSectorHeatMapQueues() const {
+  if (!SectorHeatMapExtra::enabled())
+    return;
+  // Rank weight: front of queue = higher load. Prefetch counts at half weight.
+  size_t rank = m_generationQueue.size();
+  for (auto const& entry : m_generationQueue) {
+    float weight = (float)rank + max(0.0f, entry.second);
+    SectorHeatMapExtra::noteSectorQueueLoad(entry.first[0], entry.first[1], weight);
+    if (rank > 0)
+      --rank;
+  }
+  for (auto const& entry : m_prefetchQueue) {
+    SectorHeatMapExtra::noteSectorQueueLoad(entry.first[0], entry.first[1],
+        0.5f + max(0.0f, entry.second) * 0.25f);
+  }
+}
+
 WorldGenerationQueueSnapshot WorldStorage::generationQueueSnapshot(double overdueSeconds) {
   WorldGenerationQueueSnapshot snapshot;
   snapshot.queuedSectors = m_generationQueue.size();
@@ -1392,6 +1410,8 @@ void WorldStorage::generateQueue(Maybe<size_t> sectorGenerationLevelLimit, doubl
         recordGenerationProfile(0, *result.workerElapsedSeconds);
         if (m_explorationProfile)
           m_explorationProfile->record("generation.baseTiles.worker", *result.workerElapsedSeconds);
+        if (SectorHeatMapExtra::enabled())
+          SectorHeatMapExtra::noteSectorCpuTick(sector[0], sector[1], (float)*result.workerElapsedSeconds);
       }
       if (m_explorationProfile)
         m_explorationProfile->count("generation.baseTiles.readyResultsCommitted");
@@ -2373,6 +2393,8 @@ pair<bool, size_t> WorldStorage::generateSectorToLevel(Sector const& sector, Sec
       if (m_explorationProfile)
         m_explorationProfile->record(workerStages[stageIndex], *generationResult.workerElapsedSeconds);
       recordGenerationProfile(stageIndex, *generationResult.workerElapsedSeconds);
+      if (SectorHeatMapExtra::enabled())
+        SectorHeatMapExtra::noteSectorCpuTick(sector[0], sector[1], (float)*generationResult.workerElapsedSeconds);
     } else if (m_generationProfilingEnabled) {
       recordGenerationProfile(stageIndex, Time::monotonicTime() - profileStart);
     }

@@ -10,6 +10,7 @@
 #include "StarNpcActorBridge.hpp"
 #include "StarTime.hpp"
 #include "StarStoryTrace.hpp"
+#include "StarSectorHeatMapExtra.hpp"
 
 namespace Star {
 
@@ -292,7 +293,10 @@ void WorldServerThread::run() {
       STAR_TRACE_FRAME("WorldServerThread");
       int64_t threadWorkStart = WorkerPool::monitoring() ? Time::monotonicMicroseconds() : 0;
       bool performanceEnabled = m_worldServer->performanceOverlayActive();
-      double tickStart = performanceEnabled ? Time::monotonicTime() : 0;
+      // Extra heat map samples only when its own flag is ON (independent of perf overlay).
+      bool heatMapEnabled = SectorHeatMapExtra::enabled();
+      bool timeTick = performanceEnabled || heatMapEnabled;
+      double tickStart = timeTick ? Time::monotonicTime() : 0;
       auto fidelity = lockedFidelity.value(automaticFidelity);
       LogMap::set(strf("server_{}_fidelity", m_worldId), WorldServerFidelityNames.getRight(fidelity));
       LogMap::set(strf("server_{}_update", m_worldId), strf("{:4.2f}Hz", tickApproacher.rate()));
@@ -325,7 +329,7 @@ void WorldServerThread::run() {
       if (threadWorkStart)
         WorkerPool::recordDedicatedWork("World server " + printWorldId(m_worldId),
             Time::monotonicMicroseconds() - threadWorkStart);
-      double busySeconds = performanceEnabled ? Time::monotonicTime() - tickStart : 0;
+      double busySeconds = timeTick ? Time::monotonicTime() - tickStart : 0;
       double idleSeconds = 0;
       if (spareMilliseconds > 0) {
         STAR_TRACE_ZONE("WorldServerThread sleep");
@@ -340,6 +344,10 @@ void WorldServerThread::run() {
           RecursiveMutexLocker locker(m_mutex);
           m_worldServer->publishPerformanceSnapshot();
         }
+      }
+      if (heatMapEnabled) {
+        RecursiveMutexLocker locker(m_mutex);
+        m_worldServer->recordSectorHeatMapTick(busySeconds);
       }
     }
   } catch (std::exception const& e) {

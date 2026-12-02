@@ -913,7 +913,9 @@ Vec2F MainInterface::cursorWorldPosition() const {
 }
 
 bool MainInterface::isDebugDisplayed() {
-  return m_clientCommandProcessor->debugDisplayEnabled() || m_clientCommandProcessor->threadPanelEnabled();
+  return m_clientCommandProcessor->debugDisplayEnabled()
+      || m_clientCommandProcessor->threadPanelEnabled()
+      || m_clientCommandProcessor->sectorHeatMapEnabled();
 }
 
 void MainInterface::doChat(String const& chat, bool addToHistory) {
@@ -1512,6 +1514,9 @@ void MainInterface::renderDebug() {
   if (m_clientCommandProcessor->threadPanelEnabled())
     renderThreads();
 
+  if (m_clientCommandProcessor->sectorHeatMapEnabled())
+    renderSectorHeatMap();
+
   auto const& camera = m_worldPainter->camera();
 
   bool clearSpatial = m_debugSpatialClearTimer.wrapTick();
@@ -1763,6 +1768,121 @@ void MainInterface::renderThreads() {
   }
 }
 
+void MainInterface::renderSectorHeatMap() {
+  // Extra 1 S1: world-thread load + CPU-tick sector grid (OFF = zero Extra sampling).
+  if (!SectorHeatMapExtra::enabled())
+    return;
+
+  auto heatToColor = [](float t) -> Vec4B {
+    t = clamp(t, 0.0f, 1.0f);
+    // cold teal → mid amber → hot coral
+    float r = 40.0f + t * 200.0f;
+    float g = 180.0f - t * 90.0f;
+    float b = 200.0f - t * 160.0f;
+    return Vec4B{(uint8_t)r, (uint8_t)g, (uint8_t)b, 255};
+  };
+  Vec4B const gray{90, 98, 110, 255};
+
+  float width = min(720.0f, max(1.0f, windowWidth() - 40.0f));
+  float height = min(360.0f, max(1.0f, windowHeight() - 80.0f));
+  float left = (windowWidth() - width) / 2.0f;
+  float top = (windowHeight() + height) / 2.0f;
+  m_guiContext->drawQuad(RectF::withSize(Vec2F(left, top - height), Vec2F(width, height)),
+      Vec4B{12, 18, 28, 230});
+
+  m_guiContext->setTextStyle(m_config->debugTextStyle);
+  m_guiContext->setFontColor(Vec4B{235, 240, 245, 255});
+  m_guiContext->renderText("Sector heat map  |  /debug heatmap",
+      TextPositioning{Vec2F(left + 14, top - 24)});
+
+  auto view = SectorHeatMapExtra::view();
+  bool cpuSelected = view == SectorHeatMapView::CpuTick;
+  m_heatMapCpuButton = RectF::withSize(Vec2F(left + 14, top - 58), Vec2F(96, 22));
+  m_heatMapQueueButton = RectF::withSize(Vec2F(left + 118, top - 58), Vec2F(72, 22));
+  m_guiContext->drawQuad(m_heatMapCpuButton,
+      cpuSelected ? Vec4B{32, 72, 68, 220} : Vec4B{40, 48, 60, 200});
+  m_guiContext->drawQuad(m_heatMapQueueButton,
+      !cpuSelected ? Vec4B{32, 72, 68, 220} : Vec4B{40, 48, 60, 200});
+  m_guiContext->setFontColor(cpuSelected ? Vec4B{75, 202, 186, 255} : Vec4B{166, 177, 192, 255});
+  m_guiContext->renderText("CPU tick", TextPositioning{Vec2F(left + 22, top - 46)});
+  m_guiContext->setFontColor(!cpuSelected ? Vec4B{75, 202, 186, 255} : Vec4B{166, 177, 192, 255});
+  m_guiContext->renderText("Fila", TextPositioning{Vec2F(left + 130, top - 46)});
+
+  float contentTop = top - 64.0f;
+  float contentHeight = height - 96.0f;
+  float worldWidth = width * 0.22f;
+  float gap = 12.0f;
+  float gridLeft = left + 14.0f + worldWidth + gap;
+  float gridWidth = width - (gridLeft - left) - 14.0f;
+
+  auto snap = SectorHeatMapExtra::latest();
+  float worldLoad = snap ? snap->worldThreadLoad : 0.0f;
+  m_guiContext->drawQuad(RectF::withSize(Vec2F(left + 14.0f, contentTop - contentHeight),
+      Vec2F(worldWidth, contentHeight)), heatToColor(worldLoad));
+  m_guiContext->setFontColor(Vec4B{235, 240, 245, 255});
+  m_guiContext->renderText(strf("World\nthread\n{:.0f}%", worldLoad * 100.0f),
+      TextPositioning{Vec2F(left + 22.0f, contentTop - 28.0f)});
+
+  size_t n = SectorHeatMapExtra::StubGridN;
+  float cellGap = 2.0f;
+  float cellW = (gridWidth - cellGap * (n - 1)) / n;
+  float cellH = (contentHeight - cellGap * (n - 1)) / n;
+
+  float metricMin = 0;
+  float metricMax = 0;
+  bool haveMetric = false;
+  if (snap) {
+    for (size_t i = 0; i < n * n; ++i) {
+      auto const& cell = snap->cells[i];
+      float value = 0;
+      bool usable = false;
+      if (cpuSelected) {
+        if (cell.state == SectorHeatMapCellState::Loaded) {
+          value = cell.cpuTick;
+          usable = true;
+        }
+      } else if (cell.queueLoad > 0 || cell.state == SectorHeatMapCellState::Loaded) {
+        value = cell.queueLoad;
+        usable = cell.queueLoad > 0 || cell.state == SectorHeatMapCellState::Loaded;
+      }
+      if (!usable)
+        continue;
+      if (!haveMetric) {
+        metricMin = metricMax = value;
+        haveMetric = true;
+      } else {
+        metricMin = min(metricMin, value);
+        metricMax = max(metricMax, value);
+      }
+    }
+  }
+  float metricSpan = haveMetric ? max(metricMax - metricMin, 1e-9f) : 1.0f;
+
+  for (size_t y = 0; y < n; ++y) {
+    for (size_t x = 0; x < n; ++x) {
+      float cx = gridLeft + x * (cellW + cellGap);
+      float cy = contentTop - cellH - y * (cellH + cellGap);
+      Vec4B color = gray;
+      if (snap) {
+        auto const& cell = snap->cells[y * n + x];
+        if (cpuSelected) {
+          if (cell.state == SectorHeatMapCellState::Loaded && haveMetric)
+            color = heatToColor((cell.cpuTick - metricMin) / metricSpan);
+        } else if (cell.queueLoad > 0 && haveMetric) {
+          color = heatToColor((cell.queueLoad - metricMin) / metricSpan);
+        } else if (cell.state == SectorHeatMapCellState::Loaded) {
+          color = heatToColor(0.0f);
+        }
+      }
+      m_guiContext->drawQuad(RectF::withSize(Vec2F(cx, cy), Vec2F(cellW, cellH)), color);
+    }
+  }
+
+  m_guiContext->setFontColor(Vec4B{166, 177, 192, 255});
+  m_guiContext->renderText("cinza = nao carregado / nao gerado  |  clique CPU/Fila  |  min/max viewport",
+      TextPositioning{Vec2F(left + 14, top - height + 18)});
+}
+
 void MainInterface::updateCursor() {
   Maybe<String> cursorOverride = m_actionBar->cursorOverride(m_cursorScreenIPos);
 
@@ -1860,7 +1980,22 @@ bool MainInterface::overButton(PolyI const& buttonPoly, Vec2F const& mousePos) c
   return poly.contains(mousePos);
 }
 
+bool MainInterface::overHeatMapButton(RectF const& rect, Vec2F const& mousePos) const {
+  return !rect.isNull() && rect.contains(mousePos);
+}
+
 bool MainInterface::overlayClick(Vec2F const& mousePos, MouseButton) {
+  if (m_clientCommandProcessor->sectorHeatMapEnabled()) {
+    if (overHeatMapButton(m_heatMapCpuButton, mousePos)) {
+      SectorHeatMapExtra::setView(SectorHeatMapView::CpuTick);
+      return true;
+    }
+    if (overHeatMapButton(m_heatMapQueueButton, mousePos)) {
+      SectorHeatMapExtra::setView(SectorHeatMapView::Queue);
+      return true;
+    }
+  }
+
   PolyF mainBarPoly = (PolyF)m_config->mainBarPoly;
   Vec2F barPos = mainBarPosition();
   mainBarPoly.translate(barPos);

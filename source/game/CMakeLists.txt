@@ -322,6 +322,7 @@ SET (star_game_HEADERS
     StarWorldLayout.hpp
     StarWorldParameters.hpp
     StarWorldPerformance.hpp
+    StarSectorHeatMapExtra.hpp
     StarWorldRenderData.hpp
     StarWorldServer.hpp
     StarWorldServerThread.hpp
@@ -671,6 +672,7 @@ SET (star_game_SOURCES
     StarWorldLayout.cpp
     StarWorldParameters.cpp
     StarWorldPerformance.cpp
+    StarSectorHeatMapExtra.cpp
     StarWorldServer.cpp
     StarWorldServerThread.cpp
     StarWorldStorage.cpp
