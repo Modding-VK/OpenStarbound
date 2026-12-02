@@ -19,6 +19,7 @@
 #include "StarWorldGenerationComputeRuntime.hpp"
 #include "StarSectorHeatMapExtra.hpp"
 #include "StarChatCommandAutocomplete.hpp"
+#include "StarAgentUi.hpp"
 #include "StarRoot.hpp"
 
 namespace Star {
@@ -35,6 +36,7 @@ ClientCommandProcessor::ClientCommandProcessor(UniverseClientPtr universeClient,
     {"debug", bind(&ClientCommandProcessor::debug, this, _1)},
     {"boxes", bind(&ClientCommandProcessor::boxes, this)},
     {"sectors", bind(&ClientCommandProcessor::sectors, this)},
+    {"ui", bind(&ClientCommandProcessor::ui, this, _1)},
     {"fullbright", bind(&ClientCommandProcessor::fullbright, this)},
     {"asyncLighting", bind(&ClientCommandProcessor::asyncLighting, this)},
     {"setGravity", bind(&ClientCommandProcessor::setGravity, this, _1)},
@@ -184,7 +186,7 @@ StringList ClientCommandProcessor::allowedAutocompleteCommands() const {
   bool isAdmin = adminCommandAllowed();
   // Client builtins: public always; remainder only when admin.
   static StringList const publicBuiltins = {
-    "whoami", "played", "deaths", "debug", "boxes", "sectors",
+    "whoami", "played", "deaths", "debug", "boxes", "sectors", "ui",
     "fullbright", "asyncLighting", "fixedCamera", "monochromeLighting",
     "reload", "hotReload", "worldgenShareSync"
   };
@@ -319,6 +321,86 @@ String ClientCommandProcessor::sectors() {
   bool state = !worldClient->sectorGridDebug();
   worldClient->setSectorGridDebug(state);
   return strf("Sector boundary grid {}", state ? "enabled" : "disabled");
+}
+
+void ClientCommandProcessor::setAgentUiHandlers(
+    function<Json(Maybe<String>, Maybe<String>)> listHandler,
+    function<Json(String const&, Maybe<String>, Json const&)> invokeHandler) {
+  m_agentUiList = std::move(listHandler);
+  m_agentUiInvoke = std::move(invokeHandler);
+}
+
+Json ClientCommandProcessor::agentUiList(Maybe<String> context, Maybe<String> filter) const {
+  if (!m_agentUiList)
+    return JsonObject{{"ok", false}, {"error", "agent_ui_unavailable"}};
+  return m_agentUiList(context, filter);
+}
+
+Json ClientCommandProcessor::agentUiInvoke(String const& id, Maybe<String> action, Json const& args) const {
+  if (!m_agentUiInvoke)
+    return JsonObject{{"ok", false}, {"error", "agent_ui_unavailable"}};
+  return m_agentUiInvoke(id, action, args);
+}
+
+String ClientCommandProcessor::ui(String const& argumentsString) {
+  // Extra 4 — /ui list|invoke without mouse coords. Privilege: public (openSbCommands).
+  auto arguments = m_parser.tokenizeToStringList(argumentsString);
+  if (arguments.empty() || arguments.at(0).equalsIgnoreCase("help")) {
+    return "Usage: /ui list [filter] | /ui invoke <id> [action] [args...] | /ui sectors <grid|heatmap|open|close|dock left|dock right|cpu|queue>";
+  }
+
+  if (arguments.at(0).equalsIgnoreCase("list")) {
+    Maybe<String> filter;
+    if (arguments.size() > 1)
+      filter = arguments.at(1);
+    auto result = agentUiList(String("world"), filter);
+    return result.printJson(0, true);
+  }
+
+  if (arguments.at(0).equalsIgnoreCase("sectors")) {
+    if (arguments.size() < 2)
+      return "Usage: /ui sectors <grid|heatmap|open|close|dock left|dock right|cpu|queue>";
+    String sub = arguments.at(1).toLower();
+    if (sub == "grid")
+      return agentUiInvoke("action.sectors.grid", {}, {}).printJson(0, true);
+    if (sub == "heatmap")
+      return agentUiInvoke("action.sectors.heatmap", {}, {}).printJson(0, true);
+    if (sub == "open")
+      return agentUiInvoke("action.sectors.heatmap.open", {}, {}).printJson(0, true);
+    if (sub == "close")
+      return agentUiInvoke("action.sectors.heatmap.close", {}, {}).printJson(0, true);
+    if (sub == "cpu")
+      return agentUiInvoke("action.sectors.view.cpu", {}, {}).printJson(0, true);
+    if (sub == "queue" || sub == "fila")
+      return agentUiInvoke("action.sectors.view.queue", {}, {}).printJson(0, true);
+    if (sub == "dock") {
+      String side = arguments.size() > 2 ? arguments.at(2).toLower() : "right";
+      return agentUiInvoke(side == "left" ? "action.sectors.dock.left" : "action.sectors.dock.right", {}, {})
+          .printJson(0, true);
+    }
+    return "Usage: /ui sectors <grid|heatmap|open|close|dock left|dock right|cpu|queue>";
+  }
+
+  if (arguments.at(0).equalsIgnoreCase("invoke") || arguments.at(0).equalsIgnoreCase("click")) {
+    if (arguments.size() < 2)
+      return "Usage: /ui invoke <id> [action] [key=value...]";
+    String id = arguments.at(1);
+    Maybe<String> action;
+    JsonObject args;
+    size_t i = 2;
+    if (arguments.size() > 2 && !arguments.at(2).contains("=")) {
+      action = arguments.at(2);
+      i = 3;
+    }
+    for (; i < arguments.size(); ++i) {
+      auto kv = arguments.at(i).split("=", 1);
+      if (kv.size() == 2)
+        args[kv.get(0)] = kv.get(1);
+    }
+    return agentUiInvoke(id, action, args).printJson(0, true);
+  }
+
+  return "Usage: /ui list [filter] | /ui invoke <id> [action] | /ui sectors ...";
 }
 
 String ClientCommandProcessor::fullbright() {

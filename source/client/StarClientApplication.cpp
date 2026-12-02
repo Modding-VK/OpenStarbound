@@ -32,6 +32,7 @@
 #include "StarVoiceLuaBindings.hpp"
 #include "StarHttpTrustDialog.hpp"
 #include "StarMainInterfaceTypes.hpp"
+#include "StarAgentUi.hpp"
 
 #include "imgui.h"
 #include "imgui_freetype.h"
@@ -968,9 +969,57 @@ void ClientApplication::updateError(float) {
     changeState(MainAppState::Title);
 }
 
+void ClientApplication::pollAgentUiBridge() {
+  if (!m_root)
+    return;
+
+  String bridgeDir = m_root->toStoragePath(AgentUi::BridgeDirName);
+  auto request = AgentUi::takeRequest(bridgeDir);
+  if (!request)
+    return;
+
+  auto host = [&](String const& method, Json const& params) -> Json {
+    Maybe<String> context = params.optString("context");
+    Maybe<String> filter = params.optString("filter");
+    String id = params.getString("id", params.getString("target", ""));
+    Maybe<String> action = params.optString("action");
+    Json args = params.get("args", JsonObject{});
+
+    if (method == "ui.list" || method == "list") {
+      if (m_mainInterface)
+        return JsonObject{{"ok", true}, {"result", m_mainInterface->agentUiList(context, filter)}};
+      if (m_titleScreen)
+        return JsonObject{{"ok", true}, {"result", m_titleScreen->agentUiList(context.value("title"), filter)}};
+      return AgentUi::errorResult(Json(), "no_ui_host");
+    }
+
+    if (method == "ui.invoke" || method == "invoke") {
+      if (id.empty())
+        return AgentUi::errorResult(Json(), "missing_id");
+      if (m_mainInterface)
+        return m_mainInterface->agentUiInvoke(id, action, args);
+      if (m_titleScreen)
+        return m_titleScreen->agentUiInvoke(id, action, args);
+      return AgentUi::errorResult(Json(), "no_ui_host");
+    }
+
+    if (method == "screenshot") {
+      // Game-side capture not wired yet; Desktop MCP may OS-capture the window.
+      String hintPath = File::relativeTo(bridgeDir, "screenshot.png");
+      return AgentUi::errorResult(Json(), "screenshot_unavailable",
+          strf("Use Desktop OS capture or write PNG to {}", hintPath));
+    }
+
+    return AgentUi::errorResult(Json(), "unknown_method", method);
+  };
+
+  AgentUi::writeResponse(bridgeDir, AgentUi::handleRequest(*request, host));
+}
+
 void ClientApplication::updateTitle(float dt) {
   m_cinematicOverlay->update(dt);
 
+  pollAgentUiBridge();
   m_titleScreen->update(dt);
   m_mainMixer->update(dt);
   m_mainMixer->setSpeed(GlobalTimescale);
@@ -1286,6 +1335,7 @@ void ClientApplication::updateRunning(float dt) {
     updateCamera(dt);
 
     m_cinematicOverlay->update(dt);
+    pollAgentUiBridge();
     m_mainInterface->update(dt);
     m_mainMixer->update(dt, m_cinematicOverlay->muteSfx(), m_cinematicOverlay->muteMusic());
     m_mainMixer->setSpeed(GlobalTimescale);

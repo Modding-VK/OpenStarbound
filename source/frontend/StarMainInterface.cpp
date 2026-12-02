@@ -62,6 +62,7 @@
 #include "StarNpc.hpp"
 #include "StarCharSelection.hpp"
 #include "StarClientContext.hpp"
+#include "StarAgentUi.hpp"
 
 #include <cmath>
 
@@ -153,6 +154,10 @@ MainInterface::MainInterface(UniverseClientPtr client, WorldPainterPtr painter, 
   m_chat = make_shared<Chat>(m_client, Root::singleton().assets()->json("/interface/chat/chat.config"));
   m_paneManager.registerPane(MainInterfacePanes::Chat, PaneLayer::Hud, m_chat);
   m_clientCommandProcessor = make_shared<ClientCommandProcessor>(m_client, m_cinematicOverlay, &m_paneManager, m_config->macroCommands);
+  // Extra 4: agent UI handlers for /ui + Desktop MCP bridge (H4 IDs).
+  m_clientCommandProcessor->setAgentUiHandlers(
+      [this](Maybe<String> context, Maybe<String> filter) { return agentUiList(context, filter); },
+      [this](String const& id, Maybe<String> action, Json const& args) { return agentUiInvoke(id, action, args); });
   // Extra 3: Tab autocomplete for `/` commands filtered by local admin privilege.
   m_chat->setCommandAutocomplete([this](String const& text, size_t& cycle) {
     return m_clientCommandProcessor->autocompleteCommand(text, cycle);
@@ -1805,10 +1810,12 @@ void MainInterface::renderSectorHeatMap() {
   };
   Vec4B const gray{90, 98, 110, 255};
 
-  // Sectors debug window: RIGHT edge + mid Y (was centered); tighter frame.
+  // Sectors debug window: dock left/right (Extra 4 agent-stable; default right).
   float width = min(480.0f, max(1.0f, windowWidth() - 32.0f));
   float height = min(280.0f, max(1.0f, windowHeight() - 64.0f));
-  float left = max(0.0f, windowWidth() - width - 16.0f);
+  float left = SectorHeatMapExtra::dock() == SectorHeatMapDock::Left
+      ? 16.0f
+      : max(0.0f, windowWidth() - width - 16.0f);
   float top = (windowHeight() + height) / 2.0f;
   m_guiContext->drawQuad(RectF::withSize(Vec2F(left, top - height), Vec2F(width, height)),
       Vec4B{12, 18, 28, 230});
@@ -2107,6 +2114,211 @@ void MainInterface::displayScriptPane(ScriptPanePtr& scriptPane, EntityId source
   } else {
     m_paneManager.displayPane(layer, scriptPane);
   }
+}
+
+String MainInterface::agentUiScreenId() const {
+  return "world";
+}
+
+Json MainInterface::agentUiList(Maybe<String> context, Maybe<String> filter) const {
+  String ctx = context.value("world");
+  if (!ctx.empty() && !ctx.equalsIgnoreCase("world") && !ctx.equalsIgnoreCase("all")
+      && !ctx.equalsIgnoreCase("widgets") && !ctx.equalsIgnoreCase("options")) {
+    return JsonObject{{"screen", agentUiScreenId()}, {"context", ctx}, {"items", JsonArray{}}};
+  }
+
+  JsonArray items;
+  List<AgentUi::WidgetInfo> widgets;
+
+  auto addItem = [&](String const& id, String const& type, String const& detail) {
+    if (AgentUi::idMatchesFilter(id, filter))
+      items.append(JsonObject{{"id", id}, {"type", type}, {"detail", detail}});
+  };
+
+  addItem("action.sectors.grid", "action", "Toggle /sectors boundary grid");
+  addItem("action.sectors.heatmap", "action", "Toggle sector heat map panel");
+  addItem("action.sectors.heatmap.open", "action", "Open sector heat map panel");
+  addItem("action.sectors.heatmap.close", "action", "Close sector heat map panel");
+  addItem("action.sectors.view.cpu", "action", "Heat map view CPU");
+  addItem("action.sectors.view.queue", "action", "Heat map view Fila");
+  addItem("action.sectors.dock.right", "action", "Dock sectors panel right");
+  addItem("action.sectors.dock.left", "action", "Dock sectors panel left");
+  addItem("world.transient.MerchantPane", "transient", "interact merchant");
+  addItem("world.transient.ContainerPane", "transient", "interact container");
+  addItem("world.transient.CraftingPane", "transient", "interact crafting");
+  addItem("world.transient.TeleportDialog", "transient", "teleport dialog");
+  addItem("world.transient.ScriptPane", "transient", "script UI");
+  addItem("options.child.GraphicsMenu", "options", "from Options");
+  addItem("options.child.KeybindingsMenu", "options", "from Options");
+  addItem("options.child.VoiceSettingsMenu", "options", "from Options");
+
+  // H4: all MainInterfacePanesNames (including reserved Cockpit/Tech)
+  for (auto const& paneName : MainInterfacePanesNames.rightValues()) {
+    bool registered = false;
+    bool displayed = false;
+    try {
+      auto paneId = MainInterfacePanesNames.getLeft(paneName);
+      registered = (bool)m_paneManager.maybeRegisteredPane(paneId);
+      displayed = registered && m_paneManager.registeredPaneIsDisplayed(paneId);
+    } catch (...) {
+    }
+    String detail = !registered ? "reserved_unregistered" : (displayed ? "displayed" : "hidden");
+    addItem(AgentUi::paneId("world", paneName), "pane", detail);
+  }
+
+  auto* panes = const_cast<MainInterface*>(this)->paneManager();
+  for (auto const& paneId : panes->registeredPaneIds()) {
+    if (auto pane = panes->maybeRegisteredPane(paneId)) {
+      String paneName = MainInterfacePanesNames.getRight(paneId);
+      AgentUi::collectWidgets(pane.get(), "world", paneName, widgets, filter);
+    }
+  }
+
+  JsonArray widgetJson;
+  for (auto const& w : widgets) {
+    JsonObject o{{"id", w.id}, {"type", w.type}, {"visible", w.visible}, {"interactive", w.interactive}};
+    if (w.text)
+      o["text"] = *w.text;
+    widgetJson.append(o);
+  }
+
+  return JsonObject{
+      {"screen", agentUiScreenId()},
+      {"context", "world"},
+      {"heatmap", m_clientCommandProcessor->sectorHeatMapEnabled()},
+      {"heatmapDock", SectorHeatMapExtra::dock() == SectorHeatMapDock::Left ? "left" : "right"},
+      {"items", items},
+      {"widgets", widgetJson}};
+}
+
+Json MainInterface::agentUiInvoke(String const& id, Maybe<String> action, Json const& args) {
+  String t = id.trim();
+  String act = action.value("").trim();
+  if (act.empty())
+    act = "click";
+
+  auto fail = [&](String const& err) {
+    return JsonObject{{"ok", false}, {"error", err}};
+  };
+  auto ok = [&](String const& detail) {
+    return JsonObject{{"ok", true}, {"result", JsonObject{{"id", t}, {"action", act}, {"detail", detail}}}};
+  };
+
+  if (t.empty())
+    return fail("empty_id");
+
+  auto paneFromName = [&](String const& name) -> Maybe<MainInterfacePanes> {
+    try {
+      return MainInterfacePanesNames.getLeft(name);
+    } catch (...) {
+      return {};
+    }
+  };
+
+  if (t.equalsIgnoreCase("action.sectors.grid") || t.equalsIgnoreCase("action.sectors.toggleGrid")) {
+    auto msg = m_clientCommandProcessor->handleCommand("/sectors");
+    return ok(msg.size() ? msg.get(0) : "sectors");
+  }
+  if (t.equalsIgnoreCase("action.sectors.heatmap") || t.equalsIgnoreCase("action.sectors.heatmap.toggle")) {
+    auto msg = m_clientCommandProcessor->handleCommand("/debug heatmap");
+    return ok(msg.size() ? msg.get(0) : "heatmap");
+  }
+  if (t.equalsIgnoreCase("action.sectors.heatmap.open")) {
+    if (!m_clientCommandProcessor->sectorHeatMapEnabled())
+      m_clientCommandProcessor->handleCommand("/debug heatmap");
+    return ok("heatmap_open");
+  }
+  if (t.equalsIgnoreCase("action.sectors.heatmap.close")) {
+    if (m_clientCommandProcessor->sectorHeatMapEnabled())
+      m_clientCommandProcessor->handleCommand("/debug heatmap");
+    return ok("heatmap_close");
+  }
+  if (t.equalsIgnoreCase("action.sectors.view.cpu")) {
+    m_clientCommandProcessor->handleCommand("/debug heatmap cpu");
+    return ok("view_cpu");
+  }
+  if (t.equalsIgnoreCase("action.sectors.view.queue") || t.equalsIgnoreCase("action.sectors.view.fila")) {
+    m_clientCommandProcessor->handleCommand("/debug heatmap queue");
+    return ok("view_queue");
+  }
+  if (t.equalsIgnoreCase("action.sectors.dock.right")) {
+    SectorHeatMapExtra::setDock(SectorHeatMapDock::Right);
+    return ok("dock_right");
+  }
+  if (t.equalsIgnoreCase("action.sectors.dock.left")) {
+    SectorHeatMapExtra::setDock(SectorHeatMapDock::Left);
+    return ok("dock_left");
+  }
+
+  // CharacterSwap reuses CharSelectionPane — support plate/name actions in-world
+  if (t.beginsWith("action.char.") || t.contains("CharacterSwap.widget.charSelector")) {
+    auto swapPane = as<CharSelectionPane>(m_paneManager.maybeRegisteredPane(MainInterfacePanes::CharacterSwap));
+    if (!swapPane)
+      return fail("characterswap_unavailable");
+    if (t.equalsIgnoreCase("action.char.selectByName") || t.beginsWith("action.char.selectByName:")) {
+      String name = args.optString("name").value("");
+      if (name.empty() && t.contains(":"))
+        name = t.split(":", 1).get(1);
+      if (!swapPane->selectCharacterByName(name))
+        return fail("character_not_found");
+      return ok(strf("selected:{}", name));
+    }
+    for (unsigned plate = 1; plate <= 4; ++plate) {
+      if (t.equalsIgnoreCase(strf("action.char.plate.{}", plate))
+          || t.equalsIgnoreCase(strf("world.pane.CharacterSwap.widget.charSelector{}", plate))) {
+        if (!swapPane->selectCharacterPlate(plate))
+          return fail("bad_plate");
+        return ok(strf("plate:{}", plate));
+      }
+    }
+  }
+
+  auto parsed = AgentUi::parseId(t);
+  if (!parsed)
+    return fail("bad_id");
+
+  if (parsed->context == "world" && parsed->kind == "pane") {
+    auto paneId = paneFromName(parsed->name);
+    if (!paneId)
+      return fail("unknown_pane");
+    auto pane = m_paneManager.maybeRegisteredPane(*paneId);
+    if (!pane)
+      return fail("pane_unregistered");
+
+    if (parsed->widgetPath) {
+      if (act.equalsIgnoreCase("setText") || act.equalsIgnoreCase("set")) {
+        String text = args.optString("text").value(args.optString("value").value(""));
+        if (!AgentUi::setWidgetText(pane.get(), *parsed->widgetPath, text))
+          return fail("setText_failed");
+        return ok("setText");
+      }
+      if (act.equalsIgnoreCase("focus")) {
+        if (!AgentUi::focusWidget(pane.get(), *parsed->widgetPath))
+          return fail("focus_failed");
+        return ok("focus");
+      }
+      if (!AgentUi::invokeWidget(pane.get(), *parsed->widgetPath))
+        return fail("widget_invoke_failed");
+      return ok("widget_click");
+    }
+
+    if (act.equalsIgnoreCase("display") || act.equalsIgnoreCase("open") || act.equalsIgnoreCase("show")
+        || act.equalsIgnoreCase("click") || act.equalsIgnoreCase("invoke")) {
+      m_paneManager.displayRegisteredPane(*paneId);
+      return ok("display");
+    }
+    if (act.equalsIgnoreCase("dismiss") || act.equalsIgnoreCase("close") || act.equalsIgnoreCase("hide")) {
+      m_paneManager.dismissRegisteredPane(*paneId);
+      return ok("dismiss");
+    }
+    if (act.equalsIgnoreCase("toggle")) {
+      bool shown = m_paneManager.toggleRegisteredPane(*paneId);
+      return ok(shown ? "open" : "closed");
+    }
+    return fail("unsupported_pane_action");
+  }
+
+  return fail("unknown_target");
 }
 
 }

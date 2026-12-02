@@ -24,6 +24,8 @@ public:
 
   // Callback is called when the checked / pressed state is changed.
   void setCallback(WidgetCallbackFunc callback);
+  // Extra 4 — activate without mouse coordinates (press+release path).
+  void activate();
 
   ButtonGroupPtr buttonGroup() const;
   // Sets the button group for this widget, and adds it to the button group if
