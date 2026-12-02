@@ -40,6 +40,12 @@
 #include "StarImage.hpp"
 #include "StarBuffer.hpp"
 #include "StarApplication.hpp"
+#include "StarWarping.hpp"
+#include "StarMaterialDatabase.hpp"
+#include "StarLiquidsDatabase.hpp"
+#include "StarPlayerTypes.hpp"
+#include "StarItem.hpp"
+#include "StarInteractiveEntity.hpp"
 
 #include "imgui.h"
 #include "imgui_freetype.h"
@@ -1041,6 +1047,420 @@ void ClientApplication::flushPendingAgentScreenshot() {
   }
 }
 
+void ClientApplication::applyAgentPlayArms() {
+  if (!m_player)
+    return;
+  if (m_mainInterface && m_mainInterface->inputFocus())
+    return;
+  if (m_cinematicOverlay && m_cinematicOverlay->suppressInput())
+    return;
+
+  if (m_agentPlayMoveArm) {
+    auto& arm = *m_agentPlayMoveArm;
+    m_player->setShifting(arm.shift);
+    if (arm.kind == AgentPlayMoveArm::Kind::Vector) {
+      m_player->setMoveVector(arm.vector);
+    } else {
+      String const& d = arm.dir;
+      if (d == "left")
+        m_player->moveLeft();
+      else if (d == "right")
+        m_player->moveRight();
+      else if (d == "up")
+        m_player->moveUp();
+      else if (d == "down")
+        m_player->moveDown();
+      else if (d == "jump")
+        m_player->jump();
+    }
+    if (--arm.ticksRemaining <= 0)
+      m_agentPlayMoveArm.reset();
+  }
+
+  if (m_agentPlayFireHoldTicks > 0 && m_agentPlayFireHand) {
+    if (*m_agentPlayFireHand == "alt")
+      m_player->beginAltFire();
+    else
+      m_player->beginPrimaryFire();
+    if (--m_agentPlayFireHoldTicks <= 0) {
+      if (*m_agentPlayFireHand == "alt")
+        m_player->endAltFire();
+      else
+        m_player->endPrimaryFire();
+      m_agentPlayFireHand.reset();
+    }
+  }
+}
+
+Json ClientApplication::handleAgentPlayMethod(String const& method, Json const& params) {
+  auto notInWorld = [&]() { return AgentUi::errorResult(Json(), "not_in_world"); };
+  auto missingParam = [&](String const& hint) {
+    return AgentUi::errorResult(Json(), "missing_param", hint);
+  };
+
+  auto player = m_player ? m_player : (m_universeClient ? m_universeClient->mainPlayer() : PlayerPtr());
+  auto world = m_universeClient ? m_universeClient->worldClient() : WorldClientPtr();
+  bool inWorld = player && world && world->inWorld();
+
+  auto inputBlocked = [&]() {
+    if (m_mainInterface && m_mainInterface->inputFocus())
+      return true;
+    if (m_cinematicOverlay && m_cinematicOverlay->suppressInput())
+      return true;
+    return false;
+  };
+
+  auto vec2fJson = [](Vec2F const& v) {
+    return JsonObject{{"x", v[0]}, {"y", v[1]}};
+  };
+
+  auto itemJson = [](ItemPtr const& item) -> Json {
+    if (!item)
+      return Json();
+    return JsonObject{{"name", item->name()}, {"count", (int64_t)item->count()},
+        {"friendlyName", item->friendlyName()}, {"descriptor", item->descriptor().toJson()}};
+  };
+
+  auto materialJson = [&](MaterialId id) -> Json {
+    if (id == NullMaterialId)
+      return Json();
+    if (id == EmptyMaterialId)
+      return String("empty");
+    try {
+      if (m_root)
+        return m_root->materialDatabase()->materialName(id);
+    } catch (...) {
+    }
+    return (int64_t)id;
+  };
+
+  auto modJson = [&](ModId id) -> Json {
+    if (!isRealMod(id))
+      return Json();
+    try {
+      if (m_root)
+        return m_root->materialDatabase()->modName(id);
+    } catch (...) {
+    }
+    return (int64_t)id;
+  };
+
+  if (method == "world.query") {
+    if (!inWorld)
+      return notInWorld();
+    JsonArray include = params.getArray("include", JsonArray{"player", "worldId", "aim"});
+    HashSet<String> want;
+    for (auto const& v : include)
+      want.add(v.toString());
+    if (include.empty()) {
+      want.add("player");
+      want.add("worldId");
+      want.add("aim");
+    }
+
+    JsonObject result;
+    if (want.contains("worldId") && m_universeClient)
+      result["worldId"] = printWorldId(m_universeClient->playerWorld());
+    if (want.contains("player") || want.contains("aim")) {
+      if (want.contains("player")) {
+        result["player"] = JsonObject{{"pos", vec2fJson(player->position())}, {"vel", vec2fJson(player->velocity())},
+            {"facing", DirectionNames.getRight(player->facingDirection())}, {"health", player->health()},
+            {"healthPct", player->healthPercentage()}, {"energy", player->energy()},
+            {"energyPct", player->energyPercentage()}, {"mode", PlayerModeNames.getRight(player->modeType())}};
+      }
+      if (want.contains("aim"))
+        result["aim"] = vec2fJson(player->aimPosition());
+    }
+    if (want.contains("camera")) {
+      auto win = world->clientWindow();
+      result["camera"] = JsonObject{{"window",
+          JsonObject{{"x0", win.xMin()}, {"y0", win.yMin()}, {"x1", win.xMax()}, {"y1", win.yMax()}}}};
+    }
+    return JsonObject{{"ok", true}, {"result", result}};
+  }
+
+  if (method == "sectors.list") {
+    if (!inWorld)
+      return notInWorld();
+    String detail = params.getString("detail", "bounds");
+    int limit = (int)clamp(params.getInt("limit", 256), (int64_t)1, (int64_t)256);
+    Maybe<float> radius;
+    if (params.contains("radius") && !params.get("radius").isNull())
+      radius = params.getFloat("radius");
+
+    auto sectors = world->loadedSectors();
+    Vec2S playerSector;
+    if (radius)
+      playerSector = world->sectorForTile(Vec2I::floor(player->position()));
+
+    JsonArray out;
+    bool truncated = false;
+    for (auto const& sector : sectors) {
+      if (radius) {
+        float dx = (float)sector[0] - (float)playerSector[0];
+        float dy = (float)sector[1] - (float)playerSector[1];
+        float sectorRadius = (*radius) / (float)WorldSectorSize;
+        if (dx * dx + dy * dy > sectorRadius * sectorRadius)
+          continue;
+      }
+      if ((int)out.size() >= limit) {
+        truncated = true;
+        break;
+      }
+      JsonObject entry{{"sx", (int64_t)sector[0]}, {"sy", (int64_t)sector[1]}};
+      if (detail != "ids") {
+        auto corner = world->sectorCornerTile(sector);
+        entry["x0"] = corner[0];
+        entry["y0"] = corner[1];
+        entry["x1"] = corner[0] + (int)WorldSectorSize;
+        entry["y1"] = corner[1] + (int)WorldSectorSize;
+      }
+      out.append(entry);
+    }
+    return JsonObject{{"ok", true},
+        {"result",
+            JsonObject{{"count", (int64_t)out.size()}, {"truncated", truncated},
+                {"sectorSize", (int64_t)WorldSectorSize}, {"sectors", out}}}};
+  }
+
+  if (method == "tile.get") {
+    if (!inWorld)
+      return notInWorld();
+    if (!params.contains("x") || !params.contains("y"))
+      return missingParam("x,y required");
+    int x = params.getInt("x");
+    int y = params.getInt("y");
+    String layerName = params.getString("layer", "foreground");
+    TileLayer layer = TileLayer::Foreground;
+    if (layerName.equalsIgnoreCase("background"))
+      layer = TileLayer::Background;
+    else if (!layerName.equalsIgnoreCase("foreground"))
+      return AgentUi::errorResult(Json(), "missing_param", String("layer must be foreground|background"));
+    int radius = (int)clamp(params.getInt("radius", 0), (int64_t)0, (int64_t)7);
+    JsonArray include = params.getArray("include", JsonArray{"material", "mod", "liquid"});
+    HashSet<String> want;
+    for (auto const& v : include)
+      want.add(v.toString());
+    if (want.empty()) {
+      want.add("material");
+      want.add("mod");
+      want.add("liquid");
+    }
+
+    JsonArray cells;
+    for (int dy = -radius; dy <= radius; ++dy) {
+      for (int dx = -radius; dx <= radius; ++dx) {
+        Vec2I pos{x + dx, y + dy};
+        bool loaded = world->tileLoaded(pos);
+        JsonObject cell{{"x", pos[0]}, {"y", pos[1]}, {"loaded", loaded},
+            {"layer", layer == TileLayer::Foreground ? "foreground" : "background"}};
+        if (loaded) {
+          if (want.contains("material"))
+            cell["material"] = materialJson(world->material(pos, layer));
+          if (want.contains("mod"))
+            cell["mod"] = modJson(world->mod(pos, layer));
+          if (want.contains("liquid")) {
+            auto liq = world->liquidLevel(pos);
+            if (liq.liquid != EmptyLiquidId) {
+              Json liquidIdJson = (int64_t)liq.liquid;
+              try {
+                if (m_root)
+                  liquidIdJson = m_root->liquidsDatabase()->liquidName(liq.liquid);
+              } catch (...) {
+              }
+              cell["liquid"] = JsonObject{{"id", liquidIdJson}, {"level", liq.level}};
+            } else {
+              cell["liquid"] = Json();
+            }
+          }
+          if (want.contains("occupied"))
+            cell["occupied"] = world->tileIsOccupied(pos, layer);
+          if (want.contains("protected"))
+            cell["protected"] = world->isTileProtected(pos);
+        }
+        cells.append(cell);
+      }
+    }
+
+    if (radius == 0 && cells.size() == 1 && !cells[0].getBool("loaded"))
+      return AgentUi::errorResult(Json(), "not_loaded", String(strf("tile {},{}", x, y)));
+    return JsonObject{{"ok", true}, {"result", JsonObject{{"cells", cells}}}};
+  }
+
+  if (method == "play.move" || method == "play.aim" || method == "play.use" || method == "play.interact") {
+    if (!inWorld)
+      return notInWorld();
+    if (inputBlocked())
+      return AgentUi::errorResult(Json(), "input_blocked");
+
+    if (method == "play.aim") {
+      Vec2F aim;
+      if (params.contains("x") && params.contains("y")) {
+        aim = Vec2F(params.getFloat("x"), params.getFloat("y"));
+      } else if (params.contains("dx") && params.contains("dy")) {
+        aim = player->position() + Vec2F(params.getFloat("dx"), params.getFloat("dy"));
+      } else {
+        return missingParam("x,y or dx,dy required");
+      }
+      player->aim(aim);
+      return JsonObject{{"ok", true}, {"result", JsonObject{{"aim", vec2fJson(player->aimPosition())}}}};
+    }
+
+    if (method == "play.use") {
+      String hand = params.getString("hand", "primary").toLower();
+      String action = params.getString("action", "fire").toLower();
+      if (hand != "primary" && hand != "alt")
+        return missingParam("hand must be primary|alt");
+      if (action == "fire") {
+        int hold = (int)clamp(params.getInt("holdTicks", 1), (int64_t)1, (int64_t)60);
+        if (hand == "alt")
+          player->beginAltFire();
+        else
+          player->beginPrimaryFire();
+        if (hold > 1) {
+          m_agentPlayFireHand = hand;
+          m_agentPlayFireHoldTicks = hold - 1;
+        } else {
+          if (hand == "alt")
+            player->endAltFire();
+          else
+            player->endPrimaryFire();
+        }
+      } else if (action == "end") {
+        if (hand == "alt")
+          player->endAltFire();
+        else
+          player->endPrimaryFire();
+        m_agentPlayFireHand.reset();
+        m_agentPlayFireHoldTicks = 0;
+      } else if (action == "trigger") {
+        player->beginTrigger();
+      } else if (action == "endtrigger" || action == "end_trigger") {
+        player->endTrigger();
+      } else {
+        return missingParam("action must be fire|end|trigger|endTrigger");
+      }
+      return JsonObject{{"ok", true},
+          {"result",
+              JsonObject{{"hand", hand}, {"action", action}, {"aim", vec2fJson(player->aimPosition())}}}};
+    }
+
+    if (method == "play.move") {
+      int ticks = (int)clamp(params.getInt("ticks", 1), (int64_t)1, (int64_t)60);
+      bool shift = params.getBool("shift", false);
+      AgentPlayMoveArm arm;
+      arm.shift = shift;
+      arm.ticksRemaining = ticks;
+      if (params.contains("dir")) {
+        String dir = params.getString("dir").toLower();
+        if (dir != "left" && dir != "right" && dir != "up" && dir != "down" && dir != "jump")
+          return missingParam("dir must be left|right|up|down|jump");
+        arm.kind = AgentPlayMoveArm::Kind::Dir;
+        arm.dir = dir;
+      } else if (params.contains("dx") && params.contains("dy")) {
+        arm.kind = AgentPlayMoveArm::Kind::Vector;
+        arm.vector = Vec2F(params.getFloat("dx"), params.getFloat("dy"));
+      } else {
+        return missingParam("dir or dx,dy required");
+      }
+      // Arm for upcoming input ticks (applied in applyAgentPlayArms).
+      m_agentPlayMoveArm = arm;
+      return JsonObject{{"ok", true},
+          {"result",
+              JsonObject{{"armedTicks", ticks}, {"pos", vec2fJson(player->position())},
+                  {"dir", arm.kind == AgentPlayMoveArm::Kind::Dir ? arm.dir : String("vector")}}}};
+    }
+
+    if (method == "play.interact") {
+      InteractiveEntityPtr target;
+      if (params.contains("entityId") && !params.get("entityId").isNull()) {
+        EntityId eid = params.getInt("entityId");
+        target = as<InteractiveEntity>(world->entity(eid));
+        if (!target)
+          return AgentUi::errorResult(Json(), "nothing_in_range", String(strf("entityId {}", eid)));
+      } else {
+        target = player->bestInteractionEntity(true);
+        if (!target)
+          return AgentUi::errorResult(Json(), "nothing_in_range");
+      }
+      player->interactWithEntity(target);
+      return JsonObject{{"ok", true},
+          {"result", JsonObject{{"entityId", target->entityId()}, {"queued", true}}}};
+    }
+  }
+
+  if (method == "inventory.snapshot") {
+    if (!inWorld)
+      return notInWorld();
+    auto inv = player->inventory();
+    if (!inv)
+      return AgentUi::errorResult(Json(), "not_in_world", String("no inventory"));
+
+    JsonArray include = params.getArray("include", JsonArray{"bags", "hands", "swap"});
+    HashSet<String> want;
+    for (auto const& v : include)
+      want.add(v.toString());
+    if (want.empty()) {
+      want.add("bags");
+      want.add("hands");
+      want.add("swap");
+    }
+    int limit = (int)clamp(params.getInt("limit", 128), (int64_t)1, (int64_t)512);
+    Maybe<String> bagFilter = params.optString("bag");
+
+    JsonObject result;
+    if (want.contains("bags")) {
+      JsonArray slots;
+      bool truncated = false;
+      inv->forEveryItem([&](InventorySlot const& slot, ItemPtr const& item) {
+        if (!item || truncated)
+          return;
+        if (bagFilter) {
+          if (!slot.is<BagSlot>() || slot.get<BagSlot>().first != *bagFilter)
+            return;
+        }
+        if ((int)slots.size() >= limit) {
+          truncated = true;
+          return;
+        }
+        String bag = "unknown";
+        int index = 0;
+        if (auto bagSlot = slot.ptr<BagSlot>()) {
+          bag = bagSlot->first;
+          index = bagSlot->second;
+        } else if (slot.is<EquipmentSlot>()) {
+          bag = "equipment";
+          index = (int)slot.get<EquipmentSlot>();
+        } else if (slot.is<SwapSlot>()) {
+          bag = "swap";
+        } else if (slot.is<TrashSlot>()) {
+          bag = "trash";
+        }
+        slots.append(JsonObject{{"bag", bag}, {"index", index}, {"name", item->name()},
+            {"count", (int64_t)item->count()}, {"friendlyName", item->friendlyName()},
+            {"descriptor", item->descriptor().toJson()}});
+      });
+      result["slots"] = slots;
+      result["truncated"] = truncated;
+    }
+    if (want.contains("hands")) {
+      result["hands"] = JsonObject{{"primary", itemJson(player->primaryHandItem())},
+          {"alt", itemJson(player->altHandItem())}};
+    }
+    if (want.contains("swap"))
+      result["swap"] = itemJson(inv->swapSlotItem());
+    if (want.contains("currency")) {
+      JsonObject currency;
+      for (auto const& p : inv->availableCurrencies())
+        currency[p.first] = (int64_t)p.second;
+      result["currency"] = currency;
+    }
+    return JsonObject{{"ok", true}, {"result", result}};
+  }
+
+  return AgentUi::errorResult(Json(), "unknown_method", method);
+}
+
 void ClientApplication::pollAgentUiBridge() {
   if (!m_root)
     return;
@@ -1058,6 +1478,11 @@ void ClientApplication::pollAgentUiBridge() {
     String id = params.getString("id", params.getString("target", ""));
     Maybe<String> action = params.optString("action");
     Json args = params.get("args", JsonObject{});
+
+    // Extra4 agent-play P0 — world/play/inventory (SEPARATE from ui.*)
+    if (method.beginsWith("world.") || method.beginsWith("play.") || method.beginsWith("inventory.")
+        || method == "sectors.list" || method == "tile.get")
+      return handleAgentPlayMethod(method, params);
 
     // Event log toggle (default OFF) — no UI host required.
     if (method == "ui.events" || method == "events")
@@ -1393,11 +1818,15 @@ void ClientApplication::updateRunning(float dt) {
       m_mainInterface->gamepadClearHudFocus();
 
     if (!m_mainInterface->inputFocus() && !m_cinematicOverlay->suppressInput()) {
+      // Extra4 agent-play: apply armed move/fire intents (bridge = 1 req/poll).
+      applyAgentPlayArms();
+
       // When Window/Modal panes are open, Extra gamepad face/stick binds drive
       // menu nav/confirm instead of play actions.
       bool gamepadPlay = m_controllerInput && !m_mainInterface->gamepadMenusOpen();
       bool gamepadShift = gamepadPlay && m_input->bindHeld("gamepad", "shift");
-      m_player->setShifting(isActionTaken(InterfaceAction::PlayerShifting) || gamepadShift);
+      m_player->setShifting(isActionTaken(InterfaceAction::PlayerShifting) || gamepadShift
+          || (m_agentPlayMoveArm && m_agentPlayMoveArm->shift));
 
       if (isActionTaken(InterfaceAction::PlayerRight))
         m_player->moveRight();

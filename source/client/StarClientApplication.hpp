@@ -91,6 +91,9 @@ private:
   void pollAgentUiBridge();
   // F3: flush deferred GL screenshot after render.
   void flushPendingAgentScreenshot();
+  // Extra4 agent-play — apply armed move/fire intents each tick.
+  void applyAgentPlayArms();
+  Json handleAgentPlayMethod(String const& method, Json const& params);
 
   bool isActionTaken(InterfaceAction action) const;
   bool isActionTakenEdge(InterfaceAction action) const;
@@ -171,6 +174,18 @@ private:
   // Extra 4 F3 — path for deferred screenshot after render()
   Maybe<String> m_pendingAgentScreenshotPath;
   Maybe<String> m_pendingAgentScreenshotId;
+
+  // Extra4 agent-play P0 — arm move / hold fire across ticks (1 req/poll).
+  struct AgentPlayMoveArm {
+    enum class Kind { Dir, Vector } kind = Kind::Dir;
+    String dir;
+    Vec2F vector;
+    bool shift = false;
+    int ticksRemaining = 0;
+  };
+  Maybe<AgentPlayMoveArm> m_agentPlayMoveArm;
+  Maybe<String> m_agentPlayFireHand; // "primary" | "alt"
+  int m_agentPlayFireHoldTicks = 0;
 };
 
 }

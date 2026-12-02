@@ -170,6 +170,15 @@ public:
   RectI clientWindow() const;
   WorldClientState& clientState();
 
+  // Extra4 / agent-play — thin tile-sector introspection (MCP sectors.list / tile.get).
+  // Sector == ClientTileSectorArray::Sector (Vec2S); kept as Vec2S to avoid header dep.
+  List<Vec2S> loadedSectors() const;
+  size_t loadedSectorCount() const;
+  bool sectorLoaded(Vec2S sector) const;
+  bool tileLoaded(Vec2I const& pos) const;
+  Vec2S sectorForTile(Vec2I const& pos) const;
+  Vec2I sectorCornerTile(Vec2S sector) const;
+
   Maybe<ChainableJsonMessageResponse> receiveMessage(ConnectionId fromConnection, String const& message, JsonArray const& args);
 
   ScriptComponentPtr scriptContext(String const& contextName);

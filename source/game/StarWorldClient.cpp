@@ -543,6 +543,42 @@ WorldClientState& WorldClient::clientState() {
   return m_clientState;
 }
 
+List<Vec2S> WorldClient::loadedSectors() const {
+  if (!inWorld() || !m_tileArray)
+    return {};
+  return m_tileArray->loadedSectors();
+}
+
+size_t WorldClient::loadedSectorCount() const {
+  if (!inWorld() || !m_tileArray)
+    return 0;
+  return m_tileArray->loadedSectorCount();
+}
+
+bool WorldClient::sectorLoaded(Vec2S sector) const {
+  if (!inWorld() || !m_tileArray)
+    return false;
+  return m_tileArray->sectorLoaded(sector);
+}
+
+bool WorldClient::tileLoaded(Vec2I const& pos) const {
+  if (!inWorld() || !m_tileArray)
+    return false;
+  return m_tileArray->tileLoaded(pos);
+}
+
+Vec2S WorldClient::sectorForTile(Vec2I const& pos) const {
+  if (!inWorld() || !m_tileArray)
+    return Vec2S();
+  return m_tileArray->sectorFor(pos);
+}
+
+Vec2I WorldClient::sectorCornerTile(Vec2S sector) const {
+  if (!inWorld() || !m_tileArray)
+    return Vec2I();
+  return m_tileArray->sectorRegion(sector).min();
+}
+
 void WorldClient::render(WorldRenderData& renderData, unsigned bufferTiles) {
   STAR_TRACE_ZONE("WorldClient prepare render");
   if (m_headless)

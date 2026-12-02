@@ -163,6 +163,8 @@ Toggle via `ui.events` (`enable` / `disable` / `status` / `clear` / `tail`). **D
 
 Stub + smoke: `tools/agent-ui-mcp/` (`npm run smoke:dry` — G14 covers G7–G13 request shapes).
 
+**Play / world P0** (SEPARATE methods on the same bridge): see [`agent-play-mcp.md`](agent-play-mcp.md) — `world.query` · `sectors.list` · `tile.get` · `play.*` · `inventory.snapshot` (DenseUint32 OFF · ¬mouse).
+
 ## In-game chat (world)
 
 - `/ui list [context|filter] [filter]` — contexts: `title|world|options|widgets|error|all|cinematic` (G7/G9)
