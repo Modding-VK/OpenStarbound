@@ -1,8 +1,8 @@
 {
   "name": "openstarbound-agent-ui-mcp",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "private": true,
-  "description": "Extra 4 Desktop MCP stub: ui.list / ui.invoke / screenshot over agent-ui file bridge",
+  "description": "Extra 4 Desktop MCP stub: ui.list / ui.invoke / screenshot / ui.events; smoke:dry covers G7–G13",
   "type": "module",
   "bin": {
     "osb-agent-ui-mcp": "./server.mjs",
