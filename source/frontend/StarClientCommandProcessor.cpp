@@ -18,6 +18,8 @@
 #include "StarWorldGenerationComputeGl.hpp"
 #include "StarWorldGenerationComputeRuntime.hpp"
 #include "StarSectorHeatMapExtra.hpp"
+#include "StarChatCommandAutocomplete.hpp"
+#include "StarRoot.hpp"
 
 namespace Star {
 
@@ -176,6 +178,40 @@ unsigned ClientCommandProcessor::threadPanelPage() const {
 
 bool ClientCommandProcessor::sectorHeatMapEnabled() const {
   return m_sectorHeatMapEnabled;
+}
+
+StringList ClientCommandProcessor::allowedAutocompleteCommands() const {
+  bool isAdmin = adminCommandAllowed();
+  // Client builtins: public always; remainder only when admin.
+  static StringList const publicBuiltins = {
+    "whoami", "played", "deaths", "debug", "boxes", "sectors",
+    "fullbright", "asyncLighting", "fixedCamera", "monochromeLighting",
+    "reload", "hotReload", "worldgenShareSync"
+  };
+  StringList extras = publicBuiltins;
+  if (isAdmin) {
+    for (auto const& pair : m_builtinCommands) {
+      if (!extras.contains(pair.first.toLower()))
+        extras.append(pair.first.toLower());
+    }
+    for (auto const& pair : m_macroCommands)
+      extras.append(pair.first.toLower());
+  } else {
+    for (auto const& pair : m_macroCommands)
+      extras.append(pair.first.toLower());
+  }
+
+  Json help = JsonObject{};
+  try {
+    help = Root::singleton().assets()->json("/help.config");
+  } catch (...) {
+    // Assets may be unavailable in some harnesses; help tiers empty then.
+  }
+  return ChatCommandAutocomplete::allowedCommands(help, isAdmin, extras);
+}
+
+Maybe<String> ClientCommandProcessor::autocompleteCommand(String const& chatText, size_t& cycleIndex) const {
+  return ChatCommandAutocomplete::complete(chatText, allowedAutocompleteCommands(), cycleIndex);
 }
 
 void ClientCommandProcessor::setHudVisible(bool visible) {

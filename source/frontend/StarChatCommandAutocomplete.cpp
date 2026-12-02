@@ -1,0 +1,92 @@
+#include "StarChatCommandAutocomplete.hpp"
+
+#include "StarSet.hpp"
+
+namespace Star {
+
+namespace {
+
+void appendObjectKeys(Json const& object, HashSet<String>& into) {
+  if (!object.isType(Json::Type::Object))
+    return;
+  for (auto const& pair : object.toObject())
+    into.add(pair.first.toLower());
+}
+
+String longestCommonPrefix(StringList const& names) {
+  if (names.empty())
+    return {};
+  String prefix = names[0];
+  for (size_t i = 1; i < names.size(); ++i) {
+    size_t n = min(prefix.size(), names[i].size());
+    size_t k = 0;
+    while (k < n && String::toLower(prefix[k]) == String::toLower(names[i][k]))
+      ++k;
+    prefix = prefix.substr(0, k);
+    if (prefix.empty())
+      break;
+  }
+  return prefix;
+}
+
+}
+
+StringList ChatCommandAutocomplete::allowedCommands(Json const& helpConfig, bool isAdmin, StringList const& extraNames) {
+  HashSet<String> names;
+  if (helpConfig.isType(Json::Type::Object)) {
+    appendObjectKeys(helpConfig.get("basicCommands", JsonObject{}), names);
+    appendObjectKeys(helpConfig.get("openSbCommands", JsonObject{}), names);
+    if (isAdmin) {
+      appendObjectKeys(helpConfig.get("adminCommands", JsonObject{}), names);
+      appendObjectKeys(helpConfig.get("debugCommands", JsonObject{}), names);
+      appendObjectKeys(helpConfig.get("openSbDebugCommands", JsonObject{}), names);
+    }
+  }
+  for (auto const& name : extraNames)
+    names.add(name.toLower());
+
+  StringList out = StringList::from(names);
+  sort(out);
+  return out;
+}
+
+StringList ChatCommandAutocomplete::matches(String const& commandPrefix, StringList const& allowedSorted) {
+  StringList out;
+  for (auto const& name : allowedSorted) {
+    if (commandPrefix.empty() || name.beginsWith(commandPrefix, String::CaseInsensitive))
+      out.append(name);
+  }
+  return out;
+}
+
+Maybe<String> ChatCommandAutocomplete::complete(String const& chatText, StringList const& allowedSorted, size_t& cycleIndex) {
+  if (!chatText.beginsWith("/"))
+    return {};
+
+  String rest = chatText.substr(1);
+  // Only autocomplete the command token (before first whitespace).
+  if (rest.find(' ') != NPos || rest.find('\t') != NPos)
+    return {};
+
+  auto matched = matches(rest, allowedSorted);
+  if (matched.empty())
+    return {};
+
+  if (matched.size() == 1) {
+    cycleIndex = 0;
+    return String("/") + matched[0] + " ";
+  }
+
+  String common = longestCommonPrefix(matched);
+  if (common.size() > rest.size()) {
+    cycleIndex = 0;
+    return String("/") + common;
+  }
+
+  cycleIndex = cycleIndex % matched.size();
+  String pick = matched[cycleIndex];
+  ++cycleIndex;
+  return String("/") + pick + " ";
+}
+
+}
