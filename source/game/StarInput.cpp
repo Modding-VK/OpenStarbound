@@ -138,6 +138,12 @@ Json Input::inputEventToJson(InputEvent const& input) {
       {"controllerAxis", ControllerAxisNames.getRight(controllerAxis->controllerAxis)},
       {"controllerAxisValue", controllerAxis->controllerAxisValue},
       {"controller", controllerAxis->controller}};
+  } else if (auto controllerAdded = input.ptr<ControllerAddedEvent>()) {
+    type = "ControllerAdded";
+    data = JsonObject{{"controller", controllerAdded->controller}};
+  } else if (auto controllerRemoved = input.ptr<ControllerRemovedEvent>()) {
+    type = "ControllerRemoved";
+    data = JsonObject{{"controller", controllerRemoved->controller}};
   }
 
   if (data) {

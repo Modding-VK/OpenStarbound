@@ -145,6 +145,12 @@ private:
   bool m_controllerInput;
   Vec2F m_controllerLeftStick;
   Vec2F m_controllerRightStick;
+  float m_controllerTriggerLeft = 0.0f;
+  float m_controllerTriggerRight = 0.0f;
+  bool m_gamepadPrimaryFireHeld = false;
+  bool m_gamepadAltFireHeld = false;
+  bool m_gamepadInteractHeld = false;
+  bool m_gamepadMenuStickActive = false;
   List<KeyDownEvent> m_heldKeyEvents;
   List<KeyDownEvent> m_edgeKeyEvents;
 

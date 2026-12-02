@@ -278,6 +278,15 @@ struct ControllerButtonUpEvent {
   ControllerButton controllerButton;
 };
 
+// Extra 5: SDL gamepad plug/unplug. Lets the client gate HUD/play on a real device.
+struct ControllerAddedEvent {
+  ControllerId controller;
+};
+
+struct ControllerRemovedEvent {
+  ControllerId controller;
+};
+
 typedef Variant<
     KeyDownEvent,
     KeyUpEvent,
@@ -288,7 +297,9 @@ typedef Variant<
     MouseWheelEvent,
     ControllerAxisEvent,
     ControllerButtonDownEvent,
-    ControllerButtonUpEvent>
+    ControllerButtonUpEvent,
+    ControllerAddedEvent,
+    ControllerRemovedEvent>
     InputEvent;
 
 inline KeyMod operator|(KeyMod a, KeyMod b) {

@@ -47,6 +47,7 @@ STAR_CLASS(ContainerInteractor);
 STAR_CLASS(ScriptPane);
 STAR_CLASS(ChatBubbleManager);
 STAR_CLASS(CanvasWidget);
+STAR_CLASS(ButtonWidget);
 
 STAR_STRUCT(GuiMessage);
 STAR_CLASS(MainInterface);
@@ -157,6 +158,21 @@ public:
   Json agentUiInvoke(String const& id, Maybe<String> action = {}, Json const& args = JsonObject{});
   String agentUiScreenId() const;
 
+  // Extra 5 — Window/Modal open (inventory, options, escape, etc.).
+  bool gamepadMenusOpen() const;
+  // Directional focus among ButtonWidgets + ItemSlotWidgets on the top Window/Modal.
+  // Used by gamepad (D-pad/stick) and keyboard (arrows). Caller gates pad.
+  bool gamepadNavigateButtons(Vec2F direction);
+  // Tab / Shift+Tab: cycle focus by focusable list order (delta +1 / -1).
+  bool menuCycleFocus(int delta);
+  bool gamepadConfirmFocusedButton();
+  // Esc / GuiClose / Back: dismiss top Window/Modal, else toggle escape dialog.
+  bool gamepadCloseOrEscape();
+  // Clear Extra focus/highlight (pad unplug or preference OFF).
+  void gamepadClearHudFocus();
+  // Toggle chat input (play; DPadDown default). Returns true if handled.
+  bool gamepadToggleChat();
+
   struct ScriptPaneInfo {
     ScriptPanePtr scriptPane;
     Json config;
@@ -240,6 +256,9 @@ private:
   Vec2I m_cursorScreenIPos{};
   ItemSlotWidgetPtr m_cursorItem;
   Maybe<String> m_cursorTooltip;
+
+  // Extra 5 — weak focus for gamepad/keyboard menu navigation (Button or ItemSlot).
+  Widget* m_gamepadFocusWidget = nullptr;
 
   LabelWidgetPtr m_planetText;
   GameTimer m_planetNameTimer;

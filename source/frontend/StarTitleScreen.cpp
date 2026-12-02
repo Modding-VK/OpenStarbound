@@ -9,6 +9,9 @@
 #include "StarButtonWidget.hpp"
 #include "StarListWidget.hpp"
 #include "StarLabelWidget.hpp"
+#include "StarItemSlotWidget.hpp"
+#include "StarGamepadExtra.hpp"
+#include "StarInputEvent.hpp"
 #include "StarCharSelection.hpp"
 #include "StarCharCreation.hpp"
 #include "StarTextBoxWidget.hpp"
@@ -107,18 +110,209 @@ void TitleScreen::render() {
   m_renderer->flush();
 }
 
+namespace {
+bool titleFocusable(Widget* widget) {
+  if (!widget || !widget->active() || !widget->visibility() || widget->mouseTransparent())
+    return false;
+  if (widget->size()[0] <= 0 || widget->size()[1] <= 0)
+    return false;
+  return (bool)as<ButtonWidget>(widget) || (bool)as<ItemSlotWidget>(widget);
+}
+
+void collectTitleFocusables(Widget* root, List<Widget*>& out) {
+  if (!root || !root->active() || !root->visibility())
+    return;
+  if (titleFocusable(root))
+    out.append(root);
+  for (size_t i = 0; i < root->numChildren(); ++i)
+    collectTitleFocusables(root->getChildNum(i).get(), out);
+}
+
+size_t resolveTitleFocusIndex(List<Widget*> const& widgets, Widget* focus) {
+  size_t current = NPos;
+  for (size_t i = 0; i < widgets.size(); ++i) {
+    if (widgets[i] == focus) {
+      current = i;
+      break;
+    }
+  }
+  if (current == NPos) {
+    for (size_t i = 0; i < widgets.size(); ++i) {
+      if (auto button = as<ButtonWidget>(widgets[i])) {
+        if (button->isHovered() || button->isHighlighted() || button->hasFocus()) {
+          current = i;
+          break;
+        }
+      } else if (widgets[i]->hasFocus()) {
+        current = i;
+        break;
+      }
+    }
+    if (current == NPos)
+      current = 0;
+  }
+  return current;
+}
+
+void clearTitleFocusVisual(Widget* widget) {
+  if (!widget)
+    return;
+  if (auto button = as<ButtonWidget>(widget)) {
+    button->mouseOut();
+    button->setHighlighted(false);
+    button->blur();
+  } else if (auto slot = as<ItemSlotWidget>(widget)) {
+    slot->setHighlightEnabled(false);
+    slot->blur();
+  } else {
+    widget->blur();
+  }
+}
+
+void applyTitleFocus(Widget*& focusSlot, Widget* next) {
+  if (focusSlot && focusSlot != next)
+    clearTitleFocusVisual(focusSlot);
+  focusSlot = next;
+  if (auto button = as<ButtonWidget>(next)) {
+    button->focus();
+    button->setHighlighted(true);
+    button->mouseOver();
+  } else if (auto slot = as<ItemSlotWidget>(next)) {
+    slot->focus();
+    slot->setHighlightEnabled(true);
+  } else {
+    next->focus();
+  }
+}
+}
+
 bool TitleScreen::handleInputEvent(InputEvent const& event) {
   if (auto mouseMove = event.ptr<MouseMoveEvent>())
     m_cursorScreenPos = Vec2I(mouseMove->mousePosition);
 
-  if (event.is<KeyDownEvent>()) {
+  // Extra 5: keyboard menu nav on title (arrows / Tab / Enter) without pad.
+  if (auto keyDown = event.ptr<KeyDownEvent>()) {
+    bool textCapture = textInputActive();
+    if (!textCapture) {
+      Key key = keyDown->key;
+      if (key == Key::Up) {
+        gamepadNavigateButtons(Vec2F(0, 1));
+        return true;
+      }
+      if (key == Key::Down) {
+        gamepadNavigateButtons(Vec2F(0, -1));
+        return true;
+      }
+      if (key == Key::Left) {
+        gamepadNavigateButtons(Vec2F(-1, 0));
+        return true;
+      }
+      if (key == Key::Right) {
+        gamepadNavigateButtons(Vec2F(1, 0));
+        return true;
+      }
+      if (key == Key::Tab) {
+        bool shift = (keyDown->mods & KeyMod::LShift) != KeyMod::NoMod
+            || (keyDown->mods & KeyMod::RShift) != KeyMod::NoMod
+            || m_guiContext->shiftHeld();
+        menuCycleFocus(shift ? -1 : 1);
+        return true;
+      }
+      if (key == Key::Return || key == Key::KeypadEnter) {
+        gamepadConfirmFocusedButton();
+        return true;
+      }
+    }
     if (GuiContext::singleton().actions(event).contains(InterfaceAction::TitleBack)) {
       back();
+      gamepadClearHudFocus();
       return true;
     }
   }
 
   return m_paneManager.sendInputEvent(event);
+}
+
+bool TitleScreen::gamepadNavigateButtons(Vec2F direction) {
+  auto top = m_paneManager.topPane({PaneLayer::Hud, PaneLayer::ModalWindow, PaneLayer::Window});
+  if (!top)
+    return false;
+
+  List<Widget*> focusables;
+  collectTitleFocusables(top.get(), focusables);
+  if (focusables.empty())
+    return false;
+
+  size_t current = resolveTitleFocusIndex(focusables, m_gamepadFocusWidget);
+  List<Vec2F> centers;
+  centers.reserve(focusables.size());
+  for (auto* w : focusables)
+    centers.append(Vec2F(w->screenBoundRect().center()));
+
+  size_t next = current;
+  if (auto picked = GamepadExtra::pickNeighborButton(centers, current, direction))
+    next = *picked;
+
+  applyTitleFocus(m_gamepadFocusWidget, focusables[next]);
+  return true;
+}
+
+bool TitleScreen::menuCycleFocus(int delta) {
+  if (delta == 0)
+    return false;
+  auto top = m_paneManager.topPane({PaneLayer::Hud, PaneLayer::ModalWindow, PaneLayer::Window});
+  if (!top)
+    return false;
+
+  List<Widget*> focusables;
+  collectTitleFocusables(top.get(), focusables);
+  if (focusables.empty())
+    return false;
+
+  size_t current = resolveTitleFocusIndex(focusables, m_gamepadFocusWidget);
+  int n = (int)focusables.size();
+  int next = ((int)current + delta) % n;
+  if (next < 0)
+    next += n;
+  applyTitleFocus(m_gamepadFocusWidget, focusables[(size_t)next]);
+  return true;
+}
+
+bool TitleScreen::gamepadConfirmFocusedButton() {
+  if (!m_gamepadFocusWidget) {
+    if (!gamepadNavigateButtons(Vec2F(0, -1)))
+      return false;
+  }
+  auto top = m_paneManager.topPane({PaneLayer::Hud, PaneLayer::ModalWindow, PaneLayer::Window});
+  if (!top || !m_gamepadFocusWidget)
+    return false;
+
+  List<Widget*> focusables;
+  collectTitleFocusables(top.get(), focusables);
+  if (!focusables.contains(m_gamepadFocusWidget)) {
+    m_gamepadFocusWidget = nullptr;
+    return false;
+  }
+
+  if (auto button = as<ButtonWidget>(m_gamepadFocusWidget)) {
+    button->activate();
+    return true;
+  }
+  if (auto slot = as<ItemSlotWidget>(m_gamepadFocusWidget)) {
+    Vec2F windowPos = Vec2F(slot->screenBoundRect().center()) * interfaceScale();
+    return slot->sendEvent(MouseButtonDownEvent{MouseButton::Left, windowPos});
+  }
+  return false;
+}
+
+void TitleScreen::gamepadClearHudFocus() {
+  clearTitleFocusVisual(m_gamepadFocusWidget);
+  m_gamepadFocusWidget = nullptr;
+}
+
+void TitleScreen::gamepadBack() {
+  back();
+  gamepadClearHudFocus();
 }
 
 void TitleScreen::update(float dt) {
@@ -491,6 +685,7 @@ void TitleScreen::switchState(TitleState titleState) {
   if (m_titleState == titleState)
     return;
 
+  gamepadClearHudFocus();
   m_paneManager.dismissAllPanes();
   m_titleState = titleState;
 

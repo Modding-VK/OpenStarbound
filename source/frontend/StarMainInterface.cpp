@@ -29,6 +29,7 @@
 #include "StarLabelWidget.hpp"
 #include "StarItemSlotWidget.hpp"
 #include "StarButtonWidget.hpp"
+#include "StarGamepadExtra.hpp"
 #include "StarPlayer.hpp"
 #include "StarPlayerLog.hpp"
 #include "StarMonster.hpp"
@@ -283,6 +284,194 @@ bool MainInterface::windowsOpen() const {
   return (bool)m_paneManager.topPane({PaneLayer::Window});
 }
 
+bool MainInterface::gamepadMenusOpen() const {
+  return (bool)m_paneManager.topPane({PaneLayer::Window, PaneLayer::ModalWindow});
+}
+
+namespace {
+bool isMenuFocusable(Widget* widget) {
+  if (!widget || !widget->active() || !widget->visibility() || widget->mouseTransparent())
+    return false;
+  if (widget->size()[0] <= 0 || widget->size()[1] <= 0)
+    return false;
+  return (bool)as<ButtonWidget>(widget) || (bool)as<ItemSlotWidget>(widget);
+}
+
+void collectFocusables(Widget* root, List<Widget*>& out) {
+  if (!root || !root->active() || !root->visibility())
+    return;
+  if (isMenuFocusable(root))
+    out.append(root);
+  for (size_t i = 0; i < root->numChildren(); ++i)
+    collectFocusables(root->getChildNum(i).get(), out);
+}
+
+size_t resolveMenuFocusIndex(List<Widget*> const& widgets, Widget* focus) {
+  size_t current = NPos;
+  for (size_t i = 0; i < widgets.size(); ++i) {
+    if (widgets[i] == focus) {
+      current = i;
+      break;
+    }
+  }
+  if (current == NPos) {
+    for (size_t i = 0; i < widgets.size(); ++i) {
+      if (auto button = as<ButtonWidget>(widgets[i])) {
+        if (button->isHovered() || button->isHighlighted() || button->hasFocus()) {
+          current = i;
+          break;
+        }
+      } else if (widgets[i]->hasFocus()) {
+        current = i;
+        break;
+      }
+    }
+    if (current == NPos)
+      current = 0;
+  }
+  return current;
+}
+
+void clearMenuFocusVisual(Widget* widget) {
+  if (!widget)
+    return;
+  if (auto button = as<ButtonWidget>(widget)) {
+    button->mouseOut();
+    button->setHighlighted(false);
+    button->blur();
+  } else if (auto slot = as<ItemSlotWidget>(widget)) {
+    slot->setHighlightEnabled(false);
+    slot->blur();
+  } else {
+    widget->blur();
+  }
+}
+
+void applyMenuFocus(Widget*& focusSlot, Widget* next) {
+  if (focusSlot && focusSlot != next)
+    clearMenuFocusVisual(focusSlot);
+  focusSlot = next;
+  if (auto button = as<ButtonWidget>(next)) {
+    button->focus();
+    button->setHighlighted(true);
+    button->mouseOver();
+  } else if (auto slot = as<ItemSlotWidget>(next)) {
+    slot->focus();
+    slot->setHighlightEnabled(true);
+  } else {
+    next->focus();
+  }
+}
+
+bool activateFocusedWidget(Widget* widget, float interfaceScale) {
+  if (auto button = as<ButtonWidget>(widget)) {
+    button->activate();
+    return true;
+  }
+  if (auto slot = as<ItemSlotWidget>(widget)) {
+    // Synthesize a left-click at the slot center (window coords).
+    Vec2F windowPos = Vec2F(slot->screenBoundRect().center()) * interfaceScale;
+    return slot->sendEvent(MouseButtonDownEvent{MouseButton::Left, windowPos});
+  }
+  return false;
+}
+}
+
+bool MainInterface::gamepadNavigateButtons(Vec2F direction) {
+  // Shared by gamepad and keyboard arrows — no device gate here.
+  auto top = m_paneManager.topPane({PaneLayer::Window, PaneLayer::ModalWindow});
+  if (!top)
+    return false;
+
+  List<Widget*> focusables;
+  collectFocusables(top.get(), focusables);
+  if (focusables.empty())
+    return false;
+
+  size_t current = resolveMenuFocusIndex(focusables, m_gamepadFocusWidget);
+
+  List<Vec2F> centers;
+  centers.reserve(focusables.size());
+  for (auto* w : focusables) {
+    auto rect = w->screenBoundRect();
+    centers.append(Vec2F(rect.center()));
+  }
+
+  size_t next = current;
+  if (auto picked = GamepadExtra::pickNeighborButton(centers, current, direction))
+    next = *picked;
+
+  applyMenuFocus(m_gamepadFocusWidget, focusables[next]);
+  return true;
+}
+
+bool MainInterface::menuCycleFocus(int delta) {
+  if (delta == 0)
+    return false;
+  auto top = m_paneManager.topPane({PaneLayer::Window, PaneLayer::ModalWindow});
+  if (!top)
+    return false;
+
+  List<Widget*> focusables;
+  collectFocusables(top.get(), focusables);
+  if (focusables.empty())
+    return false;
+
+  size_t current = resolveMenuFocusIndex(focusables, m_gamepadFocusWidget);
+  int n = (int)focusables.size();
+  int next = ((int)current + delta) % n;
+  if (next < 0)
+    next += n;
+  applyMenuFocus(m_gamepadFocusWidget, focusables[(size_t)next]);
+  return true;
+}
+
+bool MainInterface::gamepadConfirmFocusedButton() {
+  if (!gamepadMenusOpen())
+    return false;
+  if (!m_gamepadFocusWidget) {
+    // Seed focus then confirm.
+    if (!gamepadNavigateButtons(Vec2F(0, -1)))
+      return false;
+  }
+  // Ensure the focused widget still belongs to the top pane.
+  auto top = m_paneManager.topPane({PaneLayer::Window, PaneLayer::ModalWindow});
+  if (!top || !m_gamepadFocusWidget)
+    return false;
+  List<Widget*> focusables;
+  collectFocusables(top.get(), focusables);
+  if (!focusables.contains(m_gamepadFocusWidget)) {
+    m_gamepadFocusWidget = nullptr;
+    return false;
+  }
+  return activateFocusedWidget(m_gamepadFocusWidget, interfaceScale());
+}
+
+bool MainInterface::gamepadCloseOrEscape() {
+  if (auto top = m_paneManager.topPane({PaneLayer::Window, PaneLayer::ModalWindow})) {
+    m_paneManager.dismissPane(top);
+    gamepadClearHudFocus();
+    return true;
+  }
+  m_paneManager.toggleRegisteredPane(MainInterfacePanes::EscapeDialog);
+  gamepadClearHudFocus();
+  return true;
+}
+
+void MainInterface::gamepadClearHudFocus() {
+  clearMenuFocusVisual(m_gamepadFocusWidget);
+  m_gamepadFocusWidget = nullptr;
+}
+
+bool MainInterface::gamepadToggleChat() {
+  if (m_chat->hasFocus()) {
+    m_chat->stopChat();
+    return true;
+  }
+  m_chat->startChat();
+  return true;
+}
+
 MerchantPanePtr MainInterface::activeMerchantPane() const {
   if (m_paneManager.isDisplayed(m_merchantWindow))
     return m_merchantWindow;
@@ -297,6 +486,48 @@ bool MainInterface::handleInputEvent(InputEvent const& event) {
 
   if (auto mouseMove = event.ptr<MouseMoveEvent>())
     m_cursorScreenIPos = Vec2I::round(m_cursorScreenPos = mouseMove->mousePosition);
+
+  // Extra 5: keyboard menu nav (arrows / Tab / Enter / Esc) before panes eat keys.
+  // Works with or without a gamepad. Skip while chat/text capture owns the keyboard.
+  if (auto keyDown = event.ptr<KeyDownEvent>()) {
+    bool textCapture = m_chat->hasFocus() || (bool)m_paneManager.keyboardCapturedWidget()
+        || textInputActive();
+    if (!textCapture && gamepadMenusOpen()) {
+      Key key = keyDown->key;
+      if (key == Key::Up) {
+        gamepadNavigateButtons(Vec2F(0, 1));
+        return true;
+      }
+      if (key == Key::Down) {
+        gamepadNavigateButtons(Vec2F(0, -1));
+        return true;
+      }
+      if (key == Key::Left) {
+        gamepadNavigateButtons(Vec2F(-1, 0));
+        return true;
+      }
+      if (key == Key::Right) {
+        gamepadNavigateButtons(Vec2F(1, 0));
+        return true;
+      }
+      if (key == Key::Tab) {
+        bool shift = (keyDown->mods & KeyMod::LShift) != KeyMod::NoMod
+            || (keyDown->mods & KeyMod::RShift) != KeyMod::NoMod
+            || m_guiContext->shiftHeld();
+        menuCycleFocus(shift ? -1 : 1);
+        return true;
+      }
+      if (key == Key::Return || key == Key::KeypadEnter) {
+        gamepadConfirmFocusedButton();
+        return true;
+      }
+      if (key == Key::Escape
+          || m_guiContext->actions(event).contains(InterfaceAction::GuiClose)) {
+        gamepadCloseOrEscape();
+        return true;
+      }
+    }
+  }
 
   if (m_paneManager.sendInputEvent(event)) {
     if (!event.is<MouseButtonUpEvent>() && !event.is<KeyUpEvent>())
@@ -351,7 +582,15 @@ bool MainInterface::handleInputEvent(InputEvent const& event) {
             break;
 
           case InterfaceAction::InterfaceEscapeMenu:
-            m_paneManager.toggleRegisteredPane(MainInterfacePanes::EscapeDialog);
+            // Prefer dismiss-top / Esc semantics when a Window is already open.
+            if (gamepadMenusOpen())
+              gamepadCloseOrEscape();
+            else
+              m_paneManager.toggleRegisteredPane(MainInterfacePanes::EscapeDialog);
+            break;
+
+          case InterfaceAction::GuiClose:
+            gamepadCloseOrEscape();
             break;
 
           case InterfaceAction::InterfaceInventory:

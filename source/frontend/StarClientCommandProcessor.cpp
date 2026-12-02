@@ -18,6 +18,7 @@
 #include "StarWorldGenerationComputeGl.hpp"
 #include "StarWorldGenerationComputeRuntime.hpp"
 #include "StarSectorHeatMapExtra.hpp"
+#include "StarGamepadExtra.hpp"
 #include "StarChatCommandAutocomplete.hpp"
 #include "StarAgentUi.hpp"
 #include "StarRoot.hpp"
@@ -36,6 +37,7 @@ ClientCommandProcessor::ClientCommandProcessor(UniverseClientPtr universeClient,
     {"debug", bind(&ClientCommandProcessor::debug, this, _1)},
     {"boxes", bind(&ClientCommandProcessor::boxes, this)},
     {"sectors", bind(&ClientCommandProcessor::sectors, this)},
+    {"gamepad", bind(&ClientCommandProcessor::gamepad, this)},
     {"ui", bind(&ClientCommandProcessor::ui, this, _1)},
     {"fullbright", bind(&ClientCommandProcessor::fullbright, this)},
     {"asyncLighting", bind(&ClientCommandProcessor::asyncLighting, this)},
@@ -186,7 +188,7 @@ StringList ClientCommandProcessor::allowedAutocompleteCommands() const {
   bool isAdmin = adminCommandAllowed();
   // Client builtins: public always; remainder only when admin.
   static StringList const publicBuiltins = {
-    "whoami", "played", "deaths", "debug", "boxes", "sectors", "ui",
+    "whoami", "played", "deaths", "debug", "boxes", "sectors", "gamepad", "ui",
     "fullbright", "asyncLighting", "fixedCamera", "monochromeLighting",
     "reload", "hotReload", "worldgenShareSync"
   };
@@ -321,6 +323,17 @@ String ClientCommandProcessor::sectors() {
   bool state = !worldClient->sectorGridDebug();
   worldClient->setSectorGridDebug(state);
   return strf("Sector boundary grid {}", state ? "enabled" : "disabled");
+}
+
+String ClientCommandProcessor::gamepad() {
+  // Extra 5 preference only. Play/HUD Extra also need a connected gamepad.
+  bool state = !GamepadExtra::enabled();
+  GamepadExtra::setEnabled(state);
+  if (!state)
+    return "Gamepad Extra preference OFF (HUD normal)";
+  if (GamepadExtra::deviceConnected())
+    return "Gamepad Extra preference ON (pad connected — play/HUD Extra active)";
+  return "Gamepad Extra preference ON (no pad — HUD stays normal until connect)";
 }
 
 void ClientCommandProcessor::setAgentUiHandlers(
