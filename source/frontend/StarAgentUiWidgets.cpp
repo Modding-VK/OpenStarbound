@@ -123,6 +123,14 @@ Maybe<String> widgetText(Widget* widget) {
     auto off = scroll->scrollOffset();
     return String(strf("scroll:{},{}", off[0], off[1]));
   }
+  if (auto stack = as<StackWidget>(widget)) {
+    auto page = stack->currentPage();
+    if (page.isLeft())
+      return String(strf("page:{}/{}", page.left(), stack->numChildren()));
+    if (page.isRight())
+      return String(strf("page:{}/{}", page.right(), stack->numChildren()));
+    return String(strf("page:?/{}", stack->numChildren()));
+  }
   // Prefer first non-empty label under a list item / composite
   for (size_t i = 0; i < widget->numChildren(); ++i) {
     if (auto label = as<LabelWidget>(widget->getChildNum(i).get())) {
@@ -454,6 +462,55 @@ bool invokeWidget(Widget* root, String const& dottedPath, Maybe<String> const& e
     ok = true;
     auto off = scroll->scrollOffset();
     eventFields = JsonObject{{"item", "scrollArea"}, {"dx", dx}, {"dy", dy}, {"scrollX", off[0]}, {"scrollY", off[1]}};
+  } else if (auto stack = as<StackWidget>(widget.get())) {
+    // G15: StackWidget::showPage by index / name / next / prev without mouse
+    String a = action.value("select").toLower();
+    size_t pageCount = stack->numChildren();
+    auto current = stack->currentPage();
+    size_t index = 0;
+    if (current.isLeft())
+      index = current.left();
+    else if (current.isRight()) {
+      for (size_t i = 0; i < pageCount; ++i) {
+        auto child = stack->getChildNum(i);
+        if (child && child->name() == current.right()) {
+          index = i;
+          break;
+        }
+      }
+    }
+
+    Maybe<String> byName;
+    if (args.contains("name") && args.get("name").isType(Json::Type::String))
+      byName = args.getString("name");
+    else if (args.contains("page") && args.get("page").isType(Json::Type::String))
+      byName = args.getString("page");
+    else if (a == "name" && args.contains("value") && args.get("value").isType(Json::Type::String))
+      byName = args.getString("value");
+
+    if (byName) {
+      if (stack->fetchChild(*byName)) {
+        stack->showPage(*byName);
+        ok = true;
+        eventFields = JsonObject{{"item", "stack"}, {"name", *byName}};
+      }
+    } else {
+      if (args.contains("index") || args.contains("page") || args.contains("value")) {
+        index = (size_t)args.getUInt("index", args.getUInt("page", args.getUInt("value", 0)));
+      } else if (a == "next" || a == "right") {
+        index = index + 1;
+      } else if (a == "prev" || a == "previous" || a == "left") {
+        index = index == 0 ? 0 : index - 1;
+      } else if (a == "click" || a == "activate" || a == "select" || a == "set" || a == "setselected"
+          || a == "show" || a == "showpage") {
+        index = (size_t)args.getUInt("index", args.getUInt("page", index));
+      }
+      if (index < pageCount) {
+        stack->showPage(index);
+        ok = true;
+        eventFields = JsonObject{{"item", "stack"}, {"index", index}};
+      }
+    }
   } else if (auto button = as<ButtonWidget>(widget.get())) {
     // LargeCharPlateWidget is a ButtonWidget — activate covers plates.
     button->activate();
@@ -575,6 +632,27 @@ bool setWidgetValue(Widget* root, String const& dottedPath, Json const& value, M
         auto off = scroll->scrollOffset();
         logUiEvent("value", *eventId, JsonObject{{"scrollX", off[0]}, {"scrollY", off[1]}});
       }
+      return true;
+    }
+  }
+  // G15 StackWidget showPage by index or name
+  if (auto stack = as<StackWidget>(widget.get())) {
+    if (value.isType(Json::Type::Int) || value.isType(Json::Type::Float)) {
+      size_t idx = (size_t)value.toUInt();
+      if (idx >= stack->numChildren())
+        return false;
+      stack->showPage(idx);
+      if (eventId)
+        logUiEvent("value", *eventId, JsonObject{{"value", value}});
+      return true;
+    }
+    if (value.isType(Json::Type::String)) {
+      String name = value.toString();
+      if (!stack->fetchChild(name))
+        return false;
+      stack->showPage(name);
+      if (eventId)
+        logUiEvent("value", *eventId, JsonObject{{"value", name}});
       return true;
     }
   }
