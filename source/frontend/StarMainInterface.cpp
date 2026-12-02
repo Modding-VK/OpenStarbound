@@ -1826,11 +1826,12 @@ void MainInterface::renderDebug() {
 }
 
 void MainInterface::renderPerformance() {
-  // Soft-cite: bottom-right WorldPerformanceOverlay pie (Generation slice +
-  // queuedSectors text). Compact + honest labels — queue ≠ "loading entities".
-  float width = min(420.0f, max(1.0f, windowWidth() - 40.0f));
+  // Soft-cite: WorldPerformanceOverlay pie (Generation slice + queuedSectors).
+  // Focus ORDER: shift left + widen so Gen queue / tick bars are not clipped.
+  // DenseUint32 OFF. Compact + honest labels — queue ≠ "loading entities".
+  float width = min(560.0f, max(1.0f, windowWidth() - 96.0f));
   float panelHeight = 300.0f;
-  float left = max(0.0f, windowWidth() - width - 16.0f);
+  float left = max(16.0f, windowWidth() - width - 72.0f);
   float right = left + width;
   float top = min(panelHeight + 16.0f, windowHeight() - 10.0f);
   m_guiContext->drawQuad(RectF::withSize(Vec2F(left, top - panelHeight), Vec2F(width, panelHeight)),
