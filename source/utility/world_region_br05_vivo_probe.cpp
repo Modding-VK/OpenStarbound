@@ -28,13 +28,14 @@ List<WorldRegionInterestRequest> tilesBatch(Vec2U origin, Vec2U size) {
 void usage(char const* argv0) {
   std::printf(
       "usage: %s <assetDirectory> <storageDir> "
-      "[--v1-only|--v2-only|--v3-only|--gq-entities|--own-live|--pc-live|--br05-cont|--owners-vivo|--d3-reopen]\n"
+      "[--v1-only|--v2-only|--v3-only|--gq-entities|--own-live|--pc-live|--br05-cont|--owners-vivo|--owners-handoff|--d3-reopen]\n"
       "Desktop BR-05 vivo: V1 scratch .world; V2 WST headless; V3 FakePeer in-process.\n"
       "R1-GQ-ENTITIES: --gq-entities → WorldServer generateRegion + entityIds (post H0 Complete).\n"
       "A4-OWN-LIVE: --own-live → install owners + promoteAuthoritative + ops gate on live WST.\n"
       "A4-PC-LIVE: --pc-live → Product persist knobs → WS/.world AdoptKeepFile reopen → match.\n"
       "A4-BR05-CONT: --br05-cont → N-tick continuous shadowTick+liveUpdate on live WST.\n"
       "A4-OWNERS-VIVO: --owners-vivo → multi-tick multi-region donas observability on live WST.\n"
+      "A4-OWNERS-HANDOFF: --owners-handoff → entity prepare→commit cross-region under owners ledger.\n"
       "A4-D3: --d3-reopen (or with --v1-only) close→AdoptKeepFile reopen before wipeScratch.\n"
       "V3 = FakePeer FakeHost (no OS sockets / Steam). Zero mouse. DenseUint32 off.\n"
       "Sandbox only under storageDir (never storage-instalaveis / Programs).\n",
@@ -63,6 +64,7 @@ int main(int argc, char** argv) {
   bool pcLive = false;
   bool br05Cont = false;
   bool ownersVivo = false;
+  bool ownersHandoff = false;
   bool d3Reopen = false;
   for (int i = 3; i < argc; ++i) {
     if (!std::strcmp(argv[i], "--v1-only"))
@@ -81,6 +83,8 @@ int main(int argc, char** argv) {
       br05Cont = true;
     else if (!std::strcmp(argv[i], "--owners-vivo"))
       ownersVivo = true;
+    else if (!std::strcmp(argv[i], "--owners-handoff"))
+      ownersHandoff = true;
     else if (!std::strcmp(argv[i], "--d3-reopen"))
       d3Reopen = true;
   }
@@ -268,6 +272,39 @@ int main(int argc, char** argv) {
       if (!host.lastError().empty())
         std::printf("A4-OWNERS-VIVO err=%s\n", host.lastError().utf8Ptr());
       std::printf("br05_vivo: owners_vivo=%s verdict=%s DenseUint32=0 V3sockets=OUT\n",
+          pass ? "PASS" : "FAIL", pass ? "PASS" : "FAIL");
+      std::fflush(stdout);
+      return pass ? 0 : 1;
+    }
+
+    if (ownersHandoff) {
+      String scratchPath = File::relativeTo(storageDir, "scratch-br05-owners-handoff.world");
+      WorldRegionLiveHeadlessWstHost host(42, partition(), WorldRegionLiveHeadlessWstHost::DefaultDungeonWorld,
+          true);
+      if (!host.openScratch(scratchPath)) {
+        std::printf("FAIL A4-OWNERS-HANDOFF: openScratch WorldServer err=%s\n", host.lastError().utf8Ptr());
+        std::fflush(stdout);
+        return 1;
+      }
+      WorldRegionBr05OwnersHandoffRequest req;
+      req.requireLiveWorldServer = true;
+      req.commitTransfer = true;
+      req.sourceRegion = {0, 0};
+      req.destinationRegion = {1, 0};
+      auto result = WorldRegionBr05OwnersHandoffDriver::run(host, req);
+      host.closeScratch();
+      host.wipeScratch();
+      bool pass = WorldRegionBr05OwnersHandoffDriver::probePass(result)
+          && result.token == WorldRegionBr05OwnersHandoffTokens::Ok;
+      std::printf(
+          "A4-OWNERS-HANDOFF: surface=LiveWorldServerThread seeded=%d prepared=%d committed=%d "
+          "stale=%d gen=%llu region=(%u,%u) dense=0 V3sockets=OUT token=%s pass=%d\n",
+          result.seeded ? 1 : 0, result.prepared ? 1 : 0, result.committed ? 1 : 0, result.stale ? 1 : 0,
+          (unsigned long long)result.ownerGenerationAfter, result.ownerRegionAfter[0],
+          result.ownerRegionAfter[1], result.token, pass ? 1 : 0);
+      if (!host.lastError().empty())
+        std::printf("A4-OWNERS-HANDOFF err=%s\n", host.lastError().utf8Ptr());
+      std::printf("br05_vivo: owners_handoff=%s verdict=%s DenseUint32=0 V3sockets=OUT\n",
           pass ? "PASS" : "FAIL", pass ? "PASS" : "FAIL");
       std::fflush(stdout);
       return pass ? 0 : 1;
