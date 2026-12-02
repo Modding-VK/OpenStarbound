@@ -26,11 +26,15 @@ public:
   Maybe<String> cursorOverride(Vec2I const& screenPosition) override;
 
   // Extra 4 — agent-stable ActionBar (no mouse coords).
+  // G19: select / swap group / deselect / cycle.
   void agentSwapGroup();
   bool agentSelectCustom(uint8_t index);
   bool agentSelectEssential(uint8_t index);
   void agentDeselect();
   bool agentCycle(int delta);
+  // G20: link swap-slot → custom bar / clear unlink (no Inventory pane gate).
+  bool agentLink(uint8_t index, bool primary = true);
+  bool agentClear(uint8_t index, bool primary = true);
 
 private:
   struct CustomBarEntry {

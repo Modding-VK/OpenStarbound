@@ -408,4 +408,31 @@ bool ActionBar::agentCycle(int delta) {
   return true;
 }
 
+bool ActionBar::agentLink(uint8_t index, bool primary) {
+  auto inventory = m_player->inventory();
+  if (index >= inventory->customBarIndexes())
+    return false;
+  auto swapItem = inventory->swapSlotItem();
+  if (!swapItem)
+    return false;
+  if (primary || itemSafeTwoHanded(swapItem))
+    inventory->setCustomBarPrimarySlot(index, InventorySlot(SwapSlot()));
+  else
+    inventory->setCustomBarSecondarySlot(index, InventorySlot(SwapSlot()));
+  inventory->clearSwap();
+  return true;
+}
+
+bool ActionBar::agentClear(uint8_t index, bool primary) {
+  auto inventory = m_player->inventory();
+  if (index >= inventory->customBarIndexes())
+    return false;
+  auto primarySlot = inventory->customBarPrimarySlot(index);
+  if (primary || (primarySlot && itemSafeTwoHanded(inventory->itemsAt(*primarySlot))))
+    inventory->setCustomBarPrimarySlot(index, {});
+  else
+    inventory->setCustomBarSecondarySlot(index, {});
+  return true;
+}
+
 }
