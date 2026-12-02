@@ -127,3 +127,5 @@ void SongbookInterface::refresh(bool reloadFiles) {
 }
 
 }
+
+// re-arm: path-filter CI tip 20261202T1627Z
