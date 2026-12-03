@@ -196,6 +196,66 @@ PanePtr CraftingPane::createTooltip(Vec2I const& screenPosition) {
   return {};
 }
 
+Json CraftingPane::agentListRecipes(size_t limit) {
+  updateAvailableRecipes();
+  size_t capped = min(limit, (size_t)128);
+  JsonArray recipes;
+  auto normalizedBag = m_player->inventory()->availableItems();
+  auto availableCurrencies = m_player->inventory()->availableCurrencies();
+  size_t n = min(capped, m_recipes.size());
+  for (size_t i = 0; i < n; ++i) {
+    auto const& recipe = m_recipes[i];
+    bool available =
+        m_player->isAdmin() || ItemDatabase::canMakeRecipe(recipe, normalizedBag, availableCurrencies);
+    recipes.append(JsonObject{{"index", (int64_t)i}, {"outputName", recipe.output.name()},
+        {"outputCount", (int64_t)recipe.output.count()}, {"available", available},
+        {"duration", recipe.duration}});
+  }
+  return JsonObject{{"recipes", recipes}, {"count", (int64_t)recipes.size()},
+      {"truncated", m_recipes.size() > capped}, {"sourceEntityId", m_sourceEntityId}};
+}
+
+Json CraftingPane::agentStartCraft(size_t recipe, int count, bool dryRun) {
+  updateAvailableRecipes();
+  if (recipe >= m_recipes.size())
+    return JsonObject{{"ok", false}, {"error", "out_of_range"},
+        {"hint", strf("recipe {} (0..{})", recipe, m_recipes.empty() ? 0 : m_recipes.size() - 1)}};
+
+  m_guiList->setSelected(recipe);
+  auto selected = recipeFromSelectedWidget();
+  if (selected.isNull())
+    return JsonObject{{"ok", false}, {"error", "not_found"}, {"hint", "recipe not selectable"}};
+
+  int want = max(1, count);
+  int maxCount = maxCraft();
+  if (!m_player->isAdmin() && maxCount <= 0)
+    return JsonObject{{"ok", false}, {"error", "insufficient_materials"},
+        {"hint", "cannot craft selected recipe"}};
+  if (maxCount > 0)
+    m_count = clamp(want, 1, maxCount);
+  else
+    m_count = want;
+  countChanged();
+
+  JsonObject result{{"recipe", (int64_t)recipe}, {"count", m_count},
+      {"outputName", selected.output.name()}, {"outputCount", (int64_t)selected.output.count()},
+      {"duration", selected.duration}, {"dryRun", dryRun}};
+  if (dryRun)
+    return JsonObject{{"ok", true}, {"result", result}};
+
+  if (selected.duration > 0 && !m_settings.getBool("disableTimer", false)) {
+    if (m_crafting)
+      stopCrafting();
+    toggleCraft();
+    result["timed"] = true;
+    result["queued"] = true;
+  } else {
+    craft(m_count);
+    result["crafted"] = true;
+  }
+  return JsonObject{{"ok", true}, {"result", result}};
+}
+
 EntityId CraftingPane::sourceEntityId() const {
   return m_sourceEntityId;
 }

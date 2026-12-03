@@ -315,6 +315,15 @@ function dryProtocol() {
       method: "container.put",
       params: { slot: 0, count: 1, dryRun: true },
     },
+    // --- Merchant tip#2 C5 G-M2 craft ---
+    { id: "c0", method: "craft.open", params: {} },
+    { id: "c0b", method: "craft.close", params: {} },
+    { id: "c1", method: "craft.list", params: { limit: 32 } },
+    {
+      id: "c2",
+      method: "craft.start",
+      params: { recipe: 0, count: 1, dryRun: true },
+    },
   ];
 
   for (const req of samples) {
@@ -393,6 +402,10 @@ function dryProtocol() {
     "container_close",
     "container_take",
     "container_put",
+    "craft_open",
+    "craft_close",
+    "craft_list",
+    "craft_start",
     "chat_tail",
     "heatmap_sample",
   ];
@@ -479,6 +492,10 @@ function dryProtocol() {
     ["container.close", "container.close"],
     ["container.take", "container.take"],
     ["container.put", "container.put"],
+    ["craft.open", "craft.open"],
+    ["craft.close", "craft.close"],
+    ["craft.list", "craft.list"],
+    ["craft.start", "craft.start"],
   ];
   for (const [needle, label] of playMarkers) {
     if (!blob.includes(needle)) fail(`play dry missing marker: ${label}`);
@@ -490,7 +507,7 @@ function dryProtocol() {
       {
         mode: "dry-protocol",
         denseUint32: "OFF",
-        coverage: "G7-G13+play-P0+…+base-deepen+base-residual+merchant",
+        coverage: "G7-G13+play-P0+…+base-deepen+base-residual+merchant+craft",
         tools,
         samples: samples.length,
         exitCode: process.exitCode || 0,
