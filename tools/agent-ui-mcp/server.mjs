@@ -98,13 +98,15 @@ const TOOLS = [
   {
     name: "ui.invoke",
     description:
-      "Invoke UI by stable id (no mouse coords). action=switchState|display|dismiss|toggle|click|setText|focus. CharSelect: action.char.selectByName / action.char.plate.N / title.pane.charSelectionMenu.widget.charSelectorN",
+      "Invoke UI by stable id (no mouse coords). action=switchState|display|dismiss|toggle|click|setText|focus|rightClick|middleClick|shiftClick. ItemSlot/Grid (C3): world.pane.Inventory.widget.itemGrid[.N] · args.index/slot · args.shift · skipIfAbsent OK. CharSelect: action.char.selectByName / action.char.plate.N / title.pane.charSelectionMenu.widget.charSelectorN",
     inputSchema: {
       type: "object",
       properties: {
         id: { type: "string" },
         action: { type: "string" },
         args: { type: "object" },
+        dryRun: { type: "boolean" },
+        skipIfAbsent: { type: "boolean" },
       },
       required: ["id"],
     },

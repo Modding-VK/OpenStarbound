@@ -437,6 +437,62 @@ function dryProtocol() {
         skipIfAbsent: true,
       },
     },
+    // --- C3 ItemSlot/Grid deepen (skip-ok) · IDs LOCKED ---
+    {
+      id: "c30",
+      method: "ui.list",
+      params: { context: "widgets", filter: "ItemGrid", skipIfAbsent: true },
+    },
+    {
+      id: "c31",
+      method: "ui.invoke",
+      params: {
+        id: "world.pane.Inventory.widget.itemGrid",
+        action: "shiftClick",
+        args: { index: 0 },
+        skipIfAbsent: true,
+      },
+    },
+    {
+      id: "c32",
+      method: "ui.invoke",
+      params: {
+        id: "world.pane.Inventory.widget.itemGrid",
+        action: "rightClick",
+        args: { index: 0 },
+        skipIfAbsent: true,
+      },
+    },
+    {
+      id: "c33",
+      method: "ui.invoke",
+      params: {
+        id: "world.pane.Inventory.widget.itemGrid",
+        action: "middleClick",
+        args: { index: 0 },
+        dryRun: true,
+        skipIfAbsent: true,
+      },
+    },
+    {
+      id: "c34",
+      method: "ui.invoke",
+      params: {
+        id: "world.pane.Inventory.widget.itemGrid.0",
+        action: "click",
+        skipIfAbsent: true,
+      },
+    },
+    {
+      id: "c35",
+      method: "ui.invoke",
+      params: {
+        id: "world.pane.Inventory.widget.itemGrid",
+        action: "click",
+        args: { index: 0, shift: true },
+        skipIfAbsent: true,
+      },
+    },
   ];
 
   for (const req of samples) {
@@ -627,6 +683,18 @@ function dryProtocol() {
     ['"name":"pack"', "G-MOD2 pack name"],
     ["g20", "G-MOD2 g20 id"],
     ["g23b", "G-MOD2 g23b id"],
+    ["c30", "C3 c30 id"],
+    ["c31", "C3 c31 shiftClick"],
+    ["c32", "C3 c32 rightClick"],
+    ["c33", "C3 c33 middleClick"],
+    ["c34", "C3 c34 child slot"],
+    ["c35", "C3 c35 id"],
+    ['"action":"shiftClick"', "C3 action shiftClick"],
+    ['"action":"rightClick"', "C3 action rightClick"],
+    ['"action":"middleClick"', "C3 action middleClick"],
+    ['"shift":true', "C3 args.shift"],
+    ["world.pane.Inventory.widget.itemGrid.0", "C3 child itemGrid.0"],
+    ['"filter":"ItemGrid"', "C3 filter ItemGrid"],
   ];
   for (const [needle, label] of playMarkers) {
     if (!blob.includes(needle)) fail(`play dry missing marker: ${label}`);
@@ -639,7 +707,7 @@ function dryProtocol() {
         mode: "dry-protocol",
         denseUint32: "OFF",
         coverage:
-          "G7-G13+play-P0+…+base-deepen+base-residual+merchant+craft+mods+mods-live+mods-pack",
+          "G7-G13+play-P0+…+base-deepen+base-residual+merchant+craft+mods+mods-live+mods-pack+c3-itemslot",
         tools,
         samples: samples.length,
         exitCode: process.exitCode || 0,
