@@ -1,4 +1,5 @@
 #pragma once
+#include <functional>
 
 #include "StarBaseScriptPane.hpp"
 #include "StarChatTypes.hpp"
@@ -51,11 +52,16 @@ public:
   void scrollBottom();
 
   // Extra 3: privilege-filtered `/` command Tab-complete. Provider returns
-  // allowed command names; empty provider disables autocomplete.
-  void setCommandAutocomplete(function<Maybe<String>(String const& text, size_t& cycle)> completer);
+  // replacement text; optional matchedOut/selectedOut feed E3-R1 preview.
+  void setCommandAutocomplete(function<Maybe<String>(String const& text, size_t& cycle, StringList& matchedOut, size_t& selectedOut)> completer);
+
+  // E3-R1: short match list above the chat input (native chat only).
+  void refreshAcPreview(StringList const& matched, size_t selectedIndex);
+  void clearAcPreview();
 
 private:
-  Maybe<String> tryAutocompleteCommand();
+  Maybe<String> tryAutocompleteCommand(StringList& matchedOut, size_t& selectedOut);
+  void layoutAcPreview();
   struct LogMessage {
     MessageContext::Mode mode;
     String portrait;
@@ -104,8 +110,11 @@ private:
   Set<MessageContext::Mode> m_modeFilter;
   ChatSendMode m_sendMode;
 
-  function<Maybe<String>(String const& text, size_t& cycle)> m_commandAutocomplete;
+  function<Maybe<String>(String const& text, size_t& cycle, StringList& matchedOut, size_t& selectedOut)> m_commandAutocomplete;
   size_t m_commandAutocompleteCycle = 0;
+
+  LabelWidgetPtr m_acPreviewLabel;
+  bool m_acPreviewVisible = false;
 };
 
 }

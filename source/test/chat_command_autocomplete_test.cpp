@@ -66,3 +66,31 @@ TEST(ChatCommandAutocompleteTest, ExtrasToggleConfigGate) {
   EXPECT_TRUE(ChatCommandAutocomplete::enabledFromConfigValue(Json(true)));
   EXPECT_FALSE(ChatCommandAutocomplete::enabledFromConfigValue(Json(false)));
 }
+
+// E3-R1: preview slice keeps selection visible and caps at MaxPreviewRows.
+TEST(ChatCommandAutocompleteTest, PreviewSliceCapAndHighlight) {
+  StringList matched;
+  for (size_t i = 0; i < 12; ++i)
+    matched.append(strf("cmd{:02d}", (int)i));
+
+  size_t highlight = 99;
+  bool capped = false;
+  auto top = ChatCommandAutocomplete::previewSlice(matched, 0, ChatCommandAutocomplete::MaxPreviewRows, highlight, capped);
+  EXPECT_TRUE(capped);
+  EXPECT_EQ(top.size(), ChatCommandAutocomplete::MaxPreviewRows);
+  EXPECT_EQ(highlight, 0u);
+  EXPECT_EQ(top[0], String("cmd00"));
+
+  auto mid = ChatCommandAutocomplete::previewSlice(matched, 9, ChatCommandAutocomplete::MaxPreviewRows, highlight, capped);
+  EXPECT_TRUE(capped);
+  EXPECT_EQ(mid.size(), ChatCommandAutocomplete::MaxPreviewRows);
+  EXPECT_EQ(mid[highlight], String("cmd09"));
+
+  StringList matchedOut;
+  size_t selected = 99;
+  size_t cycle = 0;
+  auto completed = ChatCommandAutocomplete::complete("/cmd0", matched, cycle, &matchedOut, &selected);
+  ASSERT_TRUE(completed);
+  EXPECT_EQ(matchedOut.size(), 10u); // cmd00..cmd09
+  EXPECT_LT(selected, matchedOut.size());
+}

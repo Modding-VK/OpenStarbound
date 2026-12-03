@@ -163,8 +163,8 @@ MainInterface::MainInterface(UniverseClientPtr client, WorldPainterPtr painter, 
       [this](String const& id, Maybe<String> action, Json const& args) { return agentUiInvoke(id, action, args); });
   // Extra 3: Tab autocomplete for `/` commands filtered by local admin privilege.
   // Extra 7: gated by Options → Extras `opensbChatCommandAutocomplete` (OFF = zero AC).
-  m_chat->setCommandAutocomplete([this](String const& text, size_t& cycle) {
-    return m_clientCommandProcessor->autocompleteCommand(text, cycle);
+  m_chat->setCommandAutocomplete([this](String const& text, size_t& cycle, StringList& matchedOut, size_t& selectedOut) {
+    return m_clientCommandProcessor->autocompleteCommand(text, cycle, &matchedOut, &selectedOut);
   });
 
   m_radioMessagePopup = make_shared<RadioMessagePopup>();

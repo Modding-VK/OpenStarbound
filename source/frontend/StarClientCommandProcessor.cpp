@@ -215,8 +215,9 @@ StringList ClientCommandProcessor::allowedAutocompleteCommands() const {
   return ChatCommandAutocomplete::allowedCommands(help, isAdmin, extras);
 }
 
-Maybe<String> ClientCommandProcessor::autocompleteCommand(String const& chatText, size_t& cycleIndex) const {
-  return ChatCommandAutocomplete::complete(chatText, allowedAutocompleteCommands(), cycleIndex);
+Maybe<String> ClientCommandProcessor::autocompleteCommand(String const& chatText, size_t& cycleIndex,
+    StringList* matchedOut, size_t* selectedOut) const {
+  return ChatCommandAutocomplete::complete(chatText, allowedAutocompleteCommands(), cycleIndex, matchedOut, selectedOut);
 }
 
 void ClientCommandProcessor::setHudVisible(bool visible) {
