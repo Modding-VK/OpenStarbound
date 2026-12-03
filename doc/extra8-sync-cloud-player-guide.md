@@ -33,7 +33,8 @@ Drive/OneDrive sync folders work as ordinary paths.
    - type a full path into the text box.
 4. Click **Apply Sync Cloud (relaunch)**.
 5. If status says the folder is missing or not writable, fix the path and Apply
-   again.
+   again. Before Apply, Browse/path status may already say **existing save** or
+   **new/empty folder** — you still must Apply and relaunch.
 6. **Quit and relaunch** OpenStarbound.
 
 After relaunch, play as usual. Your cloud desktop app syncs that folder like any

@@ -239,23 +239,49 @@ void ExtrasMenu::clearStagedRemoteFolderLink() {
   configuration->set("opensbSyncCloudRemoteFolderLinkedPath", "");
 }
 
+void ExtrasMenu::refreshSyncCloudDetectStatus(String const& path, bool hadLink) {
+  // E8-P0-4+ — pre-Apply detect preview; probe/busy take precedence (P0-6′).
+  if (m_browseDialogOpen || CloudOAuthFlow::isPending())
+    return;
+  if (path.empty() || !m_syncCloudStatusLabel)
+    return;
+  if (auto writeErr = CloudStorageConfig::probeWritableDirectory(path)) {
+    m_syncCloudStatusLabel->setText(*writeErr);
+    return;
+  }
+  bool existing = CloudStorageConfig::detectExistingSave(path);
+  if (hadLink && existing)
+    m_syncCloudStatusLabel->setText("Existing save — re-Link then Apply");
+  else if (hadLink)
+    m_syncCloudStatusLabel->setText("Path staged — re-Link then Apply");
+  else if (existing)
+    m_syncCloudStatusLabel->setText("Existing save detected — Apply then relaunch");
+  else
+    m_syncCloudStatusLabel->setText("New/empty folder — Apply then relaunch");
+}
+
 void ExtrasMenu::onSyncCloudPathEdited() {
   // E8-P0-6′ — path change invalidates staged remoteFolder* (must re-Link).
+  // E8-P0-4+ — after link handling, refresh detect when Sync ON + non-empty path.
   auto configuration = Root::singleton().configuration();
   String path = m_syncCloudPathBox ? m_syncCloudPathBox->getText().trim() : String();
   String linkedPath = configuration->get("opensbSyncCloudRemoteFolderLinkedPath").optString().value("");
   String stagedId = configuration->get("opensbSyncCloudRemoteFolderId").optString().value("");
-  if (stagedId.empty() && linkedPath.empty())
-    return;
-  if (path == linkedPath)
-    return;
-  clearStagedRemoteFolderLink();
-  if (m_syncCloudStatusLabel) {
-    if (path.empty())
+  bool hadStagedLink = !stagedId.empty() || !linkedPath.empty();
+  bool needRelink = false;
+
+  if (hadStagedLink && path != linkedPath) {
+    clearStagedRemoteFolderLink();
+    needRelink = true;
+    if (m_syncCloudStatusLabel && path.empty()) {
       m_syncCloudStatusLabel->setText("Path cleared — remote link dropped; Apply to save");
-    else
-      m_syncCloudStatusLabel->setText("Path changed — re-Link cloud folder before Apply");
+      return;
+    }
   }
+
+  bool syncOn = m_syncCloudButton && m_syncCloudButton->isChecked();
+  if (syncOn && !path.empty())
+    refreshSyncCloudDetectStatus(path, needRelink);
 }
 
 String ExtrasMenu::defaultRemoteFolderName() const {
@@ -560,11 +586,9 @@ void ExtrasMenu::browseSyncCloudPath() {
         if (auto writeErr = CloudStorageConfig::probeWritableDirectory(*path)) {
           if (m_syncCloudStatusLabel)
             m_syncCloudStatusLabel->setText(*writeErr);
-        } else if (m_syncCloudStatusLabel) {
-          if (hadLink)
-            m_syncCloudStatusLabel->setText("Path staged — re-Link then Apply");
-          else
-            m_syncCloudStatusLabel->setText("Path staged — Apply then relaunch");
+        } else {
+          // E8-P0-4+ — pre-Apply detect status (compose with hadLink).
+          refreshSyncCloudDetectStatus(*path, hadLink);
         }
       });
 
