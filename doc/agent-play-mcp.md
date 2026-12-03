@@ -97,6 +97,18 @@ Smoke: `npm run smoke:dry` · coverage `…+c3b-bareslot+merchant-live` · sampl
 
 Smoke: `npm run smoke:dry` · coverage `…+merchant-live+container-live` · samples ≈127 (cl60–cl66) · SKIP_CLEAN if no container · ¬new thin · ¬Desktop tip-final gate
 
+## Craft LIVE deepen (skip-ok)
+
+| Method | ID | Notes |
+|--------|-----|-------|
+| `entities.query` · `play.interact` | CR.0–CR.1 | find/open assist · `interactiveOnly` / `preferInteractive` · `skipIfAbsent` |
+| `craft.open`/`list`/`start`/`close` | CR.2–CR.7 | reuse G-M2 LIVE · `skipIfAbsent` (default **false**) · start `dryRun` keep-both timed+instant · PATH_A A1 soft-wrap SKIP_CLEAN |
+| `inventory.delta` | CR.6 | opt confirm · `skipIfAbsent` |
+
+`craft.open`/`close`/`list`/`start` · `skipIfAbsent` (default false) · true → SKIP_CLEAN if CraftingPane / nearby station absent · ¬fail CI · DenseUint32 OFF · reuse G-M2 keep-both · ¬C4 · ¬btnUpgrade
+
+Smoke: `npm run smoke:dry` · coverage `…+container-live+craft-live` · samples ≈135 (cr70–cr77) · SKIP_CLEAN if no craft station · ¬new thin · ¬Desktop tip-final gate
+
 ## Out / later
 
 C4 thin helpers · `tile.set` · DenseUint32 / Cockpit-Tech · mouse · `btnUpgrade` · Workshop
