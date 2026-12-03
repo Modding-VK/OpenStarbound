@@ -26,6 +26,15 @@ public:
 
   static Maybe<String> writeProbe(String const& searchDirectory, CloudOAuthProvider provider,
       String const& folderId, String const& fileName, String const& contents);
+
+  // E8-SCI — download save markers (player/*.player · universe/universe.dat) into tempDir.
+  // Creates player/ and universe/ under tempDir. Returns error on API/IO failure.
+  static Maybe<String> downloadSaveMarkersToTemp(String const& searchDirectory,
+      CloudOAuthProvider provider, String const& remoteFolderId, String const& tempDir);
+
+  // E8-SCI — upload local save markers to remote folder (Local wins).
+  static Maybe<String> uploadSaveMarkersFromLocal(String const& searchDirectory,
+      CloudOAuthProvider provider, String const& remoteFolderId, String const& localStoragePath);
 };
 
 }

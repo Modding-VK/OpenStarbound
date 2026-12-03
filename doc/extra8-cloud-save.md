@@ -157,6 +157,20 @@
 - Post-Apply wording unchanged (`Saved — existing…` / `Saved — new folder…`).
 - Probe/busy/empty-path messages still take precedence (P0-6′).
 
+## Conflict + integrity (E8-SCI)
+
+- Extras **Checar sync…** (Sync ON + linked vendor folder): download cloud save
+  markers (`player/*.player`, `universe/universe.dat`) into a **temp** directory
+  outside live `storageDirectory`, compare fingerprints vs local, then:
+  - **Usar local** — upload local markers · overwrite cloud · delete temp
+  - **Usar nuvem** — copy temp markers over local · delete temp
+  - **Ignorar nuvem por agora** — delete temp · local unchanged · continue as
+    before the sync check (¬sidecar mutate · ¬cloud write)
+- Same download/compare doubles as **cloud save integrity** test; corrupt/empty
+  download → ¬auto-clobber local (Continuar com o local ≈ Ignore).
+- Download fail → ¬mutate local/cloud · cleanup partial temp.
+- Sync OFF / missing Link → skip. ¬secrets in status/logs.
+
 ## Implementation
 
 - `StarConsistentStorage` — world→player barrier flag + indicator
@@ -165,7 +179,8 @@
 - `StarCloudOAuthClients` — gitignored public client IDs
 - `StarCloudOAuthPkce` — S256 PKCE + identity+files authorize URLs
 - `StarCloudOAuthFlow` — begin / poll drop / silent refresh / accessToken / revoke+clear
-- `StarCloudDriveApi` / `StarCloudGraphApi` / `StarCloudRemoteFs` — active-vendor file I/O
+- `StarCloudDriveApi` / `StarCloudGraphApi` / `StarCloudRemoteFs` — active-vendor file I/O + SCI list/upload markers
+- `StarCloudSyncIntegrity` — download→temp→compare→Local/Cloud/Ignore
 - `UniverseClient` — consume flush; no periodic player-only autosave
 - `WorldServerThread::sync` — notify after world commit
 - `MainInterface::render` — lower-left indicator

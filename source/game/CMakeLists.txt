@@ -168,6 +168,7 @@ SET (star_game_HEADERS
     StarCloudDriveApi.hpp
     StarCloudGraphApi.hpp
     StarCloudRemoteFs.hpp
+    StarCloudSyncIntegrity.hpp
     StarConsistentStorage.hpp
     StarVehicle.hpp
     StarVehicleDatabase.hpp
@@ -606,6 +607,7 @@ SET (star_game_SOURCES
     StarCloudDriveApi.cpp
     StarCloudGraphApi.cpp
     StarCloudRemoteFs.cpp
+    StarCloudSyncIntegrity.cpp
     StarConsistentStorage.cpp
     StarVehicle.cpp
     StarVehicleDatabase.cpp
