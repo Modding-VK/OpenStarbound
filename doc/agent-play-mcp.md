@@ -1,4 +1,4 @@
-# Extra 4 — Agent Play MCP (P0 → base-residual)
+# Extra 4 — Agent Play MCP (P0 → merchant tip#1)
 
 DenseUint32 **OFF** · ¬mouse (coords = **world/tile**) · bridge methods SEPARATE from `ui.*`.
 
@@ -6,7 +6,7 @@ Same envelope as [`agent-ui-mcp.md`](agent-ui-mcp.md). Bridge: `<storage>/agent-
 
 ## Core play surface
 
-`world.query` (time/planet/counts/statusEffects/liquidAt/biome) · `sectors.list` · `tile.get`/`tile.damage`/`tile.scan` · `play.move`/`goto`/`aim`/`target`/`use`/`interact`/`equip`/`place`/`mine`/`pickup`/`mount`/`dismount` · `inventory.snapshot`/`delta`/`drop`/`swap` · `entities.query` · `perf.snapshot`/`mark` · `quest.list`/`status`/`objectives` · `combat.tail` · `vehicle.query` · `warp.nearby` · `chat.tail` · `heatmap.sample`
+`world.query` (time/planet/counts/statusEffects/liquidAt/biome) · `sectors.list` · `tile.get`/`tile.damage`/`tile.scan` · `play.move`/`goto`/`aim`/`target`/`use`/`interact`/`equip`/`place`/`mine`/`pickup`/`mount`/`dismount` · `inventory.snapshot`/`delta`/`drop`/`swap` · `entities.query` · `perf.snapshot`/`mark` · `quest.list`/`status`/`objectives` · `combat.tail` · `vehicle.query` · `warp.nearby` · `chat.tail` · `heatmap.sample` · `merchant.open`/`close`/`list`/`buy`/`sell` · `container.open`/`close`/`take`/`put`
 
 ## Residual batch (R9)
 
@@ -18,8 +18,15 @@ Same envelope as [`agent-ui-mcp.md`](agent-ui-mcp.md). Bridge: `<storage>/agent-
 | `inventory.swap` · `play.equip` `hand` | G-W8b | shiftSwap · alt secondary |
 | `perf.mark` | G-WP3 | begin/end durationMs |
 
-Smoke: `npm run smoke:dry` · Harness T0–T14: `node tools/agent-ui-mcp/perf-harness.mjs --dry`
+## Merchant tip#1 (G-M0→G-M1)
 
-## Out / FINAL
+| Method | ID | Notes |
+|--------|-----|-------|
+| `merchant.open`/`close`/`list`/`buy`/`sell` | G-M0 | MerchantPane live · dryRun on buy/sell · zero-mouse |
+| `container.open`/`close`/`take`/`put` | G-M1 | ContainerInteractor slot+count · swap or bag+index put |
 
-Merchant / Container / crafting live UI · mods · `tile.set` · DenseUint32 / Cockpit-Tech · mouse · **Merchant/mods FINAL após este residual**.
+Smoke: `npm run smoke:dry` · coverage `…+base-residual+merchant` · samples ≈96 · Harness T0–T14: `node tools/agent-ui-mcp/perf-harness.mjs --dry`
+
+## Out / later
+
+CraftingPlain (C5) · ItemSlot/Grid deepen (C3 min only if blocked) · mods G-MOD* · `tile.set` · DenseUint32 / Cockpit-Tech · mouse

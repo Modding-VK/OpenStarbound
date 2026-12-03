@@ -175,6 +175,84 @@ ItemPtr MerchantPane::addItems(ItemPtr const& items) {
   }
 }
 
+Json MerchantPane::agentListItems(size_t limit) const {
+  size_t capped = min(limit, (size_t)128);
+  JsonArray slots;
+  auto itemDatabase = Root::singleton().itemDatabase();
+  size_t n = min(capped, m_itemList.size());
+  for (size_t i = 0; i < n; ++i) {
+    auto itemConfig = m_itemList.get(i);
+    ItemPtr item = itemDatabase->itemShared(ItemDescriptor(itemConfig.get("item")));
+    unsigned price = ceil(itemConfig.getInt("price", item->price()) * m_buyFactor);
+    slots.append(JsonObject{{"index", (int64_t)i}, {"name", item->name()},
+        {"friendlyName", item->friendlyName()}, {"count", (int64_t)item->count()},
+        {"price", (int64_t)price}});
+  }
+  return JsonObject{{"slots", slots}, {"count", (int64_t)slots.size()},
+      {"truncated", m_itemList.size() > capped}, {"sourceEntityId", m_sourceEntityId}};
+}
+
+Json MerchantPane::agentBuy(size_t slot, int count, bool dryRun) {
+  if (slot >= m_itemList.size())
+    return JsonObject{{"ok", false}, {"error", "out_of_range"},
+        {"hint", strf("slot {} (0..{})", slot, m_itemList.empty() ? 0 : m_itemList.size() - 1)}};
+
+  m_tabSet->tabSelect(0);
+  m_itemGuiList->setSelected(slot);
+  m_selectedIndex = NPos;
+  updateSelection();
+  if (m_selectedIndex == NPos || !m_selectedItem)
+    return JsonObject{{"ok", false}, {"error", "not_found"}, {"hint", "merchant slot not selectable"}};
+
+  int want = max(1, count);
+  int maxCount = maxBuyCount();
+  if (maxCount <= 0)
+    return JsonObject{{"ok", false}, {"error", "insufficient_funds"},
+        {"hint", "cannot afford any of selected item"}};
+  m_buyCount = clamp(want, 1, maxCount);
+  countChanged();
+
+  JsonObject result{{"slot", (int64_t)slot}, {"count", m_buyCount}, {"total", m_buyTotal},
+      {"name", m_selectedItem->name()}, {"dryRun", dryRun}};
+  if (dryRun)
+    return JsonObject{{"ok", true}, {"result", result}};
+
+  int totalBefore = m_buyTotal;
+  String name = m_selectedItem->name();
+  buy();
+  result["total"] = totalBefore;
+  result["name"] = name;
+  result["bought"] = true;
+  return JsonObject{{"ok", true}, {"result", result}};
+}
+
+Json MerchantPane::agentSell(int count, bool dryRun) {
+  m_tabSet->tabSelect(1);
+  updateSellTotal();
+  int available = 0;
+  for (auto const& item : m_itemBag->items()) {
+    if (item)
+      available += (int)item->count();
+  }
+  if (available <= 0 && !dryRun)
+    return JsonObject{{"ok", false}, {"error", "not_found"}, {"hint", "sell bag empty"}};
+
+  int want = max(1, count);
+  JsonObject result{{"count", want}, {"available", available}, {"total", m_sellTotal},
+      {"dryRun", dryRun}};
+  if (dryRun)
+    return JsonObject{{"ok", true}, {"result", result}};
+
+  if (m_sellTotal <= 0)
+    return JsonObject{{"ok", false}, {"error", "not_found"}, {"hint", "nothing to sell"}};
+
+  int totalBefore = m_sellTotal;
+  sell();
+  result["total"] = totalBefore;
+  result["sold"] = true;
+  return JsonObject{{"ok", true}, {"result", result}};
+}
+
 void MerchantPane::swapSlot() {
   ItemPtr source = m_player->inventory()->swapSlotItem();
   auto inv = m_player->inventory();

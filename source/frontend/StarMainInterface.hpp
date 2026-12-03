@@ -111,6 +111,10 @@ public:
   bool windowsOpen() const;
 
   MerchantPanePtr activeMerchantPane() const;
+  ContainerPanePtr activeContainerPane() const;
+  ContainerInteractorPtr containerInteractor() const;
+  bool dismissMerchantPane();
+  bool dismissContainerPane();
 
   // Return true if this event was consumed or should be handled elsewhere.
   bool handleInputEvent(InputEvent const& event);

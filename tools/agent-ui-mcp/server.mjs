@@ -422,6 +422,102 @@ const TOOLS = [
     },
   },
   {
+    name: "merchant_open",
+    description:
+      "G-M0: focus MerchantPane if open, else interact nearest/entityId (¬mouse). DenseUint32 OFF.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        entityId: { type: "number" },
+        dryRun: { type: "boolean" },
+        preferInteractive: { type: "boolean" },
+        includeNearby: { type: "boolean" },
+      },
+    },
+  },
+  {
+    name: "merchant_close",
+    description: "G-M0: dismiss MerchantPane if displayed.",
+    inputSchema: { type: "object", properties: {} },
+  },
+  {
+    name: "merchant_list",
+    description: "G-M0: list MerchantPane buy slots {index,name,count,price}.",
+    inputSchema: {
+      type: "object",
+      properties: { limit: { type: "number" } },
+    },
+  },
+  {
+    name: "merchant_buy",
+    description: "G-M0: buy MerchantPane slot×count (¬mouse). dryRun plans only.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        slot: { type: "number" },
+        count: { type: "number" },
+        dryRun: { type: "boolean" },
+      },
+    },
+  },
+  {
+    name: "merchant_sell",
+    description: "G-M0: sell MerchantPane bag (¬mouse). dryRun plans only.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        count: { type: "number" },
+        dryRun: { type: "boolean" },
+      },
+    },
+  },
+  {
+    name: "container_open",
+    description:
+      "G-M1: focus ContainerPane if open, else interact nearest/entityId (¬mouse).",
+    inputSchema: {
+      type: "object",
+      properties: {
+        entityId: { type: "number" },
+        dryRun: { type: "boolean" },
+        preferInteractive: { type: "boolean" },
+        includeNearby: { type: "boolean" },
+      },
+    },
+  },
+  {
+    name: "container_close",
+    description: "G-M1: dismiss ContainerPane if displayed.",
+    inputSchema: { type: "object", properties: {} },
+  },
+  {
+    name: "container_take",
+    description: "G-M1: takeFromContainerSlot(slot,count) (¬mouse). dryRun plans only.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        slot: { type: "number" },
+        count: { type: "number" },
+        dryRun: { type: "boolean" },
+      },
+    },
+  },
+  {
+    name: "container_put",
+    description:
+      "G-M1: addToContainer from swap or bag+index (¬mouse). dryRun plans only.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        slot: { type: "number" },
+        count: { type: "number" },
+        bag: { type: "string" },
+        index: { type: "number" },
+        dryRun: { type: "boolean" },
+      },
+    },
+  },
+  {
     name: "tile_scan",
     description:
       "G-W2c play: paginated tile region dump (bbox ≤1024 cells, page ≤256). ¬tile.set. DenseUint32 OFF.",
@@ -641,6 +737,15 @@ async function handleToolCall(name, args) {
     inventory_delta: "inventory.delta",
     perf_snapshot: "perf.snapshot",
     perf_mark: "perf.mark",
+    merchant_open: "merchant.open",
+    merchant_close: "merchant.close",
+    merchant_list: "merchant.list",
+    merchant_buy: "merchant.buy",
+    merchant_sell: "merchant.sell",
+    container_open: "container.open",
+    container_close: "container.close",
+    container_take: "container.take",
+    container_put: "container.put",
     tile_scan: "tile.scan",
     quest_list: "quest.list",
     quest_status: "quest.status",

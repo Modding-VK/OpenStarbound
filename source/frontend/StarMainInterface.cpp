@@ -482,6 +482,30 @@ MerchantPanePtr MainInterface::activeMerchantPane() const {
     return {};
 }
 
+ContainerPanePtr MainInterface::activeContainerPane() const {
+  if (m_containerPane && m_paneManager.isDisplayed(m_containerPane))
+    return m_containerPane;
+  return {};
+}
+
+ContainerInteractorPtr MainInterface::containerInteractor() const {
+  return m_containerInteractor;
+}
+
+bool MainInterface::dismissMerchantPane() {
+  if (!m_merchantWindow || !m_paneManager.isDisplayed(m_merchantWindow))
+    return false;
+  m_paneManager.dismissPane(m_merchantWindow);
+  return true;
+}
+
+bool MainInterface::dismissContainerPane() {
+  if (!m_containerPane || !m_paneManager.isDisplayed(m_containerPane))
+    return false;
+  m_paneManager.dismissPane(m_containerPane);
+  return true;
+}
+
 bool MainInterface::handleInputEvent(InputEvent const& event) {
   auto player = m_client->mainPlayer();
   auto inv = player->inventory();
@@ -3283,6 +3307,81 @@ Json MainInterface::agentUiInvoke(String const& id, Maybe<String> action, Json c
       m_paneManager.bringToTop(pane);
       return ok("focus");
     }
+
+    // G-M0 MerchantPane typed actions (prefer thin merchant.*; ui.invoke fallback).
+    if (auto merchant = as<MerchantPane>(pane.get())) {
+      if (act.equalsIgnoreCase("list") || act.equalsIgnoreCase("items")) {
+        size_t limit = (size_t)clamp(args.getInt("limit", 32), (int64_t)1, (int64_t)128);
+        return JsonObject{{"ok", true}, {"result", merchant->agentListItems(limit)}};
+      }
+      if (act.equalsIgnoreCase("buy")) {
+        size_t slot = (size_t)max<int64_t>(0, args.getInt("slot", 0));
+        int count = (int)max<int64_t>(1, args.getInt("count", 1));
+        bool dryRun = args.getBool("dryRun", false);
+        return merchant->agentBuy(slot, count, dryRun);
+      }
+      if (act.equalsIgnoreCase("sell")) {
+        int count = (int)max<int64_t>(1, args.getInt("count", 1));
+        bool dryRun = args.getBool("dryRun", false);
+        return merchant->agentSell(count, dryRun);
+      }
+    }
+
+    // G-M1 ContainerPane typed actions (prefer thin container.*; ui.invoke fallback).
+    if (as<ContainerPane>(pane.get()) && m_containerInteractor) {
+      if (act.equalsIgnoreCase("take")) {
+        if (!m_containerInteractor->containerOpen())
+          return fail("container_not_open");
+        size_t slot = (size_t)max<int64_t>(0, args.getInt("slot", 0));
+        size_t count = (size_t)max<int64_t>(1, args.getInt("count", 1));
+        bool dryRun = args.getBool("dryRun", false);
+        auto container = m_containerInteractor->openContainer();
+        if (!container)
+          return fail("container_not_open");
+        if (slot >= container->containerSize())
+          return fail("out_of_range");
+        if (dryRun) {
+          auto items = container->containerItems();
+          String name;
+          int64_t have = 0;
+          if (slot < items.size() && items[slot]) {
+            name = items[slot]->name();
+            have = (int64_t)items[slot]->count();
+          }
+          return JsonObject{{"ok", true},
+              {"result",
+                  JsonObject{{"slot", (int64_t)slot}, {"count", (int64_t)count}, {"have", have},
+                      {"name", name}, {"dryRun", true}}}};
+        }
+        m_containerInteractor->takeFromContainerSlot(slot, count);
+        return ok("container_take");
+      }
+      if (act.equalsIgnoreCase("put")) {
+        if (!m_containerInteractor->containerOpen())
+          return fail("container_not_open");
+        size_t slot = (size_t)max<int64_t>(0, args.getInt("slot", 0));
+        size_t count = (size_t)max<int64_t>(1, args.getInt("count", 1));
+        bool dryRun = args.getBool("dryRun", false);
+        auto inv = m_client->mainPlayer()->inventory();
+        if (!inv)
+          return fail("no_inventory");
+        ItemPtr src = inv->swapSlotItem();
+        if (!src || src->empty())
+          return fail("not_found");
+        if (dryRun) {
+          return JsonObject{{"ok", true},
+              {"result",
+                  JsonObject{{"slot", (int64_t)slot}, {"count", (int64_t)min(count, (size_t)src->count())},
+                      {"name", src->name()}, {"dryRun", true}}}};
+        }
+        auto toPut = src->take(min(count, (size_t)src->count()));
+        if (!src->count())
+          inv->setSwapSlotItem({});
+        m_containerInteractor->addToContainer(toPut);
+        return ok("container_put");
+      }
+    }
+
     return fail("unsupported_transient_action");
   }
 
