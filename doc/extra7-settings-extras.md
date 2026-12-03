@@ -5,6 +5,10 @@
 Adds an **Extras** child under Options for first-party Extra toggles without
 crowding the root Options pane. Glyphs / pad indicators remain parked (P9).
 
+**Game Binds** (`KeybindingsMenu`) exposes top tabs **Keyboard | Controller**.
+Prefer **Game Binds → Controller** for Extra 5 / HybridDeck pad binds; **Mod Binds**
+still lists category `gamepad` (dual-path, Q7).
+
 ## UI
 
 - Options → **Extras** occupies the former TOOLS **Diagnostics** slot
@@ -50,6 +54,5 @@ Does **not** reset Keybindings, Programs, or unrelated config.
 
 ## Out of scope (this tip)
 
-- Keybindings 2-tab Controller surface (E7-K)
 - Glyph / pad indicator (P9 PARK)
 - Copying fork UI or FU art
