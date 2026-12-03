@@ -112,12 +112,13 @@ public:
 
   MerchantPanePtr activeMerchantPane() const;
   ContainerPanePtr activeContainerPane() const;
-  CraftingPanePtr activeCraftingPane() const;
   ContainerInteractorPtr containerInteractor() const;
+  CraftingPanePtr activeCraftingPane() const;
   bool dismissMerchantPane();
   bool dismissContainerPane();
   bool dismissCraftingPane();
   void openPlainCraftingWindow();
+  bool ensurePlainCraftingOpen();
 
   // Return true if this event was consumed or should be handled elsewhere.
   bool handleInputEvent(InputEvent const& event);

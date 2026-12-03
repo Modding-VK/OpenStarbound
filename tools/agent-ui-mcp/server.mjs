@@ -520,7 +520,7 @@ const TOOLS = [
   {
     name: "craft_open",
     description:
-      "G-M2: open CraftingPlain (default) or station via entityId (¬mouse). DenseUint32 OFF.",
+      "G-M2: focus CraftingPane if open, else open CraftingPlain (default) or station via entityId (¬mouse). DenseUint32 OFF.",
     inputSchema: {
       type: "object",
       properties: {
@@ -539,7 +539,7 @@ const TOOLS = [
   {
     name: "craft_list",
     description:
-      "G-M2: list CraftingPane recipes {index,outputName,outputCount,available,duration}.",
+      "G-M2: list CraftingPane recipes {index,outputName,outputCount,name,friendlyName,count,available,duration}.",
     inputSchema: {
       type: "object",
       properties: { limit: { type: "number" } },
@@ -548,13 +548,15 @@ const TOOLS = [
   {
     name: "craft_start",
     description:
-      "G-M2: start craft recipe×count (¬mouse). dryRun plans only. ¬btnUpgrade.",
+      "G-M2: start craft recipe×count (¬mouse). dryRun plans only. instant=true → ¬timer agentCraft; else timed-aware agentStartCraft. ¬btnUpgrade.",
     inputSchema: {
       type: "object",
       properties: {
         recipe: { type: "number" },
+        slot: { type: "number" },
         count: { type: "number" },
         dryRun: { type: "boolean" },
+        instant: { type: "boolean" },
       },
     },
   },

@@ -3207,12 +3207,16 @@ Json ClientApplication::handleAgentPlayMethod(String const& method, Json const& 
             {"result",
                 JsonObject{{"id", "world.pane.CraftingPlain"}, {"action", "open"}, {"dryRun", true}}}};
       }
-      m_mainInterface->openPlainCraftingWindow();
+      // Keep-both open helpers: prefer ensurePlain (tip#203), fall back to openPlain (INT/#202).
+      if (!m_mainInterface->ensurePlainCraftingOpen())
+        m_mainInterface->openPlainCraftingWindow();
       auto pane = m_mainInterface->activeCraftingPane();
+      if (!pane)
+        return AgentUi::errorResult(Json(), "not_found", String("CraftingPlain failed to open"));
       return JsonObject{{"ok", true},
           {"result",
               JsonObject{{"id", "world.pane.CraftingPlain"}, {"action", "open"}, {"focused", true},
-                  {"sourceEntityId", pane ? pane->sourceEntityId() : NullEntityId}}}};
+                  {"sourceEntityId", pane->sourceEntityId()}}}};
     }
     if (method == "craft.close") {
       bool closed = m_mainInterface->dismissCraftingPane();
@@ -3232,9 +3236,16 @@ Json ClientApplication::handleAgentPlayMethod(String const& method, Json const& 
       auto pane = m_mainInterface->activeCraftingPane();
       if (!pane)
         return AgentUi::errorResult(Json(), "not_found", String("CraftingPane not displayed"));
-      size_t recipe = (size_t)max<int64_t>(0, params.getInt("recipe", params.getInt("slot", 0)));
+      size_t recipe = 0;
+      if (params.contains("recipe") && !params.get("recipe").isNull())
+        recipe = (size_t)max<int64_t>(0, params.getInt("recipe"));
+      else if (params.contains("slot") && !params.get("slot").isNull())
+        recipe = (size_t)max<int64_t>(0, params.getInt("slot"));
       int count = (int)max<int64_t>(1, params.getInt("count", 1));
       bool dryRun = params.getBool("dryRun", false);
+      // Keep-both: instant=true → agentCraft (¬timer); default → agentStartCraft (timed-aware).
+      if (params.getBool("instant", false))
+        return pane->agentCraft(recipe, count, dryRun);
       return pane->agentStartCraft(recipe, count, dryRun);
     }
 

@@ -1,4 +1,4 @@
-# Extra 4 — Agent Play MCP (P0 → merchant tip#1)
+# Extra 4 — Agent Play MCP (P0 → merchant tip#2)
 
 DenseUint32 **OFF** · ¬mouse (coords = **world/tile**) · bridge methods SEPARATE from `ui.*`.
 
@@ -29,10 +29,10 @@ Same envelope as [`agent-ui-mcp.md`](agent-ui-mcp.md). Bridge: `<storage>/agent-
 
 | Method | ID | Notes |
 |--------|-----|-------|
-| `craft.open`/`close`/`list`/`start` | G-M2 | CraftingPlain default · station via `entityId` · dryRun on start · ¬btnUpgrade · zero-mouse |
+| `craft.open`/`close`/`list`/`start` | G-M2 | CraftingPlain default · station via `entityId` · `world.transient.CraftingPane` · dryRun on start · timed `agentStartCraft` + instant `agentCraft` (`instant:true`) · zero-mouse |
 
-Smoke: `npm run smoke:dry` · coverage `…+base-residual+merchant+craft` · samples ≈82 · Harness T0–T14: `node tools/agent-ui-mcp/perf-harness.mjs --dry`
+Smoke: `npm run smoke:dry` · coverage `…+base-residual+merchant+craft` · samples ≈83 · Harness T0–T14: `node tools/agent-ui-mcp/perf-harness.mjs --dry`
 
 ## Out / later
 
-ItemSlot/Grid deepen (C3 min only if blocked) · mods G-MOD* · `tile.set` · DenseUint32 / Cockpit-Tech · mouse
+ItemSlot/Grid deepen (C3/C4 OMIT) · mods G-MOD* · `tile.set` · DenseUint32 / Cockpit-Tech · mouse · `btnUpgrade`
