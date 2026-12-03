@@ -59,6 +59,9 @@
 #include "StarDamageTypes.hpp"
 #include "StarQuestManager.hpp"
 #include "StarQuests.hpp"
+#include "StarItemDrop.hpp"
+#include "StarStatusTypes.hpp"
+#include "StarBiomeTypes.hpp"
 
 #include "imgui.h"
 #include "imgui_freetype.h"
@@ -1068,6 +1071,31 @@ void ClientApplication::applyAgentPlayArms() {
   if (m_cinematicOverlay && m_cinematicOverlay->suppressInput())
     return;
 
+  // G-W4d — sticky follow: when move arm expires, re-arm toward session dest.
+  if (m_agentPlayGotoFollow && m_agentPlayGotoFollow->active && !m_agentPlayMoveArm) {
+    auto& fol = *m_agentPlayGotoFollow;
+    Vec2F pos = m_player->position();
+    float dx = pos[0] - fol.dest[0];
+    float dy = pos[1] - fol.dest[1];
+    float tol2 = fol.tolerance * fol.tolerance;
+    if (dx * dx + dy * dy <= tol2) {
+      fol.active = false;
+      m_agentPlayGotoFollow.reset();
+    } else {
+      AgentPlayMoveArm arm;
+      arm.shift = fol.shift;
+      arm.kind = AgentPlayMoveArm::Kind::Vector;
+      arm.vector = fol.dest - pos;
+      if (fol.mode == "jump") {
+        arm.kind = AgentPlayMoveArm::Kind::Dir;
+        arm.dir = "jump";
+      }
+      arm.ticksRemaining = clamp(fol.stepTicks * min(fol.budget, 8), 1, 120);
+      m_agentPlayMoveArm = arm;
+      fol.pathIndex += 1;
+    }
+  }
+
   if (m_agentPlayMoveArm) {
     auto& arm = *m_agentPlayMoveArm;
     m_player->setShifting(arm.shift);
@@ -1218,6 +1246,43 @@ Json ClientApplication::handleAgentPlayMethod(String const& method, Json const& 
     if (want.contains("counts")) {
       result["counts"] = JsonObject{{"entities", (int64_t)world->entityCount()},
           {"loadedSectors", (int64_t)world->loadedSectorCount()}};
+    }
+    // G-W1e — statusEffects / liquidAt / biome (thin).
+    if (want.contains("statusEffects") || want.contains("statuseffects")) {
+      JsonArray effects;
+      for (auto const& pair : player->activeUniqueStatusEffectSummary()) {
+        JsonObject row{{"name", pair.first}};
+        if (pair.second)
+          row["durationPct"] = *pair.second;
+        effects.append(move(row));
+      }
+      result["statusEffects"] = move(effects);
+    }
+    if (want.contains("liquidAt") || want.contains("liquidat")) {
+      Vec2I feet = Vec2I::floor(player->position());
+      auto liq = world->liquidLevel(feet);
+      if (liq.liquid != EmptyLiquidId) {
+        Json liquidIdJson = (int64_t)liq.liquid;
+        try {
+          if (m_root)
+            liquidIdJson = m_root->liquidsDatabase()->liquidName(liq.liquid);
+        } catch (...) {
+        }
+        result["liquidAt"] = JsonObject{{"id", liquidIdJson}, {"level", liq.level}, {"x", feet[0]}, {"y", feet[1]}};
+      } else {
+        result["liquidAt"] = Json();
+      }
+    }
+    if (want.contains("biome")) {
+      Json biomeJson;
+      if (auto tmpl = world->currentTemplate()) {
+        Vec2I feet = Vec2I::floor(player->position());
+        auto block = tmpl->blockInfo(feet[0], feet[1]);
+        if (auto biome = tmpl->biome(block.blockBiomeIndex)) {
+          biomeJson = JsonObject{{"name", biome->baseName}, {"x", feet[0]}, {"y", feet[1]}};
+        }
+      }
+      result["biome"] = biomeJson;
     }
     return JsonObject{{"ok", true}, {"result", result}};
   }
@@ -1509,25 +1574,46 @@ Json ClientApplication::handleAgentPlayMethod(String const& method, Json const& 
                 {"layer", layer == TileLayer::Foreground ? "foreground" : "background"}}}};
   }
 
-  // G-W4c — play.goto thin planner (¬full A* · DenseUint32 OFF).
+  // G-W4c/G-W4d — play.goto thin planner + sticky follow (¬full A* · DenseUint32 OFF).
   if (method == "play.goto") {
     if (!inWorld)
       return notInWorld();
     bool dryRun = params.getBool("dryRun", false);
+    bool follow = params.getBool("follow", false);
+    bool resume = params.getBool("resume", false);
+    if (params.contains("follow") && !follow) {
+      m_agentPlayGotoFollow.reset();
+      m_agentPlayMoveArm.reset();
+    }
     if (!dryRun && inputBlocked())
       return AgentUi::errorResult(Json(), "input_blocked");
-    if (!params.contains("to") || !params.get("to").isType(Json::Type::Object))
-      return missingParam("to:{x,y} required");
-    auto toObj = params.getObject("to");
-    if (!toObj.contains("x") || !toObj.contains("y"))
-      return missingParam("to.x,to.y required");
-    Vec2F dest(toObj.get("x").toFloat(), toObj.get("y").toFloat());
-    int budget = (int)clamp(params.getInt("budget", 60), (int64_t)1, (int64_t)120);
-    int stepTicks = (int)clamp(params.getInt("stepTicks", 4), (int64_t)1, (int64_t)8);
-    float tolerance = params.getFloat("tolerance", 1.5f);
+
+    Vec2F dest;
+    bool haveTo = params.contains("to") && params.get("to").isType(Json::Type::Object);
+    if (haveTo) {
+      auto toObj = params.getObject("to");
+      if (!toObj.contains("x") || !toObj.contains("y"))
+        return missingParam("to.x,to.y required");
+      dest = Vec2F(toObj.get("x").toFloat(), toObj.get("y").toFloat());
+    } else if ((resume || follow) && m_agentPlayGotoFollow) {
+      dest = m_agentPlayGotoFollow->dest;
+    } else {
+      return missingParam("to:{x,y} required (or resume/follow with session)");
+    }
+
+    int budget = (int)clamp(params.getInt("budget",
+            m_agentPlayGotoFollow ? m_agentPlayGotoFollow->budget : 60),
+        (int64_t)1, (int64_t)120);
+    int stepTicks = (int)clamp(params.getInt("stepTicks",
+            m_agentPlayGotoFollow ? m_agentPlayGotoFollow->stepTicks : 4),
+        (int64_t)1, (int64_t)8);
+    float tolerance = params.getFloat("tolerance",
+        m_agentPlayGotoFollow ? m_agentPlayGotoFollow->tolerance : 1.5f);
     if (tolerance < 0.1f || tolerance > 32.f)
       return AgentUi::errorResult(Json(), "out_of_range", String("tolerance must be 0.1..32"));
-    String mode = params.getString("mode", "run").toLower();
+    String mode = params.getString("mode",
+        m_agentPlayGotoFollow ? m_agentPlayGotoFollow->mode : String("run"))
+                      .toLower();
     bool shift = true;
     if (mode == "walk")
       shift = false;
@@ -1546,15 +1632,16 @@ Json ClientApplication::handleAgentPlayMethod(String const& method, Json const& 
     };
     float tol2 = tolerance * tolerance;
     if (dist2(from, dest) <= tol2) {
+      m_agentPlayGotoFollow.reset();
       return JsonObject{{"ok", true},
           {"result",
               JsonObject{{"from", vec2fJson(from)}, {"to", vec2fJson(dest)}, {"path", JsonArray{}},
                   {"stepsArmed", 0}, {"reached", true}, {"blocked", false}, {"mode", mode},
-                  {"pos", vec2fJson(from)}, {"dryRun", dryRun}}}};
+                  {"pos", vec2fJson(from)}, {"dryRun", dryRun}, {"following", false},
+                  {"pathIndex", 0}}}};
     }
 
     auto blockedAt = [&](Vec2F p) -> bool {
-      // Probe near foot/body; unloaded treated as not walkable for thin planner.
       Vec2I tile = Vec2I::floor(p);
       if (!world->tileLoaded(tile))
         return true;
@@ -1571,7 +1658,6 @@ Json ClientApplication::handleAgentPlayMethod(String const& method, Json const& 
       float dy = dest[1] - cursor[1];
       float sx = dx == 0.f ? 0.f : (dx > 0.f ? 1.f : -1.f);
       float sy = dy == 0.f ? 0.f : (dy > 0.f ? 1.f : -1.f);
-      // Prefer reducing larger axis; allow diagonal Chebyshev step.
       if (fabs(dx) < 0.5f)
         sx = 0.f;
       if (fabs(dy) < 0.5f)
@@ -1584,7 +1670,6 @@ Json ClientApplication::handleAgentPlayMethod(String const& method, Json const& 
       for (auto const& next : candidates) {
         if (next[0] == cursor[0] && next[1] == cursor[1])
           continue;
-        // Keep headroom: probe body center slightly above floor.
         Vec2F probe(next[0], next[1] + 0.5f);
         if (blockedAt(probe))
           continue;
@@ -1601,6 +1686,7 @@ Json ClientApplication::handleAgentPlayMethod(String const& method, Json const& 
 
     bool reached = dist2(cursor, dest) <= tol2;
     int stepsArmed = 0;
+    int pathIndex = m_agentPlayGotoFollow ? m_agentPlayGotoFollow->pathIndex : 0;
     if (!dryRun && !path.empty()) {
       AgentPlayMoveArm arm;
       arm.shift = shift;
@@ -1614,17 +1700,34 @@ Json ClientApplication::handleAgentPlayMethod(String const& method, Json const& 
       arm.ticksRemaining = clamp(stepsArmed * stepTicks, 1, 120);
       m_agentPlayMoveArm = arm;
     }
+    if (!dryRun && follow && !reached && !blocked) {
+      AgentPlayGotoFollow fol;
+      fol.dest = dest;
+      fol.mode = mode;
+      fol.shift = shift;
+      fol.budget = budget;
+      fol.stepTicks = stepTicks;
+      fol.tolerance = tolerance;
+      fol.pathIndex = pathIndex + (path.empty() ? 0 : 1);
+      fol.active = true;
+      m_agentPlayGotoFollow = fol;
+    } else if (reached || blocked) {
+      m_agentPlayGotoFollow.reset();
+    }
 
     return JsonObject{{"ok", true},
         {"result",
             JsonObject{{"from", vec2fJson(from)}, {"to", vec2fJson(dest)}, {"path", move(path)},
                 {"stepsArmed", stepsArmed}, {"reached", reached}, {"blocked", blocked}, {"mode", mode},
                 {"pos", vec2fJson(player->position())}, {"dryRun", dryRun},
-                {"budget", budget}, {"stepTicks", stepTicks}}}};
+                {"budget", budget}, {"stepTicks", stepTicks},
+                {"following", follow && m_agentPlayGotoFollow.isValid()},
+                {"pathIndex", m_agentPlayGotoFollow ? m_agentPlayGotoFollow->pathIndex : pathIndex}}}};
   }
 
   if (method == "play.move" || method == "play.aim" || method == "play.use" || method == "play.interact"
-      || method == "play.equip" || method == "play.place" || method == "play.mine") {
+      || method == "play.equip" || method == "play.place" || method == "play.mine"
+      || method == "play.target" || method == "play.pickup") {
     if (!inWorld)
       return notInWorld();
     // G-W7b: dryRun interact bypasses pane/cinematic inputBlocked for inspection.
@@ -1632,17 +1735,96 @@ Json ClientApplication::handleAgentPlayMethod(String const& method, Json const& 
     if (!dryInteract && inputBlocked())
       return AgentUi::errorResult(Json(), "input_blocked");
 
-    if (method == "play.aim") {
+    if (method == "play.aim" || method == "play.target") {
+      // G-W7d — entityId / preferHostile aim lock.
       Vec2F aim;
-      if (params.contains("x") && params.contains("y")) {
+      Maybe<EntityId> lockedId;
+      bool locked = false;
+      if (params.contains("entityId") && !params.get("entityId").isNull()) {
+        EntityId eid = params.getInt("entityId");
+        auto e = world->entity(eid);
+        if (!e)
+          return AgentUi::errorResult(Json(), "nothing_in_range", String(strf("entityId {}", eid)));
+        aim = e->position();
+        lockedId = eid;
+        locked = true;
+      } else if (params.getBool("preferHostile", false) || method == "play.target") {
+        float radius = clamp(params.getFloat("radius", 24.f), 0.f, 64.f);
+        RectF region(player->position() - Vec2F::filled(radius), player->position() + Vec2F::filled(radius));
+        EntityPtr best;
+        float bestDist = radius + 1.f;
+        auto playerTeam = player->getTeam();
+        for (auto const& e : world->entityQuery(region)) {
+          if (!e || e->entityId() == player->entityId())
+            continue;
+          if (!playerTeam.canDamage(e->getTeam(), false))
+            continue;
+          float dist = world->geometry().diff(e->position(), player->position()).magnitude();
+          if (dist < bestDist) {
+            bestDist = dist;
+            best = e;
+          }
+        }
+        if (!best)
+          return AgentUi::errorResult(Json(), "nothing_in_range", String("no hostile in radius"));
+        aim = best->position();
+        lockedId = best->entityId();
+        locked = true;
+      } else if (params.contains("x") && params.contains("y")) {
         aim = Vec2F(params.getFloat("x"), params.getFloat("y"));
       } else if (params.contains("dx") && params.contains("dy")) {
         aim = player->position() + Vec2F(params.getFloat("dx"), params.getFloat("dy"));
       } else {
-        return missingParam("x,y or dx,dy required");
+        return missingParam("entityId|preferHostile|x,y|dx,dy required");
       }
       player->aim(aim);
-      return JsonObject{{"ok", true}, {"result", JsonObject{{"aim", vec2fJson(player->aimPosition())}}}};
+      JsonObject result{{"aim", vec2fJson(player->aimPosition())}, {"locked", locked}};
+      if (lockedId)
+        result["entityId"] = *lockedId;
+      return JsonObject{{"ok", true}, {"result", result}};
+    }
+
+    if (method == "play.pickup") {
+      // G-W5c — take nearest ItemDrop via WorldClient player path.
+      float radius = clamp(params.getFloat("radius", 4.f), 0.f, 16.f);
+      int limit = (int)clamp(params.getInt("limit", 1), (int64_t)1, (int64_t)8);
+      RectF region(player->position() - Vec2F::filled(radius), player->position() + Vec2F::filled(radius));
+      struct Hit {
+        ItemDropPtr drop;
+        float distance;
+      };
+      List<Hit> hits;
+      for (auto const& e : world->entityQuery(region)) {
+        auto drop = as<ItemDrop>(e);
+        if (!drop || !drop->canTake())
+          continue;
+        float dist = world->geometry().diff(drop->position(), player->position()).magnitude();
+        if (dist > radius)
+          continue;
+        hits.append(Hit{drop, dist});
+      }
+      sort(hits, [](Hit const& a, Hit const& b) {
+        if (a.distance != b.distance)
+          return a.distance < b.distance;
+        return a.drop->entityId() < b.drop->entityId();
+      });
+      JsonArray taken;
+      int n = 0;
+      for (auto const& h : hits) {
+        if (n >= limit)
+          break;
+        if (world->requestItemDropTake(h.drop->entityId())) {
+          JsonObject row{{"entityId", h.drop->entityId()}, {"distance", h.distance}};
+          if (auto item = h.drop->item())
+            row["name"] = item->name();
+          taken.append(move(row));
+          ++n;
+        }
+      }
+      if (taken.empty())
+        return AgentUi::errorResult(Json(), "nothing_in_range", String("no takeable itemDrop"));
+      return JsonObject{{"ok", true},
+          {"result", JsonObject{{"taken", move(taken)}, {"count", n}, {"radius", radius}}}};
     }
 
     if (method == "play.use") {
@@ -1902,6 +2084,73 @@ Json ClientApplication::handleAgentPlayMethod(String const& method, Json const& 
               JsonObject{{"action", method == "play.place" ? String("place") : String("mine")}, {"hand", hand},
                   {"aim", vec2fJson(player->aimPosition())}, {"holdTicks", hold}}}};
     }
+  }
+
+  // G-W5c — inventory.drop (player-path throw; ¬admin give).
+  if (method == "inventory.drop") {
+    if (!inWorld)
+      return notInWorld();
+    if (inputBlocked())
+      return AgentUi::errorResult(Json(), "input_blocked");
+    auto inv = player->inventory();
+    if (!inv)
+      return AgentUi::errorResult(Json(), "not_in_world", String("no inventory"));
+
+    ItemPtr dropped;
+    String how = "held";
+    if (params.contains("bag") && params.contains("index")) {
+      String bag = params.getString("bag");
+      int index = (int)params.getInt("index");
+      if (index < 0 || index > 255)
+        return AgentUi::errorResult(Json(), "out_of_range", String("index"));
+      InventorySlot slot = BagSlot(bag, (uint8_t)index);
+      dropped = inv->takeSlot(slot);
+      how = "bag";
+      if (dropped) {
+        Vec2F throwDirection = world->geometry().diff(player->aimPosition(), player->position());
+        world->addEntity(ItemDrop::throwDrop(dropped, player->position(), player->velocity(), throwDirection));
+      }
+    } else if (params.contains("name") && !params.get("name").isNull()) {
+      String wantName = params.getString("name");
+      Maybe<InventorySlot> match;
+      inv->forEveryItem([&](InventorySlot const& slot, ItemPtr const& item) {
+        if (match || !item)
+          return;
+        if (item->name() == wantName || item->friendlyName() == wantName)
+          match = slot;
+      });
+      if (!match)
+        return AgentUi::errorResult(Json(), "not_found", String(strf("item {}", wantName)));
+      dropped = inv->takeSlot(*match);
+      how = "name";
+      if (dropped) {
+        Vec2F throwDirection = world->geometry().diff(player->aimPosition(), player->position());
+        world->addEntity(ItemDrop::throwDrop(dropped, player->position(), player->velocity(), throwDirection));
+      }
+    } else if (params.contains("slot") && !params.get("slot").isNull()) {
+      // Hotbar slot select then drop held.
+      int slot = (int)params.getInt("slot");
+      int indexes = (int)inv->customBarIndexes();
+      if (slot < 0 || slot >= indexes)
+        return AgentUi::errorResult(Json(), "out_of_range", String(strf("slot {} (0..{})", slot, indexes - 1)));
+      inv->selectActionBarLocation(SelectedActionBarLocation((CustomBarIndex)slot));
+      player->dropItem();
+      how = "slot";
+      return JsonObject{{"ok", true},
+          {"result", JsonObject{{"dropped", true}, {"how", how}, {"slot", slot}}}};
+    } else {
+      player->dropItem();
+      how = "held";
+      return JsonObject{{"ok", true},
+          {"result", JsonObject{{"dropped", true}, {"how", how}}}};
+    }
+
+    if (!dropped)
+      return AgentUi::errorResult(Json(), "not_found", String("nothing to drop"));
+    return JsonObject{{"ok", true},
+        {"result",
+            JsonObject{{"dropped", true}, {"how", how}, {"name", dropped->name()},
+                {"count", (int64_t)dropped->count()}}}};
   }
 
   if (method == "inventory.snapshot") {
@@ -2423,6 +2672,38 @@ Json ClientApplication::handleAgentPlayMethod(String const& method, Json const& 
                 {"status", QuestStateNames.getRight(q->state())},
                 {"tracked", trackedId && *trackedId == q->questId()},
                 {"templateId", q->templateId()}, {"canTurnIn", q->canTurnIn()}}}};
+  }
+
+  // G-WQ1 — quest.objectives read-only (default tracked).
+  if (method == "quest.objectives") {
+    if (!inWorld)
+      return notInWorld();
+    auto qm = player->questManager();
+    if (!qm)
+      return AgentUi::errorResult(Json(), "not_in_world", String("no quest manager"));
+    QuestPtr q;
+    if (params.contains("questId") && !params.get("questId").isNull()) {
+      q = qm->getQuest(params.getString("questId"));
+      if (!q)
+        return AgentUi::errorResult(Json(), "not_found", String(strf("quest {}", params.getString("questId"))));
+    } else if (auto tracked = qm->trackedQuest()) {
+      q = *tracked;
+    } else if (auto current = qm->currentQuest()) {
+      q = *current;
+    } else {
+      return AgentUi::errorResult(Json(), "not_found", String("no tracked/current quest"));
+    }
+    JsonObject result{{"id", q->questId()}, {"title", q->title()},
+        {"status", QuestStateNames.getRight(q->state())}};
+    if (auto objs = q->objectiveList())
+      result["objectives"] = *objs;
+    else
+      result["objectives"] = JsonArray{};
+    if (auto progress = q->progress())
+      result["progress"] = *progress;
+    if (auto compass = q->compassDirection())
+      result["compassDirection"] = *compass;
+    return JsonObject{{"ok", true}, {"result", result}};
   }
 
   if (method == "heatmap.sample") {

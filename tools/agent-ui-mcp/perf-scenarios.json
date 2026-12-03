@@ -1,5 +1,5 @@
 {
-  "id": "perf-T0-T8",
+  "id": "perf-T0-T11",
   "character": "arrowspear",
   "cwdPin": "Instalaveis-tip-9524ffbb",
   "zeroMouse": true,
@@ -81,6 +81,51 @@
       "optional": true
     },
     { "id": "T8b", "method": "quest.list", "params": { "limit": 32 } },
+    {
+      "id": "T9",
+      "method": "play.goto",
+      "params": {
+        "to": { "x": "$gotoX", "y": "$gotoY" },
+        "mode": "run",
+        "budget": 40,
+        "follow": true
+      },
+      "optional": true
+    },
+    {
+      "id": "T10a",
+      "method": "play.target",
+      "params": { "preferHostile": true, "radius": 24 },
+      "optional": true
+    },
+    {
+      "id": "T10b",
+      "method": "play.use",
+      "params": { "hand": "primary", "action": "fire", "holdTicks": 12, "burst": 2 }
+    },
+    {
+      "id": "T11a",
+      "method": "inventory.drop",
+      "params": {},
+      "optional": true
+    },
+    {
+      "id": "T11b",
+      "method": "play.pickup",
+      "params": { "radius": 4, "limit": 1 },
+      "optional": true
+    },
+    {
+      "id": "T11c",
+      "method": "world.query",
+      "params": { "include": ["statusEffects", "liquidAt", "biome"] }
+    },
+    {
+      "id": "T11d",
+      "method": "quest.objectives",
+      "params": {},
+      "optional": true
+    },
     { "id": "T5", "phase": "dry", "note": "npm run smoke:dry" }
   ]
 }
