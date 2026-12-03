@@ -55,6 +55,10 @@
 #include "StarTileDamage.hpp"
 #include "StarWorldParameters.hpp"
 #include "StarTime.hpp"
+#include "StarDamageBarEntity.hpp"
+#include "StarDamageTypes.hpp"
+#include "StarQuestManager.hpp"
+#include "StarQuests.hpp"
 
 #include "imgui.h"
 #include "imgui_freetype.h"
@@ -1415,6 +1419,210 @@ Json ClientApplication::handleAgentPlayMethod(String const& method, Json const& 
                 {"protected", res == TileDamageResult::Protected}}}};
   }
 
+  // G-W2c — tile.scan paginated region dump (¬tile.set · DenseUint32 OFF).
+  if (method == "tile.scan") {
+    if (!inWorld)
+      return notInWorld();
+    if (!params.contains("x0") || !params.contains("y0") || !params.contains("x1") || !params.contains("y1"))
+      return missingParam("x0,y0,x1,y1 required");
+    int x0 = params.getInt("x0");
+    int y0 = params.getInt("y0");
+    int x1 = params.getInt("x1");
+    int y1 = params.getInt("y1");
+    if (x1 < x0)
+      std::swap(x0, x1);
+    if (y1 < y0)
+      std::swap(y0, y1);
+    int64_t area = (int64_t)(x1 - x0 + 1) * (int64_t)(y1 - y0 + 1);
+    if (area <= 0 || area > 1024)
+      return AgentUi::errorResult(Json(), "out_of_range", String("bbox cells must be 1..1024"));
+    String layerName = params.getString("layer", "foreground");
+    TileLayer layer = TileLayer::Foreground;
+    if (layerName.equalsIgnoreCase("background"))
+      layer = TileLayer::Background;
+    else if (!layerName.equalsIgnoreCase("foreground"))
+      return AgentUi::errorResult(Json(), "missing_param", String("layer must be foreground|background"));
+    int limit = (int)clamp(params.getInt("limit", 256), (int64_t)1, (int64_t)256);
+    int cursor = (int)clamp(params.getInt("cursor", 0), (int64_t)0, (int64_t)area);
+    JsonArray include = params.getArray("include", JsonArray{"material", "mod", "liquid", "collision"});
+    HashSet<String> want;
+    for (auto const& v : include)
+      want.add(v.toString());
+    if (want.empty()) {
+      want.add("material");
+      want.add("mod");
+      want.add("liquid");
+      want.add("collision");
+    }
+
+    JsonArray cells;
+    int skippedUnloaded = 0;
+    int width = x1 - x0 + 1;
+    int i = cursor;
+    while (i < (int)area && (int)cells.size() < limit) {
+      int x = x0 + (i % width);
+      int y = y0 + (i / width);
+      ++i;
+      Vec2I pos{x, y};
+      bool loaded = world->tileLoaded(pos);
+      if (!loaded) {
+        ++skippedUnloaded;
+        continue;
+      }
+      JsonObject cell{{"x", pos[0]}, {"y", pos[1]}, {"loaded", true},
+          {"layer", layer == TileLayer::Foreground ? "foreground" : "background"}};
+      if (want.contains("material"))
+        cell["material"] = materialJson(world->material(pos, layer));
+      if (want.contains("mod"))
+        cell["mod"] = modJson(world->mod(pos, layer));
+      if (want.contains("liquid")) {
+        auto liq = world->liquidLevel(pos);
+        if (liq.liquid != EmptyLiquidId) {
+          Json liquidIdJson = (int64_t)liq.liquid;
+          try {
+            if (m_root)
+              liquidIdJson = m_root->liquidsDatabase()->liquidName(liq.liquid);
+          } catch (...) {
+          }
+          cell["liquid"] = JsonObject{{"id", liquidIdJson}, {"level", liq.level}};
+        } else {
+          cell["liquid"] = Json();
+        }
+      }
+      if (want.contains("collision")) {
+        bool solid = world->pointTileCollision(Vec2F(pos[0] + 0.5f, pos[1] + 0.5f));
+        cell["collision"] = solid ? "solid" : "empty";
+      }
+      if (want.contains("occupied"))
+        cell["occupied"] = world->tileIsOccupied(pos, layer);
+      if (want.contains("protected"))
+        cell["protected"] = world->isTileProtected(pos);
+      cells.append(move(cell));
+    }
+    int nextCursor = i;
+    bool truncated = nextCursor < (int)area;
+    return JsonObject{{"ok", true},
+        {"result",
+            JsonObject{{"cells", move(cells)}, {"count", (int64_t)cells.size()},
+                {"nextCursor", (int64_t)nextCursor}, {"truncated", truncated},
+                {"skippedUnloaded", (int64_t)skippedUnloaded},
+                {"layer", layer == TileLayer::Foreground ? "foreground" : "background"}}}};
+  }
+
+  // G-W4c — play.goto thin planner (¬full A* · DenseUint32 OFF).
+  if (method == "play.goto") {
+    if (!inWorld)
+      return notInWorld();
+    bool dryRun = params.getBool("dryRun", false);
+    if (!dryRun && inputBlocked())
+      return AgentUi::errorResult(Json(), "input_blocked");
+    if (!params.contains("to") || !params.get("to").isType(Json::Type::Object))
+      return missingParam("to:{x,y} required");
+    auto toObj = params.getObject("to");
+    if (!toObj.contains("x") || !toObj.contains("y"))
+      return missingParam("to.x,to.y required");
+    Vec2F dest(toObj.get("x").toFloat(), toObj.get("y").toFloat());
+    int budget = (int)clamp(params.getInt("budget", 60), (int64_t)1, (int64_t)120);
+    int stepTicks = (int)clamp(params.getInt("stepTicks", 4), (int64_t)1, (int64_t)8);
+    float tolerance = params.getFloat("tolerance", 1.5f);
+    if (tolerance < 0.1f || tolerance > 32.f)
+      return AgentUi::errorResult(Json(), "out_of_range", String("tolerance must be 0.1..32"));
+    String mode = params.getString("mode", "run").toLower();
+    bool shift = true;
+    if (mode == "walk")
+      shift = false;
+    else if (mode == "run")
+      shift = true;
+    else if (mode == "jump")
+      shift = true;
+    else
+      return missingParam("mode must be walk|run|jump");
+
+    Vec2F from = player->position();
+    auto dist2 = [&](Vec2F a, Vec2F b) {
+      float dx = a[0] - b[0];
+      float dy = a[1] - b[1];
+      return dx * dx + dy * dy;
+    };
+    float tol2 = tolerance * tolerance;
+    if (dist2(from, dest) <= tol2) {
+      return JsonObject{{"ok", true},
+          {"result",
+              JsonObject{{"from", vec2fJson(from)}, {"to", vec2fJson(dest)}, {"path", JsonArray{}},
+                  {"stepsArmed", 0}, {"reached", true}, {"blocked", false}, {"mode", mode},
+                  {"pos", vec2fJson(from)}, {"dryRun", dryRun}}}};
+    }
+
+    auto blockedAt = [&](Vec2F p) -> bool {
+      // Probe near foot/body; unloaded treated as not walkable for thin planner.
+      Vec2I tile = Vec2I::floor(p);
+      if (!world->tileLoaded(tile))
+        return true;
+      return world->pointTileCollision(p);
+    };
+
+    JsonArray path;
+    Vec2F cursor = from;
+    bool blocked = false;
+    for (int step = 0; step < budget; ++step) {
+      if (dist2(cursor, dest) <= tol2)
+        break;
+      float dx = dest[0] - cursor[0];
+      float dy = dest[1] - cursor[1];
+      float sx = dx == 0.f ? 0.f : (dx > 0.f ? 1.f : -1.f);
+      float sy = dy == 0.f ? 0.f : (dy > 0.f ? 1.f : -1.f);
+      // Prefer reducing larger axis; allow diagonal Chebyshev step.
+      if (fabs(dx) < 0.5f)
+        sx = 0.f;
+      if (fabs(dy) < 0.5f)
+        sy = 0.f;
+      if (sx == 0.f && sy == 0.f)
+        break;
+
+      Vec2F candidates[3] = {cursor + Vec2F(sx, sy), cursor + Vec2F(sx, 0.f), cursor + Vec2F(0.f, sy)};
+      bool advanced = false;
+      for (auto const& next : candidates) {
+        if (next[0] == cursor[0] && next[1] == cursor[1])
+          continue;
+        // Keep headroom: probe body center slightly above floor.
+        Vec2F probe(next[0], next[1] + 0.5f);
+        if (blockedAt(probe))
+          continue;
+        cursor = next;
+        path.append(JsonObject{{"x", cursor[0]}, {"y", cursor[1]}});
+        advanced = true;
+        break;
+      }
+      if (!advanced) {
+        blocked = true;
+        break;
+      }
+    }
+
+    bool reached = dist2(cursor, dest) <= tol2;
+    int stepsArmed = 0;
+    if (!dryRun && !path.empty()) {
+      AgentPlayMoveArm arm;
+      arm.shift = shift;
+      arm.kind = AgentPlayMoveArm::Kind::Vector;
+      arm.vector = dest - from;
+      if (mode == "jump") {
+        arm.kind = AgentPlayMoveArm::Kind::Dir;
+        arm.dir = "jump";
+      }
+      stepsArmed = min(budget, (int)path.size());
+      arm.ticksRemaining = clamp(stepsArmed * stepTicks, 1, 120);
+      m_agentPlayMoveArm = arm;
+    }
+
+    return JsonObject{{"ok", true},
+        {"result",
+            JsonObject{{"from", vec2fJson(from)}, {"to", vec2fJson(dest)}, {"path", move(path)},
+                {"stepsArmed", stepsArmed}, {"reached", reached}, {"blocked", blocked}, {"mode", mode},
+                {"pos", vec2fJson(player->position())}, {"dryRun", dryRun},
+                {"budget", budget}, {"stepTicks", stepTicks}}}};
+  }
+
   if (method == "play.move" || method == "play.aim" || method == "play.use" || method == "play.interact"
       || method == "play.equip" || method == "play.place" || method == "play.mine") {
     if (!inWorld)
@@ -1442,20 +1650,28 @@ Json ClientApplication::handleAgentPlayMethod(String const& method, Json const& 
       String action = params.getString("action", "fire").toLower();
       if (hand != "primary" && hand != "alt")
         return missingParam("hand must be primary|alt");
+      // G-W3b — holdTicks continuous + optional burst (1–8 fire/end cycles).
+      int burst = (int)clamp(params.getInt("burst", 1), (int64_t)1, (int64_t)8);
+      int hold = (int)clamp(params.getInt("holdTicks", 1), (int64_t)1, (int64_t)60);
       if (action == "fire") {
-        int hold = (int)clamp(params.getInt("holdTicks", 1), (int64_t)1, (int64_t)60);
-        if (hand == "alt")
-          player->beginAltFire();
-        else
-          player->beginPrimaryFire();
+        for (int b = 0; b < burst; ++b) {
+          if (hand == "alt")
+            player->beginAltFire();
+          else
+            player->beginPrimaryFire();
+          if (b + 1 < burst || hold <= 1) {
+            if (hand == "alt")
+              player->endAltFire();
+            else
+              player->endPrimaryFire();
+          }
+        }
         if (hold > 1) {
           m_agentPlayFireHand = hand;
           m_agentPlayFireHoldTicks = hold - 1;
         } else {
-          if (hand == "alt")
-            player->endAltFire();
-          else
-            player->endPrimaryFire();
+          m_agentPlayFireHand.reset();
+          m_agentPlayFireHoldTicks = 0;
         }
       } else if (action == "end") {
         if (hand == "alt")
@@ -1471,9 +1687,9 @@ Json ClientApplication::handleAgentPlayMethod(String const& method, Json const& 
       } else {
         return missingParam("action must be fire|end|trigger|endTrigger");
       }
-      return JsonObject{{"ok", true},
-          {"result",
-              JsonObject{{"hand", hand}, {"action", action}, {"aim", vec2fJson(player->aimPosition())}}}};
+      JsonObject result{{"hand", hand}, {"action", action}, {"aim", vec2fJson(player->aimPosition())},
+          {"holdTicks", hold}, {"burst", burst}};
+      return JsonObject{{"ok", true}, {"result", result}};
     }
 
     if (method == "play.move") {
@@ -2064,8 +2280,18 @@ Json ClientApplication::handleAgentPlayMethod(String const& method, Json const& 
       return a.entity->entityId() < b.entity->entityId();
     });
 
+    // G-W7c — optional include health/team/hostile/damageTeam.
+    JsonArray include = params.getArray("include", JsonArray{});
+    HashSet<String> wantInclude;
+    for (auto const& v : include)
+      wantInclude.add(v.toString().toLower());
+    bool wantHealth = wantInclude.contains("health");
+    bool wantTeam = wantInclude.contains("team") || wantInclude.contains("damageteam");
+    bool wantHostile = wantInclude.contains("hostile");
+
     JsonArray entities;
     int n = min((int)hits.size(), limit);
+    auto playerTeam = player->getTeam();
     for (int i = 0; i < n; ++i) {
       auto const& h = hits[i];
       auto pos = h.entity->position();
@@ -2077,6 +2303,19 @@ Json ClientApplication::handleAgentPlayMethod(String const& method, Json const& 
       String nm = h.entity->name();
       if (!nm.empty())
         row.set("name", nm);
+      if (wantHealth) {
+        if (auto dmg = as<DamageBarEntity>(h.entity)) {
+          float maxHp = dmg->maxHealth();
+          row.set("health", dmg->health());
+          if (maxHp > 0.f)
+            row.set("healthPct", dmg->health() / maxHp);
+        }
+      }
+      auto team = h.entity->getTeam();
+      if (wantTeam)
+        row.set("damageTeam", team.toJson());
+      if (wantHostile)
+        row.set("hostile", playerTeam.canDamage(team, false));
       entities.append(move(row));
     }
     return JsonObject{{"ok", true},
@@ -2098,6 +2337,92 @@ Json ClientApplication::handleAgentPlayMethod(String const& method, Json const& 
     auto messages = chat->recentTail((size_t)limit);
     return JsonObject{{"ok", true},
         {"result", JsonObject{{"messages", messages}, {"count", (int64_t)messages.size()}}}};
+  }
+
+  // G-WQ0 — quest.list read-only (accept/decline stays ui.* G3).
+  if (method == "quest.list") {
+    if (!inWorld)
+      return notInWorld();
+    auto qm = player->questManager();
+    if (!qm)
+      return AgentUi::errorResult(Json(), "not_in_world", String("no quest manager"));
+    int limit = (int)clamp(params.getInt("limit", 32), (int64_t)1, (int64_t)128);
+    JsonArray include = params.getArray("include", JsonArray{"title", "status", "tracked"});
+    HashSet<String> want;
+    for (auto const& v : include)
+      want.add(v.toString().toLower());
+    if (want.empty()) {
+      want.add("title");
+      want.add("status");
+      want.add("tracked");
+    }
+
+    JsonArray quests;
+    auto trackedId = qm->trackedQuestId();
+    // Prefer active first, then completed/failed thin lists.
+    List<QuestPtr> ordered;
+    for (auto const& q : qm->listActiveQuests())
+      ordered.append(q);
+    for (auto const& q : qm->listCompletedQuests())
+      ordered.append(q);
+    for (auto const& q : qm->listFailedQuests())
+      ordered.append(q);
+    // Also surface Offer-state quests from the full map if not already listed.
+    for (auto const& pair : qm->quests()) {
+      if (!pair.second)
+        continue;
+      bool already = false;
+      for (auto const& q : ordered) {
+        if (q && q->questId() == pair.second->questId()) {
+          already = true;
+          break;
+        }
+      }
+      if (!already)
+        ordered.append(pair.second);
+    }
+
+    int n = 0;
+    for (auto const& q : ordered) {
+      if (!q || n >= limit)
+        break;
+      JsonObject row{{"id", q->questId()}};
+      if (want.contains("title"))
+        row["title"] = q->title();
+      if (want.contains("status"))
+        row["status"] = QuestStateNames.getRight(q->state());
+      if (want.contains("tracked"))
+        row["tracked"] = trackedId && *trackedId == q->questId();
+      if (want.contains("template"))
+        row["templateId"] = q->templateId();
+      if (want.contains("canTurnIn"))
+        row["canTurnIn"] = q->canTurnIn();
+      quests.append(move(row));
+      ++n;
+    }
+    return JsonObject{{"ok", true},
+        {"result", JsonObject{{"quests", move(quests)}, {"count", n}}}};
+  }
+
+  if (method == "quest.status") {
+    if (!inWorld)
+      return notInWorld();
+    if (!params.contains("questId") && !params.contains("id"))
+      return missingParam("questId required");
+    String qid = params.contains("questId") ? params.getString("questId") : params.getString("id");
+    auto qm = player->questManager();
+    if (!qm)
+      return AgentUi::errorResult(Json(), "not_in_world", String("no quest manager"));
+    auto q = qm->getQuest(qid);
+    if (!q)
+      return AgentUi::errorResult(Json(), "not_found", String(strf("quest {}", qid)));
+    auto trackedId = qm->trackedQuestId();
+    return JsonObject{{"ok", true},
+        {"result",
+            JsonObject{{"id", q->questId()}, {"title", q->title()},
+                {"status", QuestStateNames.getRight(q->state())},
+                {"tracked", trackedId && *trackedId == q->questId()},
+                {"templateId", q->templateId()}, {"canTurnIn", q->canTurnIn()}}}};
   }
 
   if (method == "heatmap.sample") {
@@ -2162,9 +2487,10 @@ void ClientApplication::pollAgentUiBridge() {
     Maybe<String> action = params.optString("action");
     Json args = params.get("args", JsonObject{});
 
-    // Extra4 agent-play — world/play/inventory/entities/perf/tile + G-W6/G-W9
+    // Extra4 agent-play — world/play/inventory/entities/perf/tile/quest + G-W6/G-W9
     if (method.beginsWith("world.") || method.beginsWith("play.") || method.beginsWith("inventory.")
         || method.beginsWith("entities.") || method.beginsWith("tile.") || method.beginsWith("perf.")
+        || method.beginsWith("quest.")
         || method == "sectors.list" || method == "chat.tail" || method == "heatmap.sample")
       return handleAgentPlayMethod(method, params);
 

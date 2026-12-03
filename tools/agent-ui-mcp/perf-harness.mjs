@@ -1,10 +1,11 @@
 #!/usr/bin/env node
 /**
- * Extra4 Agent Play — perf harness (T0–T5 + stress).
+ * Extra4 Agent Play — perf harness (T0–T8 + stress / post-perf).
  * Live: requires OSB_STORAGE_DIR + running client (ORDER Desktop tip-9524ffbb).
  * Dry: node perf-harness.mjs --dry  (validates scenario file + shapes).
  *
  * DenseUint32 OFF · zero-mouse · ¬force Extra1 / WorldPerformanceOverlay ON.
+ * Merchant/mods FINAL.
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -84,6 +85,11 @@ async function runDry(scenario) {
     "sectors.list",
     "play.move",
     "heatmap.sample",
+    "play.goto",
+    "entities.query",
+    "play.use",
+    "tile.scan",
+    "quest.list",
   ]) {
     if (!methods.includes(m)) fail(`missing step method ${m}`);
     else pass(`has ${m}`);
@@ -119,20 +125,41 @@ async function runLive(scenario) {
       continue;
     }
     if (!step.method) continue;
-    const params = { ...(step.params || {}) };
-    // Resolve $tileX/$tileY from world.query if present
-    if (JSON.stringify(params).includes("$tile")) {
+    let params = structuredClone(step.params || {});
+    // Resolve $tile* / $goto* / $scan* from world.query if present
+    const blob = JSON.stringify(params);
+    if (/\$tile|\$goto|\$scan/.test(blob)) {
       try {
         const q = await callGame("world.query", { include: ["player", "aim"] });
         const aim = q?.result?.aim || q?.result?.player?.pos;
         if (aim) {
           const tx = Math.floor(aim.x);
           const ty = Math.floor(aim.y);
-          const repl = (v) =>
-            v === "$tileX" ? tx : v === "$tileY" ? ty : v;
-          for (const k of Object.keys(params)) {
-            if (typeof params[k] === "string") params[k] = repl(params[k]);
-          }
+          const repl = (v) => {
+            if (typeof v !== "string") return v;
+            return (
+              {
+                $tileX: tx,
+                $tileY: ty,
+                $gotoX: aim.x + 8,
+                $gotoY: aim.y,
+                $scanX0: tx - 4,
+                $scanY0: ty - 2,
+                $scanX1: tx + 8,
+                $scanY1: ty + 4,
+              }[v] ?? v
+            );
+          };
+          const walk = (obj) => {
+            if (Array.isArray(obj)) return obj.map(walk);
+            if (obj && typeof obj === "object") {
+              const out = {};
+              for (const [k, v] of Object.entries(obj)) out[k] = walk(v);
+              return out;
+            }
+            return repl(obj);
+          };
+          params = walk(params);
         }
       } catch (e) {
         if (step.optional) {

@@ -1,5 +1,5 @@
 {
-  "id": "perf-T0-T5",
+  "id": "perf-T0-T8",
   "character": "arrowspear",
   "cwdPin": "Instalaveis-tip-9524ffbb",
   "zeroMouse": true,
@@ -46,6 +46,41 @@
       "params": { "worldOverlay": true },
       "assert": { "overlay_null_or_omit_when_off": true }
     },
+    {
+      "id": "T6",
+      "method": "play.goto",
+      "params": { "to": { "x": "$gotoX", "y": "$gotoY" }, "mode": "run", "budget": 40, "dryRun": false },
+      "optional": true
+    },
+    {
+      "id": "T7a",
+      "method": "entities.query",
+      "params": {
+        "radius": 24,
+        "types": ["monster", "npc"],
+        "include": ["health", "team", "hostile"],
+        "limit": 64
+      }
+    },
+    {
+      "id": "T7b",
+      "method": "play.use",
+      "params": { "hand": "primary", "action": "fire", "holdTicks": 20, "burst": 2 }
+    },
+    {
+      "id": "T8a",
+      "method": "tile.scan",
+      "params": {
+        "x0": "$scanX0",
+        "y0": "$scanY0",
+        "x1": "$scanX1",
+        "y1": "$scanY1",
+        "limit": 256,
+        "cursor": 0
+      },
+      "optional": true
+    },
+    { "id": "T8b", "method": "quest.list", "params": { "limit": 32 } },
     { "id": "T5", "phase": "dry", "note": "npm run smoke:dry" }
   ]
 }
