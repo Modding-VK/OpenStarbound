@@ -11,6 +11,7 @@
 #include "StarBindingsMenu.hpp"
 #include "StarGraphicsMenu.hpp"
 #include "StarExplorationProfilingMenu.hpp"
+#include "StarExtrasMenu.hpp"
 #include "StarHumanoid.hpp"
 
 namespace Star {
@@ -81,7 +82,7 @@ OptionsMenu::OptionsMenu(PaneManager* manager, UniverseClientPtr client)
       displayGraphics();
     });
   reader.registerCallback("showDiagnostics", [=](Widget*) {
-      displayDiagnostics();
+      displayExtras();
     });
 
   Logger::info("[OptionsMenu] loading layout");
@@ -118,6 +119,8 @@ OptionsMenu::OptionsMenu(PaneManager* manager, UniverseClientPtr client)
   m_keybindingsMenu = make_shared<KeybindingsMenu>();
   Logger::info("[OptionsMenu] creating graphics menu");
   m_graphicsMenu = make_shared<GraphicsMenu>(manager,client);
+  Logger::info("[OptionsMenu] creating extras menu");
+  m_extrasMenu = make_shared<ExtrasMenu>([this]() { displayDiagnostics(); });
 
   initConfig();
   Logger::info("[OptionsMenu] ready");
@@ -239,6 +242,10 @@ void OptionsMenu::displayModBindings() {
 
 void OptionsMenu::displayGraphics() {
   m_paneManager->displayPane(PaneLayer::ModalWindow, m_graphicsMenu);
+}
+
+void OptionsMenu::displayExtras() {
+  m_paneManager->displayPane(PaneLayer::ModalWindow, m_extrasMenu);
 }
 
 void OptionsMenu::displayDiagnostics() {

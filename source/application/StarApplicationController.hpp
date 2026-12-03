@@ -80,6 +80,14 @@ public:
   virtual UserGeneratedContentServicePtr userGeneratedContentService() const = 0;
   virtual DesktopServicePtr desktopService() const = 0;
 
+  // Extra 8 P0-3 — native OS folder picker (SDL dialog). Returns false if a
+  // dialog is already open or the platform cannot show one. Result is delivered
+  // on the main thread: path set on OK, cancelled=true on cancel, error set on failure.
+  virtual bool showOpenFolderDialog(Maybe<String> /*defaultLocation*/,
+      std::function<void(Maybe<String> path, bool cancelled, Maybe<String> error)> /*callback*/) {
+    return false;
+  }
+
   // Signals the application to quit
   virtual void quit() = 0;
 

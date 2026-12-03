@@ -27,6 +27,7 @@ SET (star_game_HEADERS
     StarChatAction.hpp
     StarChatProcessor.hpp
     StarChatTypes.hpp
+    StarCloudStorageConfig.hpp
     StarClientContext.hpp
     StarCodex.hpp
     StarCodexDatabase.hpp
@@ -455,6 +456,7 @@ SET (star_game_SOURCES
     StarChatAction.cpp
     StarChatProcessor.cpp
     StarChatTypes.cpp
+    StarCloudStorageConfig.cpp
     StarClientContext.cpp
     StarCodex.cpp
     StarCodexDatabase.cpp

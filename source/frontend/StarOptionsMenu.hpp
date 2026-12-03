@@ -14,6 +14,7 @@ STAR_CLASS(VoiceSettingsMenu);
 STAR_CLASS(KeybindingsMenu);
 STAR_CLASS(GraphicsMenu);
 STAR_CLASS(ExplorationProfilingMenu);
+STAR_CLASS(ExtrasMenu);
 STAR_CLASS(BindingsMenu);
 STAR_CLASS(OptionsMenu);
 
@@ -45,6 +46,7 @@ private:
   void displayVoiceSettings();
   void displayModBindings();
   void displayGraphics();
+  void displayExtras();
   void displayDiagnostics();
 
   SliderBarWidgetPtr m_instrumentSlider;
@@ -73,6 +75,7 @@ private:
   BindingsMenuPtr m_modBindingsMenu;
   KeybindingsMenuPtr m_keybindingsMenu;
   GraphicsMenuPtr m_graphicsMenu;
+  ExtrasMenuPtr m_extrasMenu;
   ExplorationProfilingMenuPtr m_explorationProfilingMenu;
   PaneManager* m_paneManager;
 };
