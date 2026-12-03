@@ -55,6 +55,15 @@ Same envelope as [`agent-ui-mcp.md`](agent-ui-mcp.md). Bridge: `<storage>/agent-
 
 Smoke: `npm run smoke:dry` · coverage `…+mods+mods-live+mods-pack` · samples ≈101 · Harness T0–T14: `node tools/agent-ui-mcp/perf-harness.mjs --dry` · skip-clean if pack/ScriptPane absent
 
+## ItemSlot/Grid deepen (C3 · skip-ok)
+
+| Method | ID | Notes |
+|--------|-----|-------|
+| `ui.list` | C3.0 | `context=widgets` · `filter=ItemGrid` · `skipIfAbsent` · catalog |
+| `ui.invoke` ItemGrid | C3.1–C3.5 | `world.pane.Inventory.widget.itemGrid[.N]` · `click`/`shiftClick`/`rightClick`/`middleClick` · `args.index` · `args.shift` · dryRun OK · AgentUi G1 LIVE · ¬new host API |
+
+Smoke: `npm run smoke:dry` · coverage `…+mods-pack+c3-itemslot` · samples ≈107 (c30–c35) · SKIP_CLEAN if Inventory/grid absent · ¬Desktop tip-final gate
+
 ## Out / later
 
-ItemSlot/Grid deepen (C3/C4 OMIT) · `tile.set` · DenseUint32 / Cockpit-Tech · mouse · `btnUpgrade` · Workshop
+C4 thin helpers · `tile.set` · DenseUint32 / Cockpit-Tech · mouse · `btnUpgrade` · Workshop

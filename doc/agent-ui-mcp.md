@@ -68,6 +68,8 @@ Inventory source: Project store `internal/extra4-ui-inventory-h4.md`.
 
 Example: `ui.invoke` id=`world.pane.Inventory.widget.itemGrid` action=`click` args=`{"index":3}` · shift-move: action=`shiftClick` or `args.shift=true`.
 
+**C3 deepen (smoke skip-ok):** samples `c30`–`c35` cover `ui.list` ItemGrid + Inventory `shiftClick`/`rightClick`/`middleClick`/child-slot/`args.shift` · `skipIfAbsent` · DenseUint32 OFF · see `doc/agent-play-mcp.md` §ItemSlot/Grid deepen.
+
 **RadioMessagePopup (G16):** semantic interrupt / dismiss without mouse.
 
 | Target | action | notes |
