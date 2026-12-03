@@ -67,7 +67,8 @@ StringList ChatCommandAutocomplete::matches(String const& commandPrefix, StringL
   return out;
 }
 
-Maybe<String> ChatCommandAutocomplete::complete(String const& chatText, StringList const& allowedSorted, size_t& cycleIndex) {
+Maybe<String> ChatCommandAutocomplete::complete(String const& chatText, StringList const& allowedSorted, size_t& cycleIndex,
+    StringList* matchedOut, size_t* selectedOut) {
   if (!chatText.beginsWith("/"))
     return {};
 
@@ -77,24 +78,57 @@ Maybe<String> ChatCommandAutocomplete::complete(String const& chatText, StringLi
     return {};
 
   auto matched = matches(rest, allowedSorted);
+  if (matchedOut)
+    *matchedOut = matched;
   if (matched.empty())
     return {};
 
   if (matched.size() == 1) {
     cycleIndex = 0;
+    if (selectedOut)
+      *selectedOut = 0;
     return String("/") + matched[0] + " ";
   }
 
   String common = longestCommonPrefix(matched);
   if (common.size() > rest.size()) {
     cycleIndex = 0;
+    if (selectedOut)
+      *selectedOut = 0;
     return String("/") + common;
   }
 
   cycleIndex = cycleIndex % matched.size();
+  if (selectedOut)
+    *selectedOut = cycleIndex;
   String pick = matched[cycleIndex];
   ++cycleIndex;
   return String("/") + pick + " ";
+}
+
+StringList ChatCommandAutocomplete::previewSlice(StringList const& matched, size_t selectedIndex, size_t maxRows,
+    size_t& highlightOut, bool& cappedOut) {
+  highlightOut = 0;
+  cappedOut = false;
+  if (matched.empty() || maxRows == 0)
+    return {};
+
+  size_t n = matched.size();
+  cappedOut = n > maxRows;
+  size_t sel = selectedIndex % n;
+  size_t start = 0;
+  if (cappedOut) {
+    if (sel + 1 >= maxRows)
+      start = sel + 1 - maxRows;
+    if (start + maxRows > n)
+      start = n - maxRows;
+  }
+  highlightOut = sel - start;
+  StringList out;
+  size_t end = min(start + maxRows, n);
+  for (size_t i = start; i < end; ++i)
+    out.append(matched[i]);
+  return out;
 }
 
 }
