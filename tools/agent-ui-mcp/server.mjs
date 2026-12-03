@@ -584,7 +584,7 @@ const TOOLS = [
   {
     name: "mods_panes",
     description:
-      "G-MOD0: list live world.transient.ScriptPane.* rows (ui.list filter) (¬mouse).",
+      "G-MOD0/A5.2: list live world.transient.ScriptPane.* rows (ui.list filter) after open (¬mouse).",
     inputSchema: {
       type: "object",
       properties: { limit: { type: "number" } },
@@ -593,7 +593,7 @@ const TOOLS = [
   {
     name: "scriptPane_invoke",
     description:
-      "G-MOD1 keep-both: thin wrap ui.invoke on world.transient.ScriptPane.{entityId}[.widget.*] (¬mouse). dryRun OK.",
+      "G-MOD1 keep-both / A5: thin wrap ui.invoke on world.transient.ScriptPane.{entityId}[.widget.*] (¬mouse). dryRun→live OK.",
     inputSchema: {
       type: "object",
       properties: {

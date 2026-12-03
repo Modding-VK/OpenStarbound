@@ -348,6 +348,52 @@ function dryProtocol() {
       method: "scriptPane.invoke",
       params: { entityId: 0, widget: "close", action: "click", dryRun: true },
     },
+    // --- G-MOD1 LIVE deepen (A5): open ScriptPane → panes/list → dry→live ---
+    {
+      id: "a50",
+      method: "entities.query",
+      params: {
+        radius: 24,
+        types: ["object", "npc"],
+        interactiveOnly: true,
+        limit: 32,
+      },
+    },
+    {
+      id: "a51",
+      method: "play.interact",
+      params: {
+        entityId: 0,
+        preferInteractive: true,
+        requireInteractive: true,
+        dryRun: true,
+      },
+    },
+    { id: "a52", method: "mods.panes", params: { limit: 32 } },
+    {
+      id: "a52b",
+      method: "ui.list",
+      params: { context: "all", filter: "world.transient.ScriptPane" },
+    },
+    {
+      id: "a53a",
+      method: "ui.invoke",
+      params: {
+        id: "world.transient.ScriptPane.0",
+        action: "click",
+        dryRun: true,
+      },
+    },
+    {
+      id: "a53b",
+      method: "scriptPane.invoke",
+      params: { entityId: 0, widget: "close", action: "click", dryRun: true },
+    },
+    {
+      id: "a54",
+      method: "scriptPane.invoke",
+      params: { entityId: 0, widget: "close", action: "click" },
+    },
   ];
 
   for (const req of samples) {
@@ -529,6 +575,11 @@ function dryProtocol() {
     ["mods.panes", "mods.panes"],
     ["ScriptPane", "ScriptPane"],
     ["scriptPane.invoke", "scriptPane.invoke"],
+    ['"interactiveOnly":true', "A5 entities interactiveOnly"],
+    ['"preferInteractive":true', "A5 preferInteractive"],
+    ['"requireInteractive":true', "A5 requireInteractive"],
+    ["world.transient.ScriptPane", "A5 ScriptPane id"],
+    ['"widget":"close"', "A5 widget close"],
   ];
   for (const [needle, label] of playMarkers) {
     if (!blob.includes(needle)) fail(`play dry missing marker: ${label}`);
@@ -540,7 +591,8 @@ function dryProtocol() {
       {
         mode: "dry-protocol",
         denseUint32: "OFF",
-        coverage: "G7-G13+play-P0+…+base-deepen+base-residual+merchant+craft+mods",
+        coverage:
+          "G7-G13+play-P0+…+base-deepen+base-residual+merchant+craft+mods+mods-live",
         tools,
         samples: samples.length,
         exitCode: process.exitCode || 0,
