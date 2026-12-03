@@ -148,6 +148,15 @@
 - Apply / Link disabled while Browse dialog or PKCE pending (race-safe).
 - Status label band nudged above Diagnostics so Link/Apply messages stay readable.
 
+## Detect-existing UX (P0-4+)
+
+- Pre-Apply Extras status reuses `CloudStorageConfig::detectExistingSave`
+  (`player/*.player` ∨ `universe/universe.dat`) on Browse success and path-edit
+  when Sync ON; ambiguous non-marker folders stay silent-as-new.
+- Compose with stale Link: existing+hadLink → re-Link then Apply.
+- Post-Apply wording unchanged (`Saved — existing…` / `Saved — new folder…`).
+- Probe/busy/empty-path messages still take precedence (P0-6′).
+
 ## Implementation
 
 - `StarConsistentStorage` — world→player barrier flag + indicator

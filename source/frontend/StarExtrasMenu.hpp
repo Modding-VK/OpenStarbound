@@ -37,6 +37,8 @@ private:
   void linkCloudFolder();
   void applySyncCloudSidecar();
   void onSyncCloudPathEdited();
+  // E8-P0-4+ — pre-Apply status from detectExistingSave (Browse / path-edit).
+  void refreshSyncCloudDetectStatus(String const& path, bool hadLink);
   void clearStagedRemoteFolderLink();
   void beginResetConfirm();
   void cancelResetConfirm();
