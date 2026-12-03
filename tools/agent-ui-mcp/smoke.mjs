@@ -288,6 +288,33 @@ function dryProtocol() {
     { id: "p20b", method: "play.equip", params: { slot: 0, hand: "alt" } },
     { id: "p21", method: "perf.mark", params: { name: "combat-loop", phase: "begin" } },
     { id: "p21b", method: "perf.mark", params: { name: "combat-loop", phase: "end" } },
+    // --- Merchant FINAL tip#1 C1 G-M0 ---
+    { id: "m0", method: "merchant.open", params: {} },
+    { id: "m0b", method: "merchant.close", params: {} },
+    { id: "m1", method: "merchant.list", params: { limit: 32 } },
+    {
+      id: "m2",
+      method: "merchant.buy",
+      params: { slot: 0, count: 1, dryRun: true },
+    },
+    {
+      id: "m2b",
+      method: "merchant.sell",
+      params: { count: 1, dryRun: true },
+    },
+    // --- Merchant FINAL tip#1 C2 G-M1 ---
+    { id: "m3", method: "container.open", params: {} },
+    { id: "m3b", method: "container.close", params: {} },
+    {
+      id: "m4",
+      method: "container.take",
+      params: { slot: 0, count: 1, dryRun: true },
+    },
+    {
+      id: "m4b",
+      method: "container.put",
+      params: { slot: 0, count: 1, dryRun: true },
+    },
   ];
 
   for (const req of samples) {
@@ -357,6 +384,15 @@ function dryProtocol() {
     "warp_nearby",
     "inventory_swap",
     "perf_mark",
+    "merchant_open",
+    "merchant_close",
+    "merchant_list",
+    "merchant_buy",
+    "merchant_sell",
+    "container_open",
+    "container_close",
+    "container_take",
+    "container_put",
     "chat_tail",
     "heatmap_sample",
   ];
@@ -434,6 +470,15 @@ function dryProtocol() {
     ["play.mine", "play.mine"],
     ["chat.tail", "chat.tail"],
     ["heatmap.sample", "heatmap.sample"],
+    ["merchant.open", "merchant.open"],
+    ["merchant.close", "merchant.close"],
+    ["merchant.list", "merchant.list"],
+    ["merchant.buy", "merchant.buy"],
+    ["merchant.sell", "merchant.sell"],
+    ["container.open", "container.open"],
+    ["container.close", "container.close"],
+    ["container.take", "container.take"],
+    ["container.put", "container.put"],
   ];
   for (const [needle, label] of playMarkers) {
     if (!blob.includes(needle)) fail(`play dry missing marker: ${label}`);
@@ -445,7 +490,7 @@ function dryProtocol() {
       {
         mode: "dry-protocol",
         denseUint32: "OFF",
-        coverage: "G7-G13+play-P0+…+base-deepen+base-residual",
+        coverage: "G7-G13+play-P0+…+base-deepen+base-residual+merchant",
         tools,
         samples: samples.length,
         exitCode: process.exitCode || 0,

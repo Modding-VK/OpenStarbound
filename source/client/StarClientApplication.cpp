@@ -68,6 +68,11 @@
 #include "StarWarpTargetEntity.hpp"
 #include "StarLoungingEntities.hpp"
 #include "StarPlayerUniverseMap.hpp"
+#include "StarMerchantInterface.hpp"
+#include "StarContainerInterface.hpp"
+#include "StarContainerInteractor.hpp"
+#include "StarContainerEntity.hpp"
+#include "StarInventoryTypes.hpp"
 
 #include "imgui.h"
 #include "imgui_freetype.h"
@@ -2976,6 +2981,209 @@ Json ClientApplication::handleAgentPlayMethod(String const& method, Json const& 
                 {"cells", cells}}}};
   }
 
+  // G-M0 / G-M1 — thin merchant.* / container.* (DenseUint32 OFF · zero-mouse).
+  if (method.beginsWith("merchant.") || method.beginsWith("container.")) {
+    if (!inWorld)
+      return notInWorld();
+    if (!m_mainInterface)
+      return AgentUi::errorResult(Json(), "not_in_world", String("no main interface"));
+    if (inputBlocked())
+      return AgentUi::errorResult(Json(), "input_blocked");
+
+    auto interactNearest = [&](bool dryRun) -> Json {
+      bool preferInteractive = params.getBool("preferInteractive", true);
+      bool includeNearby = params.getBool("includeNearby", true);
+      bool requireReachable = params.getBool("requireReachable", true);
+      bool requireInteractive = params.getBool("requireInteractive", true);
+      float radius = player->interactRadius();
+      InteractiveEntityPtr target;
+      bool reachable = false;
+      if (params.contains("entityId") && !params.get("entityId").isNull()) {
+        EntityId eid = params.getInt("entityId");
+        target = as<InteractiveEntity>(world->entity(eid));
+        if (!target)
+          return AgentUi::errorResult(Json(), "nothing_in_range", String(strf("entityId {}", eid)));
+        if (requireInteractive && !target->isInteractive())
+          return AgentUi::errorResult(Json(), "nothing_in_range", String(strf("entityId {} not interactive", eid)));
+        reachable = player->isAdmin() || world->canReachEntity(player->position(), radius, eid, preferInteractive);
+        if (requireReachable && !reachable)
+          return AgentUi::errorResult(Json(), "out_of_range", String(strf("entityId {}", eid)));
+      } else {
+        target = player->bestInteractionEntity(includeNearby);
+        if (!target)
+          return AgentUi::errorResult(Json(), "nothing_in_range");
+        reachable = true;
+      }
+      bool queued = false;
+      if (!dryRun) {
+        player->interactWithEntity(target);
+        queued = true;
+      }
+      JsonObject result{{"entityId", target->entityId()}, {"queued", queued}, {"reachable", reachable},
+          {"interactive", target->isInteractive()}, {"dryRun", dryRun}};
+      try {
+        String n = target->name();
+        if (!n.empty())
+          result["name"] = n;
+      } catch (...) {
+      }
+      return JsonObject{{"ok", true}, {"result", result}};
+    };
+
+    if (method == "merchant.open") {
+      if (auto pane = m_mainInterface->activeMerchantPane()) {
+        m_mainInterface->paneManager()->bringToTop(pane);
+        return JsonObject{{"ok", true},
+            {"result",
+                JsonObject{{"id", "world.transient.MerchantPane"}, {"action", "open"},
+                    {"focused", true}, {"sourceEntityId", pane->sourceEntityId()}}}};
+      }
+      return interactNearest(params.getBool("dryRun", false));
+    }
+    if (method == "merchant.close") {
+      bool closed = m_mainInterface->dismissMerchantPane();
+      if (!closed)
+        return AgentUi::errorResult(Json(), "not_found", String("MerchantPane not displayed"));
+      return JsonObject{{"ok", true},
+          {"result", JsonObject{{"id", "world.transient.MerchantPane"}, {"action", "close"}}}};
+    }
+    if (method == "merchant.list") {
+      auto pane = m_mainInterface->activeMerchantPane();
+      if (!pane)
+        return AgentUi::errorResult(Json(), "not_found", String("MerchantPane not displayed"));
+      size_t limit = (size_t)clamp(params.getInt("limit", 32), (int64_t)1, (int64_t)128);
+      return JsonObject{{"ok", true}, {"result", pane->agentListItems(limit)}};
+    }
+    if (method == "merchant.buy") {
+      auto pane = m_mainInterface->activeMerchantPane();
+      if (!pane)
+        return AgentUi::errorResult(Json(), "not_found", String("MerchantPane not displayed"));
+      size_t slot = 0;
+      if (params.contains("slot") && !params.get("slot").isNull())
+        slot = (size_t)max<int64_t>(0, params.getInt("slot"));
+      int count = (int)max<int64_t>(1, params.getInt("count", 1));
+      bool dryRun = params.getBool("dryRun", false);
+      return pane->agentBuy(slot, count, dryRun);
+    }
+    if (method == "merchant.sell") {
+      auto pane = m_mainInterface->activeMerchantPane();
+      if (!pane)
+        return AgentUi::errorResult(Json(), "not_found", String("MerchantPane not displayed"));
+      int count = (int)max<int64_t>(1, params.getInt("count", 1));
+      bool dryRun = params.getBool("dryRun", false);
+      return pane->agentSell(count, dryRun);
+    }
+
+    if (method == "container.open") {
+      if (auto pane = m_mainInterface->activeContainerPane()) {
+        m_mainInterface->paneManager()->bringToTop(pane);
+        auto interactor = m_mainInterface->containerInteractor();
+        EntityId eid = interactor ? interactor->openContainerId() : NullEntityId;
+        return JsonObject{{"ok", true},
+            {"result",
+                JsonObject{{"id", "world.transient.ContainerPane"}, {"action", "open"}, {"focused", true},
+                    {"entityId", eid}}}};
+      }
+      return interactNearest(params.getBool("dryRun", false));
+    }
+    if (method == "container.close") {
+      bool closed = m_mainInterface->dismissContainerPane();
+      if (!closed)
+        return AgentUi::errorResult(Json(), "not_found", String("ContainerPane not displayed"));
+      return JsonObject{{"ok", true},
+          {"result", JsonObject{{"id", "world.transient.ContainerPane"}, {"action", "close"}}}};
+    }
+    if (method == "container.take" || method == "container.put") {
+      auto interactor = m_mainInterface->containerInteractor();
+      if (!interactor || !interactor->containerOpen())
+        return AgentUi::errorResult(Json(), "not_found", String("container not open"));
+      auto container = interactor->openContainer();
+      if (!container)
+        return AgentUi::errorResult(Json(), "not_found", String("container not open"));
+      size_t slot = (size_t)max<int64_t>(0, params.getInt("slot", 0));
+      size_t count = (size_t)max<int64_t>(1, params.getInt("count", 1));
+      bool dryRun = params.getBool("dryRun", false);
+      if (slot >= container->containerSize())
+        return AgentUi::errorResult(Json(), "out_of_range",
+            String(strf("slot {} (0..{})", slot, container->containerSize() ? container->containerSize() - 1 : 0)));
+
+      if (method == "container.take") {
+        auto items = container->containerItems();
+        String name;
+        int64_t have = 0;
+        if (slot < items.size() && items[slot]) {
+          name = items[slot]->name();
+          have = (int64_t)items[slot]->count();
+        }
+        if (dryRun) {
+          return JsonObject{{"ok", true},
+              {"result",
+                  JsonObject{{"slot", (int64_t)slot}, {"count", (int64_t)count}, {"have", have}, {"name", name},
+                      {"dryRun", true}}}};
+        }
+        interactor->takeFromContainerSlot(slot, count);
+        return JsonObject{{"ok", true},
+            {"result",
+                JsonObject{{"slot", (int64_t)slot}, {"count", (int64_t)count}, {"name", name},
+                    {"queued", true}}}};
+      }
+
+      // container.put — prefer swap; optional bag+index.
+      auto inv = player->inventory();
+      if (!inv)
+        return AgentUi::errorResult(Json(), "not_in_world", String("no inventory"));
+      ItemPtr src;
+      String how = "swap";
+      if (params.contains("bag") && params.contains("index")) {
+        String bag = params.getString("bag");
+        int index = (int)params.getInt("index");
+        if (index < 0 || index > 255)
+          return AgentUi::errorResult(Json(), "out_of_range", String("index"));
+        InventorySlot invSlot = BagSlot(bag, (uint8_t)index);
+        src = inv->itemsAt(invSlot);
+        how = "bag";
+        if (!src || src->empty())
+          return AgentUi::errorResult(Json(), "not_found", String("bag slot empty"));
+        if (dryRun) {
+          return JsonObject{{"ok", true},
+              {"result",
+                  JsonObject{{"slot", (int64_t)slot}, {"count", (int64_t)min(count, (size_t)src->count())},
+                      {"name", src->name()}, {"how", how}, {"dryRun", true}}}};
+        }
+        auto taken = src->take(min(count, (size_t)src->count()));
+        if (src->empty())
+          inv->setItem(invSlot, {});
+        if (!taken || taken->empty())
+          return AgentUi::errorResult(Json(), "not_found", String("nothing to put"));
+        interactor->addToContainer(taken);
+        return JsonObject{{"ok", true},
+            {"result",
+                JsonObject{{"slot", (int64_t)slot}, {"count", (int64_t)taken->count()}, {"name", taken->name()},
+                    {"how", how}, {"queued", true}}}};
+      }
+
+      src = inv->swapSlotItem();
+      if (!src || src->empty())
+        return AgentUi::errorResult(Json(), "not_found", String("swap slot empty"));
+      if (dryRun) {
+        return JsonObject{{"ok", true},
+            {"result",
+                JsonObject{{"slot", (int64_t)slot}, {"count", (int64_t)min(count, (size_t)src->count())},
+                    {"name", src->name()}, {"how", how}, {"dryRun", true}}}};
+      }
+      auto toPut = src->take(min(count, (size_t)src->count()));
+      if (!src->count())
+        inv->setSwapSlotItem({});
+      interactor->addToContainer(toPut);
+      return JsonObject{{"ok", true},
+          {"result",
+              JsonObject{{"slot", (int64_t)slot}, {"count", (int64_t)toPut->count()}, {"name", toPut->name()},
+                  {"how", how}, {"queued", true}}}};
+    }
+
+    return AgentUi::errorResult(Json(), "unknown_method", method);
+  }
+
   return AgentUi::errorResult(Json(), "unknown_method", method);
 }
 
@@ -2997,11 +3205,11 @@ void ClientApplication::pollAgentUiBridge() {
     Maybe<String> action = params.optString("action");
     Json args = params.get("args", JsonObject{});
 
-    // Extra4 agent-play — world/play/inventory/entities/perf/tile/quest/combat/vehicle/warp
+    // Extra4 agent-play — world/play/inventory/entities/perf/tile/quest/combat/vehicle/warp/merchant/container
     if (method.beginsWith("world.") || method.beginsWith("play.") || method.beginsWith("inventory.")
         || method.beginsWith("entities.") || method.beginsWith("tile.") || method.beginsWith("perf.")
         || method.beginsWith("quest.") || method.beginsWith("combat.") || method.beginsWith("vehicle.")
-        || method.beginsWith("warp.")
+        || method.beginsWith("warp.") || method.beginsWith("merchant.") || method.beginsWith("container.")
         || method == "sectors.list" || method == "chat.tail" || method == "heatmap.sample")
       return handleAgentPlayMethod(method, params);
 

@@ -28,6 +28,11 @@ public:
 
   ItemPtr addItems(ItemPtr const& items);
 
+  // Agent Play MCP G-M0 — zero-mouse list/buy/sell (thin merchant.*).
+  Json agentListItems(size_t limit = 32) const;
+  Json agentBuy(size_t slot, int count, bool dryRun);
+  Json agentSell(int count, bool dryRun);
+
 protected:
   void update(float dt) override;
 
