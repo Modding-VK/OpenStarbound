@@ -79,6 +79,13 @@ Terraria Smart Cursor. Build-menu pad = later tip.
 - `assets/opensb/binds/gamepad.binds` — LB/RB hotbar; fire via LT/RT Extra; `cameraClick` = RightStick / R3; `essentialCycle` unbound
 - `source/test/gamepad_extra_test.cpp` — NoAssets unit tests
 
+## Settings UX (Extra 7)
+
+Canonical editor for `gamepad.binds`: **Options → Game Binds → Controller**
+(embed/filter of Mod Binds UI, `categoryFilter=gamepad`). **Mod Binds** still
+lists **Gamepad (Extra 5)** for mods/scripts (dual-path). HybridDeck toggle stays
+in **Options → Extras**. Glyphs (P9) remain parked.
+
 ## Compatibility
 
 - Keyboard/mouse unchanged when mode Off or no pad.

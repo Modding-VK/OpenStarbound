@@ -1,4 +1,5 @@
 #include "StarKeybindingsMenu.hpp"
+#include "StarBindingsMenu.hpp"
 #include "StarRoot.hpp"
 #include "StarAssets.hpp"
 #include "StarConfiguration.hpp"
@@ -8,22 +9,17 @@
 #include "StarButtonWidget.hpp"
 #include "StarOrderedSet.hpp"
 #include "StarJsonExtra.hpp"
+#include "StarTabSet.hpp"
+#include "StarInput.hpp"
 
 namespace Star {
 
-KeybindingsMenu::KeybindingsMenu() : m_activeKeybinding(nullptr) {
+KeybindingsMenu::KeybindingsMenu()
+  : m_activeKeybinding(nullptr), m_gamepadSnapshotValid(false) {
   GuiReader reader;
-  reader.registerCallback("cancel",
-      [&](Widget*) {
-        revert();
-        dismiss();
-      });
-  reader.registerCallback("accept",
-      [&](Widget*) {
-        apply();
-        dismiss();
-      });
-  reader.registerCallback("setDefault", [&](Widget*) { resetDefaults(); });
+  reader.registerCallback("cancel", [&](Widget*) { handleCancel(); });
+  reader.registerCallback("accept", [&](Widget*) { handleAccept(); });
+  reader.registerCallback("setDefault", [&](Widget*) { handleSetDefault(); });
 
   auto assets = Root::singleton().assets();
 
@@ -32,12 +28,27 @@ KeybindingsMenu::KeybindingsMenu() : m_activeKeybinding(nullptr) {
   Json paneLayout = assets->json("/interface/windowconfig/keybindingsmenu.config:paneLayout");
   reader.construct(paneLayout, this);
 
+  m_topTabSet = fetchChild<TabSetWidget>("topTabs");
+  if (m_topTabSet) {
+    m_topTabSet->setCallback([this](Widget*) { onTopTabChanged(); });
+    m_controllerHost = fetchChild<Widget>("topTabs.tabs.controller.controllerHost");
+  }
+
+  auto filterCfg = assets->json("/interface/opensb/bindings/bindings-gamepad.config");
+  m_controllerBindings = make_shared<BindingsMenu>(filterCfg);
+  if (m_controllerHost) {
+    m_controllerHost->addChild("controllerBindings", m_controllerBindings);
+    m_controllerBindings->setPosition(Vec2I());
+  }
+
   buildListsFromConfig();
 
   m_currentMods = KeyMod::NoMod;
 }
 
 KeyboardCaptureMode KeybindingsMenu::keyboardCaptureMode() const {
+  if (controllerTabSelected())
+    return KeyboardCaptureMode::None;
   return m_activeKeybinding ? KeyboardCaptureMode::KeyEvents : KeyboardCaptureMode::None;
 }
 
@@ -45,7 +56,8 @@ bool KeybindingsMenu::sendEvent(InputEvent const& event) {
   if (!m_visible)
     return false;
 
-  if (m_activeKeybinding) {
+  // KeyChord capture only on Keyboard tab.
+  if (!controllerTabSelected() && m_activeKeybinding) {
     if (m_context->actions(event).contains(InterfaceAction::KeybindingClear)) {
       clearActive();
       return true;
@@ -57,7 +69,7 @@ bool KeybindingsMenu::sendEvent(InputEvent const& event) {
     }
   }
 
-  if (m_activeKeybinding) {
+  if (!controllerTabSelected() && m_activeKeybinding) {
     // HACK: I need to pass events only to the trash button first.
     if (m_activeKeybinding->parent()->fetchChild<ButtonWidget>("deleteBinding")->sendEvent(event))
       return true;
@@ -94,22 +106,54 @@ bool KeybindingsMenu::sendEvent(InputEvent const& event) {
 
 void KeybindingsMenu::show() {
   m_origConfiguration = Root::singleton().configuration()->get("bindings");
+  m_gamepadSnapshotValid = false;
   Pane::show();
+  if (controllerTabSelected()) {
+    ensureControllerPane();
+    snapshotGamepadBinds();
+  }
 }
 
 void KeybindingsMenu::dismissed() {
   exitActiveMode();
+  if (m_controllerBindings && m_controllerBindings->isDisplayed())
+    m_controllerBindings->dismissed();
+  m_gamepadSnapshotValid = false;
   Pane::dismissed();
 }
 
+void KeybindingsMenu::tick(float dt) {
+  Pane::tick(dt);
+  if (m_controllerBindings && controllerTabSelected() && m_controllerBindings->isDisplayed())
+    m_controllerBindings->tick(dt);
+}
+
 void KeybindingsMenu::buildListsFromConfig() {
-  m_playerList = fetchChild<ListWidget>("categories.tabs.player.scrollArea.keyList");
-  m_toolBarList = fetchChild<ListWidget>("categories.tabs.toolbar.scrollArea.keyList");
-  m_gameList = fetchChild<ListWidget>("categories.tabs.game.scrollArea.keyList");
+  // Prefer nested topTabs path (E7-K); fall back to legacy flat categories.
+  String const playerPath = m_topTabSet
+      ? "topTabs.tabs.keyboard.categories.tabs.player.scrollArea.keyList"
+      : "categories.tabs.player.scrollArea.keyList";
+  String const toolbarPath = m_topTabSet
+      ? "topTabs.tabs.keyboard.categories.tabs.toolbar.scrollArea.keyList"
+      : "categories.tabs.toolbar.scrollArea.keyList";
+  String const gamePath = m_topTabSet
+      ? "topTabs.tabs.keyboard.categories.tabs.game.scrollArea.keyList"
+      : "categories.tabs.game.scrollArea.keyList";
+
+  m_playerList = fetchChild<ListWidget>(playerPath);
+  m_toolBarList = fetchChild<ListWidget>(toolbarPath);
+  m_gameList = fetchChild<ListWidget>(gamePath);
+
+  m_tabSet = m_topTabSet
+      ? fetchChild<TabSetWidget>("topTabs.tabs.keyboard.categories")
+      : fetchChild<TabSetWidget>("categories");
 
   m_childToAction.clear();
 
   auto doKeybindingsFor = [&](ListWidgetPtr const& list, Json const& keybinds) {
+    if (!list)
+      return;
+
     list->clear();
 
     list->registerMemberCallback("activateBinding", [this](Widget* widget) { activateBinding(widget); });
@@ -145,6 +189,9 @@ void KeybindingsMenu::buildListsFromConfig() {
 }
 
 bool KeybindingsMenu::activateBinding(Widget* widget) {
+  if (controllerTabSelected())
+    return false;
+
   exitActiveMode();
 
   m_activeKeybinding = widget;
@@ -243,6 +290,107 @@ void KeybindingsMenu::resetDefaults() {
   apply();
 
   buildListsFromConfig();
+}
+
+bool KeybindingsMenu::controllerTabSelected() const {
+  return m_topTabSet && m_topTabSet->selectedTab() == 1;
+}
+
+void KeybindingsMenu::onTopTabChanged() {
+  exitActiveMode();
+  if (controllerTabSelected()) {
+    ensureControllerPane();
+    snapshotGamepadBinds();
+  }
+}
+
+void KeybindingsMenu::ensureControllerPane() {
+  if (!m_controllerBindings)
+    return;
+  if (!m_controllerBindings->isDisplayed())
+    m_controllerBindings->displayed();
+}
+
+void KeybindingsMenu::snapshotGamepadBinds() {
+  m_gamepadBindSnapshot.clear();
+  m_gamepadSnapshotValid = false;
+
+  auto assets = Root::singleton().assets();
+  Json gamepadAsset = assets->json("/binds/gamepad.binds");
+  Json category = gamepadAsset.get("gamepad");
+  if (!category.isType(Json::Type::Object))
+    return;
+
+  auto& input = Input::singleton();
+  for (auto const& pair : category.getObject("binds", JsonObject{})) {
+    try {
+      m_gamepadBindSnapshot[pair.first] = input.getBinds("gamepad", pair.first);
+    } catch (StarException const&) {
+      // Bind may be absent until Input::reload — skip.
+    }
+  }
+  m_gamepadSnapshotValid = true;
+}
+
+void KeybindingsMenu::restoreGamepadSnapshot() {
+  if (!m_gamepadSnapshotValid)
+    return;
+
+  auto& input = Input::singleton();
+  for (auto const& pair : m_gamepadBindSnapshot) {
+    try {
+      input.setBinds("gamepad", pair.first, pair.second);
+    } catch (StarException const&) {
+    }
+  }
+  if (m_controllerBindings)
+    m_controllerBindings->reloadActiveCategory();
+}
+
+void KeybindingsMenu::resetGamepadDefaults() {
+  auto assets = Root::singleton().assets();
+  Json gamepadAsset = assets->json("/binds/gamepad.binds");
+  Json category = gamepadAsset.get("gamepad");
+  if (!category.isType(Json::Type::Object))
+    return;
+
+  auto& input = Input::singleton();
+  for (auto const& pair : category.getObject("binds", JsonObject{})) {
+    try {
+      input.resetBinds("gamepad", pair.first);
+    } catch (StarException const&) {
+    }
+  }
+  if (m_controllerBindings)
+    m_controllerBindings->reloadActiveCategory();
+}
+
+void KeybindingsMenu::handleAccept() {
+  if (controllerTabSelected()) {
+    // Pad edits are already live via input.setBinds — Accept acknowledges/dismisses.
+    dismiss();
+    return;
+  }
+  apply();
+  dismiss();
+}
+
+void KeybindingsMenu::handleCancel() {
+  if (controllerTabSelected()) {
+    restoreGamepadSnapshot();
+    dismiss();
+    return;
+  }
+  revert();
+  dismiss();
+}
+
+void KeybindingsMenu::handleSetDefault() {
+  if (controllerTabSelected()) {
+    resetGamepadDefaults();
+    return;
+  }
+  resetDefaults();
 }
 
 }

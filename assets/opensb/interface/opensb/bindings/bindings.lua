@@ -88,6 +88,8 @@ local categories = {}
 
 local widgetsToCategories = {}
 local allBinds = {}
+-- Compact row layout when embedded under Game Binds → Controller (narrow host).
+local compactEmbed = false
 
 local function addCategoryToList(data)
   local name = widget.addListItem(CATEGORY_LIST_WIDGET)
@@ -97,13 +99,22 @@ local function addCategoryToList(data)
 end
 
 local function parseBinds()
+  local categoryFilter = config.getParameter("categoryFilter")
+  if categoryFilter == nil or categoryFilter == "" then
+    categoryFilter = nil
+  else
+    categoryFilter = tostring(categoryFilter)
+  end
+
   for i, path in pairs(root.assetsByExtension("binds")) do
     local data = root.assetJson(path)
     for categoryId, data in pairs(data) do
-      if not data.name then data.name = categoryId end
-      data.categoryId = categoryId
-      local existing = categories[categoryId]
-      categories[categoryId] = existing and sb.jsonMerge(existing, data) or data
+      if not categoryFilter or categoryId == categoryFilter then
+        if not data.name then data.name = categoryId end
+        data.categoryId = categoryId
+        local existing = categories[categoryId]
+        categories[categoryId] = existing and sb.jsonMerge(existing, data) or data
+      end
     end
   end
 
@@ -122,6 +133,25 @@ local function parseBinds()
     local first = sortedCategories[1].widget
     widget.setListSelected(CATEGORY_LIST_WIDGET, first)
     selectCategory(first)
+  end
+
+  -- Filtered single-category embeds (Game Binds → Controller): hide the rail and
+  -- expand the binds list across the host width.
+  if categoryFilter and #sortedCategories <= 1 then
+    compactEmbed = true
+    widget.setVisible("categories", false)
+    widget.setPosition("binds", {4, 2})
+    widget.setSize("binds", {182, 134})
+  end
+end
+
+function reloadActiveCategory()
+  local selected = widget.getListSelected(CATEGORY_LIST_WIDGET)
+  if selected then
+    selectCategory()
+  elseif sortedCategories[1] then
+    widget.setListSelected(CATEGORY_LIST_WIDGET, sortedCategories[1].widget)
+    selectCategory()
   end
 end
 
@@ -256,10 +286,14 @@ local function addBindSet(data, i, added)
     position = {62, 6}
   }
   widget.addChild(fmt("%s.%s", BINDS_WIDGET, name), label, "text")
+  local applyX, eraseX, resetX = 112, 209, 218
+  if compactEmbed then
+    applyX, eraseX, resetX = 68, 148, 160
+  end
   local button = {
     type = "button",
     callback = "applyBind",
-    position = {112, y + 2},
+    position = {applyX, y + 2},
     pressedOffset = {0, 0},
     base = PATH .. "bind.png",
     hover = PATH .. "bind.png?fade=fff;0.025",
@@ -272,7 +306,7 @@ local function addBindSet(data, i, added)
   local erase = {
     type = "button",
     callback = "eraseBind",
-    position = {209, y + 2},
+    position = {eraseX, y + 2},
     pressedOffset = {0, -1},
     base = PATH .. "garbage.png",
     hover = PATH .. "garbage.png?multiply=faa",
@@ -284,7 +318,7 @@ local function addBindSet(data, i, added)
   local reset = {
     type = "button",
     callback = "resetBind",
-    position = {218, y + 2},
+    position = {resetX, y + 2},
     pressedOffset = {0, -1},
     base = PATH .. "reset.png",
     hover = PATH .. "reset.png?multiply=faa",
