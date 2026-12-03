@@ -263,13 +263,77 @@ const TOOLS = [
   },
   {
     name: "play_use",
-    description: "P0 play: primary/alt fire or trigger. action=fire|end|trigger|endTrigger.",
+    description:
+      "P0+G-W3b play: primary/alt fire or trigger. holdTicks continuous · burst 1–8. action=fire|end|trigger|endTrigger.",
     inputSchema: {
       type: "object",
       properties: {
         hand: { type: "string" },
         action: { type: "string" },
         holdTicks: { type: "number" },
+        burst: { type: "number", description: "1–8 fire/end cycles (G-W3b)" },
+      },
+    },
+  },
+  {
+    name: "play_goto",
+    description:
+      "G-W4c play: thin goto planner to world to:{x,y} (¬full A*). dryRun plans path only. DenseUint32 OFF.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        to: {
+          type: "object",
+          properties: { x: { type: "number" }, y: { type: "number" } },
+          required: ["x", "y"],
+        },
+        mode: { type: "string", description: "walk|run|jump" },
+        budget: { type: "number", description: "max steps ≤120" },
+        stepTicks: { type: "number" },
+        tolerance: { type: "number" },
+        dryRun: { type: "boolean" },
+      },
+      required: ["to"],
+    },
+  },
+  {
+    name: "tile_scan",
+    description:
+      "G-W2c play: paginated tile region dump (bbox ≤1024 cells, page ≤256). ¬tile.set. DenseUint32 OFF.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        x0: { type: "number" },
+        y0: { type: "number" },
+        x1: { type: "number" },
+        y1: { type: "number" },
+        layer: { type: "string" },
+        include: { type: "array", items: { type: "string" } },
+        limit: { type: "number" },
+        cursor: { type: "number" },
+      },
+      required: ["x0", "y0", "x1", "y1"],
+    },
+  },
+  {
+    name: "quest_list",
+    description: "G-WQ0 play: read-only quest list (accept/decline stays ui.*).",
+    inputSchema: {
+      type: "object",
+      properties: {
+        limit: { type: "number" },
+        include: { type: "array", items: { type: "string" } },
+      },
+    },
+  },
+  {
+    name: "quest_status",
+    description: "G-WQ0 play: read-only single quest status by questId.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        questId: { type: "string" },
+        id: { type: "string" },
       },
     },
   },
@@ -346,7 +410,7 @@ const TOOLS = [
   {
     name: "entities_query",
     description:
-      "P1 play G-W7a: spatial entity query (radius≤64, limit≤128). DenseUint32 OFF · ¬mouse.",
+      "P1+G-W7c play: spatial entity query. include=health|team|hostile|damageTeam. DenseUint32 OFF · ¬mouse.",
     inputSchema: {
       type: "object",
       properties: {
@@ -357,6 +421,11 @@ const TOOLS = [
           type: "array",
           items: { type: "string" },
           description: "npc|monster|object|itemDrop|player|projectile|vehicle|plant|any",
+        },
+        include: {
+          type: "array",
+          items: { type: "string" },
+          description: "health|team|hostile|damageTeam (G-W7c)",
         },
         interactiveOnly: { type: "boolean" },
         limit: { type: "number", description: "max entities ≤128 (default 32)" },
@@ -429,6 +498,7 @@ async function handleToolCall(name, args) {
     play_move: "play.move",
     play_aim: "play.aim",
     play_use: "play.use",
+    play_goto: "play.goto",
     play_interact: "play.interact",
     play_equip: "play.equip",
     play_place: "play.place",
@@ -437,6 +507,9 @@ async function handleToolCall(name, args) {
     entities_query: "entities.query",
     inventory_delta: "inventory.delta",
     perf_snapshot: "perf.snapshot",
+    tile_scan: "tile.scan",
+    quest_list: "quest.list",
+    quest_status: "quest.status",
     chat_tail: "chat.tail",
     heatmap_sample: "heatmap.sample",
   };
