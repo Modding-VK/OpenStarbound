@@ -584,6 +584,47 @@ function dryProtocol() {
       method: "merchant.close",
       params: { skipIfAbsent: true },
     },
+    // --- Container LIVE deepen (skip-ok) · IDs LOCKED · PATH_A A1 ---
+    {
+      id: "cl60",
+      method: "entities.query",
+      params: { interactiveOnly: true, limit: 32, skipIfAbsent: true },
+    },
+    {
+      id: "cl61",
+      method: "play.interact",
+      params: {
+        preferInteractive: true,
+        requireInteractive: true,
+        dryRun: true,
+        skipIfAbsent: true,
+      },
+    },
+    {
+      id: "cl62",
+      method: "container.open",
+      params: { preferInteractive: true, skipIfAbsent: true },
+    },
+    {
+      id: "cl63",
+      method: "container.take",
+      params: { slot: 0, count: 1, dryRun: true, skipIfAbsent: true },
+    },
+    {
+      id: "cl64",
+      method: "container.put",
+      params: { slot: 0, count: 1, dryRun: true, skipIfAbsent: true },
+    },
+    {
+      id: "cl65",
+      method: "inventory.delta",
+      params: { skipIfAbsent: true },
+    },
+    {
+      id: "cl66",
+      method: "container.close",
+      params: { skipIfAbsent: true },
+    },
   ];
 
   for (const req of samples) {
@@ -798,6 +839,11 @@ function dryProtocol() {
     ["ml54", "ML ml54 buy dry"],
     ["ml55", "ML ml55 sell dry"],
     ["ml57", "ML ml57 id"],
+    ["cl60", "CL cl60 id"],
+    ["cl62", "CL cl62 container.open"],
+    ["cl63", "CL cl63 take dry"],
+    ["cl64", "CL cl64 put dry"],
+    ["cl66", "CL cl66 id"],
   ];
   for (const [needle, label] of playMarkers) {
     if (!blob.includes(needle)) fail(`play dry missing marker: ${label}`);
@@ -810,7 +856,7 @@ function dryProtocol() {
         mode: "dry-protocol",
         denseUint32: "OFF",
         coverage:
-          "G7-G13+play-P0+…+base-deepen+base-residual+merchant+craft+mods+mods-live+mods-pack+c3-itemslot+c3b-bareslot+merchant-live",
+          "G7-G13+play-P0+…+base-deepen+base-residual+merchant+craft+mods+mods-live+mods-pack+c3-itemslot+c3b-bareslot+merchant-live+container-live",
         tools,
         samples: samples.length,
         exitCode: process.exitCode || 0,
