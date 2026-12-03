@@ -348,6 +348,80 @@ const TOOLS = [
     },
   },
   {
+    name: "combat_tail",
+    description: "G-WD0: recent damage taken/dealt events (StatusController streams). DenseUint32 OFF.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        limit: { type: "number" },
+        clear: { type: "boolean" },
+      },
+    },
+  },
+  {
+    name: "vehicle_query",
+    description: "G-WV0: list nearby vehicles (lounge anchors).",
+    inputSchema: {
+      type: "object",
+      properties: {
+        radius: { type: "number" },
+        limit: { type: "number" },
+      },
+    },
+  },
+  {
+    name: "play_mount",
+    description: "G-WV0: lounge/mount vehicle by entityId or nearest.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        entityId: { type: "number" },
+        anchor: { type: "number" },
+        radius: { type: "number" },
+        anyLoungeable: { type: "boolean" },
+      },
+    },
+  },
+  {
+    name: "play_dismount",
+    description: "G-WV0: stop lounging / dismount.",
+    inputSchema: { type: "object", properties: {} },
+  },
+  {
+    name: "warp_nearby",
+    description: "G-WW0: nearby WarpTargetEntity teleporters + teleport bookmarks + beam status.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        radius: { type: "number" },
+        limit: { type: "number" },
+      },
+    },
+  },
+  {
+    name: "inventory_swap",
+    description: "G-W8b: shiftSwap held or bag+index with swap slot.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        bag: { type: "string" },
+        index: { type: "number" },
+      },
+    },
+  },
+  {
+    name: "perf_mark",
+    description: "G-WP3: mark begin/end timing spans for harness.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        name: { type: "string" },
+        phase: { type: "string", description: "begin|end" },
+      },
+      required: ["name"],
+    },
+  },
+  {
     name: "tile_scan",
     description:
       "G-W2c play: paginated tile region dump (bbox ≤1024 cells, page ≤256). ¬tile.set. DenseUint32 OFF.",
@@ -406,13 +480,15 @@ const TOOLS = [
   },
   {
     name: "play_equip",
-    description: "G-W8 play: select hotbar slot (0-based), essential (beamaxe|…), or item name.",
+    description:
+      "G-W8/G-W8b play: select hotbar slot/essential/name. hand=primary|alt prefers secondary link.",
     inputSchema: {
       type: "object",
       properties: {
         slot: { type: "number" },
         essential: { type: "string" },
         name: { type: "string" },
+        hand: { type: "string", description: "primary|alt" },
       },
     },
   },
@@ -552,19 +628,26 @@ async function handleToolCall(name, args) {
     play_goto: "play.goto",
     play_target: "play.target",
     play_pickup: "play.pickup",
+    play_mount: "play.mount",
+    play_dismount: "play.dismount",
     play_interact: "play.interact",
     play_equip: "play.equip",
     play_place: "play.place",
     play_mine: "play.mine",
     inventory_snapshot: "inventory.snapshot",
     inventory_drop: "inventory.drop",
+    inventory_swap: "inventory.swap",
     entities_query: "entities.query",
     inventory_delta: "inventory.delta",
     perf_snapshot: "perf.snapshot",
+    perf_mark: "perf.mark",
     tile_scan: "tile.scan",
     quest_list: "quest.list",
     quest_status: "quest.status",
     quest_objectives: "quest.objectives",
+    combat_tail: "combat.tail",
+    vehicle_query: "vehicle.query",
+    warp_nearby: "warp.nearby",
     chat_tail: "chat.tail",
     heatmap_sample: "heatmap.sample",
   };

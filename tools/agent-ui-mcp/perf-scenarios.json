@@ -1,5 +1,5 @@
 {
-  "id": "perf-T0-T11",
+  "id": "perf-T0-T14",
   "character": "arrowspear",
   "cwdPin": "Instalaveis-tip-9524ffbb",
   "zeroMouse": true,
@@ -124,6 +124,41 @@
       "id": "T11d",
       "method": "quest.objectives",
       "params": {},
+      "optional": true
+    },
+    {
+      "id": "T12a",
+      "method": "perf.mark",
+      "params": { "name": "combat-loop", "phase": "begin" }
+    },
+    { "id": "T12b", "method": "combat.tail", "params": { "limit": 32 } },
+    {
+      "id": "T12c",
+      "method": "perf.mark",
+      "params": { "name": "combat-loop", "phase": "end" }
+    },
+    {
+      "id": "T13a",
+      "method": "vehicle.query",
+      "params": { "radius": 16, "limit": 8 }
+    },
+    {
+      "id": "T13b",
+      "method": "play.mount",
+      "params": { "radius": 8 },
+      "optional": true
+    },
+    { "id": "T13c", "method": "play.dismount", "params": {}, "optional": true },
+    {
+      "id": "T14a",
+      "method": "warp.nearby",
+      "params": { "radius": 64, "limit": 16 }
+    },
+    { "id": "T14b", "method": "inventory.swap", "params": {}, "optional": true },
+    {
+      "id": "T14c",
+      "method": "play.equip",
+      "params": { "slot": 0, "hand": "alt" },
       "optional": true
     },
     { "id": "T5", "phase": "dry", "note": "npm run smoke:dry" }
