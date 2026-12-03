@@ -1,0 +1,40 @@
+#pragma once
+
+#include "StarCloudOAuthTokens.hpp"
+#include "StarMaybe.hpp"
+#include "StarString.hpp"
+
+#include <functional>
+
+namespace Star {
+
+// Extra 8 P0-2b — browser PKCE flow. Auth code arrives via gitignored drop file
+// (loopback helper / future in-process listener). Never log codes/tokens/verifiers.
+class CloudOAuthFlow {
+public:
+  static String authCodeDropFileName();
+  static String authCodeDropPath(String const& searchDirectory);
+
+  // Opens system browser to vendor authorize URL. Returns none on success, or status error.
+  static Maybe<String> begin(String const& searchDirectory, CloudOAuthProvider provider,
+      std::function<void(String const& url)> openUrl);
+
+  // Poll drop file; on code, exchange + store refresh + return non-secret account label.
+  // Returns none if still waiting or idle; error string on failure.
+  // On success returns none and fills outLabel.
+  static Maybe<String> poll(String const& searchDirectory, Maybe<String>& outLabel);
+
+  // TR-2 — exchange stored refresh for access + non-secret label (no browser).
+  // Returns none on success (outLabel set); error string on failure (caller may re-auth).
+  static Maybe<String> silentRefresh(String const& searchDirectory, CloudOAuthProvider provider,
+      Maybe<String>& outLabel);
+
+  // TR-4 — best-effort vendor revoke then delete local slot. Never logs token values.
+  static void revokeAndClear(String const& searchDirectory, CloudOAuthProvider provider);
+
+  static bool isPending();
+  static CloudOAuthProvider pendingProvider();
+  static void cancelPending();
+};
+
+}
