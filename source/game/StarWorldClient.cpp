@@ -585,6 +585,23 @@ size_t WorldClient::entityCount() const {
   return m_entityMap->size();
 }
 
+bool WorldClient::requestItemDropTake(EntityId dropEntityId) {
+  if (!inWorld() || m_headless || !m_mainPlayer || m_mainPlayer->isDead())
+    return false;
+  auto itemDrop = as<ItemDrop>(entity(dropEntityId));
+  if (!itemDrop || !itemDrop->canTake())
+    return false;
+  if (m_requestedDrops.contains(dropEntityId))
+    return false;
+  if (m_mainPlayer->itemsCanHold(itemDrop->item()) == 0)
+    return false;
+  m_requestedDrops.add(dropEntityId);
+  m_startupHiddenEntities.erase(dropEntityId);
+  itemDrop->takeBy(m_mainPlayer->entityId(), (float)m_latency / 1000);
+  m_outgoingPackets.append(make_shared<RequestDropPacket>(dropEntityId));
+  return true;
+}
+
 void WorldClient::render(WorldRenderData& renderData, unsigned bufferTiles) {
   STAR_TRACE_ZONE("WorldClient prepare render");
   if (m_headless)

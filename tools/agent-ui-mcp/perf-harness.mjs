@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Extra4 Agent Play — perf harness (T0–T8 + stress / post-perf).
+ * Extra4 Agent Play — perf harness (T0–T11 + stress / post-perf / base-deepen).
  * Live: requires OSB_STORAGE_DIR + running client (ORDER Desktop tip-9524ffbb).
  * Dry: node perf-harness.mjs --dry  (validates scenario file + shapes).
  *
@@ -90,6 +90,10 @@ async function runDry(scenario) {
     "play.use",
     "tile.scan",
     "quest.list",
+    "play.target",
+    "inventory.drop",
+    "play.pickup",
+    "quest.objectives",
   ]) {
     if (!methods.includes(m)) fail(`missing step method ${m}`);
     else pass(`has ${m}`);

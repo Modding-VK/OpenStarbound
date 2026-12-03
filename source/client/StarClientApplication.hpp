@@ -187,6 +187,19 @@ private:
   Maybe<String> m_agentPlayFireHand; // "primary" | "alt"
   int m_agentPlayFireHoldTicks = 0;
 
+  // G-W4d — sticky play.goto follow session (in-process, ¬disk).
+  struct AgentPlayGotoFollow {
+    Vec2F dest;
+    String mode = "run";
+    bool shift = true;
+    int budget = 40;
+    int stepTicks = 4;
+    float tolerance = 1.5f;
+    int pathIndex = 0;
+    bool active = false;
+  };
+  Maybe<AgentPlayGotoFollow> m_agentPlayGotoFollow;
+
   // G-W5b inventory.delta — last bag/currency snapshot (in-process, ¬disk).
   Maybe<JsonArray> m_agentInvLastSlots;
   Maybe<JsonObject> m_agentInvLastCurrency;

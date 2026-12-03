@@ -139,14 +139,15 @@ const TOOLS = [
   {
     name: "world_query",
     description:
-      "P0+G-W1b play: query player/aim/camera/worldId/time/planet/counts (in-world). DenseUint32 OFF · ¬mouse.",
+      "P0+G-W1b/G-W1e play: query player/aim/camera/worldId/time/planet/counts/statusEffects/liquidAt/biome. DenseUint32 OFF · ¬mouse.",
     inputSchema: {
       type: "object",
       properties: {
         include: {
           type: "array",
           items: { type: "string" },
-          description: "player | aim | camera | worldId | time | planet | counts",
+          description:
+            "player|aim|camera|worldId|time|planet|counts|statusEffects|liquidAt|biome",
         },
       },
     },
@@ -250,7 +251,8 @@ const TOOLS = [
   },
   {
     name: "play_aim",
-    description: "P0 play: set aim to world x,y or relative dx,dy.",
+    description:
+      "P0+G-W7d play: aim world x,y|dx,dy|entityId|preferHostile.",
     inputSchema: {
       type: "object",
       properties: {
@@ -258,6 +260,9 @@ const TOOLS = [
         y: { type: "number" },
         dx: { type: "number" },
         dy: { type: "number" },
+        entityId: { type: "number" },
+        preferHostile: { type: "boolean" },
+        radius: { type: "number" },
       },
     },
   },
@@ -278,22 +283,68 @@ const TOOLS = [
   {
     name: "play_goto",
     description:
-      "G-W4c play: thin goto planner to world to:{x,y} (¬full A*). dryRun plans path only. DenseUint32 OFF.",
+      "G-W4c/G-W4d play: thin goto + sticky follow/resume (¬full A*). dryRun plans only. DenseUint32 OFF.",
     inputSchema: {
       type: "object",
       properties: {
         to: {
           type: "object",
           properties: { x: { type: "number" }, y: { type: "number" } },
-          required: ["x", "y"],
         },
         mode: { type: "string", description: "walk|run|jump" },
         budget: { type: "number", description: "max steps ≤120" },
         stepTicks: { type: "number" },
         tolerance: { type: "number" },
         dryRun: { type: "boolean" },
+        follow: { type: "boolean", description: "sticky re-arm across ticks (G-W4d)" },
+        resume: { type: "boolean", description: "continue session dest without to" },
       },
-      required: ["to"],
+    },
+  },
+  {
+    name: "play_target",
+    description: "G-W7d play: aim at entityId or nearest hostile (preferHostile).",
+    inputSchema: {
+      type: "object",
+      properties: {
+        entityId: { type: "number" },
+        preferHostile: { type: "boolean" },
+        radius: { type: "number" },
+      },
+    },
+  },
+  {
+    name: "play_pickup",
+    description: "G-W5c play: take nearest ItemDrop(s) via player path (¬admin).",
+    inputSchema: {
+      type: "object",
+      properties: {
+        radius: { type: "number" },
+        limit: { type: "number" },
+      },
+    },
+  },
+  {
+    name: "inventory_drop",
+    description: "G-W5c play: drop held / hotbar slot / bag index / name (player throw path).",
+    inputSchema: {
+      type: "object",
+      properties: {
+        slot: { type: "number" },
+        bag: { type: "string" },
+        index: { type: "number" },
+        name: { type: "string" },
+      },
+    },
+  },
+  {
+    name: "quest_objectives",
+    description: "G-WQ1 play: read-only quest objectives/progress/compass (default tracked).",
+    inputSchema: {
+      type: "object",
+      properties: {
+        questId: { type: "string" },
+      },
     },
   },
   {
@@ -499,17 +550,21 @@ async function handleToolCall(name, args) {
     play_aim: "play.aim",
     play_use: "play.use",
     play_goto: "play.goto",
+    play_target: "play.target",
+    play_pickup: "play.pickup",
     play_interact: "play.interact",
     play_equip: "play.equip",
     play_place: "play.place",
     play_mine: "play.mine",
     inventory_snapshot: "inventory.snapshot",
+    inventory_drop: "inventory.drop",
     entities_query: "entities.query",
     inventory_delta: "inventory.delta",
     perf_snapshot: "perf.snapshot",
     tile_scan: "tile.scan",
     quest_list: "quest.list",
     quest_status: "quest.status",
+    quest_objectives: "quest.objectives",
     chat_tail: "chat.tail",
     heatmap_sample: "heatmap.sample",
   };

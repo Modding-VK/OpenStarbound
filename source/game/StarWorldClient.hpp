@@ -180,6 +180,8 @@ public:
   Vec2I sectorCornerTile(Vec2S sector) const;
   // G-WP0 / G-W1b — entity map size without allocating entityIds().
   size_t entityCount() const;
+  // G-W5c — agent play.pickup: request take of a nearby ItemDrop (player path).
+  bool requestItemDropTake(EntityId dropEntityId);
 
   Maybe<ChainableJsonMessageResponse> receiveMessage(ConnectionId fromConnection, String const& message, JsonArray const& args);
 
