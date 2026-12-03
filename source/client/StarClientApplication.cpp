@@ -62,6 +62,12 @@
 #include "StarItemDrop.hpp"
 #include "StarStatusTypes.hpp"
 #include "StarBiomeTypes.hpp"
+#include "StarDamage.hpp"
+#include "StarStatusController.hpp"
+#include "StarVehicle.hpp"
+#include "StarWarpTargetEntity.hpp"
+#include "StarLoungingEntities.hpp"
+#include "StarPlayerUniverseMap.hpp"
 
 #include "imgui.h"
 #include "imgui_freetype.h"
@@ -1727,7 +1733,8 @@ Json ClientApplication::handleAgentPlayMethod(String const& method, Json const& 
 
   if (method == "play.move" || method == "play.aim" || method == "play.use" || method == "play.interact"
       || method == "play.equip" || method == "play.place" || method == "play.mine"
-      || method == "play.target" || method == "play.pickup") {
+      || method == "play.target" || method == "play.pickup" || method == "play.mount"
+      || method == "play.dismount") {
     if (!inWorld)
       return notInWorld();
     // G-W7b: dryRun interact bypasses pane/cinematic inputBlocked for inspection.
@@ -2000,6 +2007,12 @@ Json ClientApplication::handleAgentPlayMethod(String const& method, Json const& 
       if (!inv)
         return AgentUi::errorResult(Json(), "not_in_world", String("no inventory"));
 
+      // G-W8b — optional hand=primary|alt (alt prefers secondary bar link).
+      String hand = params.getString("hand", "primary").toLower();
+      bool wantAlt = hand == "alt";
+      if (hand != "primary" && hand != "alt")
+        return missingParam("hand must be primary|alt");
+
       if (params.contains("essential") && !params.get("essential").isNull()) {
         String ess = params.getString("essential").toLower();
         if (!EssentialItemNames.hasRightValue(ess))
@@ -2015,7 +2028,10 @@ Json ClientApplication::handleAgentPlayMethod(String const& method, Json const& 
         String wantName = params.getString("name");
         bool found = false;
         for (uint8_t j = 0; j < inv->customBarIndexes(); ++j) {
-          if (auto link = inv->customBarPrimarySlot(j)) {
+          auto link = wantAlt ? inv->customBarSecondarySlot(j) : inv->customBarPrimarySlot(j);
+          if (!link && wantAlt)
+            link = inv->customBarPrimarySlot(j);
+          if (link) {
             if (auto item = inv->itemsAt(*link)) {
               if (item->name() == wantName || item->friendlyName() == wantName) {
                 inv->selectActionBarLocation(SelectedActionBarLocation(j));
@@ -2035,7 +2051,10 @@ Json ClientApplication::handleAgentPlayMethod(String const& method, Json const& 
           });
           if (!match)
             return AgentUi::errorResult(Json(), "not_found", String(strf("item {}", wantName)));
-          inv->setCustomBarPrimarySlot(0, match);
+          if (wantAlt)
+            inv->setCustomBarSecondarySlot(0, match);
+          else
+            inv->setCustomBarPrimarySlot(0, match);
           inv->selectActionBarLocation(SelectedActionBarLocation((CustomBarIndex)0));
         }
       } else {
@@ -2045,8 +2064,46 @@ Json ClientApplication::handleAgentPlayMethod(String const& method, Json const& 
       return JsonObject{{"ok", true},
           {"result",
               JsonObject{{"selected", jsonFromSelectedActionBarLocation(inv->selectedActionBarLocation())},
+                  {"hand", hand},
                   {"primary", itemJson(player->primaryHandItem())},
                   {"alt", itemJson(player->altHandItem())}}}};
+    }
+
+    if (method == "play.mount") {
+      // G-WV0 — lounge into vehicle/seat.
+      size_t anchor = (size_t)clamp(params.getInt("anchor", 0), (int64_t)0, (int64_t)16);
+      EntityId eid = NullEntityId;
+      if (params.contains("entityId") && !params.get("entityId").isNull()) {
+        eid = params.getInt("entityId");
+      } else {
+        float radius = clamp(params.getFloat("radius", 8.f), 0.f, 32.f);
+        RectF region(player->position() - Vec2F::filled(radius), player->position() + Vec2F::filled(radius));
+        float bestDist = radius + 1.f;
+        for (auto const& e : world->entityQuery(region)) {
+          auto loungeable = as<LoungeableEntity>(e);
+          if (!loungeable || loungeable->anchorCount() == 0)
+            continue;
+          if (e->entityType() != EntityType::Vehicle && !params.getBool("anyLoungeable", false))
+            continue;
+          float dist = world->geometry().diff(e->position(), player->position()).magnitude();
+          if (dist < bestDist) {
+            bestDist = dist;
+            eid = e->entityId();
+          }
+        }
+        if (eid == NullEntityId)
+          return AgentUi::errorResult(Json(), "nothing_in_range", String("no vehicle"));
+      }
+      if (!player->lounge(eid, anchor))
+        return AgentUi::errorResult(Json(), "denied", String(strf("cannot lounge entityId {} anchor {}", eid, anchor)));
+      return JsonObject{{"ok", true},
+          {"result", JsonObject{{"vehicleId", eid}, {"anchor", (int64_t)anchor}, {"seated", true}}}};
+    }
+
+    if (method == "play.dismount") {
+      player->stopLounging();
+      return JsonObject{{"ok", true},
+          {"result", JsonObject{{"seated", (bool)player->loungingIn()}}}};
     }
 
     if (method == "play.place" || method == "play.mine") {
@@ -2084,6 +2141,36 @@ Json ClientApplication::handleAgentPlayMethod(String const& method, Json const& 
               JsonObject{{"action", method == "play.place" ? String("place") : String("mine")}, {"hand", hand},
                   {"aim", vec2fJson(player->aimPosition())}, {"holdTicks", hold}}}};
     }
+  }
+
+  // G-W8b — inventory.swap with swap slot (shiftSwap).
+  if (method == "inventory.swap") {
+    if (!inWorld)
+      return notInWorld();
+    if (inputBlocked())
+      return AgentUi::errorResult(Json(), "input_blocked");
+    auto inv = player->inventory();
+    if (!inv)
+      return AgentUi::errorResult(Json(), "not_in_world", String("no inventory"));
+
+    Maybe<InventorySlot> slot;
+    if (params.contains("bag") && params.contains("index")) {
+      String bag = params.getString("bag");
+      int index = (int)params.getInt("index");
+      if (index < 0 || index > 255)
+        return AgentUi::errorResult(Json(), "out_of_range", String("index"));
+      slot = BagSlot(bag, (uint8_t)index);
+    } else if (auto held = inv->primaryHeldSlot()) {
+      slot = *held;
+    } else {
+      return AgentUi::errorResult(Json(), "not_found", String("no held/bag slot to swap"));
+    }
+    inv->shiftSwap(*slot);
+    return JsonObject{{"ok", true},
+        {"result",
+            JsonObject{{"swapped", true}, {"swap", itemJson(inv->swapSlotItem())},
+                {"primary", itemJson(player->primaryHandItem())},
+                {"alt", itemJson(player->altHandItem())}}}};
   }
 
   // G-W5c — inventory.drop (player-path throw; ¬admin give).
@@ -2674,6 +2761,147 @@ Json ClientApplication::handleAgentPlayMethod(String const& method, Json const& 
                 {"templateId", q->templateId()}, {"canTurnIn", q->canTurnIn()}}}};
   }
 
+  // G-WD0 — combat.tail from StatusController ObserverStreams.
+  if (method == "combat.tail") {
+    if (!inWorld)
+      return notInWorld();
+    auto sc = player->statusController();
+    if (!sc)
+      return AgentUi::errorResult(Json(), "not_in_world", String("no status controller"));
+    int limit = (int)clamp(params.getInt("limit", 32), (int64_t)1, (int64_t)64);
+    bool clear = params.getBool("clear", false);
+    if (clear) {
+      auto takenClr = sc->damageTakenSince(0);
+      auto dealtClr = sc->inflictedDamageSince(0);
+      m_agentCombatTakenCursor = takenClr.second;
+      m_agentCombatDealtCursor = dealtClr.second;
+    }
+    auto taken = sc->damageTakenSince(m_agentCombatTakenCursor);
+    auto dealt = sc->inflictedDamageSince(m_agentCombatDealtCursor);
+    m_agentCombatTakenCursor = taken.second;
+    m_agentCombatDealtCursor = dealt.second;
+
+    JsonArray events;
+    auto appendDn = [&](DamageNotification const& dn, String const& kind) {
+      if ((int)events.size() >= limit)
+        return;
+      events.append(JsonObject{{"kind", kind}, {"amount", dn.damageDealt}, {"healthLost", dn.healthLost},
+          {"sourceId", dn.sourceEntityId}, {"targetId", dn.targetEntityId},
+          {"hitType", HitTypeNames.getRight(dn.hitType)},
+          {"damageSourceKind", dn.damageSourceKind},
+          {"pos", vec2fJson(dn.position)}});
+    };
+    for (auto const& dn : taken.first)
+      appendDn(dn, "taken");
+    for (auto const& dn : dealt.first)
+      appendDn(dn, "dealt");
+    return JsonObject{{"ok", true},
+        {"result",
+            JsonObject{{"events", move(events)}, {"count", (int64_t)events.size()},
+                {"takenCursor", (int64_t)m_agentCombatTakenCursor},
+                {"dealtCursor", (int64_t)m_agentCombatDealtCursor}}}};
+  }
+
+  // G-WV0 — vehicle.query nearby loungeable vehicles.
+  if (method == "vehicle.query") {
+    if (!inWorld)
+      return notInWorld();
+    float radius = clamp(params.getFloat("radius", 16.f), 0.f, 64.f);
+    int limit = (int)clamp(params.getInt("limit", 8), (int64_t)1, (int64_t)32);
+    RectF region(player->position() - Vec2F::filled(radius), player->position() + Vec2F::filled(radius));
+    JsonArray vehicles;
+    for (auto const& e : world->entityQuery(region)) {
+      if ((int)vehicles.size() >= limit)
+        break;
+      if (!e || e->entityType() != EntityType::Vehicle)
+        continue;
+      auto loungeable = as<LoungeableEntity>(e);
+      JsonObject row{{"id", e->entityId()}, {"pos", vec2fJson(e->position())},
+          {"distance", world->geometry().diff(e->position(), player->position()).magnitude()}};
+      String nm = e->name();
+      if (!nm.empty())
+        row["name"] = nm;
+      if (loungeable) {
+        row["anchors"] = (int64_t)loungeable->anchorCount();
+        int free = 0;
+        for (size_t i = 0; i < loungeable->anchorCount(); ++i) {
+          if (loungeable->entitiesLoungingIn(i).empty())
+            ++free;
+        }
+        row["freeAnchors"] = free;
+      }
+      vehicles.append(move(row));
+    }
+    JsonObject result{{"vehicles", move(vehicles)}, {"count", (int64_t)vehicles.size()}, {"radius", radius}};
+    if (auto lounging = player->loungingIn())
+      result["seatedIn"] = JsonObject{{"entityId", lounging->entityId}, {"anchor", (int64_t)lounging->positionIndex}};
+    return JsonObject{{"ok", true}, {"result", result}};
+  }
+
+  // G-WW0 — warp.nearby teleporters + bookmarks; beam deploy status read-only.
+  if (method == "warp.nearby") {
+    if (!inWorld)
+      return notInWorld();
+    float radius = clamp(params.getFloat("radius", 64.f), 0.f, 256.f);
+    int limit = (int)clamp(params.getInt("limit", 16), (int64_t)1, (int64_t)64);
+    JsonArray warps;
+    RectF region(player->position() - Vec2F::filled(radius), player->position() + Vec2F::filled(radius));
+    for (auto const& e : world->entityQuery(region)) {
+      if ((int)warps.size() >= limit)
+        break;
+      auto warp = as<WarpTargetEntity>(e);
+      if (!warp)
+        continue;
+      JsonObject row{{"id", e->entityId()}, {"pos", vec2fJson(e->position())}, {"kind", "teleporter"},
+          {"distance", world->geometry().diff(e->position(), player->position()).magnitude()}};
+      String nm = e->name();
+      if (!nm.empty())
+        row["name"] = nm;
+      warps.append(move(row));
+    }
+    JsonArray bookmarks;
+    if (auto umap = player->universeMap()) {
+      for (auto const& b : umap->teleportBookmarks()) {
+        bookmarks.append(b.toJson());
+        if ((int)bookmarks.size() >= limit)
+          break;
+      }
+    }
+    return JsonObject{{"ok", true},
+        {"result",
+            JsonObject{{"warps", move(warps)}, {"bookmarks", move(bookmarks)},
+                {"count", (int64_t)warps.size()},
+                {"beam",
+                    JsonObject{{"canDeploy", player->canDeploy()}, {"deployed", player->isDeployed()}}},
+                {"radius", radius}}}};
+  }
+
+  // G-WP3 — perf.mark begin/end spans (in-process).
+  if (method == "perf.mark") {
+    String name = params.getString("name", "");
+    if (name.empty())
+      return missingParam("name required");
+    String phase = params.getString("phase", "begin").toLower();
+    int64_t now = Time::millisecondsSinceEpoch();
+    if (phase == "begin") {
+      m_agentPerfMarks[name] = now;
+      return JsonObject{{"ok", true},
+          {"result", JsonObject{{"name", name}, {"phase", "begin"}, {"t", now}}}};
+    }
+    if (phase == "end") {
+      Maybe<int64_t> started;
+      if (m_agentPerfMarks.contains(name)) {
+        started = m_agentPerfMarks[name];
+        m_agentPerfMarks.remove(name);
+      }
+      JsonObject result{{"name", name}, {"phase", "end"}, {"t", now}};
+      if (started)
+        result["durationMs"] = now - *started;
+      return JsonObject{{"ok", true}, {"result", result}};
+    }
+    return missingParam("phase must be begin|end");
+  }
+
   // G-WQ1 — quest.objectives read-only (default tracked).
   if (method == "quest.objectives") {
     if (!inWorld)
@@ -2768,10 +2996,11 @@ void ClientApplication::pollAgentUiBridge() {
     Maybe<String> action = params.optString("action");
     Json args = params.get("args", JsonObject{});
 
-    // Extra4 agent-play — world/play/inventory/entities/perf/tile/quest + G-W6/G-W9
+    // Extra4 agent-play — world/play/inventory/entities/perf/tile/quest/combat/vehicle/warp
     if (method.beginsWith("world.") || method.beginsWith("play.") || method.beginsWith("inventory.")
         || method.beginsWith("entities.") || method.beginsWith("tile.") || method.beginsWith("perf.")
-        || method.beginsWith("quest.")
+        || method.beginsWith("quest.") || method.beginsWith("combat.") || method.beginsWith("vehicle.")
+        || method.beginsWith("warp.")
         || method == "sectors.list" || method == "chat.tail" || method == "heatmap.sample")
       return handleAgentPlayMethod(method, params);
 

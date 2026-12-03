@@ -204,6 +204,13 @@ private:
   Maybe<JsonArray> m_agentInvLastSlots;
   Maybe<JsonObject> m_agentInvLastCurrency;
   Maybe<String> m_agentInvLastHash;
+
+  // G-WD0 combat.tail — ObserverStream cursors (in-process).
+  uint64_t m_agentCombatTakenCursor = 0;
+  uint64_t m_agentCombatDealtCursor = 0;
+
+  // G-WP3 perf.mark — open begin marks (name → epoch ms).
+  StringMap<int64_t> m_agentPerfMarks;
 };
 
 }

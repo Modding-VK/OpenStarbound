@@ -1,11 +1,11 @@
 #!/usr/bin/env node
 /**
- * Extra4 Agent Play — perf harness (T0–T11 + stress / post-perf / base-deepen).
+ * Extra4 Agent Play — perf harness (T0–T14 + residual combat/vehicle/warp).
  * Live: requires OSB_STORAGE_DIR + running client (ORDER Desktop tip-9524ffbb).
  * Dry: node perf-harness.mjs --dry  (validates scenario file + shapes).
  *
  * DenseUint32 OFF · zero-mouse · ¬force Extra1 / WorldPerformanceOverlay ON.
- * Merchant/mods FINAL.
+ * Merchant/mods FINAL (após residual).
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -94,6 +94,10 @@ async function runDry(scenario) {
     "inventory.drop",
     "play.pickup",
     "quest.objectives",
+    "combat.tail",
+    "vehicle.query",
+    "warp.nearby",
+    "perf.mark",
   ]) {
     if (!methods.includes(m)) fail(`missing step method ${m}`);
     else pass(`has ${m}`);
