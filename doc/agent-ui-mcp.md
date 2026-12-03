@@ -104,6 +104,24 @@ Example: `ui.invoke` id=`world.pane.Inventory.widget.itemGrid` action=`click` ar
 | `action.songbook.play` | — | optional `index`/`song`/`slot` · optional `group` |
 | `world.pane.Songbook` | `play` / `btnPlay` / `start` | same |
 
+**ActionBar (G19):** select / swap group / deselect / cycle without mouse.
+
+| Target | action | args |
+| --- | --- | --- |
+| `action.actionbar.swap` | — | cycle custom bar group |
+| `action.actionbar.select` | — | `index` / `slot` / `bar` (custom) |
+| `action.actionbar.essential` | — | `index` / `slot` / `essential` (0..3) |
+| `action.actionbar.deselect` | — | empty hands toggle |
+| `action.actionbar.next` / `prev` | — | mouse-wheel cycle |
+| `world.pane.ActionBar` | `swap` / `select` / `essential` / `deselect` / `next` / `prev` | same |
+
+**ActionBar link/clear (G20):** bind swap-slot item to custom bar / unlink without mouse.
+
+| Target | action | args |
+| --- | --- | --- |
+| `action.actionbar.link` | — | `index`/`slot`/`bar` · `primary` bool or `side:left\|right` (needs swap-slot item) |
+| `action.actionbar.clear` | — | same · unlinks primary/secondary (no Inventory pane gate) |
+| `world.pane.ActionBar` | `link` / `clear` / `unlink` | same |
 
 ## Bridge protocol (game ↔ MCP)
 
