@@ -1,5 +1,7 @@
 # Extra 8 — consistent save + Sync Cloud (Model E)
 
+**Player guide:** [`doc/extra8-sync-cloud-player-guide.md`](extra8-sync-cloud-player-guide.md)
+
 ## Purpose
 
 1. **Anti-dupe checkpoints (C1):** mid-session player `.player` flush follows the
