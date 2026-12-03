@@ -8,8 +8,10 @@
 #include "StarImage.hpp"
 #include "StarImageProcessing.hpp"
 #include "StarFile.hpp"
+#include "StarThread.hpp"
 
 #include "SDL3/SDL.h"
+#include "SDL3/SDL_dialog.h"
 #include "StarPlatformServices_pc.hpp"
 
 #ifdef STAR_SYSTEM_WINDOWS
@@ -763,6 +765,7 @@ public:
           if (i != 0)
             ImGui::EndFrame();
           ImGui::NewFrame();
+          drainOpenFolderDialog();
           m_application->update();
           m_updateRate = m_updateTicker.tick();
         }
@@ -1206,6 +1209,11 @@ private:
       return {};
     }
 
+    bool showOpenFolderDialog(Maybe<String> defaultLocation,
+        std::function<void(Maybe<String> path, bool cancelled, Maybe<String> error)> callback) override {
+      return parent->showOpenFolderDialog(std::move(defaultLocation), std::move(callback));
+    }
+
     void quit() override {
       parent->m_quitRequested = true;
     }
@@ -1449,6 +1457,71 @@ private:
     #endif
   }
 
+  // Extra 8 P0-3 — SDL folder dialog; callback marshaled onto the main update thread.
+  struct OpenFolderResult {
+    Maybe<String> path;
+    bool cancelled = false;
+    Maybe<String> error;
+  };
+  using OpenFolderCallback = std::function<void(Maybe<String> path, bool cancelled, Maybe<String> error)>;
+
+  bool showOpenFolderDialog(Maybe<String> defaultLocation, OpenFolderCallback callback) {
+    if (!callback)
+      return false;
+    {
+      MutexLocker lock(m_openFolderMutex);
+      if (m_openFolderCallback)
+        return false;
+      m_openFolderCallback = std::move(callback);
+      m_openFolderReady = false;
+      m_openFolderResult = {};
+      // Keep default path UTF-8 alive until the async dialog finishes.
+      if (defaultLocation && !defaultLocation->empty())
+        m_openFolderDefaultLocation = *defaultLocation;
+      else
+        m_openFolderDefaultLocation = "";
+    }
+    char const* location = m_openFolderDefaultLocation.empty() ? nullptr : m_openFolderDefaultLocation.utf8Ptr();
+    SDL_ShowOpenFolderDialog(&SdlPlatform::openFolderDialogSdlCallback, this, m_sdlWindow, location, false);
+    return true;
+  }
+
+  void drainOpenFolderDialog() {
+    OpenFolderCallback callback;
+    OpenFolderResult result;
+    bool ready = false;
+    {
+      MutexLocker lock(m_openFolderMutex);
+      if (!m_openFolderReady)
+        return;
+      ready = true;
+      m_openFolderReady = false;
+      result = std::move(m_openFolderResult);
+      callback = std::move(m_openFolderCallback);
+      m_openFolderCallback = {};
+    }
+    if (ready && callback)
+      callback(result.path, result.cancelled, result.error);
+  }
+
+  static void SDLCALL openFolderDialogSdlCallback(void* userdata, char const* const* filelist, int) {
+    auto* self = static_cast<SdlPlatform*>(userdata);
+    OpenFolderResult result;
+    if (!filelist) {
+      String err = String(SDL_GetError());
+      if (err.empty())
+        err = String("Folder dialog failed");
+      result.error = std::move(err);
+    } else if (!*filelist) {
+      result.cancelled = true;
+    } else {
+      result.path = String(*filelist);
+    }
+    MutexLocker lock(self->m_openFolderMutex);
+    self->m_openFolderResult = std::move(result);
+    self->m_openFolderReady = true;
+  }
+
   SignalHandler m_signalHandler;
 
   TickRateApproacher m_updateTicker = TickRateApproacher(60.0f, 1.0f);
@@ -1503,6 +1576,12 @@ private:
   OpenGlRendererPtr m_renderer;
   ApplicationUPtr m_application;
   PcPlatformServicesUPtr m_platformServices;
+
+  Mutex m_openFolderMutex;
+  OpenFolderCallback m_openFolderCallback;
+  OpenFolderResult m_openFolderResult;
+  String m_openFolderDefaultLocation;
+  bool m_openFolderReady = false;
 };
 
 int runMainApplication(ApplicationUPtr application, StringList cmdLineArgs) {

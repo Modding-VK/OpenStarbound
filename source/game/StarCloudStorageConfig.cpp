@@ -53,4 +53,21 @@ bool CloudStorageConfig::detectExistingSave(String const& storagePath) {
   return false;
 }
 
+Maybe<String> CloudStorageConfig::probeWritableDirectory(String const& storagePath) {
+  if (storagePath.empty())
+    return String("Sync Cloud ON needs a folder path");
+  if (!File::isDirectory(storagePath))
+    return String("Folder missing or not a directory");
+  try {
+    String probe = File::relativeTo(storagePath, ".opensb-sync-cloud-write-test");
+    File::writeFile(String("ok"), probe);
+    File::remove(probe);
+    return {};
+  } catch (std::exception const& e) {
+    Logger::warn("OpenStarbound Sync Cloud: writability probe failed for {}: {}",
+        storagePath, outputException(e, false));
+    return String("Folder not writable");
+  }
+}
+
 }
