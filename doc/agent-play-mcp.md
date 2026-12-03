@@ -46,8 +46,15 @@ Same envelope as [`agent-ui-mcp.md`](agent-ui-mcp.md). Bridge: `<storage>/agent-
 | `mods.panes` · `ui.list` ScriptPane | A5.2 | confirm `world.transient.ScriptPane.{eid}` after open |
 | `ui.invoke` + `scriptPane.invoke` | A5.3–A5.4 | keep-both dryRun → optional one live (`close` prefer) · ¬re-ship thin wrap |
 
-Smoke: `npm run smoke:dry` · coverage `…+merchant+craft+mods+mods-live` · samples ≈96 · Harness T0–T14: `node tools/agent-ui-mcp/perf-harness.mjs --dry` · skip-clean if no ScriptPane in range
+## Mods pack smoke (G-MOD2 · skip-ok)
+
+| Method | ID | Notes |
+|--------|-----|-------|
+| `mods.list` / `mods.info` | G2.0–G2.1 | optional pack detect · `skipIfAbsent` · ¬fail CI when pack missing |
+| `play.interact` · `ui.invoke` / `scriptPane.invoke` | G2.2–G2.3 | reuse A5 open+dry keep-both when pack present · ¬Desktop tip-final gate · ¬require pack |
+
+Smoke: `npm run smoke:dry` · coverage `…+mods+mods-live+mods-pack` · samples ≈101 · Harness T0–T14: `node tools/agent-ui-mcp/perf-harness.mjs --dry` · skip-clean if pack/ScriptPane absent
 
 ## Out / later
 
-ItemSlot/Grid deepen (C3/C4 OMIT) · G-MOD2 pack smoke (skip-ok) · `tile.set` · DenseUint32 / Cockpit-Tech · mouse · `btnUpgrade` · Workshop
+ItemSlot/Grid deepen (C3/C4 OMIT) · `tile.set` · DenseUint32 / Cockpit-Tech · mouse · `btnUpgrade` · Workshop
