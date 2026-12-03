@@ -70,6 +70,8 @@ Example: `ui.invoke` id=`world.pane.Inventory.widget.itemGrid` action=`click` ar
 
 **C3 deepen (smoke skip-ok):** samples `c30`–`c35` cover `ui.list` ItemGrid + Inventory `shiftClick`/`rightClick`/`middleClick`/child-slot/`args.shift` · `skipIfAbsent` · DenseUint32 OFF · see `doc/agent-play-mcp.md` §ItemSlot/Grid deepen.
 
+**C3b bare ItemSlot (smoke skip-ok):** samples `c40`–`c44` · `ui.list` filter `ItemSlot` + `world.pane.Inventory.widget.trash` via AgentUi `fireItemSlot` (parent ≠ ItemGrid) · `click`/`rightClick`/`middleClick` ±`args.shift` · `skipIfAbsent` · see `doc/agent-play-mcp.md` §Bare ItemSlot deepen.
+
 **RadioMessagePopup (G16):** semantic interrupt / dismiss without mouse.
 
 | Target | action | notes |

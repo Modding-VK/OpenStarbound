@@ -64,6 +64,15 @@ Smoke: `npm run smoke:dry` · coverage `…+mods+mods-live+mods-pack` · samples
 
 Smoke: `npm run smoke:dry` · coverage `…+mods-pack+c3-itemslot` · samples ≈107 (c30–c35) · SKIP_CLEAN if Inventory/grid absent · ¬Desktop tip-final gate
 
+## Bare ItemSlot deepen (C3b · skip-ok)
+
+| Method | ID | Notes |
+|--------|-----|-------|
+| `ui.list` | C3b.0 | `context=widgets` · `filter=ItemSlot` · privilege bare slots · `skipIfAbsent` |
+| `ui.invoke` trash | C3b.1–C3b.4 | `world.pane.Inventory.widget.trash` · `click`/`rightClick`/`middleClick` · `args.shift` · AgentUi `fireItemSlot` (parent ≠ ItemGrid) · dryRun OK |
+
+Smoke: `npm run smoke:dry` · coverage `…+c3-itemslot+c3b-bareslot` · samples ≈112 (c40–c44) · SKIP_CLEAN if Inventory/trash absent · ¬require trash burn · ¬Desktop tip-final gate
+
 ## Out / later
 
 C4 thin helpers · `tile.set` · DenseUint32 / Cockpit-Tech · mouse · `btnUpgrade` · Workshop
