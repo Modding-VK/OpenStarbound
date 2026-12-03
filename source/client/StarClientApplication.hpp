@@ -186,6 +186,11 @@ private:
   Maybe<AgentPlayMoveArm> m_agentPlayMoveArm;
   Maybe<String> m_agentPlayFireHand; // "primary" | "alt"
   int m_agentPlayFireHoldTicks = 0;
+
+  // G-W5b inventory.delta — last bag/currency snapshot (in-process, ¬disk).
+  Maybe<JsonArray> m_agentInvLastSlots;
+  Maybe<JsonObject> m_agentInvLastCurrency;
+  Maybe<String> m_agentInvLastHash;
 };
 
 }
