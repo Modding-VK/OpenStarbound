@@ -6,7 +6,7 @@ Same envelope as [`agent-ui-mcp.md`](agent-ui-mcp.md). Bridge: `<storage>/agent-
 
 ## Core play surface
 
-`world.query` (time/planet/counts/statusEffects/liquidAt/biome) · `sectors.list` · `tile.get`/`tile.damage`/`tile.scan` · `play.move`/`goto`/`aim`/`target`/`use`/`interact`/`equip`/`place`/`mine`/`pickup`/`mount`/`dismount` · `inventory.snapshot`/`delta`/`drop`/`swap` · `entities.query` · `perf.snapshot`/`mark` · `quest.list`/`status`/`objectives` · `combat.tail` · `vehicle.query` · `warp.nearby` · `chat.tail` · `heatmap.sample` · `merchant.open`/`close`/`list`/`buy`/`sell` · `container.open`/`close`/`take`/`put`
+`world.query` (time/planet/counts/statusEffects/liquidAt/biome) · `sectors.list` · `tile.get`/`tile.damage`/`tile.scan` · `play.move`/`goto`/`aim`/`target`/`use`/`interact`/`equip`/`place`/`mine`/`pickup`/`mount`/`dismount` · `inventory.snapshot`/`delta`/`drop`/`swap` · `entities.query` · `perf.snapshot`/`mark` · `quest.list`/`status`/`objectives` · `combat.tail` · `vehicle.query` · `warp.nearby` · `chat.tail` · `heatmap.sample` · `merchant.open`/`close`/`list`/`buy`/`sell` · `container.open`/`close`/`take`/`put` · `craft.open`/`close`/`list`/`start`
 
 ## Residual batch (R9)
 
@@ -25,8 +25,14 @@ Same envelope as [`agent-ui-mcp.md`](agent-ui-mcp.md). Bridge: `<storage>/agent-
 | `merchant.open`/`close`/`list`/`buy`/`sell` | G-M0 | MerchantPane live · dryRun on buy/sell · zero-mouse |
 | `container.open`/`close`/`take`/`put` | G-M1 | ContainerInteractor slot+count · swap or bag+index put |
 
-Smoke: `npm run smoke:dry` · coverage `…+base-residual+merchant` · samples ≈96 · Harness T0–T14: `node tools/agent-ui-mcp/perf-harness.mjs --dry`
+## Merchant tip#2 (G-M2)
+
+| Method | ID | Notes |
+|--------|-----|-------|
+| `craft.open`/`close`/`list`/`start` | G-M2 | CraftingPlain default · station via `entityId` · dryRun on start · ¬btnUpgrade · zero-mouse |
+
+Smoke: `npm run smoke:dry` · coverage `…+base-residual+merchant+craft` · samples ≈82 · Harness T0–T14: `node tools/agent-ui-mcp/perf-harness.mjs --dry`
 
 ## Out / later
 
-CraftingPlain (C5) · ItemSlot/Grid deepen (C3 min only if blocked) · mods G-MOD* · `tile.set` · DenseUint32 / Cockpit-Tech · mouse
+ItemSlot/Grid deepen (C3 min only if blocked) · mods G-MOD* · `tile.set` · DenseUint32 / Cockpit-Tech · mouse

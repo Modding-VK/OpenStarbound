@@ -69,6 +69,7 @@
 #include "StarLoungingEntities.hpp"
 #include "StarPlayerUniverseMap.hpp"
 #include "StarMerchantInterface.hpp"
+#include "StarCraftingInterface.hpp"
 #include "StarContainerInterface.hpp"
 #include "StarContainerInteractor.hpp"
 #include "StarContainerEntity.hpp"
@@ -2987,8 +2988,8 @@ Json ClientApplication::handleAgentPlayMethod(String const& method, Json const& 
                 {"cells", cells}}}};
   }
 
-  // G-M0 / G-M1 — thin merchant.* / container.* (DenseUint32 OFF · zero-mouse).
-  if (method.beginsWith("merchant.") || method.beginsWith("container.")) {
+  // G-M0 / G-M1 / G-M2 — thin merchant.* / container.* / craft.* (DenseUint32 OFF · zero-mouse).
+  if (method.beginsWith("merchant.") || method.beginsWith("container.") || method.beginsWith("craft.")) {
     if (!inWorld)
       return notInWorld();
     if (!m_mainInterface)
@@ -3187,6 +3188,53 @@ Json ClientApplication::handleAgentPlayMethod(String const& method, Json const& 
                   {"how", how}, {"queued", true}}}};
     }
 
+    if (method == "craft.open") {
+      if (auto pane = m_mainInterface->activeCraftingPane()) {
+        m_mainInterface->paneManager()->bringToTop(pane);
+        return JsonObject{{"ok", true},
+            {"result",
+                JsonObject{{"id", "world.transient.CraftingPane"}, {"action", "open"}, {"focused", true},
+                    {"sourceEntityId", pane->sourceEntityId()}}}};
+      }
+      // Default plain crafting (G-M2); optional station interact via entityId.
+      if (params.contains("entityId") && !params.get("entityId").isNull())
+        return interactNearest(params.getBool("dryRun", false));
+      if (params.getBool("dryRun", false)) {
+        return JsonObject{{"ok", true},
+            {"result",
+                JsonObject{{"id", "world.pane.CraftingPlain"}, {"action", "open"}, {"dryRun", true}}}};
+      }
+      m_mainInterface->openPlainCraftingWindow();
+      auto pane = m_mainInterface->activeCraftingPane();
+      return JsonObject{{"ok", true},
+          {"result",
+              JsonObject{{"id", "world.pane.CraftingPlain"}, {"action", "open"}, {"focused", true},
+                  {"sourceEntityId", pane ? pane->sourceEntityId() : NullEntityId}}}};
+    }
+    if (method == "craft.close") {
+      bool closed = m_mainInterface->dismissCraftingPane();
+      if (!closed)
+        return AgentUi::errorResult(Json(), "not_found", String("CraftingPane not displayed"));
+      return JsonObject{{"ok", true},
+          {"result", JsonObject{{"id", "world.transient.CraftingPane"}, {"action", "close"}}}};
+    }
+    if (method == "craft.list") {
+      auto pane = m_mainInterface->activeCraftingPane();
+      if (!pane)
+        return AgentUi::errorResult(Json(), "not_found", String("CraftingPane not displayed"));
+      size_t limit = (size_t)clamp(params.getInt("limit", 32), (int64_t)1, (int64_t)128);
+      return JsonObject{{"ok", true}, {"result", pane->agentListRecipes(limit)}};
+    }
+    if (method == "craft.start") {
+      auto pane = m_mainInterface->activeCraftingPane();
+      if (!pane)
+        return AgentUi::errorResult(Json(), "not_found", String("CraftingPane not displayed"));
+      size_t recipe = (size_t)max<int64_t>(0, params.getInt("recipe", params.getInt("slot", 0)));
+      int count = (int)max<int64_t>(1, params.getInt("count", 1));
+      bool dryRun = params.getBool("dryRun", false);
+      return pane->agentStartCraft(recipe, count, dryRun);
+    }
+
     return AgentUi::errorResult(Json(), "unknown_method", method);
   }
 
@@ -3211,11 +3259,12 @@ void ClientApplication::pollAgentUiBridge() {
     Maybe<String> action = params.optString("action");
     Json args = params.get("args", JsonObject{});
 
-    // Extra4 agent-play — world/play/inventory/entities/perf/tile/quest/combat/vehicle/warp/merchant/container
+    // Extra4 agent-play — world/play/inventory/entities/perf/tile/quest/combat/vehicle/warp/merchant/container/craft
     if (method.beginsWith("world.") || method.beginsWith("play.") || method.beginsWith("inventory.")
         || method.beginsWith("entities.") || method.beginsWith("tile.") || method.beginsWith("perf.")
         || method.beginsWith("quest.") || method.beginsWith("combat.") || method.beginsWith("vehicle.")
         || method.beginsWith("warp.") || method.beginsWith("merchant.") || method.beginsWith("container.")
+        || method.beginsWith("craft.")
         || method == "sectors.list" || method == "chat.tail" || method == "heatmap.sample")
       return handleAgentPlayMethod(method, params);
 

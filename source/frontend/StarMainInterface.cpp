@@ -283,6 +283,15 @@ void MainInterface::togglePlainCraftingWindow() {
   m_craftingWindow = m_plainCraftingWindow;
 }
 
+void MainInterface::openPlainCraftingWindow() {
+  if (m_craftingWindow && m_craftingWindow->isDisplayed()
+      && m_craftingWindow != m_paneManager.registeredPane(MainInterfacePanes::CraftingPlain))
+    m_paneManager.dismissPane(m_craftingWindow);
+
+  m_craftingWindow = m_plainCraftingWindow;
+  m_paneManager.displayRegisteredPane(MainInterfacePanes::CraftingPlain);
+}
+
 bool MainInterface::windowsOpen() const {
   return (bool)m_paneManager.topPane({PaneLayer::Window});
 }
@@ -503,6 +512,22 @@ bool MainInterface::dismissContainerPane() {
   if (!m_containerPane || !m_paneManager.isDisplayed(m_containerPane))
     return false;
   m_paneManager.dismissPane(m_containerPane);
+  return true;
+}
+
+CraftingPanePtr MainInterface::activeCraftingPane() const {
+  if (m_craftingWindow && m_paneManager.isDisplayed(m_craftingWindow))
+    return m_craftingWindow;
+  if (m_plainCraftingWindow && m_paneManager.isDisplayed(m_plainCraftingWindow))
+    return m_plainCraftingWindow;
+  return {};
+}
+
+bool MainInterface::dismissCraftingPane() {
+  auto pane = activeCraftingPane();
+  if (!pane)
+    return false;
+  m_paneManager.dismissPane(pane);
   return true;
 }
 
@@ -3345,6 +3370,20 @@ Json MainInterface::agentUiInvoke(String const& id, Maybe<String> action, Json c
         int count = (int)max<int64_t>(1, args.getInt("count", 1));
         bool dryRun = args.getBool("dryRun", false);
         return merchant->agentSell(count, dryRun);
+      }
+    }
+
+    // G-M2 CraftingPane typed actions (prefer thin craft.*; ui.invoke fallback).
+    if (auto crafting = as<CraftingPane>(pane.get())) {
+      if (act.equalsIgnoreCase("list") || act.equalsIgnoreCase("recipes")) {
+        size_t limit = (size_t)clamp(args.getInt("limit", 32), (int64_t)1, (int64_t)128);
+        return JsonObject{{"ok", true}, {"result", crafting->agentListRecipes(limit)}};
+      }
+      if (act.equalsIgnoreCase("start") || act.equalsIgnoreCase("craft")) {
+        size_t recipe = (size_t)max<int64_t>(0, args.getInt("recipe", args.getInt("slot", 0)));
+        int count = (int)max<int64_t>(1, args.getInt("count", 1));
+        bool dryRun = args.getBool("dryRun", false);
+        return crafting->agentStartCraft(recipe, count, dryRun);
       }
     }
 

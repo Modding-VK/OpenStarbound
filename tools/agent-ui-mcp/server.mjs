@@ -518,6 +518,47 @@ const TOOLS = [
     },
   },
   {
+    name: "craft_open",
+    description:
+      "G-M2: open CraftingPlain (default) or station via entityId (¬mouse). DenseUint32 OFF.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        entityId: { type: "number" },
+        dryRun: { type: "boolean" },
+        preferInteractive: { type: "boolean" },
+        includeNearby: { type: "boolean" },
+      },
+    },
+  },
+  {
+    name: "craft_close",
+    description: "G-M2: dismiss CraftingPane / CraftingPlain if displayed.",
+    inputSchema: { type: "object", properties: {} },
+  },
+  {
+    name: "craft_list",
+    description:
+      "G-M2: list CraftingPane recipes {index,outputName,outputCount,available,duration}.",
+    inputSchema: {
+      type: "object",
+      properties: { limit: { type: "number" } },
+    },
+  },
+  {
+    name: "craft_start",
+    description:
+      "G-M2: start craft recipe×count (¬mouse). dryRun plans only. ¬btnUpgrade.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        recipe: { type: "number" },
+        count: { type: "number" },
+        dryRun: { type: "boolean" },
+      },
+    },
+  },
+  {
     name: "tile_scan",
     description:
       "G-W2c play: paginated tile region dump (bbox ≤1024 cells, page ≤256). ¬tile.set. DenseUint32 OFF.",
@@ -746,6 +787,10 @@ async function handleToolCall(name, args) {
     container_close: "container.close",
     container_take: "container.take",
     container_put: "container.put",
+    craft_open: "craft.open",
+    craft_close: "craft.close",
+    craft_list: "craft.list",
+    craft_start: "craft.start",
     tile_scan: "tile.scan",
     quest_list: "quest.list",
     quest_status: "quest.status",
