@@ -252,6 +252,9 @@ void ClientApplication::applicationInit(ApplicationControllerPtr appController) 
   // require a connected gamepad as well (see GamepadExtra::active()).
   GamepadExtra::clearConnectedDevices();
   GamepadExtra::setEnabled(configuration->get("controllerInput").optBool().value(false));
+  // G-T4 UX C: Assist = PlaceSurface; PreferSolid separate (defaults OFF; Assist ¬implies PreferSolid).
+  GamepadExtra::setAimSmartAssist(configuration->get("controllerAimSmartAssist").optBool().value(false));
+  GamepadExtra::setAimSmartPreferSolid(configuration->get("controllerAimSmartPreferSolid").optBool().value(false));
   m_controllerInput = GamepadExtra::active();
 
   #ifdef STAR_SYSTEM_WINDOWS
@@ -3756,13 +3759,23 @@ void ClientApplication::updateRunning(float dt) {
 
     // Extra 5 G-T0…G-T6 HybridDeck B1: R3 = Ctrl (cam while aiming). Stick aim
     // pipeline + optional G-T6 AimUse / MoveStickAim (defaults OFF).
+    // G-T4 PreferSolid: precompute useHeld before smart (¬reuse stickAiming set inside apply).
     if (m_controllerInput && m_player && !m_mainInterface->inputFocus()
         && !m_cinematicOverlay->suppressInput() && !m_mainInterface->gamepadMenusOpen()) {
       bool stickAiming = false;
+      float trig = GamepadExtra::triggerThreshold();
+      float dz = GamepadExtra::deadzone();
+      bool rOutDz = GamepadExtra::applyDeadzone(m_controllerRightStick, dz).magnitudeSquared() > 0.0f;
+      bool lOutDz = GamepadExtra::applyDeadzone(m_controllerLeftStick, dz).magnitudeSquared() > 0.0f;
+      bool aimStickOut = rOutDz || (GamepadExtra::moveStickAim() && lOutDz);
+      // PreferSolid gate = primary path only (RT / primaryFire / AimUse·rOutDz). LT/alt never.
+      bool useHeld = m_input->bindHeld("gamepad", "primaryFire")
+          || m_controllerTriggerRight >= trig
+          || (GamepadExtra::aimUseWhileAiming() && aimStickOut);
       if (GamepadExtra::usesStickAim()) {
         auto applyWorldAim = [&](Vec2F worldAim) {
           worldAim = GamepadExtra::maybeSnapAim(worldAim);
-          if (GamepadExtra::aimSmartAssist()) {
+          if (GamepadExtra::aimSmartMode() != GamepadExtra::AimSmartMode::Off) {
             if (auto* world = m_player->world()) {
               HashSet<Vec2I> occupied;
               auto path = GamepadExtra::tilesAlongAim(
@@ -3777,7 +3790,7 @@ void ClientApplication::updateRunning(float dt) {
                     occupied.add(n);
                 }
               }
-              worldAim = GamepadExtra::maybeSmartAim(m_player->position(), worldAim, occupied);
+              worldAim = GamepadExtra::maybeSmartAim(m_player->position(), worldAim, occupied, useHeld);
             }
           }
           m_player->aim(worldAim);
@@ -3801,7 +3814,6 @@ void ClientApplication::updateRunning(float dt) {
         GamepadExtra::resetAimAssistState();
       }
 
-      float trig = GamepadExtra::triggerThreshold();
       bool wantPrimary = m_input->bindHeld("gamepad", "primaryFire")
           || m_controllerTriggerRight >= trig
           || (GamepadExtra::aimUseWhileAiming() && stickAiming);

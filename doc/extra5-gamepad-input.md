@@ -1,9 +1,9 @@
 # Extra 5 — joystick / gamepad play controls (original)
 
-**Branch tip:** `cursor/extra5-gt3-hotbar-a83d6` (G-T3 Fase A — Terraria-like hotbar defaults; restack pós-160→161)  
+**Branch tip:** `cursor/extra5-gt4-prefersolid-b87c` (G-T4 Fase B — PreferSolid-under-fire)  
 **PR base:** `cursor/integration-sector-runtime-7342` (Extras → INT; never `main`)  
 **DenseUint32:** OFF  
-**ORDER Focus Q1:** **B Hybrid-Deck + B1** (2026-12-02)
+**ORDER Focus Q1:** **B Hybrid-Deck + B1** (2026-12-02) · PreferSolid UX **C**
 
 ## Purpose
 
@@ -31,7 +31,7 @@ only; see project store Extra 5 docs):
 
 | Control | Behaviour |
 |---|---|
-| Preference / mode | `/gamepad` toggles **Off** ↔ **HybridDeck** (`controllerInput`). Default **Off**. `/gamepadsmart` toggles Smart-ish place-assist (default **Off**). |
+| Preference / mode | `/gamepad` toggles **Off** ↔ **HybridDeck** (`controllerInput`). Default **Off**. `/gamepadsmart` toggles **PlaceSurface** Assist (default **Off**). PreferSolid is opt-in via `controllerAimSmartPreferSolid` (UX C; never implied by Assist). |
 | Device gate | SDL add/remove → device set. **Play + HUD Extra** when mode≠Off ∧ ≥1 pad (`GamepadExtra::active()`). |
 | **HybridDeck (G-T0)** | R stick tilt = **world aim**; trackpad/mouse = **UI pointer** (stick never warps cursor); focus D-pad menus unchanged |
 | **Primary lock** | First pad with significant axis locks; other pads’ axes ignored until idle timeout (`controllerPrimaryIdleFrames`, default 120) — Deck dual-pad |
@@ -54,8 +54,11 @@ only; see project store Extra 5 docs):
 Tunables: `controllerDeadzone` (0.20), `controllerAimRange` (**12**, G-T1),
 `controllerAimSensitivity` (1.0 power curve), `controllerAimAccel` (0 OFF),
 `controllerAimRetainFrames` (0), `controllerAimGridSnap` (**false**, G-T2 —
-floor tile under world aim when ON), `controllerAimSmartAssist` (**false**, G-T4 —
-surface empty tile along aim ray when ON), `controllerAimSmartMaxSteps` (12),
+floor tile under world aim when ON), `controllerAimSmartAssist` (**false**, G-T4 PlaceSurface —
+surface empty tile along aim ray when ON), `controllerAimSmartPreferSolid`
+(**false**, G-T4 PreferSolid — first occupied FG on aim ray **only while**
+primary use held: RT / `primaryFire` / AimUse·stick-out-DZ; LT/alt alone never),
+`controllerAimSmartMaxSteps` (12),
 `controllerAimUseWhileAiming` (**false**, G-T6 — stick aim also primary fire),
 `controllerMoveStickAim` (**false**, G-T6 — L stick aims when R idle),
 `controllerAutoSelectBeam` (**false**, G-T7 — auto BeamAxe while aim on solid),
@@ -63,10 +66,14 @@ surface empty tile along aim ray when ON), `controllerAimSmartMaxSteps` (12),
 `controllerPrimaryIdleFrames` (120), `controllerPrimaryAcquireThreshold` (0.15).
 Bind `essentialCycle` (default unbound) cycles essential tools with items.
 
+**AimSmartMode (UX C):** PreferSolid bool **wins** → PreferSolid; else Assist →
+PlaceSurface; else Off. Assist **never** implies PreferSolid.
+
 Placement aim: `hybridAimOffset` → optional `maybeSnapAim` → optional Smart-ish
-surface stick (`maybeSmartAim`). G-T6 opt-in: AimUse while R aiming; MoveStickAim
+(`maybeSmartAim` + `useHeld` for PreferSolid). Idle / ¬useHeld PreferSolid =
+passthrough (no solid glue). G-T6 opt-in: AimUse while R aiming; MoveStickAim
 uses pure `aimOffset` on L when R idle. Applies during R3 hold too (B1). **Not**
-Terraria Smart Cursor. Build-menu pad = later tip.
+Terraria Smart Cursor. ¬Auto · ¬R3/L3 smart bind. Build-menu pad = later tip.
 
 ## Files
 
@@ -90,11 +97,11 @@ in **Options → Extras**. Glyphs (P9) remain parked.
 
 - Keyboard/mouse unchanged when mode Off or no pad.
 - HybridDeck: mouse/trackpad still moves UI; stick aim overrides world aim only while R stick is outside deadzone (after `preUpdate` cursor aim).
-- Radial hotbar / build menu / mine-aware Smart remain later tips.
+- Radial hotbar / build menu remain later tips. PreferSolid (mine-aware under-fire) is G-T4 Fase B.
 - G-T3 Fase A is **defaults only** — no ClientApp/radial UI change; Fase B (hold→radial) stays park.
 - No DenseUint32 / GPU / regional-runtime changes. **¬copy neon.**
 
 ## Validation
 
-- Unit: `gamepad_extra` (NoAssets) — mode, HybridDeck, primary lock, deadzone, aim/pan, sens/retain, floor snap, Smart surface path, neighbor pick.
-- Manual: Desktop / Steam Deck — `/gamepad`, `/gamepadsmart`, dual-pad, stick aim + trackpad UI, R3 camera, LB/RB hotbar, LT/RT fire (shoulders ¬fire), snap/smart ON/OFF place, menus, Esc, Off/KBM intact.
+- Unit: `gamepad_extra` (NoAssets) — mode, HybridDeck, primary lock, deadzone, aim/pan, sens/retain, floor snap, Smart surface path, PreferSolid N0–N8, neighbor pick.
+- Manual: Desktop / Steam Deck — `/gamepad`, `/gamepadsmart`, PreferSolid under-fire (P1–P8) + Hybrid regress (H1–H8); Deck K* HOLD ok; dual-pad, stick aim + trackpad UI, R3 camera, LB/RB hotbar, LT/RT fire (shoulders ¬fire), snap/smart ON/OFF place, menus, Esc, Off/KBM intact.

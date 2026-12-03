@@ -290,15 +290,65 @@ Vec2F GamepadExtra::maybeSnapAim(Vec2F worldAim) {
   return snapAimToTile(worldAim);
 }
 
+namespace {
+bool s_aimSmartAssist = false;
+bool s_aimSmartPreferSolid = false;
+bool s_aimSmartPrefsLoaded = false;
+
+void ensureAimSmartPrefsLoaded() {
+  if (s_aimSmartPrefsLoaded)
+    return;
+  s_aimSmartAssist = configBool("controllerAimSmartAssist", false);
+  s_aimSmartPreferSolid = configBool("controllerAimSmartPreferSolid", false);
+  s_aimSmartPrefsLoaded = true;
+}
+
+void persistAimSmartAssist() {
+  if (auto root = Root::singletonPtr()) {
+    if (auto configuration = root->configuration())
+      configuration->set("controllerAimSmartAssist", s_aimSmartAssist);
+  }
+}
+
+void persistAimSmartPreferSolid() {
+  if (auto root = Root::singletonPtr()) {
+    if (auto configuration = root->configuration())
+      configuration->set("controllerAimSmartPreferSolid", s_aimSmartPreferSolid);
+  }
+}
+}
+
 bool GamepadExtra::aimSmartAssist() {
-  return configBool("controllerAimSmartAssist", false);
+  ensureAimSmartPrefsLoaded();
+  return s_aimSmartAssist;
 }
 
 void GamepadExtra::setAimSmartAssist(bool enabled) {
-  if (auto root = Root::singletonPtr()) {
-    if (auto configuration = root->configuration())
-      configuration->set("controllerAimSmartAssist", enabled);
-  }
+  ensureAimSmartPrefsLoaded();
+  s_aimSmartAssist = enabled;
+  persistAimSmartAssist();
+}
+
+bool GamepadExtra::aimSmartPreferSolid() {
+  ensureAimSmartPrefsLoaded();
+  return s_aimSmartPreferSolid;
+}
+
+void GamepadExtra::setAimSmartPreferSolid(bool enabled) {
+  ensureAimSmartPrefsLoaded();
+  s_aimSmartPreferSolid = enabled;
+  persistAimSmartPreferSolid();
+}
+
+GamepadExtra::AimSmartMode GamepadExtra::aimSmartMode() {
+  ensureAimSmartPrefsLoaded();
+  // UX C: PreferSolid wins; Assist alone → PlaceSurface; neither → Off.
+  // Assist never implies PreferSolid (N8).
+  if (s_aimSmartPreferSolid)
+    return AimSmartMode::PreferSolid;
+  if (s_aimSmartAssist)
+    return AimSmartMode::PlaceSurface;
+  return AimSmartMode::Off;
 }
 
 unsigned GamepadExtra::aimSmartMaxSteps() {
@@ -350,12 +400,31 @@ Maybe<Vec2I> GamepadExtra::firstSurfaceEmptyOnPath(List<Vec2I> const& path, Hash
   return {};
 }
 
-Vec2F GamepadExtra::maybeSmartAim(Vec2F playerPos, Vec2F worldAim, HashSet<Vec2I> const& occupiedForeground) {
-  if (!aimSmartAssist())
+Maybe<Vec2I> GamepadExtra::firstOccupiedOnPath(List<Vec2I> const& path, HashSet<Vec2I> const& occupiedForeground) {
+  for (auto const& tile : path) {
+    if (occupiedForeground.contains(tile))
+      return tile;
+  }
+  return {};
+}
+
+Vec2F GamepadExtra::maybeSmartAim(Vec2F playerPos, Vec2F worldAim, HashSet<Vec2I> const& occupiedForeground, bool useHeld) {
+  auto mode = aimSmartMode();
+  if (mode == AimSmartMode::Off)
     return worldAim;
+
   auto path = tilesAlongAim(Vec2I::floor(playerPos), Vec2I::floor(worldAim), aimSmartMaxSteps());
-  if (auto surface = firstSurfaceEmptyOnPath(path, occupiedForeground))
-    return Vec2F(*surface) + Vec2F(0.5f, 0.5f);
+  if (mode == AimSmartMode::PlaceSurface) {
+    if (auto surface = firstSurfaceEmptyOnPath(path, occupiedForeground))
+      return Vec2F(*surface) + Vec2F(0.5f, 0.5f);
+    return worldAim;
+  }
+
+  // PreferSolid: stick to first occupied FG only while primary use held.
+  if (useHeld) {
+    if (auto occupied = firstOccupiedOnPath(path, occupiedForeground))
+      return Vec2F(*occupied) + Vec2F(0.5f, 0.5f);
+  }
   return worldAim;
 }
 

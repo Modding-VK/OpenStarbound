@@ -355,12 +355,17 @@ String ClientCommandProcessor::gamepad() {
 }
 
 String ClientCommandProcessor::gamepadsmart() {
-  // Extra 5 G-T4: opt-in Smart-ish surface place-assist (¬R3/L3 bind).
+  // Extra 5 G-T4 UX C: /gamepadsmart toggles Assist (PlaceSurface) only.
+  // PreferSolid is config key controllerAimSmartPreferSolid (explicit; never implied by Assist).
   bool state = !GamepadExtra::aimSmartAssist();
   GamepadExtra::setAimSmartAssist(state);
+  if (GamepadExtra::aimSmartPreferSolid())
+    return state
+        ? "Gamepad Smart-ish Assist ON (PreferSolid still wins while controllerAimSmartPreferSolid=true)"
+        : "Gamepad Smart-ish Assist OFF (PreferSolid still active via controllerAimSmartPreferSolid)";
   return state
-      ? "Gamepad Smart-ish place-assist ON (HybridDeck stick → surface empty tile)"
-      : "Gamepad Smart-ish place-assist OFF";
+      ? "Gamepad Smart-ish PlaceSurface ON (HybridDeck stick → surface empty tile)"
+      : "Gamepad Smart-ish PlaceSurface OFF";
 }
 
 void ClientCommandProcessor::setAgentUiHandlers(
