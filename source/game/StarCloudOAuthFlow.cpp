@@ -64,9 +64,9 @@ namespace {
     req.method = "POST";
     req.url = String("https://login.microsoftonline.com/") + tenant + "/oauth2/v2.0/token";
     req.headers["Content-Type"] = "application/x-www-form-urlencoded";
-    // TR-9 — single offline_access in the scope string (no MSAL extras).
+    // TR-9 — single offline_access; E8-P0-2c adds Files.ReadWrite in same string.
     req.body = String("client_id=") + cloudOAuthUrlEncode(p.clientId)
-        + "&scope=openid%20profile%20email%20offline_access%20User.Read"
+        + "&scope=" + cloudOAuthUrlEncode(cloudOAuthOneDriveScopeString(true))
         + "&code=" + cloudOAuthUrlEncode(code)
         + "&redirect_uri=" + cloudOAuthUrlEncode(p.redirectUri)
         + "&grant_type=authorization_code"
@@ -126,7 +126,7 @@ namespace {
     req.url = String("https://login.microsoftonline.com/") + t + "/oauth2/v2.0/token";
     req.headers["Content-Type"] = "application/x-www-form-urlencoded";
     req.body = String("client_id=") + cloudOAuthUrlEncode(clientId)
-        + "&scope=openid%20profile%20email%20offline_access%20User.Read"
+        + "&scope=" + cloudOAuthUrlEncode(cloudOAuthOneDriveScopeString(true))
         + "&refresh_token=" + cloudOAuthUrlEncode(refresh)
         + "&grant_type=refresh_token";
     HttpResponse resp = HttpClient::requestAsync(req).get();
@@ -345,6 +345,24 @@ Maybe<String> CloudOAuthFlow::poll(String const& searchDirectory, Maybe<String>&
 Maybe<String> CloudOAuthFlow::silentRefresh(String const& searchDirectory, CloudOAuthProvider provider,
     Maybe<String>& outLabel) {
   outLabel = {};
+  String access;
+  if (auto err = accessToken(searchDirectory, provider, access))
+    return err;
+
+  if (provider == CloudOAuthProvider::GoogleDrive)
+    outLabel = labelFromGoogle(access);
+  else
+    outLabel = labelFromOneDrive(access);
+
+  access = "";
+  Logger::info("OpenStarbound Sync Cloud OAuth: silent refresh ok for {}",
+      cloudOAuthProviderId(provider));
+  return {};
+}
+
+Maybe<String> CloudOAuthFlow::accessToken(String const& searchDirectory, CloudOAuthProvider provider,
+    String& outAccess) {
+  outAccess = "";
   if (provider == CloudOAuthProvider::None)
     return String("No OAuth provider");
 
@@ -370,13 +388,7 @@ Maybe<String> CloudOAuthFlow::silentRefresh(String const& searchDirectory, Cloud
   if (!newRefresh.empty())
     CloudOAuthTokens::setRefresh(searchDirectory, provider, newRefresh);
 
-  if (provider == CloudOAuthProvider::GoogleDrive)
-    outLabel = labelFromGoogle(access);
-  else
-    outLabel = labelFromOneDrive(access);
-
-  Logger::info("OpenStarbound Sync Cloud OAuth: silent refresh ok for {}",
-      cloudOAuthProviderId(provider));
+  outAccess = std::move(access);
   return {};
 }
 

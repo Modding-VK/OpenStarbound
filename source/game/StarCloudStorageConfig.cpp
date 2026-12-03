@@ -25,6 +25,9 @@ Maybe<CloudStorageConfig> CloudStorageConfig::tryLoad(String const& searchDirect
     else
       config.provider = CloudOAuthProvider::None;
     config.accountLabel = json.getString("accountLabel", "");
+    config.remoteFolderId = json.getString("remoteFolderId", "");
+    config.remoteFolderUrl = json.getString("remoteFolderUrl", "");
+    config.remoteFolderName = json.getString("remoteFolderName", "");
     return config;
   } catch (std::exception const& e) {
     Logger::warn("OpenStarbound Sync Cloud: failed to read {}: {}", file, outputException(e, false));
@@ -38,7 +41,10 @@ void CloudStorageConfig::save(String const& searchDirectory, CloudStorageConfig 
     {"path", config.path},
     {"provider", cloudOAuthProviderId(config.provider)},
     {"accountLabel", config.accountLabel},
-    {"note", "Extra 8 Sync Cloud — relaunch required after changing path; provider is mutex (Drive|OneDrive)"}
+    {"remoteFolderId", config.remoteFolderId},
+    {"remoteFolderUrl", config.remoteFolderUrl},
+    {"remoteFolderName", config.remoteFolderName},
+    {"note", "Extra 8 Sync Cloud — relaunch required after changing path; provider is mutex (Drive|OneDrive); remoteFolder* are non-secret API link fields (H0)"}
   };
   String file = File::relativeTo(searchDirectory, sidecarFileName());
   File::overwriteFileWithRename(Json(obj).printJson(2), file);

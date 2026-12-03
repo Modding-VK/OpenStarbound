@@ -34,6 +34,7 @@ private:
   void applySyncCloud(bool enabled);
   void selectOAuthProvider(CloudOAuthProvider provider, bool enabled);
   void browseSyncCloudPath();
+  void linkCloudFolder();
   void applySyncCloudSidecar();
   void beginResetConfirm();
   void cancelResetConfirm();
@@ -42,6 +43,7 @@ private:
 
   CloudOAuthProvider activeProviderFromGui() const;
   String bootSearchDirectory() const;
+  String defaultRemoteFolderName() const;
 
   std::function<void()> m_openDiagnostics;
 
@@ -55,6 +57,7 @@ private:
   LabelWidgetPtr m_oauthAccountLabel;
   TextBoxWidgetPtr m_syncCloudPathBox;
   ButtonWidgetPtr m_browseSyncCloudButton;
+  ButtonWidgetPtr m_linkCloudFolderButton;
   ButtonWidgetPtr m_applySyncCloudButton;
   LabelWidgetPtr m_syncCloudStatusLabel;
   ButtonWidgetPtr m_showDiagnosticsButton;
