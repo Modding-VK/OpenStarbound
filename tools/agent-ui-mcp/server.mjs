@@ -426,7 +426,7 @@ const TOOLS = [
   {
     name: "merchant_open",
     description:
-      "G-M0: focus MerchantPane if open, else interact nearest/entityId (¬mouse). DenseUint32 OFF.",
+      "G-M0: focus MerchantPane if open, else interact nearest/entityId (¬mouse). skipIfAbsent OK · DenseUint32 OFF.",
     inputSchema: {
       type: "object",
       properties: {
@@ -434,42 +434,73 @@ const TOOLS = [
         dryRun: { type: "boolean" },
         preferInteractive: { type: "boolean" },
         includeNearby: { type: "boolean" },
+        skipIfAbsent: {
+          type: "boolean",
+          description:
+            "If true, missing MerchantPane / no nearby merchant → SKIP_CLEAN (¬fail). Default false.",
+        },
       },
     },
   },
   {
     name: "merchant_close",
-    description: "G-M0: dismiss MerchantPane if displayed.",
-    inputSchema: { type: "object", properties: {} },
+    description: "G-M0: dismiss MerchantPane if displayed · skipIfAbsent OK.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        skipIfAbsent: {
+          type: "boolean",
+          description:
+            "If true, missing MerchantPane → SKIP_CLEAN (¬fail). Default false.",
+        },
+      },
+    },
   },
   {
     name: "merchant_list",
-    description: "G-M0: list MerchantPane buy slots {index,name,count,price}.",
+    description: "G-M0: list MerchantPane buy slots {index,name,count,price} · skipIfAbsent OK.",
     inputSchema: {
       type: "object",
-      properties: { limit: { type: "number" } },
+      properties: {
+        limit: { type: "number" },
+        skipIfAbsent: {
+          type: "boolean",
+          description:
+            "If true, missing MerchantPane → SKIP_CLEAN (¬fail). Default false.",
+        },
+      },
     },
   },
   {
     name: "merchant_buy",
-    description: "G-M0: buy MerchantPane slot×count (¬mouse). dryRun plans only.",
+    description: "G-M0: buy MerchantPane slot×count (¬mouse). dryRun plans only · skipIfAbsent OK.",
     inputSchema: {
       type: "object",
       properties: {
         slot: { type: "number" },
         count: { type: "number" },
         dryRun: { type: "boolean" },
+        skipIfAbsent: {
+          type: "boolean",
+          description:
+            "If true, missing MerchantPane → SKIP_CLEAN (¬fail). Default false.",
+        },
       },
     },
   },
   {
     name: "merchant_sell",
-    description: "G-M0: sell MerchantPane bag (¬mouse). dryRun plans only.",
+    description: "G-M0: sell MerchantPane bag (¬mouse). dryRun plans only · skipIfAbsent OK.",
     inputSchema: {
       type: "object",
       properties: {
         count: { type: "number" },
         dryRun: { type: "boolean" },
+        skipIfAbsent: {
+          type: "boolean",
+          description:
+            "If true, missing MerchantPane → SKIP_CLEAN (¬fail). Default false.",
+        },
       },
     },
   },
@@ -860,7 +891,30 @@ async function handleToolCall(name, args) {
     heatmap_sample: "heatmap.sample",
   };
   if (playMap[name]) {
-    return await callGame(playMap[name], args || {});
+    const method = playMap[name];
+    const res = await callGame(method, args || {});
+    // PATH_A A1: merchant_* soft-wrap · skipIfAbsent → SKIP_CLEAN
+    if (
+      typeof method === "string" &&
+      method.startsWith("merchant.") &&
+      args?.skipIfAbsent === true &&
+      res?.ok === false &&
+      (res.error === "not_found" ||
+        res.error === "nothing_in_range" ||
+        res.error === "out_of_range")
+    ) {
+      return {
+        ok: true,
+        result: {
+          skipped: true,
+          reason: "skipIfAbsent",
+          absent: "MerchantPane",
+          method,
+          priorError: res.error,
+        },
+      };
+    }
+    return res;
   }
   throw new Error(`unknown tool ${name}`);
 }

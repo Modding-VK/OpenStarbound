@@ -72,6 +72,8 @@ Example: `ui.invoke` id=`world.pane.Inventory.widget.itemGrid` action=`click` ar
 
 **C3b bare ItemSlot (smoke skip-ok):** samples `c40`–`c44` · `ui.list` filter `ItemSlot` + `world.pane.Inventory.widget.trash` via AgentUi `fireItemSlot` (parent ≠ ItemGrid) · `click`/`rightClick`/`middleClick` ±`args.shift` · `skipIfAbsent` · see `doc/agent-play-mcp.md` §Bare ItemSlot deepen.
 
+**Merchant LIVE deepen (smoke skip-ok):** samples `ml50`–`ml57` · `merchant.open`/`list`/`buy`/`sell`/`close` + assist `entities.query`/`play.interact`/`inventory.delta` · `skipIfAbsent` (PATH_A A1 schema+soft-wrap) · buy/sell dryRun · zero-mouse · see `doc/agent-play-mcp.md` §Merchant LIVE deepen.
+
 **RadioMessagePopup (G16):** semantic interrupt / dismiss without mouse.
 
 | Target | action | notes |
