@@ -19,6 +19,10 @@ struct CloudStorageConfig {
 
   // True if path looks like an existing OSB storage tree.
   static bool detectExistingSave(String const& storagePath);
+
+  // Extra 8 P0-3 — probe create/write/delete under path. Returns none on success,
+  // or a short player-facing error string. Does not create the storage tree itself.
+  static Maybe<String> probeWritableDirectory(String const& storagePath);
 };
 
 }
