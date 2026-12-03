@@ -537,6 +537,53 @@ function dryProtocol() {
         skipIfAbsent: true,
       },
     },
+    // --- Merchant LIVE deepen (skip-ok) · IDs LOCKED · PATH_A A1 ---
+    {
+      id: "ml50",
+      method: "entities.query",
+      params: { interactiveOnly: true, limit: 32, skipIfAbsent: true },
+    },
+    {
+      id: "ml51",
+      method: "play.interact",
+      params: {
+        entityId: 0,
+        preferInteractive: true,
+        requireInteractive: true,
+        dryRun: true,
+        skipIfAbsent: true,
+      },
+    },
+    {
+      id: "ml52",
+      method: "merchant.open",
+      params: { preferInteractive: true, skipIfAbsent: true },
+    },
+    {
+      id: "ml53",
+      method: "merchant.list",
+      params: { limit: 32, skipIfAbsent: true },
+    },
+    {
+      id: "ml54",
+      method: "merchant.buy",
+      params: { slot: 0, count: 1, dryRun: true, skipIfAbsent: true },
+    },
+    {
+      id: "ml55",
+      method: "merchant.sell",
+      params: { count: 1, dryRun: true, skipIfAbsent: true },
+    },
+    {
+      id: "ml56",
+      method: "inventory.delta",
+      params: { skipIfAbsent: true },
+    },
+    {
+      id: "ml57",
+      method: "merchant.close",
+      params: { skipIfAbsent: true },
+    },
   ];
 
   for (const req of samples) {
@@ -746,6 +793,11 @@ function dryProtocol() {
     ["c44", "C3b c44 id"],
     ["world.pane.Inventory.widget.trash", "C3b trash id"],
     ['"filter":"ItemSlot"', "C3b filter ItemSlot"],
+    ["ml50", "ML ml50 id"],
+    ["ml52", "ML ml52 merchant.open"],
+    ["ml54", "ML ml54 buy dry"],
+    ["ml55", "ML ml55 sell dry"],
+    ["ml57", "ML ml57 id"],
   ];
   for (const [needle, label] of playMarkers) {
     if (!blob.includes(needle)) fail(`play dry missing marker: ${label}`);
@@ -758,7 +810,7 @@ function dryProtocol() {
         mode: "dry-protocol",
         denseUint32: "OFF",
         coverage:
-          "G7-G13+play-P0+…+base-deepen+base-residual+merchant+craft+mods+mods-live+mods-pack+c3-itemslot+c3b-bareslot",
+          "G7-G13+play-P0+…+base-deepen+base-residual+merchant+craft+mods+mods-live+mods-pack+c3-itemslot+c3b-bareslot+merchant-live",
         tools,
         samples: samples.length,
         exitCode: process.exitCode || 0,
