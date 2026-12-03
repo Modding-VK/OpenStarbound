@@ -53,6 +53,9 @@ CMakeUserPresets.json
 # Nix Flake
 result
 
+# Extra 8 Sync Cloud — local OAuth refresh slots (never commit)
+opensb-oauth-slots.json
+
 # Local DevOnly gameplay drop (All-DevOnly extract + sbinit bootstrap)
 /Instalaveis/
 /storage-instalaveis/

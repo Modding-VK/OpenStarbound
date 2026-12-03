@@ -2,6 +2,7 @@
 
 #include "StarAssets.hpp"
 #include "StarButtonWidget.hpp"
+#include "StarCloudOAuthTokens.hpp"
 #include "StarCloudStorageConfig.hpp"
 #include "StarColor.hpp"
 #include "StarConfiguration.hpp"
@@ -44,6 +45,14 @@ ExtrasMenu::ExtrasMenu(std::function<void()> openDiagnostics)
     if (m_syncCloudButton)
       applySyncCloud(m_syncCloudButton->isChecked());
   });
+  reader.registerCallback("oauthGoogleDrive", [=](Widget*) {
+    if (m_oauthGoogleDriveButton)
+      selectOAuthProvider(CloudOAuthProvider::GoogleDrive, m_oauthGoogleDriveButton->isChecked());
+  });
+  reader.registerCallback("oauthOneDrive", [=](Widget*) {
+    if (m_oauthOneDriveButton)
+      selectOAuthProvider(CloudOAuthProvider::OneDrive, m_oauthOneDriveButton->isChecked());
+  });
   reader.registerCallback("syncCloudPathEnter", [=](Widget*) {});
   reader.registerCallback("browseSyncCloudPath", [=](Widget*) { browseSyncCloudPath(); });
   reader.registerCallback("applySyncCloud", [=](Widget*) { applySyncCloudSidecar(); });
@@ -63,6 +72,9 @@ ExtrasMenu::ExtrasMenu(std::function<void()> openDiagnostics)
   m_chatCommandAutocompleteButton = fetchChild<ButtonWidget>("chatCommandAutocompleteCheckbox");
   m_saveIndicatorButton = fetchChild<ButtonWidget>("saveIndicatorCheckbox");
   m_syncCloudButton = fetchChild<ButtonWidget>("syncCloudCheckbox");
+  m_oauthGoogleDriveButton = fetchChild<ButtonWidget>("oauthGoogleDrive");
+  m_oauthOneDriveButton = fetchChild<ButtonWidget>("oauthOneDrive");
+  m_oauthAccountLabel = fetchChild<LabelWidget>("oauthAccountLabel");
   m_syncCloudPathBox = fetchChild<TextBoxWidget>("syncCloudPath");
   m_browseSyncCloudButton = fetchChild<ButtonWidget>("browseSyncCloudPath");
   m_applySyncCloudButton = fetchChild<ButtonWidget>("applySyncCloud");
@@ -88,6 +100,38 @@ void ExtrasMenu::update(float dt) {
   updateSyncCloudControlsEnabled();
 }
 
+String ExtrasMenu::bootSearchDirectory() const {
+  return File::fullPath(".");
+}
+
+CloudOAuthProvider ExtrasMenu::activeProviderFromGui() const {
+  if (m_oauthGoogleDriveButton && m_oauthGoogleDriveButton->isChecked())
+    return CloudOAuthProvider::GoogleDrive;
+  if (m_oauthOneDriveButton && m_oauthOneDriveButton->isChecked())
+    return CloudOAuthProvider::OneDrive;
+  return CloudOAuthProvider::None;
+}
+
+void ExtrasMenu::updateOAuthAccountLabel() {
+  if (!m_oauthAccountLabel)
+    return;
+  if (!m_syncCloudButton || !m_syncCloudButton->isChecked()) {
+    m_oauthAccountLabel->setText("");
+    return;
+  }
+  auto configuration = Root::singleton().configuration();
+  CloudOAuthProvider provider = activeProviderFromGui();
+  if (provider == CloudOAuthProvider::None) {
+    m_oauthAccountLabel->setText("");
+    return;
+  }
+  String stored = configuration->get("opensbSyncCloudAccountLabel").optString().value("");
+  if (!stored.empty())
+    m_oauthAccountLabel->setText(stored);
+  else
+    m_oauthAccountLabel->setText(cloudOAuthProviderLabel(provider) + " (folder sync)");
+}
+
 void ExtrasMenu::syncGuiFromConf() {
   auto configuration = Root::singleton().configuration();
   bool logoOverwrite = configuration->get("opensbOverwriteTitleLogo").optBool().value(true);
@@ -95,6 +139,17 @@ void ExtrasMenu::syncGuiFromConf() {
   bool chatAc = configuration->get("opensbChatCommandAutocomplete").optBool().value(true);
   bool saveIndicator = configuration->get("opensbShowSaveIndicator").optBool().value(true);
   bool syncCloud = configuration->get("opensbSyncCloud").optBool().value(false);
+
+  CloudOAuthProvider provider = CloudOAuthProvider::None;
+  if (auto cloud = CloudStorageConfig::tryLoad(bootSearchDirectory())) {
+    provider = cloud->provider;
+    if (!cloud->accountLabel.empty())
+      configuration->set("opensbSyncCloudAccountLabel", cloud->accountLabel);
+  } else {
+    String providerId = configuration->get("opensbSyncCloudProvider").optString().value("");
+    if (auto parsed = cloudOAuthProviderFromId(providerId))
+      provider = *parsed;
+  }
 
   if (m_logoOverwriteButton)
     m_logoOverwriteButton->setChecked(logoOverwrite);
@@ -107,8 +162,13 @@ void ExtrasMenu::syncGuiFromConf() {
   if (m_syncCloudButton)
     m_syncCloudButton->setChecked(syncCloud);
 
+  if (m_oauthGoogleDriveButton)
+    m_oauthGoogleDriveButton->setChecked(syncCloud && provider == CloudOAuthProvider::GoogleDrive);
+  if (m_oauthOneDriveButton)
+    m_oauthOneDriveButton->setChecked(syncCloud && provider == CloudOAuthProvider::OneDrive);
+
   if (m_syncCloudPathBox) {
-    if (auto cloud = CloudStorageConfig::tryLoad(File::fullPath(".")))
+    if (auto cloud = CloudStorageConfig::tryLoad(bootSearchDirectory()))
       m_syncCloudPathBox->setText(cloud->path, false, false);
     else
       m_syncCloudPathBox->setText(configuration->get("opensbSyncCloudPath").optString().value(""), false, false);
@@ -117,6 +177,7 @@ void ExtrasMenu::syncGuiFromConf() {
   if (m_syncCloudStatusLabel)
     m_syncCloudStatusLabel->setText("");
 
+  updateOAuthAccountLabel();
   updateSyncCloudControlsEnabled();
 }
 
@@ -128,6 +189,11 @@ void ExtrasMenu::updateSyncCloudControlsEnabled() {
     m_syncCloudPathBox->setMouseTransparent(!on);
     m_syncCloudPathBox->setColor(on ? Color::White : Color::DarkGray);
   }
+  // UX-AC-MX-3 — Sync OFF disables both provider buttons.
+  if (m_oauthGoogleDriveButton)
+    m_oauthGoogleDriveButton->setEnabled(on);
+  if (m_oauthOneDriveButton)
+    m_oauthOneDriveButton->setEnabled(on);
 }
 
 void ExtrasMenu::applyLogoOverwrite(bool enabled) {
@@ -148,8 +214,93 @@ void ExtrasMenu::applySaveIndicator(bool enabled) {
 }
 
 void ExtrasMenu::applySyncCloud(bool enabled) {
-  Root::singleton().configuration()->set("opensbSyncCloud", enabled);
+  auto configuration = Root::singleton().configuration();
+  configuration->set("opensbSyncCloud", enabled);
+  if (!enabled) {
+    // TR-4 / UX-AC-MX-3 — Sync OFF revokes+clears the active vendor slot.
+    CloudOAuthProvider active = activeProviderFromGui();
+    CloudOAuthTokens::clearActive(bootSearchDirectory(), active);
+    if (m_oauthGoogleDriveButton)
+      m_oauthGoogleDriveButton->setChecked(false);
+    if (m_oauthOneDriveButton)
+      m_oauthOneDriveButton->setChecked(false);
+    configuration->set("opensbSyncCloudProvider", "");
+    configuration->set("opensbSyncCloudAccountLabel", "");
+    updateOAuthAccountLabel();
+    if (m_syncCloudStatusLabel)
+      m_syncCloudStatusLabel->setText("Provider cleared — Apply to save");
+  }
   updateSyncCloudControlsEnabled();
+}
+
+void ExtrasMenu::selectOAuthProvider(CloudOAuthProvider provider, bool enabled) {
+  // Provider buttons only work while Sync Cloud is ON.
+  if (!m_syncCloudButton || !m_syncCloudButton->isChecked()) {
+    if (m_oauthGoogleDriveButton)
+      m_oauthGoogleDriveButton->setChecked(false);
+    if (m_oauthOneDriveButton)
+      m_oauthOneDriveButton->setChecked(false);
+    updateSyncCloudControlsEnabled();
+    return;
+  }
+
+  auto configuration = Root::singleton().configuration();
+  String search = bootSearchDirectory();
+  CloudOAuthProvider previous = CloudOAuthProvider::None;
+  String prevId = configuration->get("opensbSyncCloudProvider").optString().value("");
+  if (auto parsed = cloudOAuthProviderFromId(prevId))
+    previous = *parsed;
+
+  if (!enabled) {
+    // UX-AC-4 — unchecking the active provider = sign-out for that slot.
+    if (previous == provider) {
+      CloudOAuthTokens::clearActive(search, provider);
+      configuration->set("opensbSyncCloudProvider", "");
+      configuration->set("opensbSyncCloudAccountLabel", "");
+      if (m_oauthGoogleDriveButton)
+        m_oauthGoogleDriveButton->setChecked(false);
+      if (m_oauthOneDriveButton)
+        m_oauthOneDriveButton->setChecked(false);
+      updateOAuthAccountLabel();
+      if (m_syncCloudStatusLabel)
+        m_syncCloudStatusLabel->setText("Signed out — Apply to save");
+    }
+    return;
+  }
+
+  // UX-AC-MX-2 — enabling one clears the other (never both live).
+  // O-MX3 — switching vendors revokes the prior slot (isolated TR-7).
+  if (provider == CloudOAuthProvider::GoogleDrive) {
+    if (previous == CloudOAuthProvider::OneDrive
+        || (m_oauthOneDriveButton && m_oauthOneDriveButton->isChecked())) {
+      CloudOAuthTokens::clearSlot(search, CloudOAuthProvider::OneDrive);
+    }
+    if (m_oauthOneDriveButton)
+      m_oauthOneDriveButton->setChecked(false);
+    if (m_oauthGoogleDriveButton)
+      m_oauthGoogleDriveButton->setChecked(true);
+  } else if (provider == CloudOAuthProvider::OneDrive) {
+    if (previous == CloudOAuthProvider::GoogleDrive
+        || (m_oauthGoogleDriveButton && m_oauthGoogleDriveButton->isChecked())) {
+      CloudOAuthTokens::clearSlot(search, CloudOAuthProvider::GoogleDrive);
+    }
+    if (m_oauthGoogleDriveButton)
+      m_oauthGoogleDriveButton->setChecked(false);
+    if (m_oauthOneDriveButton)
+      m_oauthOneDriveButton->setChecked(true);
+  }
+
+  // O5 stack — identity + Model E folder path. Live PKCE browser OAuth parks
+  // until a public client ID is registered outside git (¬secrets).
+  configuration->set("opensbSyncCloudProvider", cloudOAuthProviderId(provider));
+  if (configuration->get("opensbSyncCloudAccountLabel").optString().value("").empty())
+    configuration->set("opensbSyncCloudAccountLabel", cloudOAuthProviderLabel(provider) + " (folder sync)");
+
+  updateOAuthAccountLabel();
+  if (m_syncCloudStatusLabel) {
+    m_syncCloudStatusLabel->setText(cloudOAuthProviderLabel(provider)
+        + " selected — path via Browse; Apply then relaunch");
+  }
 }
 
 void ExtrasMenu::browseSyncCloudPath() {
@@ -217,11 +368,19 @@ void ExtrasMenu::browseSyncCloudPath() {
 }
 
 void ExtrasMenu::applySyncCloudSidecar() {
+  auto configuration = Root::singleton().configuration();
   CloudStorageConfig config;
   config.enabled = m_syncCloudButton ? m_syncCloudButton->isChecked() : false;
   config.path = m_syncCloudPathBox ? m_syncCloudPathBox->getText().trim() : String();
-  Root::singleton().configuration()->set("opensbSyncCloud", config.enabled);
-  Root::singleton().configuration()->set("opensbSyncCloudPath", config.path);
+  config.provider = config.enabled ? activeProviderFromGui() : CloudOAuthProvider::None;
+  config.accountLabel = config.provider == CloudOAuthProvider::None
+      ? String()
+      : configuration->get("opensbSyncCloudAccountLabel").optString().value("");
+
+  configuration->set("opensbSyncCloud", config.enabled);
+  configuration->set("opensbSyncCloudPath", config.path);
+  configuration->set("opensbSyncCloudProvider", cloudOAuthProviderId(config.provider));
+  configuration->set("opensbSyncCloudAccountLabel", config.accountLabel);
 
   String status;
   if (config.enabled) {
@@ -236,7 +395,9 @@ void ExtrasMenu::applySyncCloudSidecar() {
   if (config.enabled && config.path.empty()) {
     status = "Sync Cloud ON needs a folder path";
   } else {
-    CloudStorageConfig::save(File::fullPath("."), config);
+    CloudStorageConfig::save(bootSearchDirectory(), config);
+    if (!config.enabled)
+      CloudOAuthTokens::clearAll(bootSearchDirectory());
     if (config.enabled && CloudStorageConfig::detectExistingSave(config.path))
       status = "Saved — existing save detected; relaunch";
     else if (config.enabled)
@@ -277,10 +438,13 @@ void ExtrasMenu::confirmResetExtras() {
   applySaveIndicator(true);
   applySyncCloud(false);
   Root::singleton().configuration()->set("opensbSyncCloudPath", "");
+  Root::singleton().configuration()->set("opensbSyncCloudProvider", "");
+  Root::singleton().configuration()->set("opensbSyncCloudAccountLabel", "");
   if (m_syncCloudPathBox)
     m_syncCloudPathBox->setText("", false, false);
   CloudStorageConfig cleared;
-  CloudStorageConfig::save(File::fullPath("."), cleared);
+  CloudStorageConfig::save(bootSearchDirectory(), cleared);
+  CloudOAuthTokens::clearAll(bootSearchDirectory());
   syncGuiFromConf();
   setResetConfirmVisible(false);
 }

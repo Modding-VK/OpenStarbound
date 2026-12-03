@@ -116,6 +116,8 @@ R"JSON(
       "opensbShowSaveIndicator" : true,
       "opensbChatCommandAutocomplete" : true,
       "opensbSyncCloud" : false,
+      "opensbSyncCloudProvider" : "",
+      "opensbSyncCloudAccountLabel" : "",
 
       "safe" : {
         "allowRemoteAssets": true,
