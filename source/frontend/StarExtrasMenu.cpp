@@ -4,6 +4,7 @@
 #include "StarButtonWidget.hpp"
 #include "StarCloudOAuthFlow.hpp"
 #include "StarCloudOAuthTokens.hpp"
+#include "StarCloudRemoteFs.hpp"
 #include "StarCloudStorageConfig.hpp"
 #include "StarColor.hpp"
 #include "StarConfiguration.hpp"
@@ -57,6 +58,7 @@ ExtrasMenu::ExtrasMenu(std::function<void()> openDiagnostics)
   });
   reader.registerCallback("syncCloudPathEnter", [=](Widget*) {});
   reader.registerCallback("browseSyncCloudPath", [=](Widget*) { browseSyncCloudPath(); });
+  reader.registerCallback("linkCloudFolder", [=](Widget*) { linkCloudFolder(); });
   reader.registerCallback("applySyncCloud", [=](Widget*) { applySyncCloudSidecar(); });
   reader.registerCallback("showDiagnostics", [=](Widget*) {
     if (m_openDiagnostics)
@@ -79,6 +81,7 @@ ExtrasMenu::ExtrasMenu(std::function<void()> openDiagnostics)
   m_oauthAccountLabel = fetchChild<LabelWidget>("oauthAccountLabel");
   m_syncCloudPathBox = fetchChild<TextBoxWidget>("syncCloudPath");
   m_browseSyncCloudButton = fetchChild<ButtonWidget>("browseSyncCloudPath");
+  m_linkCloudFolderButton = fetchChild<ButtonWidget>("linkCloudFolder");
   m_applySyncCloudButton = fetchChild<ButtonWidget>("applySyncCloud");
   m_syncCloudStatusLabel = fetchChild<LabelWidget>("syncCloudStatus");
   m_showDiagnosticsButton = fetchChild<ButtonWidget>("showDiagnostics");
@@ -199,6 +202,9 @@ void ExtrasMenu::syncGuiFromConf() {
   if (m_syncCloudStatusLabel)
     m_syncCloudStatusLabel->setText("");
 
+  // TR-4 — API only while Sync Cloud is ON.
+  CloudRemoteFs::setApiEnabled(syncCloud);
+
   updateOAuthAccountLabel();
   updateSyncCloudControlsEnabled();
 }
@@ -207,6 +213,8 @@ void ExtrasMenu::updateSyncCloudControlsEnabled() {
   bool on = m_syncCloudButton && m_syncCloudButton->isChecked();
   if (m_browseSyncCloudButton)
     m_browseSyncCloudButton->setEnabled(on && !m_browseDialogOpen);
+  if (m_linkCloudFolderButton)
+    m_linkCloudFolderButton->setEnabled(on && activeProviderFromGui() != CloudOAuthProvider::None);
   if (m_syncCloudPathBox) {
     m_syncCloudPathBox->setMouseTransparent(!on);
     m_syncCloudPathBox->setColor(on ? Color::White : Color::DarkGray);
@@ -216,6 +224,17 @@ void ExtrasMenu::updateSyncCloudControlsEnabled() {
     m_oauthGoogleDriveButton->setEnabled(on);
   if (m_oauthOneDriveButton)
     m_oauthOneDriveButton->setEnabled(on);
+}
+
+String ExtrasMenu::defaultRemoteFolderName() const {
+  // H0 — link a visible vendor folder that mirrors the Browse path basename when possible.
+  String path = m_syncCloudPathBox ? m_syncCloudPathBox->getText().trim() : String();
+  if (!path.empty()) {
+    String base = File::baseName(path);
+    if (!base.empty() && base != "." && base != "/" && base != "\\")
+      return base;
+  }
+  return "OpenStarboundStorage";
 }
 
 void ExtrasMenu::applyLogoOverwrite(bool enabled) {
@@ -239,10 +258,12 @@ void ExtrasMenu::applySyncCloud(bool enabled) {
   auto configuration = Root::singleton().configuration();
   configuration->set("opensbSyncCloud", enabled);
   if (!enabled) {
-    // TR-4 / UX-AC-MX-3 — Sync OFF revokes+clears the active vendor slot.
+    // TR-4 / UX-AC-MX-3 — Sync OFF revokes+clears the active vendor slot + stops API.
     CloudOAuthProvider active = activeProviderFromGui();
     if (CloudOAuthFlow::isPending())
       CloudOAuthFlow::cancelPending();
+    CloudRemoteFs::park(active);
+    CloudRemoteFs::setApiEnabled(false);
     CloudOAuthFlow::revokeAndClear(bootSearchDirectory(), active);
     if (m_oauthGoogleDriveButton)
       m_oauthGoogleDriveButton->setChecked(false);
@@ -253,6 +274,8 @@ void ExtrasMenu::applySyncCloud(bool enabled) {
     updateOAuthAccountLabel();
     if (m_syncCloudStatusLabel)
       m_syncCloudStatusLabel->setText("Provider cleared — Apply to save");
+  } else {
+    CloudRemoteFs::setApiEnabled(true);
   }
   updateSyncCloudControlsEnabled();
 }
@@ -280,6 +303,7 @@ void ExtrasMenu::selectOAuthProvider(CloudOAuthProvider provider, bool enabled) 
     if (previous == provider) {
       if (CloudOAuthFlow::isPending())
         CloudOAuthFlow::cancelPending();
+      CloudRemoteFs::park(provider);
       CloudOAuthFlow::revokeAndClear(search, provider);
       configuration->set("opensbSyncCloudProvider", "");
       configuration->set("opensbSyncCloudAccountLabel", "");
@@ -288,17 +312,21 @@ void ExtrasMenu::selectOAuthProvider(CloudOAuthProvider provider, bool enabled) 
       if (m_oauthOneDriveButton)
         m_oauthOneDriveButton->setChecked(false);
       updateOAuthAccountLabel();
+      updateSyncCloudControlsEnabled();
       if (m_syncCloudStatusLabel)
         m_syncCloudStatusLabel->setText("Signed out — Apply to save");
     }
     return;
   }
 
+  CloudRemoteFs::setApiEnabled(true);
+
   // UX-AC-MX-2 — enabling one clears the other (never both live).
-  // O-MX3 — switching vendors revokes the prior slot (isolated TR-7).
+  // O-MX3 / TR-7 — switching vendors parks+revokes the prior API session/slot.
   if (provider == CloudOAuthProvider::GoogleDrive) {
     if (previous == CloudOAuthProvider::OneDrive
         || (m_oauthOneDriveButton && m_oauthOneDriveButton->isChecked())) {
+      CloudRemoteFs::park(CloudOAuthProvider::OneDrive);
       CloudOAuthFlow::revokeAndClear(search, CloudOAuthProvider::OneDrive);
     }
     if (m_oauthOneDriveButton)
@@ -308,6 +336,7 @@ void ExtrasMenu::selectOAuthProvider(CloudOAuthProvider provider, bool enabled) 
   } else if (provider == CloudOAuthProvider::OneDrive) {
     if (previous == CloudOAuthProvider::GoogleDrive
         || (m_oauthGoogleDriveButton && m_oauthGoogleDriveButton->isChecked())) {
+      CloudRemoteFs::park(CloudOAuthProvider::GoogleDrive);
       CloudOAuthFlow::revokeAndClear(search, CloudOAuthProvider::GoogleDrive);
     }
     if (m_oauthGoogleDriveButton)
@@ -317,6 +346,7 @@ void ExtrasMenu::selectOAuthProvider(CloudOAuthProvider provider, bool enabled) 
   }
 
   configuration->set("opensbSyncCloudProvider", cloudOAuthProviderId(provider));
+  updateSyncCloudControlsEnabled();
 
   // TR-2 — already have a refresh slot → silent refresh for non-secret label.
   if (CloudOAuthTokens::hasRefresh(search, provider)) {
@@ -326,12 +356,12 @@ void ExtrasMenu::selectOAuthProvider(CloudOAuthProvider provider, bool enabled) 
       configuration->set("opensbSyncCloudAccountLabel", *label);
       updateOAuthAccountLabel();
       if (m_syncCloudStatusLabel)
-        m_syncCloudStatusLabel->setText("Signed in — path via Browse; Apply then relaunch");
+        m_syncCloudStatusLabel->setText("Signed in — Link cloud folder or Browse; Apply then relaunch");
       return;
     }
-    // TR-3 — revoked / failed silent → cancelable re-auth (browser).
+    // TR-3 / TR-8 — revoked / failed silent / identity-only → cancelable files re-auth.
     if (m_syncCloudStatusLabel)
-      m_syncCloudStatusLabel->setText(refreshErr.value("Re-auth required"));
+      m_syncCloudStatusLabel->setText(refreshErr.value("Re-auth required (files scopes)"));
   }
 
   auto openUrl = [](String const& url) {
@@ -362,6 +392,80 @@ void ExtrasMenu::selectOAuthProvider(CloudOAuthProvider provider, bool enabled) 
     m_syncCloudStatusLabel->setText(cloudOAuthProviderLabel(provider)
         + " — browser open; drop auth code then Apply");
   }
+}
+
+void ExtrasMenu::linkCloudFolder() {
+  // E8-P0-2c H0 — ensure a user-visible Drive/Graph folder for the active mutex vendor.
+  if (!m_syncCloudButton || !m_syncCloudButton->isChecked())
+    return;
+  CloudOAuthProvider provider = activeProviderFromGui();
+  if (provider == CloudOAuthProvider::None) {
+    if (m_syncCloudStatusLabel)
+      m_syncCloudStatusLabel->setText("Pick Google Drive or OneDrive first");
+    return;
+  }
+
+  CloudRemoteFs::setApiEnabled(true);
+  String search = bootSearchDirectory();
+  String folderName = defaultRemoteFolderName();
+  CloudRemoteFolderMeta meta;
+  Maybe<String> err = CloudRemoteFs::ensureLinkedFolder(search, provider, folderName, meta);
+  if (err) {
+    // TR-3 / TR-8 — cancelable files-scope re-auth when API reports scope / refresh failure.
+    bool needsReauth = err->contains("re-auth") || err->contains("Re-auth")
+        || err->contains("sign in") || err->contains("files re-auth");
+    if (needsReauth) {
+      auto openUrl = [](String const& url) {
+        auto& guiContext = GuiContext::singleton();
+        if (auto desktopService = guiContext.applicationController()->desktopService())
+          desktopService->openUrl(url);
+        else
+          throw StarException("DesktopService unavailable for OAuth browser open");
+      };
+      Maybe<String> beginErr = CloudOAuthFlow::begin(search, provider, openUrl);
+      if (m_syncCloudStatusLabel) {
+        if (beginErr)
+          m_syncCloudStatusLabel->setText(*beginErr);
+        else
+          m_syncCloudStatusLabel->setText(*err + " — browser open for files scopes");
+      }
+      return;
+    }
+    if (m_syncCloudStatusLabel)
+      m_syncCloudStatusLabel->setText(*err);
+    return;
+  }
+
+  // Persist non-secret folder metadata into staged sidecar fields (Apply still required).
+  CloudStorageConfig staged;
+  if (auto existing = CloudStorageConfig::tryLoad(search))
+    staged = *existing;
+  staged.enabled = true;
+  staged.path = m_syncCloudPathBox ? m_syncCloudPathBox->getText().trim() : staged.path;
+  staged.provider = provider;
+  staged.accountLabel = Root::singleton().configuration()
+      ->get("opensbSyncCloudAccountLabel").optString().value(staged.accountLabel);
+  staged.remoteFolderId = meta.folderId;
+  staged.remoteFolderUrl = meta.webUrl;
+  staged.remoteFolderName = meta.name.empty() ? folderName : meta.name;
+
+  // Optional visible probe object (O-API-2) — cancel/fail must not wipe peer (AC-2).
+  Maybe<String> probeErr = CloudRemoteFs::writeProbe(search, provider, meta.folderId,
+      ".opensb-sync-cloud-probe.txt", "OpenStarbound Sync Cloud probe");
+  if (probeErr) {
+    if (m_syncCloudStatusLabel)
+      m_syncCloudStatusLabel->setText(String("Linked ") + staged.remoteFolderName
+          + " — probe warn: " + *probeErr + " — Apply to save");
+  } else if (m_syncCloudStatusLabel) {
+    m_syncCloudStatusLabel->setText(String("Linked ") + staged.remoteFolderName
+        + " (H0) — Apply then relaunch");
+  }
+
+  // Stage into conf mirrors; Apply writes sidecar (incl. remoteFolder*).
+  auto configuration = Root::singleton().configuration();
+  configuration->set("opensbSyncCloudRemoteFolderId", staged.remoteFolderId);
+  configuration->set("opensbSyncCloudRemoteFolderUrl", staged.remoteFolderUrl);
+  configuration->set("opensbSyncCloudRemoteFolderName", staged.remoteFolderName);
 }
 
 void ExtrasMenu::browseSyncCloudPath() {
@@ -431,6 +535,8 @@ void ExtrasMenu::browseSyncCloudPath() {
 void ExtrasMenu::applySyncCloudSidecar() {
   auto configuration = Root::singleton().configuration();
   CloudStorageConfig config;
+  if (auto existing = CloudStorageConfig::tryLoad(bootSearchDirectory()))
+    config = *existing;
   config.enabled = m_syncCloudButton ? m_syncCloudButton->isChecked() : false;
   config.path = m_syncCloudPathBox ? m_syncCloudPathBox->getText().trim() : String();
   config.provider = config.enabled ? activeProviderFromGui() : CloudOAuthProvider::None;
@@ -438,10 +544,31 @@ void ExtrasMenu::applySyncCloudSidecar() {
       ? String()
       : configuration->get("opensbSyncCloudAccountLabel").optString().value("");
 
+  // Prefer freshly linked remote folder ids from conf staging when present.
+  String stagedId = configuration->get("opensbSyncCloudRemoteFolderId").optString().value("");
+  String stagedUrl = configuration->get("opensbSyncCloudRemoteFolderUrl").optString().value("");
+  String stagedName = configuration->get("opensbSyncCloudRemoteFolderName").optString().value("");
+  if (!stagedId.empty())
+    config.remoteFolderId = stagedId;
+  if (!stagedUrl.empty())
+    config.remoteFolderUrl = stagedUrl;
+  if (!stagedName.empty())
+    config.remoteFolderName = stagedName;
+
+  if (!config.enabled || config.provider == CloudOAuthProvider::None) {
+    config.remoteFolderId = "";
+    config.remoteFolderUrl = "";
+    config.remoteFolderName = "";
+    CloudRemoteFs::setApiEnabled(false);
+  }
+
   configuration->set("opensbSyncCloud", config.enabled);
   configuration->set("opensbSyncCloudPath", config.path);
   configuration->set("opensbSyncCloudProvider", cloudOAuthProviderId(config.provider));
   configuration->set("opensbSyncCloudAccountLabel", config.accountLabel);
+  configuration->set("opensbSyncCloudRemoteFolderId", config.remoteFolderId);
+  configuration->set("opensbSyncCloudRemoteFolderUrl", config.remoteFolderUrl);
+  configuration->set("opensbSyncCloudRemoteFolderName", config.remoteFolderName);
 
   String status;
   if (config.enabled) {
@@ -457,8 +584,10 @@ void ExtrasMenu::applySyncCloudSidecar() {
     status = "Sync Cloud ON needs a folder path";
   } else {
     CloudStorageConfig::save(bootSearchDirectory(), config);
-    if (!config.enabled)
+    if (!config.enabled) {
+      CloudRemoteFs::parkAll();
       CloudOAuthTokens::clearAll(bootSearchDirectory());
+    }
     if (config.enabled && CloudStorageConfig::detectExistingSave(config.path))
       status = "Saved — existing save detected; relaunch";
     else if (config.enabled)
@@ -501,12 +630,16 @@ void ExtrasMenu::confirmResetExtras() {
   Root::singleton().configuration()->set("opensbSyncCloudPath", "");
   Root::singleton().configuration()->set("opensbSyncCloudProvider", "");
   Root::singleton().configuration()->set("opensbSyncCloudAccountLabel", "");
+  Root::singleton().configuration()->set("opensbSyncCloudRemoteFolderId", "");
+  Root::singleton().configuration()->set("opensbSyncCloudRemoteFolderUrl", "");
+  Root::singleton().configuration()->set("opensbSyncCloudRemoteFolderName", "");
   if (m_syncCloudPathBox)
     m_syncCloudPathBox->setText("", false, false);
   CloudStorageConfig cleared;
   CloudStorageConfig::save(bootSearchDirectory(), cleared);
   if (CloudOAuthFlow::isPending())
     CloudOAuthFlow::cancelPending();
+  CloudRemoteFs::parkAll();
   CloudOAuthFlow::revokeAndClear(bootSearchDirectory(), CloudOAuthProvider::GoogleDrive);
   CloudOAuthFlow::revokeAndClear(bootSearchDirectory(), CloudOAuthProvider::OneDrive);
   CloudOAuthTokens::clearAll(bootSearchDirectory());

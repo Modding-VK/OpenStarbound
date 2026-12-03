@@ -38,14 +38,27 @@ String cloudOAuthDefaultRedirectUri() {
   return "http://127.0.0.1:8765/opensb/oauth";
 }
 
+String cloudOAuthGoogleScopeString(bool includeFilesScopes) {
+  // TR-8 — single consent set. AC-7 drive.file · ¬restricted drive / AppFolder.
+  if (includeFilesScopes)
+    return "openid email profile https://www.googleapis.com/auth/drive.file";
+  return "openid email profile";
+}
+
+String cloudOAuthOneDriveScopeString(bool includeFilesScopes) {
+  // TR-9 — exactly one offline_access. AC-7 Files.ReadWrite · ¬Files.ReadWrite.All / approot.
+  if (includeFilesScopes)
+    return "openid profile email offline_access User.Read Files.ReadWrite";
+  return "openid profile email offline_access User.Read";
+}
+
 String cloudOAuthGoogleAuthUrl(String const& clientId, String const& redirectUri,
-    String const& state, String const& codeChallenge) {
-  // TR-8 — identity scopes up front. ¬drive.file in 2b.
+    String const& state, String const& codeChallenge, bool includeFilesScopes) {
   return String("https://accounts.google.com/o/oauth2/v2/auth")
       + "?client_id=" + cloudOAuthUrlEncode(clientId)
       + "&redirect_uri=" + cloudOAuthUrlEncode(redirectUri)
       + "&response_type=code"
-      + "&scope=openid%20email%20profile"
+      + "&scope=" + cloudOAuthUrlEncode(cloudOAuthGoogleScopeString(includeFilesScopes))
       + "&state=" + cloudOAuthUrlEncode(state)
       + "&code_challenge=" + cloudOAuthUrlEncode(codeChallenge)
       + "&code_challenge_method=S256"
@@ -54,15 +67,15 @@ String cloudOAuthGoogleAuthUrl(String const& clientId, String const& redirectUri
 }
 
 String cloudOAuthOneDriveAuthUrl(String const& clientId, String const& tenant,
-    String const& redirectUri, String const& state, String const& codeChallenge) {
+    String const& redirectUri, String const& state, String const& codeChallenge,
+    bool includeFilesScopes) {
   String t = tenant.empty() ? String("consumers") : tenant;
-  // Single offline_access in scope list (TR-9 — do not also force via MSAL extras later).
   return String("https://login.microsoftonline.com/") + cloudOAuthUrlEncode(t) + "/oauth2/v2.0/authorize"
       + "?client_id=" + cloudOAuthUrlEncode(clientId)
       + "&response_type=code"
       + "&redirect_uri=" + cloudOAuthUrlEncode(redirectUri)
       + "&response_mode=query"
-      + "&scope=openid%20profile%20email%20offline_access%20User.Read"
+      + "&scope=" + cloudOAuthUrlEncode(cloudOAuthOneDriveScopeString(includeFilesScopes))
       + "&state=" + cloudOAuthUrlEncode(state)
       + "&code_challenge=" + cloudOAuthUrlEncode(codeChallenge)
       + "&code_challenge_method=S256";

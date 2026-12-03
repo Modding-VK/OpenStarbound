@@ -29,6 +29,10 @@ public:
   static Maybe<String> silentRefresh(String const& searchDirectory, CloudOAuthProvider provider,
       Maybe<String>& outLabel);
 
+  // E8-P0-2c — Bearer for Drive/Graph. Never log outAccess. Same silent path as TR-2.
+  static Maybe<String> accessToken(String const& searchDirectory, CloudOAuthProvider provider,
+      String& outAccess);
+
   // TR-4 — best-effort vendor revoke then delete local slot. Never logs token values.
   static void revokeAndClear(String const& searchDirectory, CloudOAuthProvider provider);
 
