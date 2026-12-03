@@ -1,5 +1,6 @@
 #pragma once
 
+#include "StarCloudOAuthTokens.hpp"
 #include "StarJson.hpp"
 #include "StarMaybe.hpp"
 #include "StarString.hpp"
@@ -8,10 +9,13 @@ namespace Star {
 
 // Extra 8 Model E — sidecar next to sbinit (opensb-cloud-storage.json).
 // RootLoader may retarget storageDirectory when enabled+path is set.
-// Full OAuth provider pickers remain future work; path is user-chosen.
+// P0-2 Q2b=C: non-secret provider + account label live in the sidecar;
+// refresh tokens use CloudOAuthTokens (separate file / dual slots).
 struct CloudStorageConfig {
   bool enabled = false;
   String path;
+  CloudOAuthProvider provider = CloudOAuthProvider::None;
+  String accountLabel; // non-secret email/name for the active provider only
 
   static String sidecarFileName();
   static Maybe<CloudStorageConfig> tryLoad(String const& searchDirectory);

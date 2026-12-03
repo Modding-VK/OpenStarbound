@@ -1,5 +1,6 @@
 #pragma once
 
+#include "StarCloudOAuthTokens.hpp"
 #include "StarPane.hpp"
 
 #include <functional>
@@ -12,7 +13,7 @@ STAR_CLASS(TextBoxWidget);
 STAR_CLASS(ExtrasMenu);
 
 // Extra 7 — Options → Extras. First-party toggles + Reset defaults allowlist.
-// Extra 8 — Sync Cloud toggle + folder path + Browse… (sidecar; OAuth providers park).
+// Extra 8 — Sync Cloud toggle + OAuth provider mutex (Drive|OneDrive) + path + Browse….
 // Diagnostics (ExplorationProfilingMenu) opens via callback from OptionsMenu.
 class ExtrasMenu : public Pane {
 public:
@@ -25,17 +26,22 @@ public:
 private:
   void syncGuiFromConf();
   void updateSyncCloudControlsEnabled();
+  void updateOAuthAccountLabel();
   void applyLogoOverwrite(bool enabled);
   void applyControllerInput(bool enabled);
   void applyChatCommandAutocomplete(bool enabled);
   void applySaveIndicator(bool enabled);
   void applySyncCloud(bool enabled);
+  void selectOAuthProvider(CloudOAuthProvider provider, bool enabled);
   void browseSyncCloudPath();
   void applySyncCloudSidecar();
   void beginResetConfirm();
   void cancelResetConfirm();
   void confirmResetExtras();
   void setResetConfirmVisible(bool visible);
+
+  CloudOAuthProvider activeProviderFromGui() const;
+  String bootSearchDirectory() const;
 
   std::function<void()> m_openDiagnostics;
 
@@ -44,6 +50,9 @@ private:
   ButtonWidgetPtr m_chatCommandAutocompleteButton;
   ButtonWidgetPtr m_saveIndicatorButton;
   ButtonWidgetPtr m_syncCloudButton;
+  ButtonWidgetPtr m_oauthGoogleDriveButton;
+  ButtonWidgetPtr m_oauthOneDriveButton;
+  LabelWidgetPtr m_oauthAccountLabel;
   TextBoxWidgetPtr m_syncCloudPathBox;
   ButtonWidgetPtr m_browseSyncCloudButton;
   ButtonWidgetPtr m_applySyncCloudButton;

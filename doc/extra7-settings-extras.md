@@ -30,7 +30,7 @@ the Options TOOLS buttons and nests Diagnostics under Extras.
 | `controllerInput` | `false` | Gamepad Extra (HybridDeck) | Extra 5; toggles via `GamepadExtra::setEnabled` (Off ↔ HybridDeck). |
 | `opensbChatCommandAutocomplete` | `true` | Chat command autocomplete (Tab) | Extra 3; OFF disables Tab `/` autocomplete (`Chat::tryAutocompleteCommand` returns empty). Privilege filter unchanged when ON. |
 | `opensbShowSaveIndicator` | `true` | Show Saving indicator | Extra 8 U1 HUD text during C1 flush; immediate bool (same pattern as chat AC). |
-| `opensbSyncCloud` / path | `false` / `""` | Sync Cloud (Extra 8) | See `doc/extra8-cloud-save.md`. Sidecar `opensb-cloud-storage.json`; free-text + **Browse…**; relaunch. |
+| `opensbSyncCloud` / path / provider / accountLabel | `false` / `""` / `""` / `""` | Sync Cloud (Extra 8) | See `doc/extra8-cloud-save.md`. Sidecar + **Browse…** + mutex **Google Drive \| OneDrive** (Q2b=C); relaunch. |
 
 ## Reset Extras defaults
 
@@ -40,7 +40,7 @@ Confirm dialog (Cancel / Confirm) restores **only** the allowlist above:
 - `controllerInput` → `false` (HybridDeck off)
 - `opensbChatCommandAutocomplete` → `true`
 - `opensbShowSaveIndicator` → `true`
-- `opensbSyncCloud` → `false`, path `""`, sidecar cleared
+- `opensbSyncCloud` → `false`, path `""`, provider/accountLabel cleared, sidecar + OAuth slots cleared
 
 Does **not** reset Keybindings, Programs, or unrelated config.
 
