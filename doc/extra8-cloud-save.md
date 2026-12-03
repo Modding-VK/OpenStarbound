@@ -38,6 +38,7 @@
 | `opensbSyncCloudRemoteFolderId` | `""` | Non-secret Drive/Graph folder id (staged) |
 | `opensbSyncCloudRemoteFolderUrl` | `""` | Non-secret web URL |
 | `opensbSyncCloudRemoteFolderName` | `""` | Non-secret folder display name |
+| `opensbSyncCloudRemoteFolderLinkedPath` | `""` | Path the link was created for (stale detect) |
 
 ## Sidecar
 
@@ -51,7 +52,8 @@
   "accountLabel": "user@example.com",
   "remoteFolderId": "<non-secret driveItem or file id>",
   "remoteFolderUrl": "https://…",
-  "remoteFolderName": "OpenStarboundStorage"
+  "remoteFolderName": "OpenStarboundStorage",
+  "remoteFolderLinkedPath": "D:/OneDrive/OpenStarboundStorage"
 }
 ```
 
@@ -135,6 +137,15 @@
 - Path free-text remains; Browse + Link + path edit + provider buttons disable while Sync Cloud is OFF.
 - Writability probe before Apply (`CloudStorageConfig::probeWritableDirectory`).
 
+## Apply / guards polish (P0-6′)
+
+- Empty path + Sync ON → Apply refuses with status; **¬** sidecar write.
+- Missing / non-writable folder → probe refuse; sidecar unchanged (AC-2).
+- Path wipe or Browse replace → clears staged `remoteFolder*` (+ linked-path);
+  user must **re-Link** before Apply keeps cloud ids.
+- Apply / Link disabled while Browse dialog or PKCE pending (race-safe).
+- Status label band nudged above Diagnostics so Link/Apply messages stay readable.
+
 ## Implementation
 
 - `StarConsistentStorage` — world→player barrier flag + indicator
@@ -162,7 +173,7 @@
 
 - Google Picker FP-7 (optional later ORDER)
 - AppFolder / `drive.appdata` / `approot` as primary save root
-- Hybrid H1/H2 (H0 only this tip)
+- Hybrid H1/H2 (H0 only)
 - Discord OAuth
 - Multiplayer storage barrier packet / 2PC
 - DenseUint32

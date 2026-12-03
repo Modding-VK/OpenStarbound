@@ -56,7 +56,7 @@ ExtrasMenu::ExtrasMenu(std::function<void()> openDiagnostics)
     if (m_oauthOneDriveButton)
       selectOAuthProvider(CloudOAuthProvider::OneDrive, m_oauthOneDriveButton->isChecked());
   });
-  reader.registerCallback("syncCloudPathEnter", [=](Widget*) {});
+  reader.registerCallback("syncCloudPathEnter", [=](Widget*) { onSyncCloudPathEdited(); });
   reader.registerCallback("browseSyncCloudPath", [=](Widget*) { browseSyncCloudPath(); });
   reader.registerCallback("linkCloudFolder", [=](Widget*) { linkCloudFolder(); });
   reader.registerCallback("applySyncCloud", [=](Widget*) { applySyncCloudSidecar(); });
@@ -102,6 +102,7 @@ void ExtrasMenu::show() {
 
 void ExtrasMenu::update(float dt) {
   Pane::update(dt);
+  // Keep Apply/Link disabled while Browse or PKCE pending (E8-P0-6′).
   updateSyncCloudControlsEnabled();
 
   // E8-P0-2b — poll auth-code drop while a PKCE flow is pending.
@@ -211,19 +212,50 @@ void ExtrasMenu::syncGuiFromConf() {
 
 void ExtrasMenu::updateSyncCloudControlsEnabled() {
   bool on = m_syncCloudButton && m_syncCloudButton->isChecked();
+  bool busy = m_browseDialogOpen || CloudOAuthFlow::isPending();
   if (m_browseSyncCloudButton)
     m_browseSyncCloudButton->setEnabled(on && !m_browseDialogOpen);
   if (m_linkCloudFolderButton)
-    m_linkCloudFolderButton->setEnabled(on && activeProviderFromGui() != CloudOAuthProvider::None);
+    m_linkCloudFolderButton->setEnabled(on && !busy
+        && activeProviderFromGui() != CloudOAuthProvider::None);
+  if (m_applySyncCloudButton)
+    m_applySyncCloudButton->setEnabled(on && !busy);
   if (m_syncCloudPathBox) {
-    m_syncCloudPathBox->setMouseTransparent(!on);
+    m_syncCloudPathBox->setMouseTransparent(!on || m_browseDialogOpen);
     m_syncCloudPathBox->setColor(on ? Color::White : Color::DarkGray);
   }
   // UX-AC-MX-3 — Sync OFF disables both provider buttons.
   if (m_oauthGoogleDriveButton)
-    m_oauthGoogleDriveButton->setEnabled(on);
+    m_oauthGoogleDriveButton->setEnabled(on && !m_browseDialogOpen);
   if (m_oauthOneDriveButton)
-    m_oauthOneDriveButton->setEnabled(on);
+    m_oauthOneDriveButton->setEnabled(on && !m_browseDialogOpen);
+}
+
+void ExtrasMenu::clearStagedRemoteFolderLink() {
+  auto configuration = Root::singleton().configuration();
+  configuration->set("opensbSyncCloudRemoteFolderId", "");
+  configuration->set("opensbSyncCloudRemoteFolderUrl", "");
+  configuration->set("opensbSyncCloudRemoteFolderName", "");
+  configuration->set("opensbSyncCloudRemoteFolderLinkedPath", "");
+}
+
+void ExtrasMenu::onSyncCloudPathEdited() {
+  // E8-P0-6′ — path change invalidates staged remoteFolder* (must re-Link).
+  auto configuration = Root::singleton().configuration();
+  String path = m_syncCloudPathBox ? m_syncCloudPathBox->getText().trim() : String();
+  String linkedPath = configuration->get("opensbSyncCloudRemoteFolderLinkedPath").optString().value("");
+  String stagedId = configuration->get("opensbSyncCloudRemoteFolderId").optString().value("");
+  if (stagedId.empty() && linkedPath.empty())
+    return;
+  if (path == linkedPath)
+    return;
+  clearStagedRemoteFolderLink();
+  if (m_syncCloudStatusLabel) {
+    if (path.empty())
+      m_syncCloudStatusLabel->setText("Path cleared — remote link dropped; Apply to save");
+    else
+      m_syncCloudStatusLabel->setText("Path changed — re-Link cloud folder before Apply");
+  }
 }
 
 String ExtrasMenu::defaultRemoteFolderName() const {
@@ -271,6 +303,7 @@ void ExtrasMenu::applySyncCloud(bool enabled) {
       m_oauthOneDriveButton->setChecked(false);
     configuration->set("opensbSyncCloudProvider", "");
     configuration->set("opensbSyncCloudAccountLabel", "");
+    clearStagedRemoteFolderLink();
     updateOAuthAccountLabel();
     if (m_syncCloudStatusLabel)
       m_syncCloudStatusLabel->setText("Provider cleared — Apply to save");
@@ -307,6 +340,7 @@ void ExtrasMenu::selectOAuthProvider(CloudOAuthProvider provider, bool enabled) 
       CloudOAuthFlow::revokeAndClear(search, provider);
       configuration->set("opensbSyncCloudProvider", "");
       configuration->set("opensbSyncCloudAccountLabel", "");
+      clearStagedRemoteFolderLink();
       if (m_oauthGoogleDriveButton)
         m_oauthGoogleDriveButton->setChecked(false);
       if (m_oauthOneDriveButton)
@@ -398,6 +432,11 @@ void ExtrasMenu::linkCloudFolder() {
   // E8-P0-2c H0 — ensure a user-visible Drive/Graph folder for the active mutex vendor.
   if (!m_syncCloudButton || !m_syncCloudButton->isChecked())
     return;
+  if (m_browseDialogOpen || CloudOAuthFlow::isPending()) {
+    if (m_syncCloudStatusLabel)
+      m_syncCloudStatusLabel->setText("Wait — Browse or sign-in in progress");
+    return;
+  }
   CloudOAuthProvider provider = activeProviderFromGui();
   if (provider == CloudOAuthProvider::None) {
     if (m_syncCloudStatusLabel)
@@ -408,10 +447,12 @@ void ExtrasMenu::linkCloudFolder() {
   CloudRemoteFs::setApiEnabled(true);
   String search = bootSearchDirectory();
   String folderName = defaultRemoteFolderName();
+  String linkedPath = m_syncCloudPathBox ? m_syncCloudPathBox->getText().trim() : String();
   CloudRemoteFolderMeta meta;
   Maybe<String> err = CloudRemoteFs::ensureLinkedFolder(search, provider, folderName, meta);
   if (err) {
     // TR-3 / TR-8 — cancelable files-scope re-auth when API reports scope / refresh failure.
+    // AC-2 — fail leaves staged remoteFolder* / peer unchanged.
     bool needsReauth = err->contains("re-auth") || err->contains("Re-auth")
         || err->contains("sign in") || err->contains("files re-auth");
     if (needsReauth) {
@@ -423,6 +464,7 @@ void ExtrasMenu::linkCloudFolder() {
           throw StarException("DesktopService unavailable for OAuth browser open");
       };
       Maybe<String> beginErr = CloudOAuthFlow::begin(search, provider, openUrl);
+      updateSyncCloudControlsEnabled();
       if (m_syncCloudStatusLabel) {
         if (beginErr)
           m_syncCloudStatusLabel->setText(*beginErr);
@@ -436,36 +478,26 @@ void ExtrasMenu::linkCloudFolder() {
     return;
   }
 
-  // Persist non-secret folder metadata into staged sidecar fields (Apply still required).
-  CloudStorageConfig staged;
-  if (auto existing = CloudStorageConfig::tryLoad(search))
-    staged = *existing;
-  staged.enabled = true;
-  staged.path = m_syncCloudPathBox ? m_syncCloudPathBox->getText().trim() : staged.path;
-  staged.provider = provider;
-  staged.accountLabel = Root::singleton().configuration()
-      ->get("opensbSyncCloudAccountLabel").optString().value(staged.accountLabel);
-  staged.remoteFolderId = meta.folderId;
-  staged.remoteFolderUrl = meta.webUrl;
-  staged.remoteFolderName = meta.name.empty() ? folderName : meta.name;
+  // Stage non-secret folder metadata (Apply still required). Record linked path for stale detect.
+  auto configuration = Root::singleton().configuration();
+  configuration->set("opensbSyncCloudRemoteFolderId", meta.folderId);
+  configuration->set("opensbSyncCloudRemoteFolderUrl", meta.webUrl);
+  configuration->set("opensbSyncCloudRemoteFolderName",
+      meta.name.empty() ? folderName : meta.name);
+  configuration->set("opensbSyncCloudRemoteFolderLinkedPath", linkedPath);
 
   // Optional visible probe object (O-API-2) — cancel/fail must not wipe peer (AC-2).
   Maybe<String> probeErr = CloudRemoteFs::writeProbe(search, provider, meta.folderId,
       ".opensb-sync-cloud-probe.txt", "OpenStarbound Sync Cloud probe");
+  String labelName = meta.name.empty() ? folderName : meta.name;
   if (probeErr) {
     if (m_syncCloudStatusLabel)
-      m_syncCloudStatusLabel->setText(String("Linked ") + staged.remoteFolderName
+      m_syncCloudStatusLabel->setText(String("Linked ") + labelName
           + " — probe warn: " + *probeErr + " — Apply to save");
   } else if (m_syncCloudStatusLabel) {
-    m_syncCloudStatusLabel->setText(String("Linked ") + staged.remoteFolderName
+    m_syncCloudStatusLabel->setText(String("Linked ") + labelName
         + " (H0) — Apply then relaunch");
   }
-
-  // Stage into conf mirrors; Apply writes sidecar (incl. remoteFolder*).
-  auto configuration = Root::singleton().configuration();
-  configuration->set("opensbSyncCloudRemoteFolderId", staged.remoteFolderId);
-  configuration->set("opensbSyncCloudRemoteFolderUrl", staged.remoteFolderUrl);
-  configuration->set("opensbSyncCloudRemoteFolderName", staged.remoteFolderName);
 }
 
 void ExtrasMenu::browseSyncCloudPath() {
@@ -473,6 +505,11 @@ void ExtrasMenu::browseSyncCloudPath() {
     return;
   if (!m_syncCloudButton || !m_syncCloudButton->isChecked())
     return;
+  if (CloudOAuthFlow::isPending()) {
+    if (m_syncCloudStatusLabel)
+      m_syncCloudStatusLabel->setText("Wait — sign-in in progress");
+    return;
+  }
 
   auto appController = GuiContext::singleton().applicationController();
   if (!appController)
@@ -498,7 +535,7 @@ void ExtrasMenu::browseSyncCloudPath() {
         m_browseDialogOpen = false;
         updateSyncCloudControlsEnabled();
         if (cancelled) {
-          // UX-FP-2 — Cancel leaves path/status staging unchanged beyond clearing the prompt.
+          // UX-FP-2 / AC-2 — Cancel leaves path + remoteFolder* staging unchanged.
           if (m_syncCloudStatusLabel)
             m_syncCloudStatusLabel->setText("");
           return;
@@ -514,13 +551,20 @@ void ExtrasMenu::browseSyncCloudPath() {
           return;
         }
         // UX-FP-3 — fill path only; user still Apply (relaunch remount).
+        auto configuration = Root::singleton().configuration();
+        bool hadLink = !configuration->get("opensbSyncCloudRemoteFolderId").optString().value("").empty();
         if (m_syncCloudPathBox)
           m_syncCloudPathBox->setText(*path, false, false);
+        // E8-P0-6′ — Browse replace invalidates prior Link metadata.
+        onSyncCloudPathEdited();
         if (auto writeErr = CloudStorageConfig::probeWritableDirectory(*path)) {
           if (m_syncCloudStatusLabel)
             m_syncCloudStatusLabel->setText(*writeErr);
         } else if (m_syncCloudStatusLabel) {
-          m_syncCloudStatusLabel->setText("Path staged — Apply then relaunch");
+          if (hadLink)
+            m_syncCloudStatusLabel->setText("Path staged — re-Link then Apply");
+          else
+            m_syncCloudStatusLabel->setText("Path staged — Apply then relaunch");
         }
       });
 
@@ -533,6 +577,18 @@ void ExtrasMenu::browseSyncCloudPath() {
 }
 
 void ExtrasMenu::applySyncCloudSidecar() {
+  // E8-P0-6′ — race-safe: refuse Apply while Browse or PKCE pending (AC-2).
+  if (m_browseDialogOpen) {
+    if (m_syncCloudStatusLabel)
+      m_syncCloudStatusLabel->setText("Wait — folder picker open");
+    return;
+  }
+  if (CloudOAuthFlow::isPending()) {
+    if (m_syncCloudStatusLabel)
+      m_syncCloudStatusLabel->setText("Wait — sign-in in progress");
+    return;
+  }
+
   auto configuration = Root::singleton().configuration();
   CloudStorageConfig config;
   if (auto existing = CloudStorageConfig::tryLoad(bootSearchDirectory()))
@@ -544,22 +600,48 @@ void ExtrasMenu::applySyncCloudSidecar() {
       ? String()
       : configuration->get("opensbSyncCloudAccountLabel").optString().value("");
 
-  // Prefer freshly linked remote folder ids from conf staging when present.
+  // Empty path + Sync ON → refuse before probe / write (clear status, ¬sidecar mutate).
+  if (config.enabled && config.path.empty()) {
+    if (m_syncCloudStatusLabel)
+      m_syncCloudStatusLabel->setText("Sync Cloud ON needs a folder path");
+    return;
+  }
+
+  // Staged remoteFolder* only if still aligned with current path.
   String stagedId = configuration->get("opensbSyncCloudRemoteFolderId").optString().value("");
   String stagedUrl = configuration->get("opensbSyncCloudRemoteFolderUrl").optString().value("");
   String stagedName = configuration->get("opensbSyncCloudRemoteFolderName").optString().value("");
-  if (!stagedId.empty())
+  String linkedPath = configuration->get("opensbSyncCloudRemoteFolderLinkedPath").optString().value("");
+  bool linkFresh = !stagedId.empty() && (linkedPath.empty() || linkedPath == config.path);
+  if (linkFresh) {
     config.remoteFolderId = stagedId;
-  if (!stagedUrl.empty())
     config.remoteFolderUrl = stagedUrl;
-  if (!stagedName.empty())
     config.remoteFolderName = stagedName;
+    config.remoteFolderLinkedPath = config.path;
+  } else if (!stagedId.empty() && linkedPath != config.path) {
+    // Path drifted after Link — drop stale ids (do not write them).
+    clearStagedRemoteFolderLink();
+    config.clearRemoteFolderLink();
+    if (m_syncCloudStatusLabel)
+      m_syncCloudStatusLabel->setText("Path≠link — re-Link cloud folder, then Apply");
+    return;
+  } else {
+    config.clearRemoteFolderLink();
+  }
 
   if (!config.enabled || config.provider == CloudOAuthProvider::None) {
-    config.remoteFolderId = "";
-    config.remoteFolderUrl = "";
-    config.remoteFolderName = "";
+    config.clearRemoteFolderLink();
+    clearStagedRemoteFolderLink();
     CloudRemoteFs::setApiEnabled(false);
+  }
+
+  if (config.enabled) {
+    if (auto writeErr = CloudStorageConfig::probeWritableDirectory(config.path)) {
+      // AC-2 — refuse does not overwrite sidecar.
+      if (m_syncCloudStatusLabel)
+        m_syncCloudStatusLabel->setText(*writeErr);
+      return;
+    }
   }
 
   configuration->set("opensbSyncCloud", config.enabled);
@@ -569,31 +651,18 @@ void ExtrasMenu::applySyncCloudSidecar() {
   configuration->set("opensbSyncCloudRemoteFolderId", config.remoteFolderId);
   configuration->set("opensbSyncCloudRemoteFolderUrl", config.remoteFolderUrl);
   configuration->set("opensbSyncCloudRemoteFolderName", config.remoteFolderName);
+  configuration->set("opensbSyncCloudRemoteFolderLinkedPath", config.remoteFolderLinkedPath);
 
+  CloudStorageConfig::save(bootSearchDirectory(), config);
   String status;
-  if (config.enabled) {
-    if (auto writeErr = CloudStorageConfig::probeWritableDirectory(config.path)) {
-      status = *writeErr;
-      if (m_syncCloudStatusLabel)
-        m_syncCloudStatusLabel->setText(status);
-      return;
-    }
-  }
-
-  if (config.enabled && config.path.empty()) {
-    status = "Sync Cloud ON needs a folder path";
+  if (!config.enabled) {
+    CloudRemoteFs::parkAll();
+    CloudOAuthTokens::clearAll(bootSearchDirectory());
+    status = "Saved — Sync Cloud off; relaunch";
+  } else if (CloudStorageConfig::detectExistingSave(config.path)) {
+    status = "Saved — existing save detected; relaunch";
   } else {
-    CloudStorageConfig::save(bootSearchDirectory(), config);
-    if (!config.enabled) {
-      CloudRemoteFs::parkAll();
-      CloudOAuthTokens::clearAll(bootSearchDirectory());
-    }
-    if (config.enabled && CloudStorageConfig::detectExistingSave(config.path))
-      status = "Saved — existing save detected; relaunch";
-    else if (config.enabled)
-      status = "Saved — new folder; relaunch to apply";
-    else
-      status = "Saved — Sync Cloud off; relaunch";
+    status = "Saved — new folder; relaunch to apply";
   }
   if (m_syncCloudStatusLabel)
     m_syncCloudStatusLabel->setText(status);
@@ -633,6 +702,7 @@ void ExtrasMenu::confirmResetExtras() {
   Root::singleton().configuration()->set("opensbSyncCloudRemoteFolderId", "");
   Root::singleton().configuration()->set("opensbSyncCloudRemoteFolderUrl", "");
   Root::singleton().configuration()->set("opensbSyncCloudRemoteFolderName", "");
+  Root::singleton().configuration()->set("opensbSyncCloudRemoteFolderLinkedPath", "");
   if (m_syncCloudPathBox)
     m_syncCloudPathBox->setText("", false, false);
   CloudStorageConfig cleared;
