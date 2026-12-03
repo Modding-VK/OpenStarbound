@@ -2159,7 +2159,8 @@ Json ClientApplication::handleAgentPlayMethod(String const& method, Json const& 
       int index = (int)params.getInt("index");
       if (index < 0 || index > 255)
         return AgentUi::errorResult(Json(), "out_of_range", String("index"));
-      slot = BagSlot(bag, (uint8_t)index);
+      // InventorySlot is Variant<…,BagSlot,…>; Maybe<> needs the Variant wrap (Win MSVC).
+      slot = InventorySlot(BagSlot(bag, (uint8_t)index));
     } else if (auto held = inv->primaryHeldSlot()) {
       slot = *held;
     } else {
