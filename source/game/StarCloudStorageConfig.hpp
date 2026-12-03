@@ -22,6 +22,10 @@ struct CloudStorageConfig {
   String remoteFolderId;   // Drive file id or Graph driveItem id
   String remoteFolderUrl;  // webViewLink / webUrl
   String remoteFolderName; // display name under user-visible tree
+  // E8-P0-6′ — path that remoteFolder* was linked against (non-secret). Stale when path changes.
+  String remoteFolderLinkedPath;
+
+  void clearRemoteFolderLink();
 
   static String sidecarFileName();
   static Maybe<CloudStorageConfig> tryLoad(String const& searchDirectory);

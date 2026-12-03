@@ -36,6 +36,8 @@ private:
   void browseSyncCloudPath();
   void linkCloudFolder();
   void applySyncCloudSidecar();
+  void onSyncCloudPathEdited();
+  void clearStagedRemoteFolderLink();
   void beginResetConfirm();
   void cancelResetConfirm();
   void confirmResetExtras();

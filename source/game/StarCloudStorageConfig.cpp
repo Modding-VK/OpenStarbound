@@ -28,11 +28,19 @@ Maybe<CloudStorageConfig> CloudStorageConfig::tryLoad(String const& searchDirect
     config.remoteFolderId = json.getString("remoteFolderId", "");
     config.remoteFolderUrl = json.getString("remoteFolderUrl", "");
     config.remoteFolderName = json.getString("remoteFolderName", "");
+    config.remoteFolderLinkedPath = json.getString("remoteFolderLinkedPath", "");
     return config;
   } catch (std::exception const& e) {
     Logger::warn("OpenStarbound Sync Cloud: failed to read {}: {}", file, outputException(e, false));
     return {};
   }
+}
+
+void CloudStorageConfig::clearRemoteFolderLink() {
+  remoteFolderId = "";
+  remoteFolderUrl = "";
+  remoteFolderName = "";
+  remoteFolderLinkedPath = "";
 }
 
 void CloudStorageConfig::save(String const& searchDirectory, CloudStorageConfig const& config) {
@@ -44,7 +52,8 @@ void CloudStorageConfig::save(String const& searchDirectory, CloudStorageConfig 
     {"remoteFolderId", config.remoteFolderId},
     {"remoteFolderUrl", config.remoteFolderUrl},
     {"remoteFolderName", config.remoteFolderName},
-    {"note", "Extra 8 Sync Cloud — relaunch required after changing path; provider is mutex (Drive|OneDrive); remoteFolder* are non-secret API link fields (H0)"}
+    {"remoteFolderLinkedPath", config.remoteFolderLinkedPath},
+    {"note", "Extra 8 Sync Cloud — relaunch required after changing path; provider is mutex (Drive|OneDrive); remoteFolder* are non-secret API link fields (H0); clear remoteFolder* when path changes (P0-6′)"}
   };
   String file = File::relativeTo(searchDirectory, sidecarFileName());
   File::overwriteFileWithRename(Json(obj).printJson(2), file);
