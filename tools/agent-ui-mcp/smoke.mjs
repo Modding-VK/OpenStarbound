@@ -207,6 +207,11 @@ function dryProtocol() {
     { id: "p6", method: "play.move", params: { dir: "left", ticks: 5 } },
     { id: "p7", method: "play.interact", params: {} },
     { id: "p8", method: "inventory.snapshot", params: { limit: 32 } },
+    {
+      id: "p9",
+      method: "entities.query",
+      params: { radius: 16, types: ["npc", "monster", "object"], limit: 32 },
+    },
   ];
 
   for (const req of samples) {
@@ -254,6 +259,7 @@ function dryProtocol() {
     "play_use",
     "play_interact",
     "inventory_snapshot",
+    "entities_query",
   ];
   pass(`tool catalog: ${tools.join(", ")}`);
 
@@ -287,10 +293,11 @@ function dryProtocol() {
     ["play.move", "play.move"],
     ["play.interact", "play.interact"],
     ["inventory.snapshot", "inventory.snapshot"],
+    ["entities.query", "entities.query"],
   ];
   for (const [needle, label] of playMarkers) {
-    if (!blob.includes(needle)) fail(`play P0 dry missing marker: ${label}`);
-    else pass(`play P0 marker ${label}`);
+    if (!blob.includes(needle)) fail(`play P0/P1 dry missing marker: ${label}`);
+    else pass(`play marker ${label}`);
   }
 
   console.log(
@@ -298,7 +305,7 @@ function dryProtocol() {
       {
         mode: "dry-protocol",
         denseUint32: "OFF",
-        coverage: "G7-G13+play-P0",
+        coverage: "G7-G13+play-P0+G-W7a",
         tools,
         samples: samples.length,
         exitCode: process.exitCode || 0,

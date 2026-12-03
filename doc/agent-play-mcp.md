@@ -18,6 +18,12 @@ Same storage bridge: `<storage>/agent-ui/` inbox/outbox.
 | `play.interact` | `entityId?` (omit = best nearby) | `{entityId,queued}` · `nothing_in_range` |
 | `inventory.snapshot` | `bag?` · `limit?` · `include?:bags\|hands\|swap\|currency` | slots / hands / swap / currency |
 
+### P1 (G-W7a)
+
+| Method | Params (essência) | Result / errors |
+|--------|-------------------|-----------------|
+| `entities.query` | `x?,y?` (omit = player) · `radius?` (≤64, default 16) · `types?` · `interactiveOnly?` · `limit?` (≤128) | `entities[{id,type,pos,name?,interactive,distance}]` · `count` · `truncated` · `not_in_world` |
+
 Typed errors: `not_in_world` · `not_loaded` · `missing_param` · `input_blocked` · `nothing_in_range` · `unknown_method`.
 
 ## MCP stub tools
@@ -34,13 +40,14 @@ Typed errors: `not_in_world` · `not_loaded` · `missing_param` · `input_blocke
 | `play_use` | `play.use` |
 | `play_interact` | `play.interact` |
 | `inventory_snapshot` | `inventory.snapshot` |
+| `entities_query` | `entities.query` |
 
-Smoke: `npm run smoke:dry` (play P0 shapes + UI G7–G13 markers).
+Smoke: `npm run smoke:dry` (play P0 + G-W7a shapes + UI G7–G13 markers).
 
 ## Thin WorldClient
 
 `loadedSectors` · `loadedSectorCount` · `sectorLoaded` · `tileLoaded` · `sectorForTile` · `sectorCornerTile` — read-only wrappers over `m_tileArray`. **¬** Extra1 heatmap sampler (`heatmap.sample` = later G-W6).
 
-## Out of P0
+## Out of P0 / residual
 
-`heatmap.sample` · `tile.set` · `play.place`/`play.mine` wrappers · `entities.query` · DenseUint32 / Cockpit-Tech · mouse tools.
+`heatmap.sample` · `tile.set` · `play.place`/`play.mine` wrappers · DenseUint32 / Cockpit-Tech · mouse tools.

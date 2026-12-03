@@ -341,4 +341,98 @@ void ActionBar::swapCustomBar() {
   m_player->inventory()->setCustomBarGroup((m_player->inventory()->customBarGroup() + 1) % m_player->inventory()->customBarGroups());
 }
 
+void ActionBar::agentSwapGroup() {
+  swapCustomBar();
+  context()->playAudio(RandomSource().randFrom(m_switchSounds));
+}
+
+bool ActionBar::agentSelectCustom(uint8_t index) {
+  auto inventory = m_player->inventory();
+  if (index >= inventory->customBarIndexes())
+    return false;
+  inventory->selectActionBarLocation((CustomBarIndex)index);
+  context()->playAudio(RandomSource().randFrom(m_switchSounds));
+  return true;
+}
+
+bool ActionBar::agentSelectEssential(uint8_t index) {
+  if (index >= EssentialItemCount)
+    return false;
+  m_player->inventory()->selectActionBarLocation((EssentialItem)index);
+  context()->playAudio(RandomSource().randFrom(m_switchSounds));
+  return true;
+}
+
+void ActionBar::agentDeselect() {
+  auto inventory = m_player->inventory();
+  if (auto previousSelectedLocation = inventory->selectedActionBarLocation()) {
+    m_emptyHandsPreviousActionBarLocation = inventory->selectedActionBarLocation();
+    inventory->selectActionBarLocation({});
+  } else {
+    inventory->selectActionBarLocation(take(m_emptyHandsPreviousActionBarLocation));
+  }
+  context()->playAudio(RandomSource().randFrom(m_switchSounds));
+}
+
+bool ActionBar::agentCycle(int delta) {
+  if (delta == 0)
+    return false;
+  auto inventory = m_player->inventory();
+  auto customBarIndexes = inventory->customBarIndexes();
+  auto abl = inventory->selectedActionBarLocation();
+
+  int index = 0;
+  if (!abl) {
+    index = delta > 0 ? 0 : (int)customBarIndexes + EssentialItemCount - 1;
+  } else {
+    if (auto cbi = abl.ptr<CustomBarIndex>()) {
+      if (*cbi < customBarIndexes / 2)
+        index = *cbi;
+      else
+        index = *cbi + EssentialItemCount;
+    } else {
+      index = customBarIndexes / 2 + (int)abl.get<EssentialItem>();
+    }
+    index = pmod(index + delta, customBarIndexes + EssentialItemCount);
+  }
+
+  if (index < customBarIndexes / 2)
+    abl = (CustomBarIndex)index;
+  else if (index < customBarIndexes / 2 + EssentialItemCount)
+    abl = (EssentialItem)(index - customBarIndexes / 2);
+  else
+    abl = (CustomBarIndex)(index - EssentialItemCount);
+
+  inventory->selectActionBarLocation(abl);
+  context()->playAudio(RandomSource().randFrom(m_switchSounds));
+  return true;
+}
+
+bool ActionBar::agentLink(uint8_t index, bool primary) {
+  auto inventory = m_player->inventory();
+  if (index >= inventory->customBarIndexes())
+    return false;
+  auto swapItem = inventory->swapSlotItem();
+  if (!swapItem)
+    return false;
+  if (primary || itemSafeTwoHanded(swapItem))
+    inventory->setCustomBarPrimarySlot(index, InventorySlot(SwapSlot()));
+  else
+    inventory->setCustomBarSecondarySlot(index, InventorySlot(SwapSlot()));
+  inventory->clearSwap();
+  return true;
+}
+
+bool ActionBar::agentClear(uint8_t index, bool primary) {
+  auto inventory = m_player->inventory();
+  if (index >= inventory->customBarIndexes())
+    return false;
+  auto primarySlot = inventory->customBarPrimarySlot(index);
+  if (primary || (primarySlot && itemSafeTwoHanded(inventory->itemsAt(*primarySlot))))
+    inventory->setCustomBarPrimarySlot(index, {});
+  else
+    inventory->setCustomBarSecondarySlot(index, {});
+  return true;
+}
+
 }
