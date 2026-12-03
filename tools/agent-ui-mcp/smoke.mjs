@@ -315,7 +315,7 @@ function dryProtocol() {
       method: "container.put",
       params: { slot: 0, count: 1, dryRun: true },
     },
-    // --- Merchant tip#2 C5 G-M2 craft ---
+    // --- Merchant tip#2 C5∧C6 G-M2 craft (keep-both timed+instant) ---
     { id: "c0", method: "craft.open", params: {} },
     { id: "c0b", method: "craft.close", params: {} },
     { id: "c1", method: "craft.list", params: { limit: 32 } },
@@ -323,6 +323,11 @@ function dryProtocol() {
       id: "c2",
       method: "craft.start",
       params: { recipe: 0, count: 1, dryRun: true },
+    },
+    {
+      id: "c3",
+      method: "craft.start",
+      params: { recipe: 0, count: 1, dryRun: true, instant: true },
     },
   ];
 

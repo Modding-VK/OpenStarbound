@@ -518,17 +518,41 @@ bool MainInterface::dismissContainerPane() {
 CraftingPanePtr MainInterface::activeCraftingPane() const {
   if (m_craftingWindow && m_paneManager.isDisplayed(m_craftingWindow))
     return m_craftingWindow;
-  if (m_plainCraftingWindow && m_paneManager.isDisplayed(m_plainCraftingWindow))
+  if (m_plainCraftingWindow
+      && (m_paneManager.registeredPaneIsDisplayed(MainInterfacePanes::CraftingPlain)
+          || m_paneManager.isDisplayed(m_plainCraftingWindow)))
     return m_plainCraftingWindow;
   return {};
 }
 
 bool MainInterface::dismissCraftingPane() {
-  auto pane = activeCraftingPane();
-  if (!pane)
-    return false;
-  m_paneManager.dismissPane(pane);
-  return true;
+  // Keep-both: dismiss station pane and registered CraftingPlain independently.
+  bool closed = false;
+  if (m_craftingWindow && m_craftingWindow != m_plainCraftingWindow
+      && m_paneManager.isDisplayed(m_craftingWindow)) {
+    m_paneManager.dismissPane(m_craftingWindow);
+    closed = true;
+  }
+  if (m_plainCraftingWindow && m_paneManager.registeredPaneIsDisplayed(MainInterfacePanes::CraftingPlain)) {
+    m_paneManager.dismissRegisteredPane(MainInterfacePanes::CraftingPlain);
+    closed = true;
+  } else if (m_plainCraftingWindow && m_paneManager.isDisplayed(m_plainCraftingWindow)) {
+    m_paneManager.dismissPane(m_plainCraftingWindow);
+    closed = true;
+  }
+  return closed;
+}
+
+bool MainInterface::ensurePlainCraftingOpen() {
+  if (m_craftingWindow && m_craftingWindow != m_plainCraftingWindow
+      && m_paneManager.isDisplayed(m_craftingWindow))
+    m_paneManager.dismissPane(m_craftingWindow);
+
+  if (!m_paneManager.registeredPaneIsDisplayed(MainInterfacePanes::CraftingPlain))
+    m_paneManager.displayRegisteredPane(MainInterfacePanes::CraftingPlain);
+
+  m_craftingWindow = m_plainCraftingWindow;
+  return m_plainCraftingWindow && m_paneManager.isDisplayed(m_plainCraftingWindow);
 }
 
 bool MainInterface::handleInputEvent(InputEvent const& event) {
@@ -3379,10 +3403,13 @@ Json MainInterface::agentUiInvoke(String const& id, Maybe<String> action, Json c
         size_t limit = (size_t)clamp(args.getInt("limit", 32), (int64_t)1, (int64_t)128);
         return JsonObject{{"ok", true}, {"result", crafting->agentListRecipes(limit)}};
       }
-      if (act.equalsIgnoreCase("start") || act.equalsIgnoreCase("craft")) {
+      if (act.equalsIgnoreCase("craft") || act.equalsIgnoreCase("start") || act.equalsIgnoreCase("make")) {
         size_t recipe = (size_t)max<int64_t>(0, args.getInt("recipe", args.getInt("slot", 0)));
         int count = (int)max<int64_t>(1, args.getInt("count", 1));
         bool dryRun = args.getBool("dryRun", false);
+        // Keep-both: instant/make → agentCraft (¬timer); start/craft → agentStartCraft (timed-aware).
+        if (act.equalsIgnoreCase("make") || args.getBool("instant", false))
+          return crafting->agentCraft(recipe, count, dryRun);
         return crafting->agentStartCraft(recipe, count, dryRun);
       }
     }

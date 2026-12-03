@@ -196,19 +196,28 @@ PanePtr CraftingPane::createTooltip(Vec2I const& screenPosition) {
   return {};
 }
 
+EntityId CraftingPane::sourceEntityId() const {
+  return m_sourceEntityId;
+}
+
 Json CraftingPane::agentListRecipes(size_t limit) {
   updateAvailableRecipes();
   size_t capped = min(limit, (size_t)128);
   JsonArray recipes;
+  auto itemDatabase = Root::singleton().itemDatabase();
   auto normalizedBag = m_player->inventory()->availableItems();
   auto availableCurrencies = m_player->inventory()->availableCurrencies();
   size_t n = min(capped, m_recipes.size());
   for (size_t i = 0; i < n; ++i) {
     auto const& recipe = m_recipes[i];
+    ItemPtr item = itemDatabase->itemShared(recipe.output.singular());
     bool available =
         m_player->isAdmin() || ItemDatabase::canMakeRecipe(recipe, normalizedBag, availableCurrencies);
+    // Keep-both list fields: INT outputName/outputCount + tip#203 name/friendlyName/count.
     recipes.append(JsonObject{{"index", (int64_t)i}, {"outputName", recipe.output.name()},
-        {"outputCount", (int64_t)recipe.output.count()}, {"available", available},
+        {"outputCount", (int64_t)recipe.output.count()}, {"name", recipe.output.name()},
+        {"friendlyName", item ? item->friendlyName() : recipe.output.name()},
+        {"count", (int64_t)recipe.output.count()}, {"available", available},
         {"duration", recipe.duration}});
   }
   return JsonObject{{"recipes", recipes}, {"count", (int64_t)recipes.size()},
@@ -256,8 +265,44 @@ Json CraftingPane::agentStartCraft(size_t recipe, int count, bool dryRun) {
   return JsonObject{{"ok", true}, {"result", result}};
 }
 
-EntityId CraftingPane::sourceEntityId() const {
-  return m_sourceEntityId;
+Json CraftingPane::agentCraft(size_t recipeIndex, int count, bool dryRun) {
+  updateAvailableRecipes();
+  if (recipeIndex >= m_recipes.size())
+    return JsonObject{{"ok", false}, {"error", "out_of_range"},
+        {"hint", strf("recipe {} (0..{})", recipeIndex, m_recipes.empty() ? 0 : m_recipes.size() - 1)}};
+
+  m_guiList->setSelected(recipeIndex);
+  m_displayedRecipe = recipeIndex;
+  auto recipe = recipeFromSelectedWidget();
+  if (recipe.isNull())
+    return JsonObject{{"ok", false}, {"error", "not_found"}, {"hint", "craft recipe not selectable"}};
+
+  int want = max(1, count);
+  int maxCount = maxCraft();
+  if (m_player->isAdmin())
+    m_count = clamp(want, 1, m_maxSpinCount);
+  else if (maxCount > 0)
+    m_count = clamp(want, 1, maxCount);
+  else
+    m_count = want;
+  countChanged();
+
+  String name = recipe.output.name();
+  JsonObject result{{"recipe", (int64_t)recipeIndex}, {"count", m_count}, {"name", name},
+      {"maxCraft", maxCount}, {"dryRun", dryRun}};
+  if (dryRun)
+    return JsonObject{{"ok", true}, {"result", result}};
+
+  if (!m_player->isAdmin() && maxCount <= 0)
+    return JsonObject{{"ok", false}, {"error", "insufficient_materials"},
+        {"hint", "cannot craft selected recipe"}};
+
+  // Instant craft path (¬timer) for agent MCP — same as disableTimer / duration 0.
+  stopCrafting();
+  craft(m_count);
+  result["crafted"] = true;
+  result["dryRun"] = false;
+  return JsonObject{{"ok", true}, {"result", result}};
 }
 
 void CraftingPane::upgradeTable() {
