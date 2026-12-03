@@ -32,6 +32,9 @@ public:
   void addHistory(String const& chat);
   void clear(size_t count = std::numeric_limits<size_t>::max());
 
+  // Agent Play G-W9 — read-only recent chat log (newest last).
+  JsonArray recentTail(size_t limit) const;
+
   String currentChat() const;
   bool setCurrentChat(String const& chat, bool moveCursor = false);
   void clearCurrentChat();

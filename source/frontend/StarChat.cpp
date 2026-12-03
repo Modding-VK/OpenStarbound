@@ -297,6 +297,20 @@ void Chat::clear(size_t count) {
     m_receivedMessages.erase(m_receivedMessages.begin(), m_receivedMessages.begin() + count);
 }
 
+JsonArray Chat::recentTail(size_t limit) const {
+  JsonArray out;
+  if (limit == 0 || m_receivedMessages.empty())
+    return out;
+  size_t n = min(limit, m_receivedMessages.size());
+  size_t start = m_receivedMessages.size() - n;
+  for (size_t i = start; i < m_receivedMessages.size(); ++i) {
+    auto const& msg = m_receivedMessages[i];
+    out.append(JsonObject{{"mode", MessageContextModeNames.getRight(msg.mode)}, {"text", msg.text},
+        {"portrait", msg.portrait}});
+  }
+  return out;
+}
+
 void Chat::renderImpl() {
   Pane::renderImpl();
   if (m_scripted)

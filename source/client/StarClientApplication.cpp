@@ -36,6 +36,8 @@
 #include "StarVoiceLuaBindings.hpp"
 #include "StarHttpTrustDialog.hpp"
 #include "StarMainInterfaceTypes.hpp"
+#include "StarMainInterface.hpp"
+#include "StarChat.hpp"
 #include "StarAgentUi.hpp"
 #include "StarImage.hpp"
 #include "StarBuffer.hpp"
@@ -47,6 +49,8 @@
 #include "StarItem.hpp"
 #include "StarInteractiveEntity.hpp"
 #include "StarEntity.hpp"
+#include "StarSectorHeatMapExtra.hpp"
+#include "StarChatTypes.hpp"
 
 #include "imgui.h"
 #include "imgui_freetype.h"
@@ -1288,10 +1292,13 @@ Json ClientApplication::handleAgentPlayMethod(String const& method, Json const& 
     return JsonObject{{"ok", true}, {"result", JsonObject{{"cells", cells}}}};
   }
 
-  if (method == "play.move" || method == "play.aim" || method == "play.use" || method == "play.interact") {
+  if (method == "play.move" || method == "play.aim" || method == "play.use" || method == "play.interact"
+      || method == "play.equip" || method == "play.place" || method == "play.mine") {
     if (!inWorld)
       return notInWorld();
-    if (inputBlocked())
+    // G-W7b: dryRun interact bypasses pane/cinematic inputBlocked for inspection.
+    bool dryInteract = method == "play.interact" && params.getBool("dryRun", false);
+    if (!dryInteract && inputBlocked())
       return AgentUi::errorResult(Json(), "input_blocked");
 
     if (method == "play.aim") {
@@ -1373,20 +1380,138 @@ Json ClientApplication::handleAgentPlayMethod(String const& method, Json const& 
     }
 
     if (method == "play.interact") {
+      bool preferInteractive = params.getBool("preferInteractive", true);
+      bool includeNearby = params.getBool("includeNearby", true);
+      bool requireReachable = params.getBool("requireReachable", true);
+      bool requireInteractive = params.getBool("requireInteractive", true);
+      bool dryRun = params.getBool("dryRun", false);
+      float radius = player->interactRadius();
+
       InteractiveEntityPtr target;
+      bool reachable = false;
       if (params.contains("entityId") && !params.get("entityId").isNull()) {
         EntityId eid = params.getInt("entityId");
         target = as<InteractiveEntity>(world->entity(eid));
         if (!target)
           return AgentUi::errorResult(Json(), "nothing_in_range", String(strf("entityId {}", eid)));
+        if (requireInteractive && !target->isInteractive())
+          return AgentUi::errorResult(Json(), "nothing_in_range", String(strf("entityId {} not interactive", eid)));
+        reachable = player->isAdmin() || world->canReachEntity(player->position(), radius, eid, preferInteractive);
+        if (requireReachable && !reachable)
+          return AgentUi::errorResult(Json(), "out_of_range", String(strf("entityId {}", eid)));
       } else {
-        target = player->bestInteractionEntity(true);
+        target = player->bestInteractionEntity(includeNearby);
         if (!target)
           return AgentUi::errorResult(Json(), "nothing_in_range");
+        reachable = true;
       }
-      player->interactWithEntity(target);
+
+      bool queued = false;
+      if (!dryRun) {
+        player->interactWithEntity(target);
+        queued = true;
+      }
+
+      JsonObject result{{"entityId", target->entityId()}, {"queued", queued}, {"reachable", reachable},
+          {"interactive", target->isInteractive()}, {"interactRadius", radius},
+          {"preferInteractive", preferInteractive}, {"includeNearby", includeNearby}, {"dryRun", dryRun}};
+      try {
+        String n = target->name();
+        if (!n.empty())
+          result["name"] = n;
+      } catch (...) {
+      }
+      return JsonObject{{"ok", true}, {"result", result}};
+    }
+
+    if (method == "play.equip") {
+      auto inv = player->inventory();
+      if (!inv)
+        return AgentUi::errorResult(Json(), "not_in_world", String("no inventory"));
+
+      if (params.contains("essential") && !params.get("essential").isNull()) {
+        String ess = params.getString("essential").toLower();
+        if (!EssentialItemNames.hasRightValue(ess))
+          return missingParam("essential must be beamaxe|wiretool|painttool|inspectiontool");
+        inv->selectActionBarLocation(SelectedActionBarLocation(EssentialItemNames.getLeft(ess)));
+      } else if (params.contains("slot") && !params.get("slot").isNull()) {
+        int slot = (int)params.getInt("slot");
+        int indexes = (int)inv->customBarIndexes();
+        if (slot < 0 || slot >= indexes)
+          return AgentUi::errorResult(Json(), "out_of_range", String(strf("slot {} (0..{})", slot, indexes - 1)));
+        inv->selectActionBarLocation(SelectedActionBarLocation((CustomBarIndex)slot));
+      } else if (params.contains("name") && !params.get("name").isNull()) {
+        String wantName = params.getString("name");
+        bool found = false;
+        for (uint8_t j = 0; j < inv->customBarIndexes(); ++j) {
+          if (auto link = inv->customBarPrimarySlot(j)) {
+            if (auto item = inv->itemsAt(*link)) {
+              if (item->name() == wantName || item->friendlyName() == wantName) {
+                inv->selectActionBarLocation(SelectedActionBarLocation(j));
+                found = true;
+                break;
+              }
+            }
+          }
+        }
+        if (!found) {
+          Maybe<InventorySlot> match;
+          inv->forEveryItem([&](InventorySlot const& slot, ItemPtr const& item) {
+            if (match || !item)
+              return;
+            if (item->name() == wantName || item->friendlyName() == wantName)
+              match = slot;
+          });
+          if (!match)
+            return AgentUi::errorResult(Json(), "not_found", String(strf("item {}", wantName)));
+          inv->setCustomBarPrimarySlot(0, match);
+          inv->selectActionBarLocation(SelectedActionBarLocation((CustomBarIndex)0));
+        }
+      } else {
+        return missingParam("slot|essential|name required");
+      }
+
       return JsonObject{{"ok", true},
-          {"result", JsonObject{{"entityId", target->entityId()}, {"queued", true}}}};
+          {"result",
+              JsonObject{{"selected", jsonFromSelectedActionBarLocation(inv->selectedActionBarLocation())},
+                  {"primary", itemJson(player->primaryHandItem())},
+                  {"alt", itemJson(player->altHandItem())}}}};
+    }
+
+    if (method == "play.place" || method == "play.mine") {
+      Vec2F aim;
+      if (params.contains("x") && params.contains("y")) {
+        float x = params.getFloat("x");
+        float y = params.getFloat("y");
+        // Tile indices → tile center (world).
+        aim = Vec2F(floor(x) + 0.5f, floor(y) + 0.5f);
+      } else if (params.contains("dx") && params.contains("dy")) {
+        aim = player->position() + Vec2F(params.getFloat("dx"), params.getFloat("dy"));
+      } else {
+        return missingParam("x,y tile or dx,dy required");
+      }
+      player->aim(aim);
+      String hand = params.getString("hand", "primary").toLower();
+      if (hand != "primary" && hand != "alt")
+        return missingParam("hand must be primary|alt");
+      int hold = (int)clamp(params.getInt("holdTicks", method == "play.mine" ? 8 : 1), (int64_t)1, (int64_t)60);
+      if (hand == "alt")
+        player->beginAltFire();
+      else
+        player->beginPrimaryFire();
+      if (hold > 1) {
+        m_agentPlayFireHand = hand;
+        m_agentPlayFireHoldTicks = hold - 1;
+      } else {
+        if (hand == "alt")
+          player->endAltFire();
+        else
+          player->endPrimaryFire();
+      }
+      return JsonObject{{"ok", true},
+          {"result",
+              JsonObject{{"action", method == "play.place" ? String("place") : String("mine")}, {"hand", hand},
+                  {"aim", vec2fJson(player->aimPosition())}, {"holdTicks", hold}}}};
     }
   }
 
@@ -1580,6 +1705,59 @@ Json ClientApplication::handleAgentPlayMethod(String const& method, Json const& 
                 {"radius", radius}}}};
   }
 
+  if (method == "chat.tail") {
+    if (!m_mainInterface)
+      return AgentUi::errorResult(Json(), "not_in_world", String("no main interface"));
+    auto chat = m_mainInterface->paneManager()->maybeRegisteredPane<Chat>(MainInterfacePanes::Chat);
+    if (!chat)
+      return AgentUi::errorResult(Json(), "not_found", String("chat pane"));
+    int limit = (int)clamp(params.getInt("limit", 32), (int64_t)1, (int64_t)256);
+    auto messages = chat->recentTail((size_t)limit);
+    return JsonObject{{"ok", true},
+        {"result", JsonObject{{"messages", messages}, {"count", (int64_t)messages.size()}}}};
+  }
+
+  if (method == "heatmap.sample") {
+    // G-W6 — Extra1 gate: OFF → typed heatmap_off, zero forced sampling.
+    if (!SectorHeatMapExtra::enabled())
+      return JsonObject{{"ok", true}, {"result", JsonObject{{"status", "heatmap_off"}}}};
+
+    String viewParam = params.getString("view", "").toLower();
+    if (viewParam == "cpu" || viewParam == "cputick")
+      SectorHeatMapExtra::setView(SectorHeatMapView::CpuTick);
+    else if (viewParam == "queue")
+      SectorHeatMapExtra::setView(SectorHeatMapView::Queue);
+
+    auto snap = SectorHeatMapExtra::latest();
+    if (!snap)
+      return JsonObject{{"ok", true},
+          {"result", JsonObject{{"status", "empty"}, {"view",
+                                    SectorHeatMapExtra::view() == SectorHeatMapView::Queue ? String("queue")
+                                                                                          : String("cpu")},
+              {"cells", JsonArray()}}}};
+
+    JsonArray cells;
+    size_t n = snap->gridN ? snap->gridN : SectorHeatMapExtra::StubGridN;
+    size_t total = min(snap->cells.size(), n * n);
+    for (size_t i = 0; i < total; ++i) {
+      auto const& c = snap->cells[i];
+      String state = "missing";
+      if (c.state == SectorHeatMapCellState::Unloaded)
+        state = "unloaded";
+      else if (c.state == SectorHeatMapCellState::Loaded)
+        state = "loaded";
+      cells.append(JsonObject{{"sx", c.sx}, {"sy", c.sy}, {"state", state}, {"cpuTick", c.cpuTick},
+          {"queueLoad", c.queueLoad}});
+    }
+    return JsonObject{{"ok", true},
+        {"result",
+            JsonObject{{"status", "ok"},
+                {"view", SectorHeatMapExtra::view() == SectorHeatMapView::Queue ? String("queue") : String("cpu")},
+                {"worldThreadLoad", snap->worldThreadLoad}, {"updatedAt", snap->updatedAt},
+                {"anchor", JsonObject{{"x", snap->anchorX}, {"y", snap->anchorY}}}, {"gridN", (int64_t)n},
+                {"cells", cells}}}};
+  }
+
   return AgentUi::errorResult(Json(), "unknown_method", method);
 }
 
@@ -1601,9 +1779,10 @@ void ClientApplication::pollAgentUiBridge() {
     Maybe<String> action = params.optString("action");
     Json args = params.get("args", JsonObject{});
 
-    // Extra4 agent-play — world/play/inventory/entities (SEPARATE from ui.*)
+    // Extra4 agent-play — world/play/inventory/entities + G-W6/G-W9 (SEPARATE from ui.*)
     if (method.beginsWith("world.") || method.beginsWith("play.") || method.beginsWith("inventory.")
-        || method.beginsWith("entities.") || method == "sectors.list" || method == "tile.get")
+        || method.beginsWith("entities.") || method == "sectors.list" || method == "tile.get"
+        || method == "chat.tail" || method == "heatmap.sample")
       return handleAgentPlayMethod(method, params);
 
     // Event log toggle (default OFF) — no UI host required.
