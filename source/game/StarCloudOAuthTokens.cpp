@@ -77,14 +77,21 @@ String CloudOAuthTokens::slotsPath(String const& searchDirectory) {
 }
 
 bool CloudOAuthTokens::hasRefresh(String const& searchDirectory, CloudOAuthProvider provider) {
+  return (bool)tryGetRefresh(searchDirectory, provider);
+}
+
+Maybe<String> CloudOAuthTokens::tryGetRefresh(String const& searchDirectory, CloudOAuthProvider provider) {
   String key = slotKey(provider);
   if (key.empty())
-    return false;
+    return {};
   JsonObject obj = loadSlotsObject(slotsPath(searchDirectory));
   auto it = obj.find(key);
   if (it == obj.end() || !it->second.isType(Json::Type::String))
-    return false;
-  return !it->second.toString().empty();
+    return {};
+  String refresh = it->second.toString();
+  if (refresh.empty())
+    return {};
+  return refresh;
 }
 
 void CloudOAuthTokens::setRefresh(String const& searchDirectory, CloudOAuthProvider provider, String const& refresh) {

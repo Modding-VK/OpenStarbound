@@ -2,10 +2,12 @@
 
 #include "StarAssets.hpp"
 #include "StarButtonWidget.hpp"
+#include "StarCloudOAuthFlow.hpp"
 #include "StarCloudOAuthTokens.hpp"
 #include "StarCloudStorageConfig.hpp"
 #include "StarColor.hpp"
 #include "StarConfiguration.hpp"
+#include "StarException.hpp"
 #include "StarFile.hpp"
 #include "StarGamepadExtra.hpp"
 #include "StarGuiContext.hpp"
@@ -98,6 +100,26 @@ void ExtrasMenu::show() {
 void ExtrasMenu::update(float dt) {
   Pane::update(dt);
   updateSyncCloudControlsEnabled();
+
+  // E8-P0-2b — poll auth-code drop while a PKCE flow is pending.
+  if (!CloudOAuthFlow::isPending())
+    return;
+
+  Maybe<String> label;
+  Maybe<String> err = CloudOAuthFlow::poll(bootSearchDirectory(), label);
+  if (err) {
+    if (m_syncCloudStatusLabel)
+      m_syncCloudStatusLabel->setText(*err);
+    return;
+  }
+  if (!label)
+    return;
+
+  auto configuration = Root::singleton().configuration();
+  configuration->set("opensbSyncCloudAccountLabel", *label);
+  updateOAuthAccountLabel();
+  if (m_syncCloudStatusLabel)
+    m_syncCloudStatusLabel->setText("Signed in — Apply then relaunch");
 }
 
 String ExtrasMenu::bootSearchDirectory() const {
@@ -219,7 +241,9 @@ void ExtrasMenu::applySyncCloud(bool enabled) {
   if (!enabled) {
     // TR-4 / UX-AC-MX-3 — Sync OFF revokes+clears the active vendor slot.
     CloudOAuthProvider active = activeProviderFromGui();
-    CloudOAuthTokens::clearActive(bootSearchDirectory(), active);
+    if (CloudOAuthFlow::isPending())
+      CloudOAuthFlow::cancelPending();
+    CloudOAuthFlow::revokeAndClear(bootSearchDirectory(), active);
     if (m_oauthGoogleDriveButton)
       m_oauthGoogleDriveButton->setChecked(false);
     if (m_oauthOneDriveButton)
@@ -254,7 +278,9 @@ void ExtrasMenu::selectOAuthProvider(CloudOAuthProvider provider, bool enabled) 
   if (!enabled) {
     // UX-AC-4 — unchecking the active provider = sign-out for that slot.
     if (previous == provider) {
-      CloudOAuthTokens::clearActive(search, provider);
+      if (CloudOAuthFlow::isPending())
+        CloudOAuthFlow::cancelPending();
+      CloudOAuthFlow::revokeAndClear(search, provider);
       configuration->set("opensbSyncCloudProvider", "");
       configuration->set("opensbSyncCloudAccountLabel", "");
       if (m_oauthGoogleDriveButton)
@@ -273,7 +299,7 @@ void ExtrasMenu::selectOAuthProvider(CloudOAuthProvider provider, bool enabled) 
   if (provider == CloudOAuthProvider::GoogleDrive) {
     if (previous == CloudOAuthProvider::OneDrive
         || (m_oauthOneDriveButton && m_oauthOneDriveButton->isChecked())) {
-      CloudOAuthTokens::clearSlot(search, CloudOAuthProvider::OneDrive);
+      CloudOAuthFlow::revokeAndClear(search, CloudOAuthProvider::OneDrive);
     }
     if (m_oauthOneDriveButton)
       m_oauthOneDriveButton->setChecked(false);
@@ -282,7 +308,7 @@ void ExtrasMenu::selectOAuthProvider(CloudOAuthProvider provider, bool enabled) 
   } else if (provider == CloudOAuthProvider::OneDrive) {
     if (previous == CloudOAuthProvider::GoogleDrive
         || (m_oauthGoogleDriveButton && m_oauthGoogleDriveButton->isChecked())) {
-      CloudOAuthTokens::clearSlot(search, CloudOAuthProvider::GoogleDrive);
+      CloudOAuthFlow::revokeAndClear(search, CloudOAuthProvider::GoogleDrive);
     }
     if (m_oauthGoogleDriveButton)
       m_oauthGoogleDriveButton->setChecked(false);
@@ -290,16 +316,51 @@ void ExtrasMenu::selectOAuthProvider(CloudOAuthProvider provider, bool enabled) 
       m_oauthOneDriveButton->setChecked(true);
   }
 
-  // O5 stack — identity + Model E folder path. Live PKCE browser OAuth parks
-  // until a public client ID is registered outside git (¬secrets).
   configuration->set("opensbSyncCloudProvider", cloudOAuthProviderId(provider));
-  if (configuration->get("opensbSyncCloudAccountLabel").optString().value("").empty())
-    configuration->set("opensbSyncCloudAccountLabel", cloudOAuthProviderLabel(provider) + " (folder sync)");
 
+  // TR-2 — already have a refresh slot → silent refresh for non-secret label.
+  if (CloudOAuthTokens::hasRefresh(search, provider)) {
+    Maybe<String> label;
+    Maybe<String> refreshErr = CloudOAuthFlow::silentRefresh(search, provider, label);
+    if (!refreshErr && label) {
+      configuration->set("opensbSyncCloudAccountLabel", *label);
+      updateOAuthAccountLabel();
+      if (m_syncCloudStatusLabel)
+        m_syncCloudStatusLabel->setText("Signed in — path via Browse; Apply then relaunch");
+      return;
+    }
+    // TR-3 — revoked / failed silent → cancelable re-auth (browser).
+    if (m_syncCloudStatusLabel)
+      m_syncCloudStatusLabel->setText(refreshErr.value("Re-auth required"));
+  }
+
+  auto openUrl = [](String const& url) {
+    auto& guiContext = GuiContext::singleton();
+    if (auto desktopService = guiContext.applicationController()->desktopService())
+      desktopService->openUrl(url);
+    else
+      throw StarException("DesktopService unavailable for OAuth browser open");
+  };
+
+  Maybe<String> beginErr = CloudOAuthFlow::begin(search, provider, openUrl);
+  if (beginErr) {
+    // Model E folder path still works without browser OAuth.
+    if (configuration->get("opensbSyncCloudAccountLabel").optString().value("").empty())
+      configuration->set("opensbSyncCloudAccountLabel",
+          cloudOAuthProviderLabel(provider) + " (folder sync)");
+    updateOAuthAccountLabel();
+    if (m_syncCloudStatusLabel)
+      m_syncCloudStatusLabel->setText(*beginErr);
+    return;
+  }
+
+  if (configuration->get("opensbSyncCloudAccountLabel").optString().value("").empty())
+    configuration->set("opensbSyncCloudAccountLabel",
+        cloudOAuthProviderLabel(provider) + " (signing in…)");
   updateOAuthAccountLabel();
   if (m_syncCloudStatusLabel) {
     m_syncCloudStatusLabel->setText(cloudOAuthProviderLabel(provider)
-        + " selected — path via Browse; Apply then relaunch");
+        + " — browser open; drop auth code then Apply");
   }
 }
 
@@ -444,6 +505,10 @@ void ExtrasMenu::confirmResetExtras() {
     m_syncCloudPathBox->setText("", false, false);
   CloudStorageConfig cleared;
   CloudStorageConfig::save(bootSearchDirectory(), cleared);
+  if (CloudOAuthFlow::isPending())
+    CloudOAuthFlow::cancelPending();
+  CloudOAuthFlow::revokeAndClear(bootSearchDirectory(), CloudOAuthProvider::GoogleDrive);
+  CloudOAuthFlow::revokeAndClear(bootSearchDirectory(), CloudOAuthProvider::OneDrive);
   CloudOAuthTokens::clearAll(bootSearchDirectory());
   syncGuiFromConf();
   setResetConfirmVisible(false);

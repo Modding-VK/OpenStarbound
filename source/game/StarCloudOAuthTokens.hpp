@@ -25,6 +25,8 @@ public:
   static String slotsPath(String const& searchDirectory);
 
   static bool hasRefresh(String const& searchDirectory, CloudOAuthProvider provider);
+  // Opaque read for in-process silent refresh / revoke — never log the value.
+  static Maybe<String> tryGetRefresh(String const& searchDirectory, CloudOAuthProvider provider);
   // Opaque write — never log `refresh`. Empty refresh deletes the slot.
   static void setRefresh(String const& searchDirectory, CloudOAuthProvider provider, String const& refresh);
   static void clearSlot(String const& searchDirectory, CloudOAuthProvider provider);
