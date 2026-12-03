@@ -561,6 +561,52 @@ const TOOLS = [
     },
   },
   {
+    name: "mods_list",
+    description:
+      "G-MOD0: list loaded assetSources {path,name,author?,version?} (¬mouse). DenseUint32 OFF.",
+    inputSchema: {
+      type: "object",
+      properties: { limit: { type: "number" } },
+    },
+  },
+  {
+    name: "mods_info",
+    description:
+      "G-MOD0: resolve mod by path∨name → metadata + display name (¬mouse).",
+    inputSchema: {
+      type: "object",
+      properties: {
+        path: { type: "string" },
+        name: { type: "string" },
+      },
+    },
+  },
+  {
+    name: "mods_panes",
+    description:
+      "G-MOD0: list live world.transient.ScriptPane.* rows (ui.list filter) (¬mouse).",
+    inputSchema: {
+      type: "object",
+      properties: { limit: { type: "number" } },
+    },
+  },
+  {
+    name: "scriptPane_invoke",
+    description:
+      "G-MOD1 keep-both: thin wrap ui.invoke on world.transient.ScriptPane.{entityId}[.widget.*] (¬mouse). dryRun OK.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        entityId: { type: "number" },
+        widget: { type: "string" },
+        action: { type: "string" },
+        dryRun: { type: "boolean" },
+        args: { type: "object" },
+      },
+      required: ["entityId"],
+    },
+  },
+  {
     name: "tile_scan",
     description:
       "G-W2c play: paginated tile region dump (bbox ≤1024 cells, page ≤256). ¬tile.set. DenseUint32 OFF.",
@@ -793,6 +839,10 @@ async function handleToolCall(name, args) {
     craft_close: "craft.close",
     craft_list: "craft.list",
     craft_start: "craft.start",
+    mods_list: "mods.list",
+    mods_info: "mods.info",
+    mods_panes: "mods.panes",
+    scriptPane_invoke: "scriptPane.invoke",
     tile_scan: "tile.scan",
     quest_list: "quest.list",
     quest_status: "quest.status",
