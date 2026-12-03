@@ -1755,8 +1755,9 @@ Json ClientApplication::handleAgentPlayMethod(String const& method, Json const& 
       result["currency"] = currency;
     }
     // Seed G-W5b cache when bags present.
+    // `result` is JsonObject (MapMixin) — use get(key).toArray/toObject, not Json::getArray.
     if (want.contains("bags") && result.contains("slots")) {
-      m_agentInvLastSlots = result.getArray("slots");
+      m_agentInvLastSlots = result.get("slots").toArray();
       String hash;
       for (auto const& s : *m_agentInvLastSlots)
         hash = strf("{}|{}:{}:{}:{}", hash, s.getString("bag"), s.getInt("index"), s.getString("name"),
@@ -1764,7 +1765,7 @@ Json ClientApplication::handleAgentPlayMethod(String const& method, Json const& 
       m_agentInvLastHash = hash;
     }
     if (want.contains("currency") && result.contains("currency"))
-      m_agentInvLastCurrency = result.getObject("currency");
+      m_agentInvLastCurrency = result.get("currency").toObject();
     return JsonObject{{"ok", true}, {"result", result}};
   }
 
