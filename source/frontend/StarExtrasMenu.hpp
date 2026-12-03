@@ -25,6 +25,7 @@ private:
   void applyLogoOverwrite(bool enabled);
   void applyControllerInput(bool enabled);
   void applyChatCommandAutocomplete(bool enabled);
+  void applySaveIndicator(bool enabled);
   void applySyncCloud(bool enabled);
   void applySyncCloudSidecar();
   void beginResetConfirm();
@@ -37,6 +38,7 @@ private:
   ButtonWidgetPtr m_logoOverwriteButton;
   ButtonWidgetPtr m_controllerInputButton;
   ButtonWidgetPtr m_chatCommandAutocompleteButton;
+  ButtonWidgetPtr m_saveIndicatorButton;
   ButtonWidgetPtr m_syncCloudButton;
   TextBoxWidgetPtr m_syncCloudPathBox;
   ButtonWidgetPtr m_applySyncCloudButton;

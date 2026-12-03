@@ -8,7 +8,7 @@
    `PlayerStorage::savePlayer`.
 2. **UX (U1):** non-modal **"Saving..."** text at the **lower-left** HUD while
    that flush runs (`opensbShowSaveIndicator`, default `true`). Toggle in Options
-   Extras is **parked on Extra 7**.
+   → Extras (**Show Saving indicator**, Extra 7 wire E8-P0-U2).
 3. **Sync Cloud (Model E, P0):** Options → Extras → **Sync Cloud** + folder path.
    Writes `opensb-cloud-storage.json` next to `sbinit`; **relaunch** required.
    `RootLoader` retargets `storageDirectory` and logs whether an existing save was
@@ -37,12 +37,11 @@
 - `UniverseClient` — consume flush; no periodic player-only autosave
 - `WorldServerThread::sync` — notify after world commit
 - `MainInterface::render` — lower-left indicator
-- `ExtrasMenu` + `extras.config` — Sync Cloud UI
+- `ExtrasMenu` + `extras.config` — Sync Cloud UI + save-indicator checkbox
 - `RootLoader` — honor sidecar on boot
 
 ## Out of scope
 
 - OAuth Google Drive / OneDrive in-engine
 - Multiplayer storage barrier packet / 2PC
-- Extra 7 toggle for save indicator (parked)
 - DenseUint32

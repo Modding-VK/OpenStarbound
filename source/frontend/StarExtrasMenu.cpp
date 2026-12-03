@@ -29,6 +29,10 @@ ExtrasMenu::ExtrasMenu(std::function<void()> openDiagnostics)
     if (m_chatCommandAutocompleteButton)
       applyChatCommandAutocomplete(m_chatCommandAutocompleteButton->isChecked());
   });
+  reader.registerCallback("saveIndicator", [=](Widget*) {
+    if (m_saveIndicatorButton)
+      applySaveIndicator(m_saveIndicatorButton->isChecked());
+  });
   reader.registerCallback("syncCloud", [=](Widget*) {
     if (m_syncCloudButton)
       applySyncCloud(m_syncCloudButton->isChecked());
@@ -49,6 +53,7 @@ ExtrasMenu::ExtrasMenu(std::function<void()> openDiagnostics)
   m_logoOverwriteButton = fetchChild<ButtonWidget>("logoOverwriteCheckbox");
   m_controllerInputButton = fetchChild<ButtonWidget>("controllerInputCheckbox");
   m_chatCommandAutocompleteButton = fetchChild<ButtonWidget>("chatCommandAutocompleteCheckbox");
+  m_saveIndicatorButton = fetchChild<ButtonWidget>("saveIndicatorCheckbox");
   m_syncCloudButton = fetchChild<ButtonWidget>("syncCloudCheckbox");
   m_syncCloudPathBox = fetchChild<TextBoxWidget>("syncCloudPath");
   m_applySyncCloudButton = fetchChild<ButtonWidget>("applySyncCloud");
@@ -73,6 +78,7 @@ void ExtrasMenu::syncGuiFromConf() {
   bool logoOverwrite = configuration->get("opensbOverwriteTitleLogo").optBool().value(true);
   bool controllerInput = configuration->get("controllerInput").optBool().value(false);
   bool chatAc = configuration->get("opensbChatCommandAutocomplete").optBool().value(true);
+  bool saveIndicator = configuration->get("opensbShowSaveIndicator").optBool().value(true);
   bool syncCloud = configuration->get("opensbSyncCloud").optBool().value(false);
 
   if (m_logoOverwriteButton)
@@ -81,6 +87,8 @@ void ExtrasMenu::syncGuiFromConf() {
     m_controllerInputButton->setChecked(controllerInput);
   if (m_chatCommandAutocompleteButton)
     m_chatCommandAutocompleteButton->setChecked(chatAc);
+  if (m_saveIndicatorButton)
+    m_saveIndicatorButton->setChecked(saveIndicator);
   if (m_syncCloudButton)
     m_syncCloudButton->setChecked(syncCloud);
 
@@ -106,6 +114,10 @@ void ExtrasMenu::applyControllerInput(bool enabled) {
 
 void ExtrasMenu::applyChatCommandAutocomplete(bool enabled) {
   Root::singleton().configuration()->set("opensbChatCommandAutocomplete", enabled);
+}
+
+void ExtrasMenu::applySaveIndicator(bool enabled) {
+  Root::singleton().configuration()->set("opensbShowSaveIndicator", enabled);
 }
 
 void ExtrasMenu::applySyncCloud(bool enabled) {
@@ -161,6 +173,7 @@ void ExtrasMenu::confirmResetExtras() {
   applyLogoOverwrite(true);
   applyControllerInput(false);
   applyChatCommandAutocomplete(true);
+  applySaveIndicator(true);
   applySyncCloud(false);
   Root::singleton().configuration()->set("opensbSyncCloudPath", "");
   if (m_syncCloudPathBox)
