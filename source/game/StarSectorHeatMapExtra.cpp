@@ -13,6 +13,7 @@ namespace {
 std::atomic<bool> heatMapEnabled{false};
 std::atomic<uint8_t> heatMapView{static_cast<uint8_t>(SectorHeatMapView::CpuTick)};
 std::atomic<uint8_t> heatMapDock{static_cast<uint8_t>(SectorHeatMapDock::Right)};
+std::atomic<size_t> heatMapGridN{SectorHeatMapExtra::StubGridN};
 std::atomic<uint64_t> heatMapSampleCount{0};
 
 // World-thread accumulators (single writer). Published under snapshotMutex.
@@ -65,9 +66,22 @@ void SectorHeatMapExtra::setDock(SectorHeatMapDock dock) {
   heatMapDock.store(static_cast<uint8_t>(dock), std::memory_order_relaxed);
 }
 
+size_t SectorHeatMapExtra::gridN() {
+  return heatMapGridN.load(std::memory_order_relaxed);
+}
+
+void SectorHeatMapExtra::setGridN(size_t n) {
+  if (n < MinGridN)
+    n = MinGridN;
+  if (n > MaxGridN)
+    n = MaxGridN;
+  heatMapGridN.store(n, std::memory_order_relaxed);
+}
+
 void SectorHeatMapExtra::clear() {
   heatMapView.store(static_cast<uint8_t>(SectorHeatMapView::CpuTick), std::memory_order_relaxed);
   heatMapDock.store(static_cast<uint8_t>(SectorHeatMapDock::Right), std::memory_order_relaxed);
+  heatMapGridN.store(StubGridN, std::memory_order_relaxed);
   heatMapSampleCount.store(0, std::memory_order_relaxed);
   clearAccumulators();
   std::lock_guard<std::mutex> lock(snapshotMutex);
@@ -134,22 +148,33 @@ void SectorHeatMapExtra::publishViewport(int32_t anchorX, int32_t anchorY) {
   if (!enabled())
     return;
 
+  size_t n = gridN();
+  if (n < MinGridN)
+    n = MinGridN;
+  if (n > MaxGridN)
+    n = MaxGridN;
+  if (n * n > MaxCells)
+    n = StubGridN;
+
   SectorHeatMapSnapshot snap;
   snap.worldThreadLoad = accumWorldSamples ? (accumWorldLoad / accumWorldSamples) : 0;
   snap.updatedAt = Time::monotonicTime();
   snap.anchorX = anchorX;
   snap.anchorY = anchorY;
-  snap.gridN = StubGridN;
+  snap.gridN = n;
 
-  int32_t half = static_cast<int32_t>(StubGridN / 2);
+  int32_t half = static_cast<int32_t>(n / 2);
   int32_t originX = anchorX - half;
   int32_t originY = anchorY - half;
 
-  for (size_t y = 0; y < StubGridN; ++y) {
-    for (size_t x = 0; x < StubGridN; ++x) {
+  for (size_t y = 0; y < n; ++y) {
+    for (size_t x = 0; x < n; ++x) {
+      size_t idx = y * n + x;
+      if (idx >= MaxCells)
+        break;
       int32_t sx = originX + static_cast<int32_t>(x);
       int32_t sy = originY + static_cast<int32_t>(y);
-      auto& cell = snap.cells[y * StubGridN + x];
+      auto& cell = snap.cells[idx];
       cell.sx = sx;
       cell.sy = sy;
       auto key = std::make_pair(sx, sy);

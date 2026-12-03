@@ -276,8 +276,24 @@ String ClientCommandProcessor::debug(String const& argumentsString) {
   if (!arguments.empty() && (arguments.at(0).equalsIgnoreCase("heatmap")
           || arguments.at(0).equalsIgnoreCase("sectorheatmap"))) {
     // Extra 1: Sector heat map — ON opens panel; OFF closes + clears Extra state.
-    // Subcommands: cpu | queue|fila switch the grid view without reopening.
+    // Subcommands: cpu | queue|fila | n|grid <N> (viewport side; default StubGridN).
     if (arguments.size() > 1) {
+      if (arguments.at(1).equalsIgnoreCase("n") || arguments.at(1).equalsIgnoreCase("grid")
+          || arguments.at(1).equalsIgnoreCase("gridn")) {
+        if (arguments.size() < 3)
+          return strf("Usage: /debug heatmap n <{}-{}> (current {})",
+              SectorHeatMapExtra::MinGridN, SectorHeatMapExtra::MaxGridN, SectorHeatMapExtra::gridN());
+        try {
+          int raw = lexicalCast<int>(arguments.at(2));
+          if (raw < 0)
+            return "Sector heat map gridN must be non-negative";
+          SectorHeatMapExtra::setGridN(static_cast<size_t>(raw));
+          return strf("Sector heat map gridN: {}", SectorHeatMapExtra::gridN());
+        } catch (...) {
+          return strf("Usage: /debug heatmap n <{}-{}>",
+              SectorHeatMapExtra::MinGridN, SectorHeatMapExtra::MaxGridN);
+        }
+      }
       if (!m_sectorHeatMapEnabled) {
         m_sectorHeatMapEnabled = true;
         SectorHeatMapExtra::setEnabled(true);
@@ -290,7 +306,7 @@ String ClientCommandProcessor::debug(String const& argumentsString) {
         SectorHeatMapExtra::setView(SectorHeatMapView::Queue);
         return "Sector heat map view: Fila";
       }
-      return "Usage: /debug heatmap [cpu|queue]";
+      return "Usage: /debug heatmap [cpu|queue|n <N>]";
     }
     m_sectorHeatMapEnabled = !m_sectorHeatMapEnabled;
     SectorHeatMapExtra::setEnabled(m_sectorHeatMapEnabled);
@@ -418,7 +434,7 @@ String ClientCommandProcessor::ui(String const& argumentsString) {
 
   if (arguments.at(0).equalsIgnoreCase("sectors")) {
     if (arguments.size() < 2)
-      return "Usage: /ui sectors <grid|heatmap|open|close|dock left|dock right|cpu|queue>";
+      return "Usage: /ui sectors <grid|heatmap|open|close|dock left|dock right|cpu|queue|n <N>>";
     String sub = arguments.at(1).toLower();
     if (sub == "grid")
       return agentUiInvoke("action.sectors.grid", {}, {}).printJson(0, true);
@@ -437,7 +453,18 @@ String ClientCommandProcessor::ui(String const& argumentsString) {
       return agentUiInvoke(side == "left" ? "action.sectors.dock.left" : "action.sectors.dock.right", {}, {})
           .printJson(0, true);
     }
-    return "Usage: /ui sectors <grid|heatmap|open|close|dock left|dock right|cpu|queue>";
+    if (sub == "n" || sub == "gridn") {
+      if (arguments.size() < 3)
+        return strf("Usage: /ui sectors n <{}-{}> (current {})",
+            SectorHeatMapExtra::MinGridN, SectorHeatMapExtra::MaxGridN, SectorHeatMapExtra::gridN());
+      try {
+        int raw = lexicalCast<int>(arguments.at(2));
+        return agentUiInvoke("action.sectors.heatmap.gridn", {}, JsonObject{{"n", raw}}).printJson(0, true);
+      } catch (...) {
+        return strf("Usage: /ui sectors n <{}-{}>", SectorHeatMapExtra::MinGridN, SectorHeatMapExtra::MaxGridN);
+      }
+    }
+    return "Usage: /ui sectors <grid|heatmap|open|close|dock left|dock right|cpu|queue|n <N>>";
   }
 
   if (arguments.at(0).equalsIgnoreCase("invoke") || arguments.at(0).equalsIgnoreCase("click")) {

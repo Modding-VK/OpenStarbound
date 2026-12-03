@@ -2951,16 +2951,22 @@ Json ClientApplication::handleAgentPlayMethod(String const& method, Json const& 
     else if (viewParam == "queue")
       SectorHeatMapExtra::setView(SectorHeatMapView::Queue);
 
+    if (auto rawN = params.optInt("n"))
+      SectorHeatMapExtra::setGridN(static_cast<size_t>(max<int64_t>(0, *rawN)));
+    else if (auto rawGridN = params.optInt("gridN"))
+      SectorHeatMapExtra::setGridN(static_cast<size_t>(max<int64_t>(0, *rawGridN)));
+
     auto snap = SectorHeatMapExtra::latest();
     if (!snap)
       return JsonObject{{"ok", true},
           {"result", JsonObject{{"status", "empty"}, {"view",
                                     SectorHeatMapExtra::view() == SectorHeatMapView::Queue ? String("queue")
                                                                                           : String("cpu")},
+              {"gridN", (int64_t)SectorHeatMapExtra::gridN()},
               {"cells", JsonArray()}}}};
 
     JsonArray cells;
-    size_t n = snap->gridN ? snap->gridN : SectorHeatMapExtra::StubGridN;
+    size_t n = snap->gridN ? snap->gridN : SectorHeatMapExtra::gridN();
     size_t total = min(snap->cells.size(), n * n);
     for (size_t i = 0; i < total; ++i) {
       auto const& c = snap->cells[i];

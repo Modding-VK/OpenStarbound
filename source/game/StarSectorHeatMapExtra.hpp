@@ -35,14 +35,17 @@ struct SectorHeatMapCell {
   float queueLoad = 0; // S2
 };
 
+// Capacity for P1 configurable viewport (MaxGridN^2). Keep in sync with MaxCells.
+static constexpr size_t SectorHeatMapMaxCells = 16 * 16;
+
 struct SectorHeatMapSnapshot {
   float worldThreadLoad = 0; // 0..1 fraction of ServerGlobalTimestep busy
   double updatedAt = 0;
   int32_t anchorX = 0;
   int32_t anchorY = 0;
   size_t gridN = 0;
-  // Row-major, length gridN*gridN. Index = y * gridN + x.
-  std::array<SectorHeatMapCell, 64> cells{};
+  // Row-major, length gridN*gridN (<= MaxCells). Index = y * gridN + x.
+  std::array<SectorHeatMapCell, SectorHeatMapMaxCells> cells{};
 };
 
 class SectorHeatMapExtra {
@@ -54,6 +57,10 @@ public:
   static void setView(SectorHeatMapView view);
   static SectorHeatMapDock dock();
   static void setDock(SectorHeatMapDock dock);
+  // Viewport grid side length (sectors). Clamped to [MinGridN, MaxGridN].
+  // OFF/clear resets to StubGridN (default).
+  static size_t gridN();
+  static void setGridN(size_t n);
   static void clear();
 
   // Returns false when OFF (never increments). When ON, reserved for callers
@@ -67,13 +74,20 @@ public:
   static void noteSectorCpuTick(int32_t sx, int32_t sy, float seconds);
   // queueLoad weight (generation/prefetch queue). No-op when OFF.
   static void noteSectorQueueLoad(int32_t sx, int32_t sy, float weight);
-  // Builds viewport snapshot around anchor, publishes for UI, clears window.
+  // Builds viewport snapshot around anchor using current gridN, publishes, clears window.
   static void publishViewport(int32_t anchorX, int32_t anchorY);
 
   static Maybe<SectorHeatMapSnapshot> latest();
 
+  // StubGridN = default N (historical 8×8). MaxGridN raises capacity for P1.
   static constexpr size_t StubGridN = 8;
-  static constexpr size_t MaxCells = StubGridN * StubGridN;
+  static constexpr size_t MinGridN = 1;
+  static constexpr size_t MaxGridN = 16;
+  static constexpr size_t MaxCells = SectorHeatMapMaxCells;
 };
+
+static_assert(SectorHeatMapExtra::MaxCells == SectorHeatMapMaxCells, "heatmap cell capacity mismatch");
+static_assert(SectorHeatMapExtra::MaxGridN * SectorHeatMapExtra::MaxGridN == SectorHeatMapExtra::MaxCells,
+    "MaxCells must equal MaxGridN^2");
 
 }

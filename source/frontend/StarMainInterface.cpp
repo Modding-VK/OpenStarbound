@@ -2143,16 +2143,21 @@ void MainInterface::renderSectorHeatMap() {
   m_guiContext->renderText(snap ? "live" : "—",
       TextPositioning{Vec2F(left + 18.0f, contentTop - contentHeight + 14.0f)});
 
-  size_t n = SectorHeatMapExtra::StubGridN;
+  size_t n = snap && snap->gridN ? snap->gridN : SectorHeatMapExtra::gridN();
+  if (n < SectorHeatMapExtra::MinGridN)
+    n = SectorHeatMapExtra::MinGridN;
+  if (n > SectorHeatMapExtra::MaxGridN)
+    n = SectorHeatMapExtra::MaxGridN;
   float cellGap = 1.0f;
-  float cellW = (gridWidth - cellGap * (n - 1)) / n;
-  float cellH = (contentHeight - cellGap * (n - 1)) / n;
+  float cellW = (gridWidth - cellGap * (n - 1)) / max<size_t>(n, 1);
+  float cellH = (contentHeight - cellGap * (n - 1)) / max<size_t>(n, 1);
 
   float metricMin = 0;
   float metricMax = 0;
   bool haveMetric = false;
+  size_t cellCount = min(n * n, snap ? snap->cells.size() : n * n);
   if (snap) {
-    for (size_t i = 0; i < n * n; ++i) {
+    for (size_t i = 0; i < cellCount; ++i) {
       auto const& cell = snap->cells[i];
       float value = 0;
       bool usable = false;
@@ -2183,8 +2188,9 @@ void MainInterface::renderSectorHeatMap() {
       float cx = gridLeft + x * (cellW + cellGap);
       float cy = contentTop - cellH - y * (cellH + cellGap);
       Vec4B color = gray;
-      if (snap) {
-        auto const& cell = snap->cells[y * n + x];
+      size_t idx = y * n + x;
+      if (snap && idx < snap->cells.size()) {
+        auto const& cell = snap->cells[idx];
         if (cpuSelected) {
           if (cell.state == SectorHeatMapCellState::Loaded && haveMetric)
             color = heatToColor((cell.cpuTick - metricMin) / metricSpan);
@@ -2199,7 +2205,7 @@ void MainInterface::renderSectorHeatMap() {
   }
 
   m_guiContext->setFontColor(Vec4B{166, 177, 192, 255});
-  m_guiContext->renderText("cinza=nao gerado  ·  CPU/Fila  ·  min/max viewport",
+  m_guiContext->renderText(strf("cinza=nao gerado  ·  {}x{}  ·  CPU/Fila  ·  min/max viewport", n, n),
       TextPositioning{Vec2F(left + 10, top - height + 14)});
 }
 
@@ -2451,6 +2457,7 @@ Json MainInterface::agentUiList(Maybe<String> context, Maybe<String> filter) con
   addItem("action.sectors.view.queue", "action", "Heat map view Fila");
   addItem("action.sectors.dock.right", "action", "Dock sectors panel right");
   addItem("action.sectors.dock.left", "action", "Dock sectors panel left");
+  addItem("action.sectors.heatmap.gridn", "action", "Set heat map viewport gridN (args.n)");
   addItem("action.char.plate.1", "action", "CharacterSwap plate 1");
   addItem("action.char.plate.2", "action", "CharacterSwap plate 2");
   addItem("action.char.plate.3", "action", "CharacterSwap plate 3");
@@ -2693,6 +2700,7 @@ Json MainInterface::agentUiList(Maybe<String> context, Maybe<String> filter) con
       {"context", "world"},
       {"heatmap", m_clientCommandProcessor->sectorHeatMapEnabled()},
       {"heatmapDock", SectorHeatMapExtra::dock() == SectorHeatMapDock::Left ? "left" : "right"},
+      {"heatmapGridN", (int64_t)SectorHeatMapExtra::gridN()},
       {"items", items},
       {"widgets", widgetJson}};
 }
@@ -2754,6 +2762,19 @@ Json MainInterface::agentUiInvoke(String const& id, Maybe<String> action, Json c
   if (t.equalsIgnoreCase("action.sectors.dock.left")) {
     SectorHeatMapExtra::setDock(SectorHeatMapDock::Left);
     return ok("dock_left");
+  }
+  if (t.equalsIgnoreCase("action.sectors.heatmap.gridn") || t.equalsIgnoreCase("action.sectors.heatmap.n")) {
+    Maybe<int64_t> raw = args.optInt("n");
+    if (!raw)
+      raw = args.optInt("gridN");
+    if (!raw)
+      raw = args.optInt("value");
+    if (!raw)
+      return fail("missing_n");
+    if (*raw < 0)
+      return fail("invalid_n");
+    SectorHeatMapExtra::setGridN(static_cast<size_t>(*raw));
+    return ok(strf("gridN={}", SectorHeatMapExtra::gridN()));
   }
 
   if (t.equalsIgnoreCase("action.chat.send") || t.equalsIgnoreCase("action.chat.say")) {
