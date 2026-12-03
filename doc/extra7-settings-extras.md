@@ -7,9 +7,16 @@ crowding the root Options pane. Glyphs / pad indicators remain parked (P9).
 
 ## UI
 
-- Options → **Extras** (TOOLS, next to Diagnostics)
-- Lazy modal (`PaneLayer::ModalWindow`), same pattern as Diagnostics
-- Agent UI name: `ExtrasMenu`
+- Options → **Extras** occupies the former TOOLS **Diagnostics** slot
+  (`[133, 185]` duo button). Root Options no longer shows Diagnostics.
+- Inside Extras: **Diagnostics** button opens `ExplorationProfilingMenu`
+  (same lazy pane as before via `OptionsMenu::displayDiagnostics`).
+- Lazy modal (`PaneLayer::ModalWindow`).
+- Agent UI: `ExtrasMenu` · `ExplorationProfilingMenu` / `Diagnostics` still
+  openable directly (Agent path unchanged).
+
+Cite layout Extra7 #173: Extras pane + TOOLS patch; this tip only relocates
+the Options TOOLS buttons and nests Diagnostics under Extras.
 
 ## Keys (allowlist)
 
@@ -33,10 +40,10 @@ Does **not** reset Keybindings, Programs, or unrelated config.
 
 ## Implementation
 
-- `source/frontend/StarExtrasMenu.{hpp,cpp}`
-- `assets/opensb/interface/opensb/extras/extras.config`
-- `assets/opensb/interface/optionsmenu/optionsmenu.config.patch` — `showExtras`
-- `OptionsMenu::displayExtras` + Agent child wiring (TitleScreen / MainInterface)
+- `source/frontend/StarExtrasMenu.{hpp,cpp}` — Diagnostics callback into OptionsMenu
+- `assets/opensb/interface/opensb/extras/extras.config` — `showDiagnostics`
+- `assets/opensb/interface/optionsmenu/optionsmenu.config.patch` — `showExtras` @ Diagnostics slot; `showDiagnostics` null
+- `OptionsMenu::displayExtras` / `displayDiagnostics` + Agent child wiring (TitleScreen / MainInterface)
 - Runtime gate: `StarChat::tryAutocompleteCommand` reads `opensbChatCommandAutocomplete`
 
 ## Out of scope (this tip)
