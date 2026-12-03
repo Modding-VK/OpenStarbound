@@ -38,7 +38,15 @@ Same envelope as [`agent-ui-mcp.md`](agent-ui-mcp.md). Bridge: `<storage>/agent-
 | `mods.list`/`info`/`panes` | G-MOD0 | Assets `assetSources`+metadata · `ModsMenu::bestModName` · ScriptPane catalog via `ui.list` filter |
 | `scriptPane.invoke` · `ui.invoke` ScriptPane | G-MOD1 keep-both | thin wrap `world.transient.ScriptPane.{entityId}[.widget.*]` · dryRun OK · zero-mouse |
 
-Smoke: `npm run smoke:dry` · coverage `…+base-residual+merchant+craft+mods` · samples ≈89 · Harness T0–T14: `node tools/agent-ui-mcp/perf-harness.mjs --dry`
+## Mods LIVE deepen (G-MOD1 A5)
+
+| Method | ID | Notes |
+|--------|-----|-------|
+| `entities.query` · `play.interact` | A5.0–A5.1 | find ScriptPane-capable interactable (`interactiveOnly`) · open pane ¬mouse (`preferInteractive` / `requireInteractive`) |
+| `mods.panes` · `ui.list` ScriptPane | A5.2 | confirm `world.transient.ScriptPane.{eid}` after open |
+| `ui.invoke` + `scriptPane.invoke` | A5.3–A5.4 | keep-both dryRun → optional one live (`close` prefer) · ¬re-ship thin wrap |
+
+Smoke: `npm run smoke:dry` · coverage `…+merchant+craft+mods+mods-live` · samples ≈96 · Harness T0–T14: `node tools/agent-ui-mcp/perf-harness.mjs --dry` · skip-clean if no ScriptPane in range
 
 ## Out / later
 
