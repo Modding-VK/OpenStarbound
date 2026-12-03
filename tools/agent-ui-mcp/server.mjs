@@ -219,11 +219,59 @@ const TOOLS = [
   },
   {
     name: "play_interact",
-    description: "P0 play: interact with best nearby entity (or entityId).",
+    description:
+      "G-W7b play: interact with best nearby or entityId. dryRun/preferInteractive/includeNearby/requireReachable/requireInteractive.",
     inputSchema: {
       type: "object",
       properties: {
         entityId: { type: "number" },
+        preferInteractive: { type: "boolean" },
+        includeNearby: { type: "boolean" },
+        requireReachable: { type: "boolean" },
+        requireInteractive: { type: "boolean" },
+        dryRun: { type: "boolean" },
+      },
+    },
+  },
+  {
+    name: "play_equip",
+    description: "G-W8 play: select hotbar slot (0-based), essential (beamaxe|…), or item name.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        slot: { type: "number" },
+        essential: { type: "string" },
+        name: { type: "string" },
+      },
+    },
+  },
+  {
+    name: "play_place",
+    description: "G-W0.5 play: aim tile center (x,y) or dx,dy then primary/alt fire (place).",
+    inputSchema: {
+      type: "object",
+      properties: {
+        x: { type: "number" },
+        y: { type: "number" },
+        dx: { type: "number" },
+        dy: { type: "number" },
+        hand: { type: "string" },
+        holdTicks: { type: "number" },
+      },
+    },
+  },
+  {
+    name: "play_mine",
+    description: "G-W0.5 play: aim tile center then fire (mine). Default holdTicks=8.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        x: { type: "number" },
+        y: { type: "number" },
+        dx: { type: "number" },
+        dy: { type: "number" },
+        hand: { type: "string" },
+        holdTicks: { type: "number" },
       },
     },
   },
@@ -256,6 +304,26 @@ const TOOLS = [
         },
         interactiveOnly: { type: "boolean" },
         limit: { type: "number", description: "max entities ≤128 (default 32)" },
+      },
+    },
+  },
+  {
+    name: "chat_tail",
+    description: "G-W9 play: read-only recent chat log messages.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        limit: { type: "number" },
+      },
+    },
+  },
+  {
+    name: "heatmap_sample",
+    description: "G-W6: Extra1 heatmap snapshot. OFF → heatmap_off (zero sampling).",
+    inputSchema: {
+      type: "object",
+      properties: {
+        view: { type: "string", description: "cpu|queue" },
       },
     },
   },
@@ -305,8 +373,13 @@ async function handleToolCall(name, args) {
     play_aim: "play.aim",
     play_use: "play.use",
     play_interact: "play.interact",
+    play_equip: "play.equip",
+    play_place: "play.place",
+    play_mine: "play.mine",
     inventory_snapshot: "inventory.snapshot",
     entities_query: "entities.query",
+    chat_tail: "chat.tail",
+    heatmap_sample: "heatmap.sample",
   };
   if (playMap[name]) {
     return await callGame(playMap[name], args || {});

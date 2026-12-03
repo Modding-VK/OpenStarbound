@@ -206,12 +206,18 @@ function dryProtocol() {
     { id: "p5", method: "play.use", params: { hand: "primary", action: "fire" } },
     { id: "p6", method: "play.move", params: { dir: "left", ticks: 5 } },
     { id: "p7", method: "play.interact", params: {} },
+    { id: "p7b", method: "play.interact", params: { dryRun: true, requireReachable: true } },
     { id: "p8", method: "inventory.snapshot", params: { limit: 32 } },
     {
       id: "p9",
       method: "entities.query",
       params: { radius: 16, types: ["npc", "monster", "object"], limit: 32 },
     },
+    { id: "p10", method: "play.equip", params: { slot: 0 } },
+    { id: "p11", method: "play.place", params: { x: 0, y: 0 } },
+    { id: "p12", method: "play.mine", params: { x: 0, y: 0, holdTicks: 4 } },
+    { id: "p13", method: "chat.tail", params: { limit: 16 } },
+    { id: "p14", method: "heatmap.sample", params: { view: "cpu" } },
   ];
 
   for (const req of samples) {
@@ -258,8 +264,13 @@ function dryProtocol() {
     "play_aim",
     "play_use",
     "play_interact",
+    "play_equip",
+    "play_place",
+    "play_mine",
     "inventory_snapshot",
     "entities_query",
+    "chat_tail",
+    "heatmap_sample",
   ];
   pass(`tool catalog: ${tools.join(", ")}`);
 
@@ -294,9 +305,15 @@ function dryProtocol() {
     ["play.interact", "play.interact"],
     ["inventory.snapshot", "inventory.snapshot"],
     ["entities.query", "entities.query"],
+    ['"dryRun":true', "play.interact dryRun"],
+    ["play.equip", "play.equip"],
+    ["play.place", "play.place"],
+    ["play.mine", "play.mine"],
+    ["chat.tail", "chat.tail"],
+    ["heatmap.sample", "heatmap.sample"],
   ];
   for (const [needle, label] of playMarkers) {
-    if (!blob.includes(needle)) fail(`play P0/P1 dry missing marker: ${label}`);
+    if (!blob.includes(needle)) fail(`play dry missing marker: ${label}`);
     else pass(`play marker ${label}`);
   }
 
@@ -305,7 +322,7 @@ function dryProtocol() {
       {
         mode: "dry-protocol",
         denseUint32: "OFF",
-        coverage: "G7-G13+play-P0+G-W7a",
+        coverage: "G7-G13+play-P0+G-W7a+mcp-deep-base",
         tools,
         samples: samples.length,
         exitCode: process.exitCode || 0,
