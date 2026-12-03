@@ -200,14 +200,27 @@ function dryProtocol() {
     },
     // Play / world P0 (agent-play) — shapes only; live may return not_in_world
     { id: "p1", method: "world.query", params: { include: ["player", "aim", "worldId"] } },
+    {
+      id: "p1b",
+      method: "world.query",
+      params: { include: ["time", "planet", "counts"] },
+    },
     { id: "p2", method: "sectors.list", params: { detail: "bounds", limit: 64 } },
+    { id: "p2b", method: "sectors.list", params: { detail: "metrics", limit: 64 } },
     { id: "p3", method: "tile.get", params: { x: 0, y: 0, radius: 0 } },
+    { id: "p3b", method: "tile.damage", params: { x: 0, y: 0, amount: 1.0, type: "blockish" } },
     { id: "p4", method: "play.aim", params: { dx: 3, dy: 0 } },
     { id: "p5", method: "play.use", params: { hand: "primary", action: "fire" } },
     { id: "p6", method: "play.move", params: { dir: "left", ticks: 5 } },
+    {
+      id: "p6b",
+      method: "play.move",
+      params: { mode: "run", to: { x: 10, y: 5 }, ticks: 20 },
+    },
     { id: "p7", method: "play.interact", params: {} },
     { id: "p7b", method: "play.interact", params: { dryRun: true, requireReachable: true } },
     { id: "p8", method: "inventory.snapshot", params: { limit: 32 } },
+    { id: "p8b", method: "inventory.delta", params: { include: ["bags", "currency"] } },
     {
       id: "p9",
       method: "entities.query",
@@ -218,6 +231,8 @@ function dryProtocol() {
     { id: "p12", method: "play.mine", params: { x: 0, y: 0, holdTicks: 4 } },
     { id: "p13", method: "chat.tail", params: { limit: 16 } },
     { id: "p14", method: "heatmap.sample", params: { view: "cpu" } },
+    { id: "p15", method: "perf.snapshot", params: {} },
+    { id: "p15b", method: "perf.snapshot", params: { worldOverlay: true } },
   ];
 
   for (const req of samples) {
@@ -260,6 +275,7 @@ function dryProtocol() {
     "world_query",
     "sectors_list",
     "tile_get",
+    "tile_damage",
     "play_move",
     "play_aim",
     "play_use",
@@ -269,6 +285,8 @@ function dryProtocol() {
     "play_mine",
     "inventory_snapshot",
     "entities_query",
+    "inventory_delta",
+    "perf_snapshot",
     "chat_tail",
     "heatmap_sample",
   ];
@@ -297,14 +315,23 @@ function dryProtocol() {
 
   const playMarkers = [
     ["world.query", "world.query"],
+    ['"time"', "world.query time"],
+    ['"planet"', "world.query planet"],
+    ['"counts"', "world.query counts"],
     ["sectors.list", "sectors.list"],
+    ['"metrics"', "sectors.list metrics"],
     ["tile.get", "tile.get"],
+    ["tile.damage", "tile.damage"],
     ["play.aim", "play.aim"],
     ["play.use", "play.use"],
     ["play.move", "play.move"],
+    ['"mode":"run"', "play.move mode"],
+    ['"to":{', "play.move to"],
     ["play.interact", "play.interact"],
     ["inventory.snapshot", "inventory.snapshot"],
     ["entities.query", "entities.query"],
+    ["inventory.delta", "inventory.delta"],
+    ["perf.snapshot", "perf.snapshot"],
     ['"dryRun":true', "play.interact dryRun"],
     ["play.equip", "play.equip"],
     ["play.place", "play.place"],
@@ -322,7 +349,7 @@ function dryProtocol() {
       {
         mode: "dry-protocol",
         denseUint32: "OFF",
-        coverage: "G7-G13+play-P0+G-W7a+mcp-deep-base",
+        coverage: "G7-G13+play-P0+G-W7a+mcp-deep-base+perf-batch",
         tools,
         samples: samples.length,
         exitCode: process.exitCode || 0,

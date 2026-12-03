@@ -139,26 +139,27 @@ const TOOLS = [
   {
     name: "world_query",
     description:
-      "P0 play: query player/aim/camera/worldId (in-world). include array optional. DenseUint32 OFF · ¬mouse.",
+      "P0+G-W1b play: query player/aim/camera/worldId/time/planet/counts (in-world). DenseUint32 OFF · ¬mouse.",
     inputSchema: {
       type: "object",
       properties: {
         include: {
           type: "array",
           items: { type: "string" },
-          description: "player | aim | camera | worldId | time | planet",
+          description: "player | aim | camera | worldId | time | planet | counts",
         },
       },
     },
   },
   {
     name: "sectors_list",
-    description: "P0 play: list loaded client tile sectors (thin WorldClient::loadedSectors).",
+    description:
+      "P0+G-W1c play: list loaded sectors. detail=metrics attaches Extra1 heat when ON (never forces ON).",
     inputSchema: {
       type: "object",
       properties: {
         radius: { type: "number", description: "world units from player; omit = all (cap)" },
-        detail: { type: "string", description: "ids | bounds (default)" },
+        detail: { type: "string", description: "ids | bounds (default) | metrics" },
         limit: { type: "number", description: "max sectors (default 256)" },
       },
     },
@@ -180,15 +181,70 @@ const TOOLS = [
   },
   {
     name: "play_move",
-    description: "P0 play: arm move intents for N ticks (dir or dx,dy). No mouse.",
+    description:
+      "P0+G-W4b play: arm move intents (dir|dx,dy|to). mode=walk|run|jump. No mouse.",
     inputSchema: {
       type: "object",
       properties: {
         dir: { type: "string", description: "left|right|up|down|jump" },
         dx: { type: "number" },
         dy: { type: "number" },
+        to: {
+          type: "object",
+          properties: { x: { type: "number" }, y: { type: "number" } },
+          description: "world target (mutually exclusive with dir/dx,dy)",
+        },
+        mode: { type: "string", description: "walk|run|jump" },
         ticks: { type: "number" },
+        budget: { type: "number", description: "cap ticks ≤60" },
         shift: { type: "boolean" },
+      },
+    },
+  },
+  {
+    name: "tile_damage",
+    description:
+      "G-W2b play: player-path damageTiles at x,y (¬tile.set admin). DenseUint32 OFF.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        x: { type: "number" },
+        y: { type: "number" },
+        layer: { type: "string" },
+        amount: { type: "number" },
+        type: { type: "string", description: "blockish|plantish|…" },
+        harvestLevel: { type: "number" },
+        radius: { type: "number", description: "≤3" },
+      },
+      required: ["x", "y"],
+    },
+  },
+  {
+    name: "perf_snapshot",
+    description:
+      "G-WP0: client fps/frameMs + loadedSectors + entity count. worldOverlay reads overlay only if already ON.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        include: {
+          type: "array",
+          items: { type: "string" },
+          description: "client|world|counts|overlay",
+        },
+        worldOverlay: { type: "boolean" },
+      },
+    },
+  },
+  {
+    name: "inventory_delta",
+    description: "G-W5b: diff vs last inventory.snapshot/delta (in-process bagHash).",
+    inputSchema: {
+      type: "object",
+      properties: {
+        bag: { type: "string" },
+        limit: { type: "number" },
+        include: { type: "array", items: { type: "string" } },
+        since: { type: "string" },
       },
     },
   },
@@ -369,6 +425,7 @@ async function handleToolCall(name, args) {
     world_query: "world.query",
     sectors_list: "sectors.list",
     tile_get: "tile.get",
+    tile_damage: "tile.damage",
     play_move: "play.move",
     play_aim: "play.aim",
     play_use: "play.use",
@@ -378,6 +435,8 @@ async function handleToolCall(name, args) {
     play_mine: "play.mine",
     inventory_snapshot: "inventory.snapshot",
     entities_query: "entities.query",
+    inventory_delta: "inventory.delta",
+    perf_snapshot: "perf.snapshot",
     chat_tail: "chat.tail",
     heatmap_sample: "heatmap.sample",
   };

@@ -178,6 +178,8 @@ public:
   bool tileLoaded(Vec2I const& pos) const;
   Vec2S sectorForTile(Vec2I const& pos) const;
   Vec2I sectorCornerTile(Vec2S sector) const;
+  // G-WP0 / G-W1b — entity map size without allocating entityIds().
+  size_t entityCount() const;
 
   Maybe<ChainableJsonMessageResponse> receiveMessage(ConnectionId fromConnection, String const& message, JsonArray const& args);
 

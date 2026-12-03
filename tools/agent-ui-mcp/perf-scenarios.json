@@ -1,0 +1,51 @@
+{
+  "id": "perf-T0-T5",
+  "character": "arrowspear",
+  "cwdPin": "Instalaveis-tip-9524ffbb",
+  "zeroMouse": true,
+  "denseUint32": "OFF",
+  "steps": [
+    {
+      "id": "T0",
+      "method": "perf.snapshot",
+      "params": {},
+      "assert": { "ok": true, "renderFps_gt": 0, "loadedSectors_gte": 1, "entities_gte": 1 }
+    },
+    { "id": "S1", "method": "world.query", "params": { "include": ["time", "planet", "counts"] } },
+    { "id": "S2", "method": "sectors.list", "params": { "detail": "metrics", "limit": 64 } },
+    { "id": "T1a", "method": "play.move", "params": { "dir": "right", "ticks": 15, "mode": "run" } },
+    { "id": "T1b", "method": "play.equip", "params": { "essential": "beamaxe" } },
+    {
+      "id": "T1c",
+      "method": "play.mine",
+      "params": { "dx": 2, "dy": 0, "holdTicks": 12 },
+      "repeat": 4
+    },
+    {
+      "id": "S3",
+      "method": "tile.damage",
+      "params": { "x": "$tileX", "y": "$tileY", "amount": 1.0, "type": "blockish" },
+      "optional": true
+    },
+    { "id": "S5", "method": "inventory.delta", "params": { "include": ["bags", "currency"] } },
+    {
+      "id": "T2",
+      "method": "perf.snapshot",
+      "params": {},
+      "compareDelta": ["client.renderFps", "counts.entities", "world.loadedSectors"]
+    },
+    {
+      "id": "T3",
+      "method": "heatmap.sample",
+      "params": { "view": "cpu" },
+      "accept": ["heatmap_off", "empty", "ok"]
+    },
+    {
+      "id": "T4",
+      "method": "perf.snapshot",
+      "params": { "worldOverlay": true },
+      "assert": { "overlay_null_or_omit_when_off": true }
+    },
+    { "id": "T5", "phase": "dry", "note": "npm run smoke:dry" }
+  ]
+}

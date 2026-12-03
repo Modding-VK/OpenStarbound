@@ -579,6 +579,12 @@ Vec2I WorldClient::sectorCornerTile(Vec2S sector) const {
   return m_tileArray->sectorRegion(sector).min();
 }
 
+size_t WorldClient::entityCount() const {
+  if (!inWorld() || !m_entityMap)
+    return 0;
+  return m_entityMap->size();
+}
+
 void WorldClient::render(WorldRenderData& renderData, unsigned bufferTiles) {
   STAR_TRACE_ZONE("WorldClient prepare render");
   if (m_headless)

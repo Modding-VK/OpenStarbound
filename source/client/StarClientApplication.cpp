@@ -51,6 +51,10 @@
 #include "StarEntity.hpp"
 #include "StarSectorHeatMapExtra.hpp"
 #include "StarChatTypes.hpp"
+#include "StarWorldPerformance.hpp"
+#include "StarTileDamage.hpp"
+#include "StarWorldParameters.hpp"
+#include "StarTime.hpp"
 
 #include "imgui.h"
 #include "imgui_freetype.h"
@@ -1181,6 +1185,36 @@ Json ClientApplication::handleAgentPlayMethod(String const& method, Json const& 
       result["camera"] = JsonObject{{"window",
           JsonObject{{"x0", win.xMin()}, {"y0", win.yMin()}, {"x1", win.xMax()}, {"y1", win.yMax()}}}};
     }
+    // G-W1b deepen — time / planet / counts (perf baseline).
+    if (want.contains("time")) {
+      result["time"] = JsonObject{{"epochTime", world->epochTime()}, {"day", (int64_t)world->day()},
+          {"dayLength", world->dayLength()}, {"timeOfDay", world->timeOfDay()}};
+    }
+    if (want.contains("planet")) {
+      JsonObject planet;
+      if (auto tmpl = world->currentTemplate()) {
+        planet["worldName"] = tmpl->worldName();
+        auto sz = tmpl->size();
+        planet["size"] = JsonObject{{"w", (int64_t)sz[0]}, {"h", (int64_t)sz[1]}};
+        if (auto wp = tmpl->worldParameters()) {
+          String typeStr = "unknown";
+          if (as<TerrestrialWorldParameters>(wp))
+            typeStr = "terrestrial";
+          else if (as<AsteroidsWorldParameters>(wp))
+            typeStr = "asteroids";
+          else if (as<FloatingDungeonWorldParameters>(wp))
+            typeStr = "floatingDungeon";
+          else if (!wp->typeName.empty())
+            typeStr = wp->typeName;
+          planet["type"] = typeStr;
+        }
+      }
+      result["planet"] = planet;
+    }
+    if (want.contains("counts")) {
+      result["counts"] = JsonObject{{"entities", (int64_t)world->entityCount()},
+          {"loadedSectors", (int64_t)world->loadedSectorCount()}};
+    }
     return JsonObject{{"ok", true}, {"result", result}};
   }
 
@@ -1192,6 +1226,20 @@ Json ClientApplication::handleAgentPlayMethod(String const& method, Json const& 
     Maybe<float> radius;
     if (params.contains("radius") && !params.get("radius").isNull())
       radius = params.getFloat("radius");
+
+    // G-W1c — metrics only when Extra1 heat already ON; never setEnabled(true).
+    bool wantMetrics = detail.equalsIgnoreCase("metrics");
+    bool metricsAvailable = false;
+    HashMap<Vec2I, SectorHeatMapCell> heatBySector;
+    if (wantMetrics && SectorHeatMapExtra::enabled()) {
+      if (auto snap = SectorHeatMapExtra::latest()) {
+        metricsAvailable = true;
+        for (size_t i = 0; i < snap->gridN * snap->gridN && i < snap->cells.size(); ++i) {
+          auto const& cell = snap->cells[i];
+          heatBySector[Vec2I(cell.sx, cell.sy)] = cell;
+        }
+      }
+    }
 
     auto sectors = world->loadedSectors();
     Vec2S playerSector;
@@ -1220,12 +1268,32 @@ Json ClientApplication::handleAgentPlayMethod(String const& method, Json const& 
         entry["x1"] = corner[0] + (int)WorldSectorSize;
         entry["y1"] = corner[1] + (int)WorldSectorSize;
       }
+      if (wantMetrics) {
+        entry["state"] = "loaded";
+        if (metricsAvailable) {
+          if (auto cell = heatBySector.maybe(Vec2I((int)sector[0], (int)sector[1]))) {
+            entry["cpuTick"] = cell->cpuTick;
+            entry["queueLoad"] = cell->queueLoad;
+            if (cell->state == SectorHeatMapCellState::Unloaded)
+              entry["state"] = "unloaded";
+            else if (cell->state == SectorHeatMapCellState::Missing)
+              entry["state"] = "missing";
+          } else {
+            entry["cpuTick"] = Json();
+            entry["queueLoad"] = Json();
+          }
+        } else {
+          entry["cpuTick"] = Json();
+          entry["queueLoad"] = Json();
+        }
+      }
       out.append(entry);
     }
-    return JsonObject{{"ok", true},
-        {"result",
-            JsonObject{{"count", (int64_t)out.size()}, {"truncated", truncated},
-                {"sectorSize", (int64_t)WorldSectorSize}, {"sectors", out}}}};
+    JsonObject result{{"count", (int64_t)out.size()}, {"truncated", truncated},
+        {"sectorSize", (int64_t)WorldSectorSize}, {"sectors", out}};
+    if (wantMetrics)
+      result["metricsAvailable"] = metricsAvailable;
+    return JsonObject{{"ok", true}, {"result", result}};
   }
 
   if (method == "tile.get") {
@@ -1292,6 +1360,61 @@ Json ClientApplication::handleAgentPlayMethod(String const& method, Json const& 
     return JsonObject{{"ok", true}, {"result", JsonObject{{"cells", cells}}}};
   }
 
+  // G-W2b — player-path tile.damage (¬admin tile.set). DenseUint32 OFF.
+  if (method == "tile.damage") {
+    if (!inWorld)
+      return notInWorld();
+    if (inputBlocked())
+      return AgentUi::errorResult(Json(), "input_blocked");
+    if (!params.contains("x") || !params.contains("y"))
+      return missingParam("x,y required");
+    int x = params.getInt("x");
+    int y = params.getInt("y");
+    String layerName = params.getString("layer", "foreground");
+    TileLayer layer = TileLayer::Foreground;
+    if (layerName.equalsIgnoreCase("background"))
+      layer = TileLayer::Background;
+    else if (!layerName.equalsIgnoreCase("foreground"))
+      return AgentUi::errorResult(Json(), "missing_param", String("layer must be foreground|background"));
+    float amount = params.getFloat("amount", 1.0f);
+    unsigned harvestLevel = (unsigned)clamp(params.getInt("harvestLevel", 1), (int64_t)0, (int64_t)99);
+    int radius = (int)clamp(params.getInt("radius", 0), (int64_t)0, (int64_t)3);
+    String typeName = params.getString("type", "blockish").toLower();
+    if (typeName == "protected")
+      return AgentUi::errorResult(Json(), "missing_param", String("type protected not allowed"));
+    TileDamageType dtype = TileDamageType::Blockish;
+    try {
+      dtype = TileDamageTypeNames.getLeft(typeName);
+    } catch (...) {
+      return AgentUi::errorResult(Json(), "missing_param",
+          String("type must be plantish|blockish|beamish|explosive|fire|tilling"));
+    }
+    if (dtype == TileDamageType::Protected)
+      return AgentUi::errorResult(Json(), "missing_param", String("type protected not allowed"));
+
+    List<Vec2I> positions;
+    for (int dy = -radius; dy <= radius; ++dy) {
+      for (int dx = -radius; dx <= radius; ++dx)
+        positions.append(Vec2I{x + dx, y + dy});
+    }
+    if (radius == 0 && !world->tileLoaded(Vec2I{x, y}))
+      return AgentUi::errorResult(Json(), "not_loaded", String(strf("tile {},{}", x, y)));
+
+    TileDamage damage(dtype, amount, harvestLevel);
+    auto res = world->damageTiles(positions, layer, player->position(), damage, player->entityId());
+    String resName = "none";
+    if (res == TileDamageResult::Normal)
+      resName = "normal";
+    else if (res == TileDamageResult::Protected)
+      resName = "protected";
+    return JsonObject{{"ok", true},
+        {"result",
+            JsonObject{{"x", x}, {"y", y},
+                {"layer", layer == TileLayer::Foreground ? "foreground" : "background"},
+                {"damageResult", resName}, {"tilesHit", (int64_t)positions.size()},
+                {"protected", res == TileDamageResult::Protected}}}};
+  }
+
   if (method == "play.move" || method == "play.aim" || method == "play.use" || method == "play.interact"
       || method == "play.equip" || method == "play.place" || method == "play.mine") {
     if (!inWorld)
@@ -1354,29 +1477,79 @@ Json ClientApplication::handleAgentPlayMethod(String const& method, Json const& 
     }
 
     if (method == "play.move") {
-      int ticks = (int)clamp(params.getInt("ticks", 1), (int64_t)1, (int64_t)60);
+      // G-W4b — mode / to:{x,y} deepen; keep P0 dir|dx,dy.
+      int budget = (int)clamp(params.getInt("budget", params.getInt("ticks", 1)), (int64_t)1, (int64_t)60);
+      int ticks = (int)clamp(params.getInt("ticks", budget), (int64_t)1, (int64_t)budget);
       bool shift = params.getBool("shift", false);
+      String mode = params.getString("mode", "").toLower();
+      if (mode == "walk")
+        shift = false;
+      else if (mode == "run")
+        shift = true;
+      else if (mode == "jump") {
+        // jump mode arms a jump dir if no other motion specified below
+      } else if (!mode.empty() && mode != "walk" && mode != "run" && mode != "jump") {
+        return missingParam("mode must be walk|run|jump");
+      }
+
+      bool hasTo = params.contains("to") && params.get("to").isType(Json::Type::Object);
+      bool hasDir = params.contains("dir");
+      bool hasVec = params.contains("dx") && params.contains("dy");
+      int exclusive = (hasTo ? 1 : 0) + (hasDir ? 1 : 0) + (hasVec ? 1 : 0);
+      if (exclusive > 1)
+        return missingParam("to, dir, and dx/dy are mutually exclusive");
+      if (exclusive == 0 && mode != "jump")
+        return missingParam("dir or dx,dy or to required");
+
       AgentPlayMoveArm arm;
       arm.shift = shift;
       arm.ticksRemaining = ticks;
-      if (params.contains("dir")) {
+      Maybe<Vec2F> targetPos;
+      if (hasTo) {
+        auto to = params.getObject("to");
+        if (!to.contains("x") || !to.contains("y"))
+          return missingParam("to.x,to.y required");
+        Vec2F dest(to.get("x").toFloat(), to.get("y").toFloat());
+        targetPos = dest;
+        Vec2F delta = dest - player->position();
+        arm.kind = AgentPlayMoveArm::Kind::Vector;
+        arm.vector = delta;
+      } else if (hasDir) {
         String dir = params.getString("dir").toLower();
         if (dir != "left" && dir != "right" && dir != "up" && dir != "down" && dir != "jump")
           return missingParam("dir must be left|right|up|down|jump");
         arm.kind = AgentPlayMoveArm::Kind::Dir;
         arm.dir = dir;
-      } else if (params.contains("dx") && params.contains("dy")) {
+      } else if (hasVec) {
         arm.kind = AgentPlayMoveArm::Kind::Vector;
         arm.vector = Vec2F(params.getFloat("dx"), params.getFloat("dy"));
       } else {
-        return missingParam("dir or dx,dy required");
+        // mode=jump alone
+        arm.kind = AgentPlayMoveArm::Kind::Dir;
+        arm.dir = "jump";
       }
-      // Arm for upcoming input ticks (applied in applyAgentPlayArms).
+      if (mode == "jump" && arm.kind == AgentPlayMoveArm::Kind::Dir && arm.dir != "jump") {
+        // Keep lateral dir; jump is applied once via ticks with jump intent —
+        // for simplicity arm jump when mode=jump and dir is lateral: use vector + jump tick.
+        // Prefer: first tick jump by setting dir=jump if no lateral; else keep dir (agent can jump separately).
+      }
+
       m_agentPlayMoveArm = arm;
-      return JsonObject{{"ok", true},
-          {"result",
-              JsonObject{{"armedTicks", ticks}, {"pos", vec2fJson(player->position())},
-                  {"dir", arm.kind == AgentPlayMoveArm::Kind::Dir ? arm.dir : String("vector")}}}};
+      Vec2F pos = player->position();
+      bool reached = false;
+      if (targetPos) {
+        float dx = pos[0] - (*targetPos)[0];
+        float dy = pos[1] - (*targetPos)[1];
+        reached = dx * dx + dy * dy < 0.75f * 0.75f;
+      }
+      JsonObject result{{"armedTicks", ticks}, {"pos", vec2fJson(pos)},
+          {"dir", arm.kind == AgentPlayMoveArm::Kind::Dir ? arm.dir : String("vector")},
+          {"reached", reached}};
+      if (!mode.empty())
+        result["mode"] = mode;
+      if (targetPos)
+        result["target"] = vec2fJson(*targetPos);
+      return JsonObject{{"ok", true}, {"result", result}};
     }
 
     if (method == "play.interact") {
@@ -1581,6 +1754,215 @@ Json ClientApplication::handleAgentPlayMethod(String const& method, Json const& 
         currency[p.first] = (int64_t)p.second;
       result["currency"] = currency;
     }
+    // Seed G-W5b cache when bags present.
+    if (want.contains("bags") && result.contains("slots")) {
+      m_agentInvLastSlots = result.getArray("slots");
+      String hash;
+      for (auto const& s : *m_agentInvLastSlots)
+        hash = strf("{}|{}:{}:{}:{}", hash, s.getString("bag"), s.getInt("index"), s.getString("name"),
+            s.getInt("count"));
+      m_agentInvLastHash = hash;
+    }
+    if (want.contains("currency") && result.contains("currency"))
+      m_agentInvLastCurrency = result.getObject("currency");
+    return JsonObject{{"ok", true}, {"result", result}};
+  }
+
+  // G-W5b — inventory.delta vs last snapshot/delta (in-process).
+  if (method == "inventory.delta") {
+    if (!inWorld)
+      return notInWorld();
+    auto inv = player->inventory();
+    if (!inv)
+      return AgentUi::errorResult(Json(), "not_in_world", String("no inventory"));
+
+    JsonArray include = params.getArray("include", JsonArray{"bags", "currency"});
+    HashSet<String> want;
+    for (auto const& v : include)
+      want.add(v.toString());
+    if (want.empty()) {
+      want.add("bags");
+      want.add("currency");
+    }
+    int limit = (int)clamp(params.getInt("limit", 128), (int64_t)1, (int64_t)512);
+    Maybe<String> bagFilter = params.optString("bag");
+
+    JsonArray slots;
+    bool truncated = false;
+    if (want.contains("bags")) {
+      inv->forEveryItem([&](InventorySlot const& slot, ItemPtr const& item) {
+        if (!item || truncated)
+          return;
+        if (bagFilter) {
+          if (!slot.is<BagSlot>() || slot.get<BagSlot>().first != *bagFilter)
+            return;
+        }
+        if ((int)slots.size() >= limit) {
+          truncated = true;
+          return;
+        }
+        String bag = "unknown";
+        int index = 0;
+        if (auto bagSlot = slot.ptr<BagSlot>()) {
+          bag = bagSlot->first;
+          index = bagSlot->second;
+        } else if (slot.is<EquipmentSlot>()) {
+          bag = "equipment";
+          index = (int)slot.get<EquipmentSlot>();
+        } else if (slot.is<SwapSlot>()) {
+          bag = "swap";
+        } else if (slot.is<TrashSlot>()) {
+          bag = "trash";
+        }
+        slots.append(JsonObject{{"bag", bag}, {"index", index}, {"name", item->name()},
+            {"count", (int64_t)item->count()}, {"friendlyName", item->friendlyName()},
+            {"descriptor", item->descriptor().toJson()}});
+      });
+    }
+
+    auto slotKey = [](Json const& s) {
+      return strf("{}:{}:{}", s.getString("bag"), s.getInt("index"), s.getString("name"));
+    };
+    HashMap<String, Json> prevByKey;
+    if (m_agentInvLastSlots) {
+      for (auto const& s : *m_agentInvLastSlots)
+        prevByKey[slotKey(s)] = s;
+    }
+    HashMap<String, Json> curByKey;
+    for (auto const& s : slots)
+      curByKey[slotKey(s)] = s;
+
+    JsonArray added;
+    JsonArray removed;
+    JsonArray changed;
+    for (auto const& p : curByKey) {
+      if (!prevByKey.contains(p.first)) {
+        added.append(p.second);
+      } else {
+        auto const& prev = prevByKey.get(p.first);
+        if (prev.getInt("count") != p.second.getInt("count")) {
+          JsonObject c = p.second.toObject();
+          c["prevCount"] = prev.getInt("count");
+          changed.append(c);
+        }
+      }
+    }
+    for (auto const& p : prevByKey) {
+      if (!curByKey.contains(p.first))
+        removed.append(p.second);
+    }
+
+    JsonObject currencyDelta;
+    JsonObject currencyNow;
+    if (want.contains("currency")) {
+      for (auto const& cp : inv->availableCurrencies())
+        currencyNow[cp.first] = (int64_t)cp.second;
+      if (m_agentInvLastCurrency) {
+        HashSet<String> keys;
+        for (auto const& c : *m_agentInvLastCurrency)
+          keys.add(c.first);
+        for (auto const& c : currencyNow)
+          keys.add(c.first);
+        for (auto const& k : keys) {
+          int64_t before = m_agentInvLastCurrency->contains(k) ? (*m_agentInvLastCurrency).get(k).toInt() : 0;
+          int64_t after = currencyNow.contains(k) ? currencyNow.get(k).toInt() : 0;
+          if (after != before)
+            currencyDelta[k] = after - before;
+        }
+      }
+    }
+
+    String bagHash;
+    for (auto const& s : slots)
+      bagHash = strf("{}|{}:{}:{}:{}", bagHash, s.getString("bag"), s.getInt("index"), s.getString("name"),
+          s.getInt("count"));
+
+    // Update cache
+    if (want.contains("bags")) {
+      m_agentInvLastSlots = slots;
+      m_agentInvLastHash = bagHash;
+    }
+    if (want.contains("currency"))
+      m_agentInvLastCurrency = currencyNow;
+
+    JsonObject result{{"bagHash", bagHash}, {"added", added}, {"removed", removed}, {"changed", changed},
+        {"truncated", truncated}};
+    if (want.contains("currency"))
+      result["currencyDelta"] = currencyDelta;
+    if (params.contains("since") && !params.get("since").isNull())
+      result["since"] = params.get("since");
+    return JsonObject{{"ok", true}, {"result", result}};
+  }
+
+  // G-WP0 — perf.snapshot (read-only; ¬force overlay/heatmap ON).
+  if (method == "perf.snapshot") {
+    if (!inWorld)
+      return notInWorld();
+    JsonArray include = params.getArray("include", JsonArray{"client", "world", "counts"});
+    HashSet<String> want;
+    for (auto const& v : include)
+      want.add(v.toString());
+    if (want.empty()) {
+      want.add("client");
+      want.add("world");
+      want.add("counts");
+    }
+    for (auto const& w : want) {
+      if (w != "client" && w != "world" && w != "counts" && w != "overlay")
+        return missingParam(strf("unknown include '{}'", w));
+    }
+    bool worldOverlay = params.getBool("worldOverlay", false) || want.contains("overlay");
+
+    JsonObject result;
+    result["capturedAt"] = Time::monotonicTime();
+    if (m_universeClient)
+      result["worldId"] = printWorldId(m_universeClient->playerWorld());
+
+    if (want.contains("client")) {
+      float fps = 0.f;
+      float updateHz = 0.f;
+      if (auto ctrl = appController()) {
+        fps = ctrl->renderFps();
+        updateHz = ctrl->updateRate();
+      }
+      float frameMs = fps > 0.f ? (1000.f / fps) : 0.f;
+      result["client"] = JsonObject{{"renderFps", fps}, {"renderFrameMs", frameMs}, {"updateHz", updateHz},
+          {"framesSkipped", (int64_t)framesSkipped()}};
+    }
+    if (want.contains("world")) {
+      result["world"] = JsonObject{{"inWorld", true}, {"loadedSectors", (int64_t)world->loadedSectorCount()}};
+    }
+    if (want.contains("counts")) {
+      result["counts"] = JsonObject{{"entities", (int64_t)world->entityCount()}};
+    }
+
+    Json overlayJson;
+    if (worldOverlay) {
+      // Never WorldPerformanceOverlay::setEnabled(true).
+      if (WorldPerformanceOverlay::enabled() && m_universeClient) {
+        String worldId = printWorldId(m_universeClient->playerWorld());
+        if (auto sample = WorldPerformanceOverlay::latest(worldId)) {
+          JsonObject cats;
+          static char const* catNames[] = {"npc", "object", "otherEntities", "worldScripts", "generation",
+              "storage", "other", "idle"};
+          for (size_t i = 0; i < WorldPerformanceCategoryCount && i < sizeof(catNames) / sizeof(catNames[0]); ++i)
+            cats[catNames[i]] = sample->seconds[i];
+          overlayJson = JsonObject{{"windowSeconds", sample->windowSeconds}, {"busySeconds", sample->busySeconds},
+              {"idleSeconds", sample->idleSeconds}, {"ticks", (int64_t)sample->ticks},
+              {"overBudgetTicks", (int64_t)sample->overBudgetTicks},
+              {"maximumTickMilliseconds", sample->maximumTickMilliseconds},
+              {"queuedSectors", (int64_t)sample->queuedSectors},
+              {"prefetchedSectors", (int64_t)sample->prefetchedSectors},
+              {"overdueSectors", (int64_t)sample->overdueSectors},
+              {"peakQueuedSectors", (int64_t)sample->peakQueuedSectors},
+              {"lateCompletedSectors", (int64_t)sample->lateCompletedSectors}, {"categories", cats},
+              {"detailed", sample->detailed}};
+        }
+      }
+    }
+    if (worldOverlay || want.contains("overlay"))
+      result["overlay"] = overlayJson;
+
     return JsonObject{{"ok", true}, {"result", result}};
   }
 
@@ -1779,10 +2161,10 @@ void ClientApplication::pollAgentUiBridge() {
     Maybe<String> action = params.optString("action");
     Json args = params.get("args", JsonObject{});
 
-    // Extra4 agent-play — world/play/inventory/entities + G-W6/G-W9 (SEPARATE from ui.*)
+    // Extra4 agent-play — world/play/inventory/entities/perf/tile + G-W6/G-W9
     if (method.beginsWith("world.") || method.beginsWith("play.") || method.beginsWith("inventory.")
-        || method.beginsWith("entities.") || method == "sectors.list" || method == "tile.get"
-        || method == "chat.tail" || method == "heatmap.sample")
+        || method.beginsWith("entities.") || method.beginsWith("tile.") || method.beginsWith("perf.")
+        || method == "sectors.list" || method == "chat.tail" || method == "heatmap.sample")
       return handleAgentPlayMethod(method, params);
 
     // Event log toggle (default OFF) — no UI host required.
