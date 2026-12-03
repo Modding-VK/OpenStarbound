@@ -1,5 +1,7 @@
 #pragma once
 
+#include "StarByteArray.hpp"
+#include "StarList.hpp"
 #include "StarMaybe.hpp"
 #include "StarString.hpp"
 
@@ -11,6 +13,13 @@ struct CloudRemoteFolderMeta {
   String folderId;
   String webUrl;
   String name;
+};
+
+// E8-SCI — non-secret child listing for conflict/integrity download.
+struct CloudRemoteChild {
+  String id;
+  String name;
+  bool isFolder = false;
 };
 
 class CloudDriveApi {
@@ -27,6 +36,18 @@ public:
   // Download by file id (alt=media). Fills outBody; never logs token.
   static Maybe<String> downloadFile(String const& accessToken, String const& fileId,
       String& outBody);
+
+  // E8-SCI — list direct children of folderId (drive.file).
+  static Maybe<String> listChildren(String const& accessToken, String const& folderId,
+      List<CloudRemoteChild>& outChildren);
+
+  // E8-SCI — ensure named child folder under parentFolderId.
+  static Maybe<String> ensureChildFolder(String const& accessToken, String const& parentFolderId,
+      String const& folderName, String& outFolderId);
+
+  // E8-SCI — upload/replace file bytes under folderId (multipart).
+  static Maybe<String> uploadFile(String const& accessToken, String const& folderId,
+      String const& fileName, ByteArray const& contents);
 };
 
 }

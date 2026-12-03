@@ -1,6 +1,7 @@
 #pragma once
 
 #include "StarCloudOAuthTokens.hpp"
+#include "StarCloudSyncIntegrity.hpp"
 #include "StarPane.hpp"
 
 #include <functional>
@@ -40,6 +41,13 @@ private:
   // E8-P0-4+ — pre-Apply status from detectExistingSave (Browse / path-edit).
   void refreshSyncCloudDetectStatus(String const& path, bool hadLink);
   void clearStagedRemoteFolderLink();
+  // E8-SCI — conflict + integrity check (download→temp→compare→ask).
+  void checkSyncCloudIntegrity();
+  void resolveSyncConflictLocal();
+  void resolveSyncConflictCloud();
+  void resolveSyncConflictIgnore();
+  void setSyncConflictVisible(bool visible);
+  String localSyncStoragePath() const;
   void beginResetConfirm();
   void cancelResetConfirm();
   void confirmResetExtras();
@@ -63,7 +71,12 @@ private:
   ButtonWidgetPtr m_browseSyncCloudButton;
   ButtonWidgetPtr m_linkCloudFolderButton;
   ButtonWidgetPtr m_applySyncCloudButton;
+  ButtonWidgetPtr m_checkSyncCloudButton;
   LabelWidgetPtr m_syncCloudStatusLabel;
+  LabelWidgetPtr m_syncConflictLabel;
+  ButtonWidgetPtr m_syncConflictLocalButton;
+  ButtonWidgetPtr m_syncConflictCloudButton;
+  ButtonWidgetPtr m_syncConflictIgnoreButton;
   ButtonWidgetPtr m_showDiagnosticsButton;
   ButtonWidgetPtr m_resetExtrasButton;
   ButtonWidgetPtr m_confirmResetButton;
@@ -73,6 +86,7 @@ private:
   bool m_browseDialogOpen = false;
   // Guards async SDL folder-dialog callback if this pane is destroyed mid-pick.
   shared_ptr<bool> m_browseAlive = make_shared<bool>(true);
+  CloudSyncIntegritySession m_sciSession;
 };
 
 }

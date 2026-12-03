@@ -1,6 +1,8 @@
 #pragma once
 
-#include "StarCloudDriveApi.hpp" // CloudRemoteFolderMeta
+#include "StarByteArray.hpp"
+#include "StarCloudDriveApi.hpp" // CloudRemoteFolderMeta · CloudRemoteChild
+#include "StarList.hpp"
 #include "StarMaybe.hpp"
 #include "StarString.hpp"
 
@@ -20,6 +22,16 @@ public:
 
   static Maybe<String> downloadFile(String const& accessToken, String const& itemId,
       String& outBody);
+
+  // E8-SCI — list direct children of folder item id.
+  static Maybe<String> listChildren(String const& accessToken, String const& folderItemId,
+      List<CloudRemoteChild>& outChildren);
+
+  static Maybe<String> ensureChildFolder(String const& accessToken, String const& parentItemId,
+      String const& folderName, String& outFolderId);
+
+  static Maybe<String> uploadFile(String const& accessToken, String const& folderItemId,
+      String const& fileName, ByteArray const& contents);
 };
 
 }

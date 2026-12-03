@@ -88,7 +88,29 @@ Always read the short status text next to Apply after each step.
 
 ---
 
-## 6. Sync OFF / sign-out
+## 6. Conflict / integrity check (optional)
+
+After Sync Cloud is ON, a provider is signed in, and **Link…** has staged a
+remote folder, use **Checar sync…** in Extras:
+
+1. The game downloads the cloud save into a **temporary** folder (not your live
+   save path) and compares it to the local save.
+2. If they match, status says they are aligned.
+3. If they **differ**, you choose:
+   - **Usar local** — your PC save overwrites the cloud (cannot undo automatically).
+   - **Usar nuvem** — the cloud save overwrites the local folder (backup first if unsure).
+   - **Ignorar nuvem por agora** — deletes the temp download, leaves local
+     unchanged, and continues **exactly as before** this check (no cloud write).
+4. The same check also tests whether the cloud save is readable. If it looks
+   corrupt or incomplete, the game will **not** overwrite local without you
+   confirming (Continuar com o local).
+
+You do not need this button for ordinary play; it is there when you suspect two
+machines diverged.
+
+---
+
+## 7. Sync OFF / sign-out
 
 - Turn **Sync Cloud OFF**, then **Apply** and relaunch when you want the default
   storage location again.
@@ -102,7 +124,7 @@ or your staged path.
 
 ---
 
-## 7. What not to do
+## 8. What not to do
 
 - Do **not** expect the save folder to change **mid-session / mid-world** —
   always Apply + relaunch.
@@ -115,7 +137,7 @@ or your staged path.
 
 ---
 
-## 8. Where engineers dig
+## 9. Where engineers dig
 
 Technical sidecar keys, OAuth scopes, and implementation notes:
 [`doc/extra8-cloud-save.md`](extra8-cloud-save.md).

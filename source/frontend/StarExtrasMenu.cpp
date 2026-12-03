@@ -6,6 +6,7 @@
 #include "StarCloudOAuthTokens.hpp"
 #include "StarCloudRemoteFs.hpp"
 #include "StarCloudStorageConfig.hpp"
+#include "StarCloudSyncIntegrity.hpp"
 #include "StarColor.hpp"
 #include "StarConfiguration.hpp"
 #include "StarException.hpp"
@@ -22,6 +23,7 @@ namespace Star {
 ExtrasMenu::~ExtrasMenu() {
   if (m_browseAlive)
     *m_browseAlive = false;
+  CloudSyncIntegrity::chooseIgnore(m_sciSession);
 }
 
 ExtrasMenu::ExtrasMenu(std::function<void()> openDiagnostics)
@@ -60,6 +62,10 @@ ExtrasMenu::ExtrasMenu(std::function<void()> openDiagnostics)
   reader.registerCallback("browseSyncCloudPath", [=](Widget*) { browseSyncCloudPath(); });
   reader.registerCallback("linkCloudFolder", [=](Widget*) { linkCloudFolder(); });
   reader.registerCallback("applySyncCloud", [=](Widget*) { applySyncCloudSidecar(); });
+  reader.registerCallback("checkSyncCloud", [=](Widget*) { checkSyncCloudIntegrity(); });
+  reader.registerCallback("syncConflictLocal", [=](Widget*) { resolveSyncConflictLocal(); });
+  reader.registerCallback("syncConflictCloud", [=](Widget*) { resolveSyncConflictCloud(); });
+  reader.registerCallback("syncConflictIgnore", [=](Widget*) { resolveSyncConflictIgnore(); });
   reader.registerCallback("showDiagnostics", [=](Widget*) {
     if (m_openDiagnostics)
       m_openDiagnostics();
@@ -83,7 +89,12 @@ ExtrasMenu::ExtrasMenu(std::function<void()> openDiagnostics)
   m_browseSyncCloudButton = fetchChild<ButtonWidget>("browseSyncCloudPath");
   m_linkCloudFolderButton = fetchChild<ButtonWidget>("linkCloudFolder");
   m_applySyncCloudButton = fetchChild<ButtonWidget>("applySyncCloud");
+  m_checkSyncCloudButton = fetchChild<ButtonWidget>("checkSyncCloud");
   m_syncCloudStatusLabel = fetchChild<LabelWidget>("syncCloudStatus");
+  m_syncConflictLabel = fetchChild<LabelWidget>("syncConflictLabel");
+  m_syncConflictLocalButton = fetchChild<ButtonWidget>("syncConflictLocal");
+  m_syncConflictCloudButton = fetchChild<ButtonWidget>("syncConflictCloud");
+  m_syncConflictIgnoreButton = fetchChild<ButtonWidget>("syncConflictIgnore");
   m_showDiagnosticsButton = fetchChild<ButtonWidget>("showDiagnostics");
   m_resetExtrasButton = fetchChild<ButtonWidget>("resetExtras");
   m_confirmResetButton = fetchChild<ButtonWidget>("confirmReset");
@@ -91,12 +102,15 @@ ExtrasMenu::ExtrasMenu(std::function<void()> openDiagnostics)
   m_resetConfirmLabel = fetchChild<LabelWidget>("resetConfirmLabel");
 
   setResetConfirmVisible(false);
+  setSyncConflictVisible(false);
   updateSyncCloudControlsEnabled();
 }
 
 void ExtrasMenu::show() {
   Pane::show();
   setResetConfirmVisible(false);
+  setSyncConflictVisible(false);
+  CloudSyncIntegrity::cleanupTemp(m_sciSession);
   syncGuiFromConf();
 }
 
@@ -220,6 +234,9 @@ void ExtrasMenu::updateSyncCloudControlsEnabled() {
         && activeProviderFromGui() != CloudOAuthProvider::None);
   if (m_applySyncCloudButton)
     m_applySyncCloudButton->setEnabled(on && !busy);
+  if (m_checkSyncCloudButton)
+    m_checkSyncCloudButton->setEnabled(on && !busy
+        && activeProviderFromGui() != CloudOAuthProvider::None);
   if (m_syncCloudPathBox) {
     m_syncCloudPathBox->setMouseTransparent(!on || m_browseDialogOpen);
     m_syncCloudPathBox->setColor(on ? Color::White : Color::DarkGray);
@@ -690,6 +707,115 @@ void ExtrasMenu::applySyncCloudSidecar() {
   }
   if (m_syncCloudStatusLabel)
     m_syncCloudStatusLabel->setText(status);
+}
+
+String ExtrasMenu::localSyncStoragePath() const {
+  // Prefer live remounted storage; fall back to staged Browse path.
+  String live = Root::singleton().toStoragePath("");
+  if (!live.empty() && File::isDirectory(live))
+    return live;
+  if (m_syncCloudPathBox) {
+    String staged = m_syncCloudPathBox->getText().trim();
+    if (!staged.empty())
+      return staged;
+  }
+  return Root::singleton().configuration()->get("opensbSyncCloudPath").optString().value("");
+}
+
+void ExtrasMenu::setSyncConflictVisible(bool visible) {
+  if (m_syncConflictLabel)
+    m_syncConflictLabel->setVisibility(visible);
+  if (m_syncConflictLocalButton)
+    m_syncConflictLocalButton->setVisibility(visible);
+  if (m_syncConflictCloudButton)
+    m_syncConflictCloudButton->setVisibility(visible);
+  if (m_syncConflictIgnoreButton)
+    m_syncConflictIgnoreButton->setVisibility(visible);
+  // Avoid overlapping Diagnostics / Reset while conflict ask is open.
+  if (m_showDiagnosticsButton)
+    m_showDiagnosticsButton->setVisibility(!visible);
+  if (m_resetExtrasButton)
+    m_resetExtrasButton->setVisibility(!visible);
+  if (m_checkSyncCloudButton)
+    m_checkSyncCloudButton->setEnabled(!visible
+        && m_syncCloudButton && m_syncCloudButton->isChecked()
+        && !m_browseDialogOpen && !CloudOAuthFlow::isPending()
+        && activeProviderFromGui() != CloudOAuthProvider::None);
+}
+
+void ExtrasMenu::checkSyncCloudIntegrity() {
+  // E8-SCI — explicit Extras check; defer while Browse/PKCE busy.
+  if (!m_syncCloudButton || !m_syncCloudButton->isChecked())
+    return;
+  if (m_browseDialogOpen || CloudOAuthFlow::isPending()) {
+    if (m_syncCloudStatusLabel)
+      m_syncCloudStatusLabel->setText("Wait — Browse or sign-in in progress");
+    return;
+  }
+  setSyncConflictVisible(false);
+  CloudSyncIntegrity::cleanupTemp(m_sciSession);
+  if (m_syncCloudStatusLabel)
+    m_syncCloudStatusLabel->setText("Sync Cloud: checando…");
+
+  m_sciSession = CloudSyncIntegrity::check(bootSearchDirectory(), localSyncStoragePath());
+  if (m_syncCloudStatusLabel)
+    m_syncCloudStatusLabel->setText(m_sciSession.status);
+
+  if (m_sciSession.result == CloudSyncIntegrityResult::Conflict) {
+    if (m_syncConflictLabel) {
+      m_syncConflictLabel->setText(
+          "Conflito: Local sobrescreve nuvem · Nuvem sobrescreve local · Ignorar = apaga temp, local igual");
+    }
+    setSyncConflictVisible(true);
+  } else if (m_sciSession.result == CloudSyncIntegrityResult::IntegrityFail) {
+    // Integrity FAIL ≈ Ignore semantics via Continuar (Ignore button).
+    setSyncConflictVisible(true);
+    if (m_syncConflictLabel)
+      m_syncConflictLabel->setText("Integridade falhou — Continuar com o local (apaga temp)");
+    if (m_syncConflictLocalButton)
+      m_syncConflictLocalButton->setVisibility(false);
+    if (m_syncConflictCloudButton)
+      m_syncConflictCloudButton->setVisibility(false);
+    if (m_syncConflictIgnoreButton)
+      m_syncConflictIgnoreButton->setText("Continuar com o local");
+  }
+}
+
+void ExtrasMenu::resolveSyncConflictLocal() {
+  if (m_sciSession.result != CloudSyncIntegrityResult::Conflict)
+    return;
+  Maybe<String> err = CloudSyncIntegrity::chooseLocal(bootSearchDirectory(), localSyncStoragePath(),
+      m_sciSession);
+  setSyncConflictVisible(false);
+  if (m_syncCloudStatusLabel) {
+    if (err)
+      m_syncCloudStatusLabel->setText(*err);
+    else
+      m_syncCloudStatusLabel->setText(m_sciSession.status);
+  }
+}
+
+void ExtrasMenu::resolveSyncConflictCloud() {
+  if (m_sciSession.result != CloudSyncIntegrityResult::Conflict)
+    return;
+  Maybe<String> err = CloudSyncIntegrity::chooseCloud(localSyncStoragePath(), m_sciSession);
+  setSyncConflictVisible(false);
+  if (m_syncCloudStatusLabel) {
+    if (err)
+      m_syncCloudStatusLabel->setText(*err);
+    else
+      m_syncCloudStatusLabel->setText(m_sciSession.status);
+  }
+}
+
+void ExtrasMenu::resolveSyncConflictIgnore() {
+  // Conflict Ignore OR integrity Continuar — delete temp · local unchanged · as before check.
+  CloudSyncIntegrity::chooseIgnore(m_sciSession);
+  setSyncConflictVisible(false);
+  if (m_syncConflictIgnoreButton)
+    m_syncConflictIgnoreButton->setText("Ignorar nuvem por agora");
+  if (m_syncCloudStatusLabel)
+    m_syncCloudStatusLabel->setText(m_sciSession.status);
 }
 
 void ExtrasMenu::setResetConfirmVisible(bool visible) {
