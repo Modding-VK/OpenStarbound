@@ -25,7 +25,8 @@ the Options TOOLS buttons and nests Diagnostics under Extras.
 | `opensbOverwriteTitleLogo` | `true` | Overwrite title logo (OpenStarbound) | Extra 6; title logo applies after **relaunch** / asset reload — see `doc/extra6-title-logo-overwrite.md`. Extra 7 only get/set; does **not** edit `title.config.patch.lua`. |
 | `controllerInput` | `false` | Gamepad Extra (HybridDeck) | Extra 5; toggles via `GamepadExtra::setEnabled` (Off ↔ HybridDeck). |
 | `opensbChatCommandAutocomplete` | `true` | Chat command autocomplete (Tab) | Extra 3; OFF disables Tab `/` autocomplete (`Chat::tryAutocompleteCommand` returns empty). Privilege filter unchanged when ON. |
-| `opensbSyncCloud` / path | `false` / `""` | Sync Cloud (Extra 8) | See `doc/extra8-cloud-save.md`. Sidecar `opensb-cloud-storage.json`; relaunch. Save-indicator Options toggle remains **parked**. |
+| `opensbShowSaveIndicator` | `true` | Show Saving indicator | Extra 8 U1 HUD text during C1 flush; immediate bool (same pattern as chat AC). |
+| `opensbSyncCloud` / path | `false` / `""` | Sync Cloud (Extra 8) | See `doc/extra8-cloud-save.md`. Sidecar `opensb-cloud-storage.json`; relaunch. |
 
 ## Reset Extras defaults
 
@@ -34,6 +35,7 @@ Confirm dialog (Cancel / Confirm) restores **only** the allowlist above:
 - `opensbOverwriteTitleLogo` → `true`
 - `controllerInput` → `false` (HybridDeck off)
 - `opensbChatCommandAutocomplete` → `true`
+- `opensbShowSaveIndicator` → `true`
 - `opensbSyncCloud` → `false`, path `""`, sidecar cleared
 
 Does **not** reset Keybindings, Programs, or unrelated config.
@@ -50,5 +52,4 @@ Does **not** reset Keybindings, Programs, or unrelated config.
 
 - Keybindings 2-tab Controller surface (E7-K)
 - Glyph / pad indicator (P9 PARK)
-- Save-indicator Options checkbox (E8-P0-U2 parked)
 - Copying fork UI or FU art
