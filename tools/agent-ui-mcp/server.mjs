@@ -563,21 +563,25 @@ const TOOLS = [
   {
     name: "mods_list",
     description:
-      "G-MOD0: list loaded assetSources {path,name,author?,version?} (¬mouse). DenseUint32 OFF.",
+      "G-MOD0/G2: list loaded assetSources {path,name,author?,version?} (¬mouse). G-MOD2 pack smoke skip-ok. DenseUint32 OFF.",
     inputSchema: {
       type: "object",
-      properties: { limit: { type: "number" } },
+      properties: {
+        limit: { type: "number" },
+        skipIfAbsent: { type: "boolean" },
+      },
     },
   },
   {
     name: "mods_info",
     description:
-      "G-MOD0: resolve mod by path∨name → metadata + display name (¬mouse).",
+      "G-MOD0/G2: resolve mod by path∨name → metadata + display name (¬mouse). Pack smoke skipIfAbsent OK.",
     inputSchema: {
       type: "object",
       properties: {
         path: { type: "string" },
         name: { type: "string" },
+        skipIfAbsent: { type: "boolean" },
       },
     },
   },

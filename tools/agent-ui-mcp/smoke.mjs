@@ -394,6 +394,49 @@ function dryProtocol() {
       method: "scriptPane.invoke",
       params: { entityId: 0, widget: "close", action: "click" },
     },
+    // --- G-MOD2 pack smoke (skip-ok): optional pack detect → info → A5 reuse dry ---
+    {
+      id: "g20",
+      method: "mods.list",
+      params: { limit: 64, skipIfAbsent: true },
+    },
+    {
+      id: "g21",
+      method: "mods.info",
+      params: { name: "pack", skipIfAbsent: true },
+    },
+    {
+      id: "g22",
+      method: "play.interact",
+      params: {
+        entityId: 0,
+        preferInteractive: true,
+        requireInteractive: true,
+        dryRun: true,
+        skipIfAbsent: true,
+      },
+    },
+    {
+      id: "g23a",
+      method: "ui.invoke",
+      params: {
+        id: "world.transient.ScriptPane.0",
+        action: "click",
+        dryRun: true,
+        skipIfAbsent: true,
+      },
+    },
+    {
+      id: "g23b",
+      method: "scriptPane.invoke",
+      params: {
+        entityId: 0,
+        widget: "close",
+        action: "click",
+        dryRun: true,
+        skipIfAbsent: true,
+      },
+    },
   ];
 
   for (const req of samples) {
@@ -580,6 +623,10 @@ function dryProtocol() {
     ['"requireInteractive":true', "A5 requireInteractive"],
     ["world.transient.ScriptPane", "A5 ScriptPane id"],
     ['"widget":"close"', "A5 widget close"],
+    ['"skipIfAbsent":true', "G-MOD2 skipIfAbsent"],
+    ['"name":"pack"', "G-MOD2 pack name"],
+    ["g20", "G-MOD2 g20 id"],
+    ["g23b", "G-MOD2 g23b id"],
   ];
   for (const [needle, label] of playMarkers) {
     if (!blob.includes(needle)) fail(`play dry missing marker: ${label}`);
@@ -592,7 +639,7 @@ function dryProtocol() {
         mode: "dry-protocol",
         denseUint32: "OFF",
         coverage:
-          "G7-G13+play-P0+…+base-deepen+base-residual+merchant+craft+mods+mods-live",
+          "G7-G13+play-P0+…+base-deepen+base-residual+merchant+craft+mods+mods-live+mods-pack",
         tools,
         samples: samples.length,
         exitCode: process.exitCode || 0,
