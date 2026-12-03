@@ -2991,6 +2991,114 @@ Json ClientApplication::handleAgentPlayMethod(String const& method, Json const& 
                 {"cells", cells}}}};
   }
 
+  // G-MOD0 — thin mods.list / mods.info / mods.panes (Assets metadata · DenseUint32 OFF · zero-mouse).
+  if (method.beginsWith("mods.")) {
+    if (!m_root)
+      return AgentUi::errorResult(Json(), "not_ready", String("no root"));
+    auto assets = m_root->assets();
+    if (!assets)
+      return AgentUi::errorResult(Json(), "not_ready", String("no assets"));
+
+    // Shape mirrors ModsMenu::bestModName (REF only · ¬link ModsMenu).
+    auto bestModName = [](JsonObject const& metadata, String const& sourcePath) -> String {
+      if (auto ptr = metadata.ptr("friendlyName"))
+        return ptr->toString();
+      if (auto ptr = metadata.ptr("name"))
+        return ptr->toString();
+      String baseName = File::baseName(sourcePath);
+      if (baseName.contains("."))
+        baseName.rextract(".");
+      return baseName;
+    };
+
+    auto modEntry = [&](String const& sourcePath) -> JsonObject {
+      JsonObject meta = assets->assetSourceMetadata(sourcePath);
+      JsonObject entry{{"path", sourcePath}, {"name", bestModName(meta, sourcePath)}};
+      if (auto author = meta.ptr("author"))
+        entry["author"] = author->toString();
+      if (auto version = meta.ptr("version"))
+        entry["version"] = *version;
+      return entry;
+    };
+
+    if (method == "mods.list") {
+      size_t limit = (size_t)clamp(params.getInt("limit", 64), (int64_t)1, (int64_t)512);
+      JsonArray mods;
+      for (auto const& sourcePath : assets->assetSources()) {
+        if (mods.size() >= limit)
+          break;
+        mods.append(modEntry(sourcePath));
+      }
+      return JsonObject{{"ok", true},
+          {"result", JsonObject{{"mods", mods}, {"count", (int64_t)mods.size()}}}};
+    }
+
+    if (method == "mods.info") {
+      String path = params.getString("path", "");
+      String name = params.getString("name", "");
+      if (path.empty() && name.empty())
+        return missingParam("path or name");
+
+      StringList sources = assets->assetSources();
+      String resolved;
+      if (!path.empty()) {
+        for (auto const& sourcePath : sources) {
+          if (sourcePath == path || File::baseName(sourcePath) == path || sourcePath.endsWith(path)) {
+            resolved = sourcePath;
+            break;
+          }
+        }
+        if (resolved.empty()) {
+          for (auto const& sourcePath : sources) {
+            if (sourcePath.contains(path)) {
+              resolved = sourcePath;
+              break;
+            }
+          }
+        }
+      } else {
+        for (auto const& sourcePath : sources) {
+          JsonObject meta = assets->assetSourceMetadata(sourcePath);
+          String display = bestModName(meta, sourcePath);
+          if (display.equalsIgnoreCase(name)) {
+            resolved = sourcePath;
+            break;
+          }
+          if (auto n = meta.ptr("name"); n && n->toString().equalsIgnoreCase(name)) {
+            resolved = sourcePath;
+            break;
+          }
+          if (auto fn = meta.ptr("friendlyName"); fn && fn->toString().equalsIgnoreCase(name)) {
+            resolved = sourcePath;
+            break;
+          }
+        }
+      }
+
+      if (resolved.empty())
+        return AgentUi::errorResult(Json(), "not_found", path.empty() ? name : path);
+
+      JsonObject result = modEntry(resolved);
+      result["metadata"] = assets->assetSourceMetadata(resolved);
+      return JsonObject{{"ok", true}, {"result", result}};
+    }
+
+    if (method == "mods.panes") {
+      Maybe<String> filter = params.optString("filter");
+      if (!filter)
+        filter = String("ScriptPane");
+      if (!m_mainInterface) {
+        return JsonObject{{"ok", true},
+            {"result",
+                JsonObject{{"items", JsonArray{}},
+                    {"note", "no main interface · use ui.list when in-world"}}}};
+      return JsonObject{{"ok", true},
+          {"result", m_mainInterface->agentUiList(Maybe<String>("world"), filter)}};
+    }
+
+    return AgentUi::errorResult(Json(), "unknown_method", method);
+  }
+
   // G-M0 / G-M1 / G-M2 — thin merchant.* / container.* / craft.* (DenseUint32 OFF · zero-mouse).
   if (method.beginsWith("merchant.") || method.beginsWith("container.") || method.beginsWith("craft.")) {
     if (!inWorld)
@@ -3273,12 +3381,12 @@ void ClientApplication::pollAgentUiBridge() {
     Maybe<String> action = params.optString("action");
     Json args = params.get("args", JsonObject{});
 
-    // Extra4 agent-play — world/play/inventory/entities/perf/tile/quest/combat/vehicle/warp/merchant/container/craft
+    // Extra4 agent-play — world/play/inventory/entities/perf/tile/quest/combat/vehicle/warp/merchant/container/craft/mods
     if (method.beginsWith("world.") || method.beginsWith("play.") || method.beginsWith("inventory.")
         || method.beginsWith("entities.") || method.beginsWith("tile.") || method.beginsWith("perf.")
         || method.beginsWith("quest.") || method.beginsWith("combat.") || method.beginsWith("vehicle.")
         || method.beginsWith("warp.") || method.beginsWith("merchant.") || method.beginsWith("container.")
-        || method.beginsWith("craft.")
+        || method.beginsWith("craft.") || method.beginsWith("mods.")
         || method == "sectors.list" || method == "chat.tail" || method == "heatmap.sample")
       return handleAgentPlayMethod(method, params);
 

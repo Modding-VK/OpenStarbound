@@ -329,6 +329,24 @@ function dryProtocol() {
       method: "craft.start",
       params: { recipe: 0, count: 1, dryRun: true, instant: true },
     },
+    // --- Mods SEPARATE tip G-MOD0 (+G-MOD1 ui.invoke) ---
+    { id: "mod0", method: "mods.list", params: { limit: 64 } },
+    { id: "mod0b", method: "mods.info", params: { path: "." } },
+    { id: "mod0c", method: "mods.panes", params: { filter: "ScriptPane" } },
+    {
+      id: "mod0d",
+      method: "ui.list",
+      params: { context: "all", filter: "ScriptPane" },
+    },
+    {
+      id: "mod1",
+      method: "ui.invoke",
+      params: {
+        id: "world.transient.ScriptPane.0",
+        action: "click",
+        dryRun: true,
+      },
+    },
   ];
 
   for (const req of samples) {
@@ -411,6 +429,9 @@ function dryProtocol() {
     "craft_close",
     "craft_list",
     "craft_start",
+    "mods_list",
+    "mods_info",
+    "mods_panes",
     "chat_tail",
     "heatmap_sample",
   ];
@@ -501,6 +522,12 @@ function dryProtocol() {
     ["craft.close", "craft.close"],
     ["craft.list", "craft.list"],
     ["craft.start", "craft.start"],
+    ["mods.list", "mods.list"],
+    ["mods.info", "mods.info"],
+    ["mods.panes", "mods.panes"],
+    ["ScriptPane", "ScriptPane"],
+    ["ui.invoke", "ui.invoke ScriptPane"],
+    ['"dryRun":true', "mods ui.invoke dryRun"],
   ];
   for (const [needle, label] of playMarkers) {
     if (!blob.includes(needle)) fail(`play dry missing marker: ${label}`);
@@ -512,7 +539,7 @@ function dryProtocol() {
       {
         mode: "dry-protocol",
         denseUint32: "OFF",
-        coverage: "G7-G13+play-P0+…+base-deepen+base-residual+merchant+craft",
+        coverage: "G7-G13+play-P0+…+base-deepen+base-residual+merchant+craft+mods",
         tools,
         samples: samples.length,
         exitCode: process.exitCode || 0,

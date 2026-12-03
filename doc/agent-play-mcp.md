@@ -6,7 +6,7 @@ Same envelope as [`agent-ui-mcp.md`](agent-ui-mcp.md). Bridge: `<storage>/agent-
 
 ## Core play surface
 
-`world.query` (time/planet/counts/statusEffects/liquidAt/biome) · `sectors.list` · `tile.get`/`tile.damage`/`tile.scan` · `play.move`/`goto`/`aim`/`target`/`use`/`interact`/`equip`/`place`/`mine`/`pickup`/`mount`/`dismount` · `inventory.snapshot`/`delta`/`drop`/`swap` · `entities.query` · `perf.snapshot`/`mark` · `quest.list`/`status`/`objectives` · `combat.tail` · `vehicle.query` · `warp.nearby` · `chat.tail` · `heatmap.sample` · `merchant.open`/`close`/`list`/`buy`/`sell` · `container.open`/`close`/`take`/`put` · `craft.open`/`close`/`list`/`start`
+`world.query` (time/planet/counts/statusEffects/liquidAt/biome) · `sectors.list` · `tile.get`/`tile.damage`/`tile.scan` · `play.move`/`goto`/`aim`/`target`/`use`/`interact`/`equip`/`place`/`mine`/`pickup`/`mount`/`dismount` · `inventory.snapshot`/`delta`/`drop`/`swap` · `entities.query` · `perf.snapshot`/`mark` · `quest.list`/`status`/`objectives` · `combat.tail` · `vehicle.query` · `warp.nearby` · `chat.tail` · `heatmap.sample` · `merchant.open`/`close`/`list`/`buy`/`sell` · `container.open`/`close`/`take`/`put` · `craft.open`/`close`/`list`/`start` · `mods.list`/`info`/`panes`
 
 ## Residual batch (R9)
 
@@ -31,8 +31,15 @@ Same envelope as [`agent-ui-mcp.md`](agent-ui-mcp.md). Bridge: `<storage>/agent-
 |--------|-----|-------|
 | `craft.open`/`close`/`list`/`start` | G-M2 | CraftingPlain default · station via `entityId` · `world.transient.CraftingPane` · dryRun on start · timed `agentStartCraft` + instant `agentCraft` (`instant:true`) · zero-mouse |
 
-Smoke: `npm run smoke:dry` · coverage `…+base-residual+merchant+craft` · samples ≈83 · Harness T0–T14: `node tools/agent-ui-mcp/perf-harness.mjs --dry`
+## Mods batch (G-MOD0→G-MOD1)
+
+| Method | ID | Notes |
+|--------|-----|-------|
+| `mods.list`/`info`/`panes` | G-MOD0 | Assets `assetSources`+metadata · name=`bestModName` shape · panes → ScriptPane catalog (or `ui.list`) · zero-mouse |
+| `ui.invoke` (existing) | G-MOD1 | ScriptPane widget invoke · dryRun OK · ¬Workshop links |
+
+Smoke: `npm run smoke:dry` · coverage `…+base-residual+merchant+craft+mods` · samples ≈88 · Harness T0–T14: `node tools/agent-ui-mcp/perf-harness.mjs --dry`
 
 ## Out / later
 
-ItemSlot/Grid deepen (C3/C4 OMIT) · mods G-MOD* · `tile.set` · DenseUint32 / Cockpit-Tech · mouse · `btnUpgrade`
+ItemSlot/Grid deepen (C3/C4 OMIT) · G-MOD2 pack smoke (skip-if-absent) · `tile.set` · DenseUint32 / Cockpit-Tech · mouse · `btnUpgrade`

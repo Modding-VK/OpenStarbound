@@ -561,6 +561,36 @@ const TOOLS = [
     },
   },
   {
+    name: "mods_list",
+    description:
+      "G-MOD0: list assetSources as mods [{path,name,author?,version?}]. name=bestModName shape. DenseUint32 OFF.",
+    inputSchema: {
+      type: "object",
+      properties: { limit: { type: "number" } },
+    },
+  },
+  {
+    name: "mods_info",
+    description:
+      "G-MOD0: resolve one mod by path∨name → metadata + resolved path. DenseUint32 OFF.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        path: { type: "string" },
+        name: { type: "string" },
+      },
+    },
+  },
+  {
+    name: "mods_panes",
+    description:
+      "G-MOD0: list live ScriptPane rows (filter default ScriptPane) via MainInterface catalog. Or use ui.list.",
+    inputSchema: {
+      type: "object",
+      properties: { filter: { type: "string" } },
+    },
+  },
+  {
     name: "tile_scan",
     description:
       "G-W2c play: paginated tile region dump (bbox ≤1024 cells, page ≤256). ¬tile.set. DenseUint32 OFF.",
@@ -793,6 +823,9 @@ async function handleToolCall(name, args) {
     craft_close: "craft.close",
     craft_list: "craft.list",
     craft_start: "craft.start",
+    mods_list: "mods.list",
+    mods_info: "mods.info",
+    mods_panes: "mods.panes",
     tile_scan: "tile.scan",
     quest_list: "quest.list",
     quest_status: "quest.status",
