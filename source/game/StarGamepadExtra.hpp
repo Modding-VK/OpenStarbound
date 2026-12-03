@@ -81,15 +81,25 @@ public:
   // Passthrough when snap OFF; floor tile when ON.
   static Vec2F maybeSnapAim(Vec2F worldAim);
 
-  // G-T4 Fase A Smart-ish place-assist (default OFF). Surface-stick along aim ray.
-  // No R3/L3 bind — config + /gamepadsmart. Not Terraria Smart Cursor.
-  static bool aimSmartAssist(); // controllerAimSmartAssist
+  // G-T4 Smart-ish aim modes (defaults OFF). No R3/L3 bind — config + /gamepadsmart.
+  // Not Terraria Smart Cursor. UX C: PreferSolid bool wins over Assist → PlaceSurface.
+  enum class AimSmartMode : uint8_t {
+    Off = 0,
+    PlaceSurface = 1,
+    PreferSolid = 2
+  };
+
+  static bool aimSmartAssist(); // controllerAimSmartAssist (PlaceSurface when PreferSolid false)
   static void setAimSmartAssist(bool enabled);
+  static bool aimSmartPreferSolid(); // controllerAimSmartPreferSolid
+  static void setAimSmartPreferSolid(bool enabled);
+  static AimSmartMode aimSmartMode();
   static unsigned aimSmartMaxSteps(); // controllerAimSmartMaxSteps, default 12
   static List<Vec2I> tilesAlongAim(Vec2I fromTile, Vec2I toTile, unsigned maxSteps);
   static Maybe<Vec2I> firstSurfaceEmptyOnPath(List<Vec2I> const& path, HashSet<Vec2I> const& occupiedForeground);
-  // If assist OFF or no surface tile → passthrough worldAim; else centerOfTile(surface).
-  static Vec2F maybeSmartAim(Vec2F playerPos, Vec2F worldAim, HashSet<Vec2I> const& occupiedForeground);
+  static Maybe<Vec2I> firstOccupiedOnPath(List<Vec2I> const& path, HashSet<Vec2I> const& occupiedForeground);
+  // Mode Off / no match → passthrough. PlaceSurface → surface empty. PreferSolid + useHeld → first occupied.
+  static Vec2F maybeSmartAim(Vec2F playerPos, Vec2F worldAim, HashSet<Vec2I> const& occupiedForeground, bool useHeld = false);
 
   // G-T6 Aim Mode / MoveStick Aim (defaults OFF — status quo AimOnly).
   // aimUseWhileAiming: R stick outside DZ also drives primary fire (mira+use).

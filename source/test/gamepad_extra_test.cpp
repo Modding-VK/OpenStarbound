@@ -10,12 +10,16 @@ protected:
     GamepadExtra::setMode(GamepadExtraMode::Off);
     GamepadExtra::clearConnectedDevices();
     GamepadExtra::resetAimAssistState();
+    GamepadExtra::setAimSmartAssist(false);
+    GamepadExtra::setAimSmartPreferSolid(false);
   }
 
   void TearDown() override {
     GamepadExtra::setMode(GamepadExtraMode::Off);
     GamepadExtra::clearConnectedDevices();
     GamepadExtra::resetAimAssistState();
+    GamepadExtra::setAimSmartAssist(false);
+    GamepadExtra::setAimSmartPreferSolid(false);
   }
 };
 
@@ -246,8 +250,109 @@ TEST_F(GamepadExtraTest, SmartSurfaceEmptyOnPath) {
   EXPECT_FALSE(GamepadExtra::firstSurfaceEmptyOnPath(path, empty));
 
   EXPECT_FALSE(GamepadExtra::aimSmartAssist());
+  EXPECT_EQ(GamepadExtra::aimSmartMode(), GamepadExtra::AimSmartMode::Off);
   auto raw = Vec2F(4.2f, 0.4f);
   auto pass = GamepadExtra::maybeSmartAim(Vec2F(0.1f, 0.1f), raw, occupied);
   EXPECT_NEAR(pass[0], raw[0], 1e-5f);
   EXPECT_NEAR(pass[1], raw[1], 1e-5f);
+}
+
+// G-T4 PreferSolid NoAssets Aceita N0–N8 (under-fire stick; PlaceSurface regress).
+TEST_F(GamepadExtraTest, PreferSolidN0_OffPassthrough) {
+  HashSet<Vec2I> occupied;
+  occupied.add(Vec2I(2, 0));
+  auto raw = Vec2F(4.2f, 0.4f);
+  EXPECT_EQ(GamepadExtra::aimSmartMode(), GamepadExtra::AimSmartMode::Off);
+  auto pass = GamepadExtra::maybeSmartAim(Vec2F(0.1f, 0.1f), raw, occupied, true);
+  EXPECT_NEAR(pass[0], raw[0], 1e-5f);
+  EXPECT_NEAR(pass[1], raw[1], 1e-5f);
+}
+
+TEST_F(GamepadExtraTest, PreferSolidN1_PlaceSurfaceEmpty) {
+  GamepadExtra::setAimSmartAssist(true);
+  EXPECT_EQ(GamepadExtra::aimSmartMode(), GamepadExtra::AimSmartMode::PlaceSurface);
+  HashSet<Vec2I> occupied;
+  occupied.add(Vec2I(2, 0));
+  auto aim = GamepadExtra::maybeSmartAim(Vec2F(0.1f, 0.1f), Vec2F(5.2f, 0.4f), occupied, false);
+  EXPECT_NEAR(aim[0], 1.5f, 1e-5f);
+  EXPECT_NEAR(aim[1], 0.5f, 1e-5f);
+}
+
+TEST_F(GamepadExtraTest, PreferSolidN2_PlaceSurfaceNoSurfacePassthrough) {
+  GamepadExtra::setAimSmartAssist(true);
+  HashSet<Vec2I> empty;
+  auto raw = Vec2F(4.2f, 0.4f);
+  auto pass = GamepadExtra::maybeSmartAim(Vec2F(0.1f, 0.1f), raw, empty, false);
+  EXPECT_NEAR(pass[0], raw[0], 1e-5f);
+  EXPECT_NEAR(pass[1], raw[1], 1e-5f);
+}
+
+TEST_F(GamepadExtraTest, PreferSolidN3_UseHeldFirstOccupied) {
+  GamepadExtra::setAimSmartPreferSolid(true);
+  EXPECT_EQ(GamepadExtra::aimSmartMode(), GamepadExtra::AimSmartMode::PreferSolid);
+  HashSet<Vec2I> occupied;
+  occupied.add(Vec2I(2, 0));
+  occupied.add(Vec2I(4, 0));
+  auto aim = GamepadExtra::maybeSmartAim(Vec2F(0.1f, 0.1f), Vec2F(5.2f, 0.4f), occupied, true);
+  EXPECT_NEAR(aim[0], 2.5f, 1e-5f);
+  EXPECT_NEAR(aim[1], 0.5f, 1e-5f);
+}
+
+TEST_F(GamepadExtraTest, PreferSolidN4_NoUseHeldPassthrough) {
+  GamepadExtra::setAimSmartPreferSolid(true);
+  HashSet<Vec2I> occupied;
+  occupied.add(Vec2I(2, 0));
+  auto raw = Vec2F(4.2f, 0.4f);
+  auto pass = GamepadExtra::maybeSmartAim(Vec2F(0.1f, 0.1f), raw, occupied, false);
+  EXPECT_NEAR(pass[0], raw[0], 1e-5f);
+  EXPECT_NEAR(pass[1], raw[1], 1e-5f);
+}
+
+TEST_F(GamepadExtraTest, PreferSolidN5_EmptyRayPassthrough) {
+  GamepadExtra::setAimSmartPreferSolid(true);
+  HashSet<Vec2I> empty;
+  auto raw = Vec2F(4.2f, 0.4f);
+  auto pass = GamepadExtra::maybeSmartAim(Vec2F(0.1f, 0.1f), raw, empty, true);
+  EXPECT_NEAR(pass[0], raw[0], 1e-5f);
+  EXPECT_NEAR(pass[1], raw[1], 1e-5f);
+}
+
+TEST_F(GamepadExtraTest, PreferSolidN6_BeyondMaxStepsPassthrough) {
+  GamepadExtra::setAimSmartPreferSolid(true);
+  // Occupied only past default maxSteps (12) along a long horizontal ray.
+  HashSet<Vec2I> occupied;
+  occupied.add(Vec2I(20, 0));
+  auto raw = Vec2F(20.2f, 0.4f);
+  auto pass = GamepadExtra::maybeSmartAim(Vec2F(0.1f, 0.1f), raw, occupied, true);
+  EXPECT_NEAR(pass[0], raw[0], 1e-5f);
+  EXPECT_NEAR(pass[1], raw[1], 1e-5f);
+}
+
+TEST_F(GamepadExtraTest, PreferSolidN7_FlipToPlaceSurface) {
+  GamepadExtra::setAimSmartPreferSolid(true);
+  GamepadExtra::setAimSmartAssist(true);
+  EXPECT_EQ(GamepadExtra::aimSmartMode(), GamepadExtra::AimSmartMode::PreferSolid);
+  GamepadExtra::setAimSmartPreferSolid(false);
+  EXPECT_EQ(GamepadExtra::aimSmartMode(), GamepadExtra::AimSmartMode::PlaceSurface);
+  HashSet<Vec2I> occupied;
+  occupied.add(Vec2I(2, 0));
+  auto aim = GamepadExtra::maybeSmartAim(Vec2F(0.1f, 0.1f), Vec2F(5.2f, 0.4f), occupied, true);
+  EXPECT_NEAR(aim[0], 1.5f, 1e-5f);
+  EXPECT_NEAR(aim[1], 0.5f, 1e-5f);
+}
+
+TEST_F(GamepadExtraTest, PreferSolidN8_AssistMigratesPlaceSurfaceOnly) {
+  GamepadExtra::setAimSmartAssist(true);
+  EXPECT_FALSE(GamepadExtra::aimSmartPreferSolid());
+  EXPECT_EQ(GamepadExtra::aimSmartMode(), GamepadExtra::AimSmartMode::PlaceSurface);
+  HashSet<Vec2I> occupied;
+  occupied.add(Vec2I(2, 0));
+  // useHeld must not activate PreferSolid when only Assist is set.
+  auto aim = GamepadExtra::maybeSmartAim(Vec2F(0.1f, 0.1f), Vec2F(5.2f, 0.4f), occupied, true);
+  EXPECT_NEAR(aim[0], 1.5f, 1e-5f);
+  EXPECT_NEAR(aim[1], 0.5f, 1e-5f);
+  auto firstOcc = GamepadExtra::firstOccupiedOnPath(
+      GamepadExtra::tilesAlongAim(Vec2I(0, 0), Vec2I(5, 0), 12u), occupied);
+  ASSERT_TRUE(firstOcc);
+  EXPECT_EQ(*firstOcc, Vec2I(2, 0));
 }
