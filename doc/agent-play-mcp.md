@@ -85,6 +85,18 @@ Smoke: `npm run smoke:dry` · coverage `…+c3-itemslot+c3b-bareslot` · samples
 
 Smoke: `npm run smoke:dry` · coverage `…+c3b-bareslot+merchant-live` · samples ≈120 (ml50–ml57) · SKIP_CLEAN if no merchant · ¬new thin · ¬Desktop tip-final gate
 
+## Container LIVE deepen (skip-ok)
+
+| Method | ID | Notes |
+|--------|-----|-------|
+| `entities.query` · `play.interact` | CL.0–CL.1 | find/open assist · `interactiveOnly` / `preferInteractive` · `skipIfAbsent` |
+| `container.open`/`take`/`put`/`close` | CL.2–CL.6 | reuse G-M1 LIVE · `skipIfAbsent` (default **false**) · take/put `dryRun` · PATH_A A1 soft-wrap SKIP_CLEAN |
+| `inventory.delta` | CL.5 | opt confirm · `skipIfAbsent` |
+
+`container.open`/`close`/`take`/`put` · `skipIfAbsent` (default false) · true → SKIP_CLEAN if ContainerPane / nearby container absent · ¬fail CI · DenseUint32 OFF · reuse G-M1 · ¬C4
+
+Smoke: `npm run smoke:dry` · coverage `…+merchant-live+container-live` · samples ≈127 (cl60–cl66) · SKIP_CLEAN if no container · ¬new thin · ¬Desktop tip-final gate
+
 ## Out / later
 
 C4 thin helpers · `tile.set` · DenseUint32 / Cockpit-Tech · mouse · `btnUpgrade` · Workshop

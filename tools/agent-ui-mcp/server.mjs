@@ -507,7 +507,7 @@ const TOOLS = [
   {
     name: "container_open",
     description:
-      "G-M1: focus ContainerPane if open, else interact nearest/entityId (¬mouse).",
+      "G-M1: focus ContainerPane if open, else interact nearest/entityId (¬mouse). skipIfAbsent OK · DenseUint32 OFF.",
     inputSchema: {
       type: "object",
       properties: {
@@ -515,30 +515,50 @@ const TOOLS = [
         dryRun: { type: "boolean" },
         preferInteractive: { type: "boolean" },
         includeNearby: { type: "boolean" },
+        skipIfAbsent: {
+          type: "boolean",
+          description:
+            "If true, missing ContainerPane / no nearby container → SKIP_CLEAN (¬fail). Default false.",
+        },
       },
     },
   },
   {
     name: "container_close",
-    description: "G-M1: dismiss ContainerPane if displayed.",
-    inputSchema: { type: "object", properties: {} },
+    description: "G-M1: dismiss ContainerPane if displayed · skipIfAbsent OK.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        skipIfAbsent: {
+          type: "boolean",
+          description:
+            "If true, missing ContainerPane → SKIP_CLEAN (¬fail). Default false.",
+        },
+      },
+    },
   },
   {
     name: "container_take",
-    description: "G-M1: takeFromContainerSlot(slot,count) (¬mouse). dryRun plans only.",
+    description:
+      "G-M1: takeFromContainerSlot(slot,count) (¬mouse). dryRun plans only · skipIfAbsent OK.",
     inputSchema: {
       type: "object",
       properties: {
         slot: { type: "number" },
         count: { type: "number" },
         dryRun: { type: "boolean" },
+        skipIfAbsent: {
+          type: "boolean",
+          description:
+            "If true, missing ContainerPane → SKIP_CLEAN (¬fail). Default false.",
+        },
       },
     },
   },
   {
     name: "container_put",
     description:
-      "G-M1: addToContainer from swap or bag+index (¬mouse). dryRun plans only.",
+      "G-M1: addToContainer from swap or bag+index (¬mouse). dryRun plans only · skipIfAbsent OK.",
     inputSchema: {
       type: "object",
       properties: {
@@ -547,6 +567,11 @@ const TOOLS = [
         bag: { type: "string" },
         index: { type: "number" },
         dryRun: { type: "boolean" },
+        skipIfAbsent: {
+          type: "boolean",
+          description:
+            "If true, missing ContainerPane → SKIP_CLEAN (¬fail). Default false.",
+        },
       },
     },
   },
@@ -893,10 +918,10 @@ async function handleToolCall(name, args) {
   if (playMap[name]) {
     const method = playMap[name];
     const res = await callGame(method, args || {});
-    // PATH_A A1: merchant_* soft-wrap · skipIfAbsent → SKIP_CLEAN
+    // PATH_A A1: merchant_*|container_* soft-wrap · skipIfAbsent → SKIP_CLEAN
     if (
       typeof method === "string" &&
-      method.startsWith("merchant.") &&
+      (method.startsWith("merchant.") || method.startsWith("container.")) &&
       args?.skipIfAbsent === true &&
       res?.ok === false &&
       (res.error === "not_found" ||
@@ -908,7 +933,9 @@ async function handleToolCall(name, args) {
         result: {
           skipped: true,
           reason: "skipIfAbsent",
-          absent: "MerchantPane",
+          absent: method.startsWith("container.")
+            ? "ContainerPane"
+            : "MerchantPane",
           method,
           priorError: res.error,
         },
