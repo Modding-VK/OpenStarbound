@@ -1153,6 +1153,18 @@ void ClientApplication::updateRunning(float dt) {
       p2pNetworkingService->setActivityData("In Game", finalDetails.utf8Ptr(), m_timeSinceJoin, party);
     }
 
+    if (m_controllerInput) {
+      // Keep the virtual cursor aligned with right-stick look so aim does not
+      // snap back to a stale physical mouse position when the stick is released.
+      float rightMagnitude = m_controllerRightStick.magnitude();
+      if (rightMagnitude > 0.2f) {
+        float speed = 1200.0f;
+        Vec2F cursorPos = m_mainInterface->cursorScreenPosition();
+        cursorPos += Vec2F(m_controllerRightStick[0], -m_controllerRightStick[1]) * speed * dt;
+        m_mainInterface->setCursorScreenPosition(cursorPos, true);
+      }
+    }
+
     if (!m_mainInterface->inputFocus() && !m_cinematicOverlay->suppressInput()) {
       m_player->setShifting(isActionTaken(InterfaceAction::PlayerShifting));
 

@@ -916,6 +916,18 @@ Vec2F MainInterface::cursorWorldPosition() const {
   return m_worldPainter->camera().screenToWorld(m_cursorScreenPos);
 }
 
+Vec2F MainInterface::cursorScreenPosition() const {
+  return m_cursorScreenPos;
+}
+
+void MainInterface::setCursorScreenPosition(Vec2F const& cursorPos, bool warpMouseCursor) {
+  auto clamped = cursorPos.piecewiseClamp(Vec2F(), Vec2F(m_guiContext->windowSize()) - Vec2F(1, 1));
+  m_cursorScreenPos = clamped;
+  m_cursorScreenIPos = Vec2I::round(clamped);
+  if (warpMouseCursor)
+    m_guiContext->applicationController()->setCursorPosition(m_cursorScreenIPos);
+}
+
 bool MainInterface::isDebugDisplayed() {
   return m_clientCommandProcessor->debugDisplayEnabled()
       || m_clientCommandProcessor->threadPanelEnabled()

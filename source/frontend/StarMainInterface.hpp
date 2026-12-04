@@ -129,6 +129,8 @@ public:
   void render();
 
   Vec2F cursorWorldPosition() const;
+  Vec2F cursorScreenPosition() const;
+  void setCursorScreenPosition(Vec2F const& cursorPos, bool warpMouseCursor);
 
   bool isDebugDisplayed();
 
