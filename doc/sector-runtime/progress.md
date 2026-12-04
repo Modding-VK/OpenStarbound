@@ -25,6 +25,10 @@ preset/workflow (fora-painel; denominador 196 inalterado) — ver
 H5 residual TD-04 tracy-csvexport cite (opção B): tip material `8a051ee5`
 NoAssets pin+Z1–Z5 (fora-painel; denominador 196 inalterado) — ver
 [TD-04](../sector-runtime-h5-td04-csvexport-cite-2026-11-29.md).
+H5 residual TD-06 EP opt-in on L5 probe (same-session EP↔Tracy CSV): tip
+material `--write-exploration-profile` (fora-painel; denominador 196
+inalterado; DenseUint32 off) — ver
+[TD-06](../sector-runtime-h5-td06-ep-l5-probe-corr-2026-11-30.md).
 Última H3: CLAIM 100% CPU-04…IO-05; H3 **100%**.
 Última R2: CLAIM 100% REG-03/04/05; R2 **100%**.
 Última R1: CLAIM 100% tip-final `46197314205` WorldRegionM100 PASS (R01B); claim100=true.
