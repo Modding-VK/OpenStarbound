@@ -222,6 +222,11 @@ Maybe<Vec2F> GamepadExtra::cameraPanDirection(Vec2F rightStick, float deadzoneRa
   return Vec2F(filtered[0], -filtered[1]);
 }
 
+float GamepadExtra::cameraPanFactor() {
+  // >1 compensates DualSense R3-click reducing usable right-stick travel.
+  return clamp(configFloat("controllerCameraPanFactor", 2.5f), 0.5f, 8.0f);
+}
+
 Maybe<Vec2F> GamepadExtra::aimOffset(Vec2F rightStick, float deadzoneRadius, float range) {
   if (auto dir = cameraPanDirection(rightStick, deadzoneRadius))
     return *dir * range;

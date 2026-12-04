@@ -37,7 +37,7 @@ only; see project store Extra 5 docs):
 | **HybridDeck (G-T0)** | R stick tilt = **world aim**; trackpad/mouse = **UI pointer** (stick never warps cursor); focus D-pad menus unchanged |
 | **Primary lock** | First pad with significant axis locks; other pads’ axes ignored until idle timeout (`controllerPrimaryIdleFrames`, default 120) — Deck dual-pad |
 | Left stick | Deadzoned move + vertical threshold → `moveUp`/`moveDown` (play only) |
-| Right stick + **R3 held (B1)** | **R3 = Control (CameraShift)** — same camera-offset path as KBM Ctrl. Pan only while `cameraClick` held; tilt alone ¬pan. **Aim continues** while R3 held (camera-while-aiming). |
+| Right stick + **R3 held (B1)** | Stick pan while `cameraClick` (R3) held; tilt alone ¬pan. While Extra+pad **active**, **KBM CameraShift (Ctrl) is ignored** so L1→Ctrl OS leaks cannot pan (L1 stays hotbar). KBM Ctrl pan when Extra inactive. `controllerCameraPanFactor` (default **2.5**) boosts stick pan (DualSense R3 travel). **Aim continues** while R3 held. |
 | Right stick (no R3) | Aim offset around player (Y inverted for SDL) |
 | A / X / B / L3 | Jump / interact / shift / tech1 via `gamepad.binds` |
 | tech2 | D-Pad Up |
@@ -64,7 +64,8 @@ primary use held: RT / `primaryFire` / AimUse·stick-out-DZ; LT/alt alone never)
 `controllerMoveStickAim` (**false**, G-T6 — L stick aims when R idle),
 `controllerAutoSelectBeam` (**false**, G-T7 — auto BeamAxe while aim on solid),
 `controllerVerticalMoveThreshold` (0.55), `controllerTriggerThreshold` (0.50),
-`controllerPrimaryIdleFrames` (120), `controllerPrimaryAcquireThreshold` (0.15).
+`controllerPrimaryIdleFrames` (120), `controllerPrimaryAcquireThreshold` (0.15),
+`controllerCameraPanFactor` (**2.5**, B1 stick pan multiplier).
 Bind `essentialCycle` (default unbound) cycles essential tools with items.
 
 **AimSmartMode (UX C):** PreferSolid bool **wins** → PreferSolid; else Assist →
