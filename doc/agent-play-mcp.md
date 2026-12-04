@@ -134,6 +134,19 @@ Smoke: `npm run smoke:dry` · coverage `…+craft-live+path-a-assist` · samples
 
 Smoke: `npm run smoke:dry` · coverage `…+path-a-assist+inv-bag-live` · samples ≈144 (ib90–ib94) · prefer empty bag → SKIP_CLEAN · ¬new thin · ¬Desktop tip-final gate
 
+## Mods assist (skip-ok)
+
+| Method | ID | Notes |
+|--------|-----|-------|
+| `mods.panes` | MP.0 | CORE · `skipIfAbsent` · SCHEMA_GAP fill |
+| `scriptPane.invoke` | MP.1–MP.2 | dryRun ± skip · live-plan skip |
+| `mods.list` | MP.3 | confirm · reuse pack schema |
+| `scriptPane.invoke` omit skip | MP.4 | hard regress |
+
+`mods.panes` · `scriptPane.invoke` · `skipIfAbsent` (default false) · true → SKIP_CLEAN absent=`ScriptPane` · PATH_A-ext MODS_ASSIST soft-wrap (after INV_BAG) · DenseUint32 OFF · keep list/info pack · ¬re-ship ib/pa/ml/cl/cr · ¬re-ship g20–g23
+
+Smoke: `npm run smoke:dry` · coverage `…+inv-bag-live+mods-assist` · samples ≈149 (mp100–mp104) · SKIP_CLEAN if ScriptPane absent · ¬new thin · ¬Desktop tip-final gate
+
 ## Out / later
 
 C4 thin helpers · `tile.set` · DenseUint32 / Cockpit-Tech · mouse · `btnUpgrade` · Workshop
