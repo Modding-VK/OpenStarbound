@@ -11,6 +11,7 @@
 #include "StarCinematic.hpp"
 #include "StarKeyBindings.hpp"
 #include "StarMainApplication.hpp"
+#include "StarSet.hpp"
 
 namespace Star {
 
@@ -143,6 +144,7 @@ private:
   bool m_controllerInput;
   Vec2F m_controllerLeftStick;
   Vec2F m_controllerRightStick;
+  Set<ControllerButton> m_edgeControllerButtons;
   List<KeyDownEvent> m_heldKeyEvents;
   List<KeyDownEvent> m_edgeKeyEvents;
 

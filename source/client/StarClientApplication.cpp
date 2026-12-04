@@ -334,10 +334,19 @@ void ClientApplication::windowChanged(WindowMode windowMode, Vec2U screenSize) {
 }
 
 void ClientApplication::processInput(InputEvent const& event) {
-  if (auto keyDown = event.ptr<KeyDownEvent>()) {
+  InputEvent translatedEvent = event;
+  if (auto controllerDown = event.ptr<ControllerButtonDownEvent>()) {
+    if (controllerDown->controllerButton == ControllerButton::B)
+      translatedEvent = InputEvent(KeyDownEvent{Key::Escape, KeyMod::NoMod});
+  } else if (auto controllerUp = event.ptr<ControllerButtonUpEvent>()) {
+    if (controllerUp->controllerButton == ControllerButton::B)
+      translatedEvent = InputEvent(KeyUpEvent{Key::Escape});
+  }
+
+  if (auto keyDown = translatedEvent.ptr<KeyDownEvent>()) {
     m_heldKeyEvents.append(*keyDown);
     m_edgeKeyEvents.append(*keyDown);
-  } else if (auto keyUp = event.ptr<KeyUpEvent>()) {
+  } else if (auto keyUp = translatedEvent.ptr<KeyUpEvent>()) {
     eraseWhere(m_heldKeyEvents, [&](auto& keyEvent) {
       return keyEvent.key == keyUp->key;
     });
@@ -357,24 +366,26 @@ void ClientApplication::processInput(InputEvent const& event) {
       m_controllerRightStick[0] = cAxis->controllerAxisValue;
     else if (cAxis->controllerAxis == ControllerAxis::RightY)
       m_controllerRightStick[1] = cAxis->controllerAxisValue;
+  } else if (auto controllerDown = event.ptr<ControllerButtonDownEvent>()) {
+    m_edgeControllerButtons.add(controllerDown->controllerButton);
   }
 
-  bool processed = !m_errorScreen->accepted() && m_errorScreen->handleInputEvent(event);
+  bool processed = !m_errorScreen->accepted() && m_errorScreen->handleInputEvent(translatedEvent);
 
   if (!processed) {
     if (m_state == MainAppState::Splash) {
-      processed = m_cinematicOverlay->handleInputEvent(event);
+      processed = m_cinematicOverlay->handleInputEvent(translatedEvent);
     } else if (m_state == MainAppState::Title) {
-      if (!(processed = m_cinematicOverlay->handleInputEvent(event)))
-        processed = m_titleScreen->handleInputEvent(event);
+      if (!(processed = m_cinematicOverlay->handleInputEvent(translatedEvent)))
+        processed = m_titleScreen->handleInputEvent(translatedEvent);
 
     } else if (m_state == MainAppState::SinglePlayer || m_state == MainAppState::MultiPlayer) {
-      if (!(processed = m_cinematicOverlay->handleInputEvent(event)))
-        processed = m_mainInterface->handleInputEvent(event);
+      if (!(processed = m_cinematicOverlay->handleInputEvent(translatedEvent)))
+        processed = m_mainInterface->handleInputEvent(translatedEvent);
     }
   }
 
-  m_input->handleInput(event, processed);
+  m_input->handleInput(translatedEvent, processed);
 }
 
 void ClientApplication::update() {
@@ -429,6 +440,7 @@ void ClientApplication::update() {
 
   m_guiContext->cleanup();
   m_edgeKeyEvents.clear();
+  m_edgeControllerButtons.clear();
   m_input->update();
   ++m_framesSkipped;
 }
@@ -1163,6 +1175,21 @@ void ClientApplication::updateRunning(float dt) {
 
       if (isActionTakenEdge(InterfaceAction::PlayerDropItem))
         m_player->dropItem();
+
+      if (m_controllerInput) {
+        // Left stick is the only movement axis for gamepad movement.
+        const float verticalDeadzone = 0.5f;
+        if (m_controllerLeftStick[1] < -verticalDeadzone) {
+          m_player->moveUp();
+          m_player->jump();
+        } else if (m_controllerLeftStick[1] > verticalDeadzone) {
+          m_player->moveDown();
+        }
+
+        // Keep ability activation on L3.
+        if (m_edgeControllerButtons.contains(ControllerButton::LeftStick))
+          m_player->special(1);
+      }
 
       if (isActionTakenEdge(InterfaceAction::EmoteBlabbering))
         m_player->addEmote(HumanoidEmote::Blabbering);
