@@ -484,6 +484,11 @@ bool MainInterface::gamepadToggleChat() {
   return true;
 }
 
+void MainInterface::gamepadSwapCustomBar() {
+  if (m_actionBar)
+    m_actionBar->agentSwapGroup();
+}
+
 MerchantPanePtr MainInterface::activeMerchantPane() const {
   if (m_paneManager.isDisplayed(m_merchantWindow))
     return m_merchantWindow;
@@ -2302,6 +2307,10 @@ void MainInterface::updateCursor() {
 void MainInterface::renderCursor() {
   // if we're currently playing a cinematic, we should not render the mouse.
   if (m_cinematicOverlay && !m_cinematicOverlay->completed())
+    return m_guiContext->applicationController()->setCursorVisible(false);
+
+  // Extra 5 H-HIDE: R-stick aim yields cursor until mouse move (GamepadExtra latch).
+  if (GamepadExtra::aimCursorHidden())
     return m_guiContext->applicationController()->setCursorVisible(false);
 
   Vec2I cursorPos = m_cursorScreenIPos;

@@ -180,6 +180,8 @@ public:
   void gamepadClearHudFocus();
   // Toggle chat input (play; DPadDown default). Returns true if handled.
   bool gamepadToggleChat();
+  // H-SWAP: LB+RB chord → custom bar group++ (≡ KBM X / InterfaceChangeBarGroup).
+  void gamepadSwapCustomBar();
 
   struct ScriptPaneInfo {
     ScriptPanePtr scriptPane;

@@ -117,6 +117,18 @@ public:
   static bool autoSelectBeam(); // controllerAutoSelectBeam, default false
   static Maybe<unsigned> nextEssentialIndex(Maybe<unsigned> current, unsigned hasMask);
 
+  // H-SWAP — LB+RB (hotbarPrev∧hotbarNext) chord ≡ KBM InterfaceChangeBarGroup / X.
+  // Pure helpers for ClientApplication + unit tests (tipQC L85–L92 edge guide).
+  static bool hotbarChordHeld(bool prevHeld, bool nextHeld);
+  static unsigned hotbarChordExitGraceFrames(); // 1 PC default
+  // Solo Prev/Next suppressed while chord held, exit grace, or peer-held after chord.
+  static bool hotbarSoloSuppressed(
+      bool chordNow, unsigned exitGrace, bool wasChordRecently, bool prevHeld, bool nextHeld);
+
+  // H-HIDE — R-stick aim hides OS/UI cursor until mouse move (0940: R idle ¬auto-show).
+  static void setAimCursorHidden(bool hidden);
+  static bool aimCursorHidden();
+
   static Maybe<size_t> pickNeighborButton(List<Vec2F> const& centers, size_t current, Vec2F direction);
 };
 
