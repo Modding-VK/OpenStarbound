@@ -578,7 +578,7 @@ const TOOLS = [
   {
     name: "craft_open",
     description:
-      "G-M2: focus CraftingPane if open, else open CraftingPlain (default) or station via entityId (¬mouse). DenseUint32 OFF.",
+      "G-M2: focus CraftingPane if open, else open CraftingPlain (default) or station via entityId (¬mouse). skipIfAbsent OK · DenseUint32 OFF.",
     inputSchema: {
       type: "object",
       properties: {
@@ -586,27 +586,48 @@ const TOOLS = [
         dryRun: { type: "boolean" },
         preferInteractive: { type: "boolean" },
         includeNearby: { type: "boolean" },
+        skipIfAbsent: {
+          type: "boolean",
+          description:
+            "If true, missing CraftingPane / no nearby station → SKIP_CLEAN (¬fail). Default false.",
+        },
       },
     },
   },
   {
     name: "craft_close",
-    description: "G-M2: dismiss CraftingPane / CraftingPlain if displayed.",
-    inputSchema: { type: "object", properties: {} },
+    description: "G-M2: dismiss CraftingPane / CraftingPlain if displayed · skipIfAbsent OK.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        skipIfAbsent: {
+          type: "boolean",
+          description:
+            "If true, missing CraftingPane → SKIP_CLEAN (¬fail). Default false.",
+        },
+      },
+    },
   },
   {
     name: "craft_list",
     description:
-      "G-M2: list CraftingPane recipes {index,outputName,outputCount,name,friendlyName,count,available,duration}.",
+      "G-M2: list CraftingPane recipes {index,outputName,outputCount,name,friendlyName,count,available,duration} · skipIfAbsent OK.",
     inputSchema: {
       type: "object",
-      properties: { limit: { type: "number" } },
+      properties: {
+        limit: { type: "number" },
+        skipIfAbsent: {
+          type: "boolean",
+          description:
+            "If true, missing CraftingPane → SKIP_CLEAN (¬fail). Default false.",
+        },
+      },
     },
   },
   {
     name: "craft_start",
     description:
-      "G-M2: start craft recipe×count (¬mouse). dryRun plans only. instant=true → ¬timer agentCraft; else timed-aware agentStartCraft. ¬btnUpgrade.",
+      "G-M2: start craft recipe×count (¬mouse). dryRun plans only. instant=true → ¬timer agentCraft; else timed-aware agentStartCraft. skipIfAbsent OK · ¬btnUpgrade.",
     inputSchema: {
       type: "object",
       properties: {
@@ -615,6 +636,11 @@ const TOOLS = [
         count: { type: "number" },
         dryRun: { type: "boolean" },
         instant: { type: "boolean" },
+        skipIfAbsent: {
+          type: "boolean",
+          description:
+            "If true, missing CraftingPane → SKIP_CLEAN (¬fail). Default false.",
+        },
       },
     },
   },
@@ -918,24 +944,29 @@ async function handleToolCall(name, args) {
   if (playMap[name]) {
     const method = playMap[name];
     const res = await callGame(method, args || {});
-    // PATH_A A1: merchant_*|container_* soft-wrap · skipIfAbsent → SKIP_CLEAN
+    // PATH_A A1: merchant_*|container_*|craft_* soft-wrap · skipIfAbsent → SKIP_CLEAN
     if (
       typeof method === "string" &&
-      (method.startsWith("merchant.") || method.startsWith("container.")) &&
+      (method.startsWith("merchant.") ||
+        method.startsWith("container.") ||
+        method.startsWith("craft.")) &&
       args?.skipIfAbsent === true &&
       res?.ok === false &&
       (res.error === "not_found" ||
         res.error === "nothing_in_range" ||
         res.error === "out_of_range")
     ) {
+      const absent = method.startsWith("craft.")
+        ? "CraftingPane"
+        : method.startsWith("container.")
+          ? "ContainerPane"
+          : "MerchantPane";
       return {
         ok: true,
         result: {
           skipped: true,
           reason: "skipIfAbsent",
-          absent: method.startsWith("container.")
-            ? "ContainerPane"
-            : "MerchantPane",
+          absent,
           method,
           priorError: res.error,
         },

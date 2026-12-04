@@ -76,6 +76,8 @@ Example: `ui.invoke` id=`world.pane.Inventory.widget.itemGrid` action=`click` ar
 
 **Container LIVE deepen (smoke skip-ok):** samples `cl60`–`cl66` · `container.open`/`take`/`put`/`close` + assist · `skipIfAbsent` (PATH_A A1 schema+soft-wrap extend `merchant.|container.`) · take/put dryRun · zero-mouse · see `doc/agent-play-mcp.md` §Container LIVE deepen.
 
+**Craft LIVE deepen (smoke skip-ok):** samples `cr70`–`cr77` · `craft.open`/`list`/`start`/`close` + assist · `skipIfAbsent` (PATH_A A1 schema+soft-wrap extend `merchant.|container.|craft.`) · start dryRun keep-both timed+instant · zero-mouse · ¬btnUpgrade · see `doc/agent-play-mcp.md` §Craft LIVE deepen.
+
 **RadioMessagePopup (G16):** semantic interrupt / dismiss without mouse.
 
 | Target | action | notes |

@@ -625,6 +625,59 @@ function dryProtocol() {
       method: "container.close",
       params: { skipIfAbsent: true },
     },
+    // --- Craft LIVE deepen (skip-ok) · IDs LOCKED cr70–cr77 · PATH_A A1 ---
+    {
+      id: "cr70",
+      method: "entities.query",
+      params: { interactiveOnly: true, limit: 32, skipIfAbsent: true },
+    },
+    {
+      id: "cr71",
+      method: "play.interact",
+      params: {
+        entityId: 0,
+        preferInteractive: true,
+        requireInteractive: true,
+        dryRun: true,
+        skipIfAbsent: true,
+      },
+    },
+    {
+      id: "cr72",
+      method: "craft.open",
+      params: { preferInteractive: true, skipIfAbsent: true },
+    },
+    {
+      id: "cr73",
+      method: "craft.list",
+      params: { limit: 32, skipIfAbsent: true },
+    },
+    {
+      id: "cr74",
+      method: "craft.start",
+      params: { recipe: 0, count: 1, dryRun: true, skipIfAbsent: true },
+    },
+    {
+      id: "cr75",
+      method: "craft.start",
+      params: {
+        recipe: 0,
+        count: 1,
+        dryRun: true,
+        instant: true,
+        skipIfAbsent: true,
+      },
+    },
+    {
+      id: "cr76",
+      method: "inventory.delta",
+      params: { skipIfAbsent: true },
+    },
+    {
+      id: "cr77",
+      method: "craft.close",
+      params: { skipIfAbsent: true },
+    },
   ];
 
   for (const req of samples) {
@@ -844,6 +897,11 @@ function dryProtocol() {
     ["cl63", "CL cl63 take dry"],
     ["cl64", "CL cl64 put dry"],
     ["cl66", "CL cl66 id"],
+    ["cr70", "CR cr70 id"],
+    ["cr72", "CR cr72 craft.open"],
+    ["cr74", "CR cr74 start timed dry"],
+    ["cr75", "CR cr75 start instant dry"],
+    ["cr77", "CR cr77 id"],
   ];
   for (const [needle, label] of playMarkers) {
     if (!blob.includes(needle)) fail(`play dry missing marker: ${label}`);
@@ -856,7 +914,7 @@ function dryProtocol() {
         mode: "dry-protocol",
         denseUint32: "OFF",
         coverage:
-          "G7-G13+play-P0+…+base-deepen+base-residual+merchant+craft+mods+mods-live+mods-pack+c3-itemslot+c3b-bareslot+merchant-live+container-live",
+          "G7-G13+play-P0+…+base-deepen+base-residual+merchant+craft+mods+mods-live+mods-pack+c3-itemslot+c3b-bareslot+merchant-live+container-live+craft-live",
         tools,
         samples: samples.length,
         exitCode: process.exitCode || 0,
