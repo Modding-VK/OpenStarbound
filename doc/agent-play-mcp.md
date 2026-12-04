@@ -147,6 +147,32 @@ Smoke: `npm run smoke:dry` · coverage `…+path-a-assist+inv-bag-live` · sampl
 
 Smoke: `npm run smoke:dry` · coverage `…+inv-bag-live+mods-assist` · samples ≈149 (mp100–mp104) · SKIP_CLEAN if ScriptPane absent · ¬new thin · ¬Desktop tip-final gate
 
+## QC assist (skip-ok) · Batch1 T12
+
+| Method | ID | Notes |
+|--------|-----|-------|
+| `quest.list` | QC.0 | `skipIfAbsent` · omit-skip regress qc114 |
+| `quest.status` | QC.1 | `skipIfAbsent` |
+| `combat.tail` | QC.2 | `limit:16` + skip |
+| `vehicle.query` | QC.3 | `skipIfAbsent` |
+| `quest.objectives` | — | schema+wrap · cover via QC_ASSIST |
+
+`quest.list` · `quest.status` · `quest.objectives` · `combat.tail` · `vehicle.query` · `skipIfAbsent` (default false) · true → SKIP_CLEAN absent=`Quest`/`Combat`/`Vehicle` · Batch1 **QC_ASSIST** soft-wrap (after MODS_ASSIST) · DenseUint32 OFF · ¬re-ship mp/ib
+
+Smoke: `npm run smoke:dry` · coverage `…+mods-assist+qc-assist` · samples qc110–qc114
+
+## Pickup/equip assist (skip-ok) · Batch1 T13
+
+| Method | ID | Notes |
+|--------|-----|-------|
+| `play.pickup` | PE.0 | radius/limit + skip · omit-skip pe124 |
+| `play.equip` | PE.1–PE.2 | slot · hand=alt |
+| `inventory.delta` | PE.3 | confirm · reuse ASSIST wrap |
+
+`play.pickup` · `play.equip` · `skipIfAbsent` (default false) · true → SKIP_CLEAN absent=`Pickup`/`Equip` · Batch1 **PE_ASSIST** soft-wrap (after QC_ASSIST) · mutate-adjacent · SKIP preferred empty · host ¬dryRun on pickup/equip · DenseUint32 OFF
+
+Smoke: `npm run smoke:dry` · coverage `…+mods-assist+qc-assist+pickup-equip` · samples pe120–pe124 · prefer empty → SKIP_CLEAN
+
 ## Out / later
 
 C4 thin helpers · `tile.set` · DenseUint32 / Cockpit-Tech · mouse · `btnUpgrade` · Workshop
