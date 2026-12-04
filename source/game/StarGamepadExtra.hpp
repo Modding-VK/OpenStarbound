@@ -120,6 +120,8 @@ public:
   // H-SWAP — LB+RB (hotbarPrev∧hotbarNext) chord ≡ KBM InterfaceChangeBarGroup / X.
   // Pure helpers for ClientApplication + unit tests (tipQC L85–L92 edge guide).
   static bool hotbarChordHeld(bool prevHeld, bool nextHeld);
+  // Held OR same-pump pulse (ViGEm can Down+Up both shoulders before update samples held).
+  static bool hotbarChordActive(bool prevHeld, bool nextHeld, bool pulseArmed);
   static unsigned hotbarChordExitGraceFrames(); // 1 PC default
   // Solo Prev/Next suppressed while chord held, exit grace, or peer-held after chord.
   static bool hotbarSoloSuppressed(

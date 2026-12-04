@@ -2321,10 +2321,12 @@ void MainInterface::renderCursor() {
 
   cursorPos[0] -= cursorOffset[0] * cursorScale;
   cursorPos[1] -= (cursorSize[1] - cursorOffset[1]) * cursorScale;
-  // After H-HIDE, force OS cursor visible before/with hardware cursor install.
+  // After H-HIDE resume: hardware path must re-show OS cursor (FAIL @8378d53d C6).
   if (!m_guiContext->trySetCursor(cursorDrawable, cursorOffset, cursorScale)) {
     m_guiContext->applicationController()->setCursorVisible(false);
     m_guiContext->drawDrawable(cursorDrawable, Vec2F(cursorPos), cursorScale);
+  } else {
+    m_guiContext->applicationController()->setCursorVisible(true);
   }
 
   if (m_cursorTooltip) {

@@ -380,6 +380,15 @@ TEST_F(GamepadExtraTest, HotbarChordRawOrBindPairs) {
   EXPECT_FALSE(GamepadExtra::hotbarChordHeld(false, false));
 }
 
+// Resmoke FAIL @8378d53d: same-pump Down→Up leaves held=false; pulse must still activate chord.
+TEST_F(GamepadExtraTest, HotbarChordPulseSurvivesReleasedHeld) {
+  EXPECT_TRUE(GamepadExtra::hotbarChordActive(false, false, true));
+  EXPECT_TRUE(GamepadExtra::hotbarChordActive(true, true, false));
+  EXPECT_TRUE(GamepadExtra::hotbarChordActive(true, false, true));
+  EXPECT_FALSE(GamepadExtra::hotbarChordActive(false, false, false));
+  EXPECT_FALSE(GamepadExtra::hotbarChordActive(true, false, false));
+}
+
 TEST_F(GamepadExtraTest, AimCursorHiddenLatch) {
   EXPECT_FALSE(GamepadExtra::aimCursorHidden());
   GamepadExtra::setAimCursorHidden(true);

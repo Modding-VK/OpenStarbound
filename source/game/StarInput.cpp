@@ -506,14 +506,14 @@ bool Input::handleInput(InputEvent const& input, bool gameProcessed) {
     m_mousePosition = mouseMove->mousePosition;
   }
   else if (auto controllerDown = input.ptr<ControllerButtonDownEvent>()) {
-    if (!gameProcessed) {
-      auto& state = m_controllerStates[controllerDown->controllerButton];
-      state.press();
+    // Extra 5 H-SWAP: always latch controller buttons (unlike keys). ViGEm world-smoke
+    // @8378d53d: gameProcessed=true from UI capture dropped LB/RB → bindHeld never rose.
+    auto& state = m_controllerStates[controllerDown->controllerButton];
+    state.press();
 
-      if (auto binds = m_bindMappings.ptr(controllerDown->controllerButton)) {
-        for (auto bind : filterBindEntries(*binds, m_pressedMods))
-          addBindState(bind).press();
-      }
+    if (auto binds = m_bindMappings.ptr(controllerDown->controllerButton)) {
+      for (auto bind : filterBindEntries(*binds, m_pressedMods))
+        addBindState(bind).press();
     }
   }
   else if (auto controllerUp = input.ptr<ControllerButtonUpEvent>()) {
