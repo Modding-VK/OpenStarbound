@@ -769,6 +769,46 @@ function dryProtocol() {
       method: "scriptPane.invoke",
       params: { entityId: 0, widget: "close", action: "click", dryRun: true },
     },
+    // --- QC assist · qc110–qc114 · Batch1 T12 ---
+    { id: "qc110", method: "quest.list", params: { skipIfAbsent: true } },
+    { id: "qc111", method: "quest.status", params: { skipIfAbsent: true } },
+    {
+      id: "qc112",
+      method: "combat.tail",
+      params: { limit: 16, skipIfAbsent: true },
+    },
+    {
+      id: "qc113",
+      method: "vehicle.query",
+      params: { skipIfAbsent: true },
+    },
+    { id: "qc114", method: "quest.list", params: {} },
+    // --- Pickup/equip · pe120–pe124 · Batch1 T13 · SKIP preferred empty ---
+    {
+      id: "pe120",
+      method: "play.pickup",
+      params: { radius: 4, limit: 1, skipIfAbsent: true },
+    },
+    {
+      id: "pe121",
+      method: "play.equip",
+      params: { slot: 0, skipIfAbsent: true },
+    },
+    {
+      id: "pe122",
+      method: "play.equip",
+      params: { slot: 0, hand: "alt", skipIfAbsent: true },
+    },
+    {
+      id: "pe123",
+      method: "inventory.delta",
+      params: { skipIfAbsent: true },
+    },
+    {
+      id: "pe124",
+      method: "play.pickup",
+      params: { radius: 4, limit: 1 },
+    },
   ];
 
   for (const req of samples) {
@@ -1014,7 +1054,7 @@ function dryProtocol() {
         mode: "dry-protocol",
         denseUint32: "OFF",
         coverage:
-          "G7-G13+play-P0+…+base-deepen+base-residual+merchant+craft+mods+mods-live+mods-pack+c3-itemslot+c3b-bareslot+merchant-live+container-live+craft-live+path-a-assist+inv-bag-live+mods-assist",
+          "G7-G13+play-P0+…+base-deepen+base-residual+merchant+craft+mods+mods-live+mods-pack+c3-itemslot+c3b-bareslot+merchant-live+container-live+craft-live+path-a-assist+inv-bag-live+mods-assist+qc-assist+pickup-equip",
         tools,
         samples: samples.length,
         exitCode: process.exitCode || 0,

@@ -323,12 +323,18 @@ const TOOLS = [
   },
   {
     name: "play_pickup",
-    description: "G-W5c play: take nearest ItemDrop(s) via player path (¬admin).",
+    description:
+      "G-W5c play: take nearest ItemDrop(s) via player path (¬admin). · skipIfAbsent OK",
     inputSchema: {
       type: "object",
       properties: {
         radius: { type: "number" },
         limit: { type: "number" },
+        skipIfAbsent: {
+          type: "boolean",
+          description:
+            "If true, absence / nothing_in_range / out_of_range → SKIP_CLEAN (¬fail). Default false.",
+        },
       },
     },
   },
@@ -353,33 +359,50 @@ const TOOLS = [
   },
   {
     name: "quest_objectives",
-    description: "G-WQ1 play: read-only quest objectives/progress/compass (default tracked).",
+    description:
+      "G-WQ1 play: read-only quest objectives/progress/compass (default tracked). · skipIfAbsent OK",
     inputSchema: {
       type: "object",
       properties: {
         questId: { type: "string" },
+        skipIfAbsent: {
+          type: "boolean",
+          description:
+            "If true, absence / nothing_in_range / out_of_range → SKIP_CLEAN (¬fail). Default false.",
+        },
       },
     },
   },
   {
     name: "combat_tail",
-    description: "G-WD0: recent damage taken/dealt events (StatusController streams). DenseUint32 OFF.",
+    description:
+      "G-WD0: recent damage taken/dealt events (StatusController streams). DenseUint32 OFF. · skipIfAbsent OK",
     inputSchema: {
       type: "object",
       properties: {
         limit: { type: "number" },
         clear: { type: "boolean" },
+        skipIfAbsent: {
+          type: "boolean",
+          description:
+            "If true, absence / nothing_in_range / out_of_range → SKIP_CLEAN (¬fail). Default false.",
+        },
       },
     },
   },
   {
     name: "vehicle_query",
-    description: "G-WV0: list nearby vehicles (lounge anchors).",
+    description: "G-WV0: list nearby vehicles (lounge anchors). · skipIfAbsent OK",
     inputSchema: {
       type: "object",
       properties: {
         radius: { type: "number" },
         limit: { type: "number" },
+        skipIfAbsent: {
+          type: "boolean",
+          description:
+            "If true, absence / nothing_in_range / out_of_range → SKIP_CLEAN (¬fail). Default false.",
+        },
       },
     },
   },
@@ -745,23 +768,33 @@ const TOOLS = [
   },
   {
     name: "quest_list",
-    description: "G-WQ0 play: read-only quest list (accept/decline stays ui.*).",
+    description: "G-WQ0 play: read-only quest list (accept/decline stays ui.*). · skipIfAbsent OK",
     inputSchema: {
       type: "object",
       properties: {
         limit: { type: "number" },
         include: { type: "array", items: { type: "string" } },
+        skipIfAbsent: {
+          type: "boolean",
+          description:
+            "If true, absence / nothing_in_range / out_of_range → SKIP_CLEAN (¬fail). Default false.",
+        },
       },
     },
   },
   {
     name: "quest_status",
-    description: "G-WQ0 play: read-only single quest status by questId.",
+    description: "G-WQ0 play: read-only single quest status by questId. · skipIfAbsent OK",
     inputSchema: {
       type: "object",
       properties: {
         questId: { type: "string" },
         id: { type: "string" },
+        skipIfAbsent: {
+          type: "boolean",
+          description:
+            "If true, absence / nothing_in_range / out_of_range → SKIP_CLEAN (¬fail). Default false.",
+        },
       },
     },
   },
@@ -789,7 +822,7 @@ const TOOLS = [
   {
     name: "play_equip",
     description:
-      "G-W8/G-W8b play: select hotbar slot/essential/name. hand=primary|alt prefers secondary link.",
+      "G-W8/G-W8b play: select hotbar slot/essential/name. hand=primary|alt prefers secondary link. · skipIfAbsent OK",
     inputSchema: {
       type: "object",
       properties: {
@@ -797,6 +830,11 @@ const TOOLS = [
         essential: { type: "string" },
         name: { type: "string" },
         hand: { type: "string", description: "primary|alt" },
+        skipIfAbsent: {
+          type: "boolean",
+          description:
+            "If true, absence / nothing_in_range / out_of_range → SKIP_CLEAN (¬fail). Default false.",
+        },
       },
     },
   },
@@ -1085,6 +1123,62 @@ async function handleToolCall(name, args) {
           skipped: true,
           reason: "skipIfAbsent",
           absent: "ScriptPane",
+          method,
+          priorError: res.error,
+        },
+      };
+    }
+    // Batch1 T12: QC_ASSIST soft-wrap · skipIfAbsent → SKIP_CLEAN
+    const QC_ASSIST_METHODS = new Set([
+      "quest.list",
+      "quest.status",
+      "quest.objectives",
+      "combat.tail",
+      "vehicle.query",
+    ]);
+    const QC_ABSENT = {
+      "quest.list": "Quest",
+      "quest.status": "Quest",
+      "quest.objectives": "Quest",
+      "combat.tail": "Combat",
+      "vehicle.query": "Vehicle",
+    };
+    if (
+      QC_ASSIST_METHODS.has(method) &&
+      args?.skipIfAbsent === true &&
+      res?.ok === false &&
+      (res.error === "not_found" ||
+        res.error === "nothing_in_range" ||
+        res.error === "out_of_range")
+    ) {
+      return {
+        ok: true,
+        result: {
+          skipped: true,
+          reason: "skipIfAbsent",
+          absent: QC_ABSENT[method] || "Quest",
+          method,
+          priorError: res.error,
+        },
+      };
+    }
+    // Batch1 T13: PE_ASSIST soft-wrap · skipIfAbsent → SKIP_CLEAN
+    const PE_ASSIST_METHODS = new Set(["play.pickup", "play.equip"]);
+    const PE_ABSENT = { "play.pickup": "Pickup", "play.equip": "Equip" };
+    if (
+      PE_ASSIST_METHODS.has(method) &&
+      args?.skipIfAbsent === true &&
+      res?.ok === false &&
+      (res.error === "not_found" ||
+        res.error === "nothing_in_range" ||
+        res.error === "out_of_range")
+    ) {
+      return {
+        ok: true,
+        result: {
+          skipped: true,
+          reason: "skipIfAbsent",
+          absent: PE_ABSENT[method] || "assist",
           method,
           priorError: res.error,
         },
