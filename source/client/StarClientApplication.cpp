@@ -336,11 +336,17 @@ void ClientApplication::windowChanged(WindowMode windowMode, Vec2U screenSize) {
 void ClientApplication::processInput(InputEvent const& event) {
   InputEvent translatedEvent = event;
   if (auto controllerDown = event.ptr<ControllerButtonDownEvent>()) {
-    if (controllerDown->controllerButton == ControllerButton::B)
+    if (controllerDown->controllerButton == ControllerButton::B) {
       translatedEvent = InputEvent(KeyDownEvent{Key::Escape, KeyMod::NoMod});
+    } else if (controllerDown->controllerButton == ControllerButton::Touchpad) {
+      translatedEvent = InputEvent(MouseButtonDownEvent{MouseButton::Left, m_input->mousePosition()});
+    }
   } else if (auto controllerUp = event.ptr<ControllerButtonUpEvent>()) {
-    if (controllerUp->controllerButton == ControllerButton::B)
+    if (controllerUp->controllerButton == ControllerButton::B) {
       translatedEvent = InputEvent(KeyUpEvent{Key::Escape});
+    } else if (controllerUp->controllerButton == ControllerButton::Touchpad) {
+      translatedEvent = InputEvent(MouseButtonUpEvent{MouseButton::Left, m_input->mousePosition()});
+    }
   }
 
   if (auto keyDown = translatedEvent.ptr<KeyDownEvent>()) {
