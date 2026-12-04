@@ -36,6 +36,23 @@ bool ListWidget::sendEvent(InputEvent const& event) {
   if (!m_visible)
     return false;
 
+  if (auto controllerDown = event.ptr<ControllerButtonDownEvent>()) {
+    if (controllerDown->controllerButton == ControllerButton::DPadUp || controllerDown->controllerButton == ControllerButton::DPadDown) {
+      size_t size = listSize();
+      if (size == 0)
+        return false;
+
+      size_t selected = (m_selectedItem == NPos ? 0 : m_selectedItem);
+      if (controllerDown->controllerButton == ControllerButton::DPadUp)
+        selected = selected == 0 ? size - 1 : selected - 1;
+      else
+        selected = (selected + 1) % size;
+
+      setSelected(selected);
+      return true;
+    }
+  }
+
   for (size_t i = m_members.size(); i != 0; --i) {
     auto child = m_members[i - 1];
     if (child->sendEvent(event)
