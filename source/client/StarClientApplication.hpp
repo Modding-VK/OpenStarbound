@@ -145,6 +145,11 @@ private:
   Vec2F m_controllerLeftStick;
   Vec2F m_controllerRightStick;
   Set<ControllerButton> m_edgeControllerButtons;
+  bool m_gamepadShoulderPrevHeld = false;
+  bool m_gamepadShoulderNextHeld = false;
+  bool m_gamepadShoulderPrevWasHeld = false;
+  bool m_gamepadShoulderNextWasHeld = false;
+  bool m_gamepadHotbarChordPrev = false;
   List<KeyDownEvent> m_heldKeyEvents;
   List<KeyDownEvent> m_edgeKeyEvents;
 
