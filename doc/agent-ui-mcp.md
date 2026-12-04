@@ -78,6 +78,8 @@ Example: `ui.invoke` id=`world.pane.Inventory.widget.itemGrid` action=`click` ar
 
 **Craft LIVE deepen (smoke skip-ok):** samples `cr70`–`cr77` · `craft.open`/`list`/`start`/`close` + assist · `skipIfAbsent` (PATH_A A1 schema+soft-wrap extend `merchant.|container.|craft.`) · start dryRun keep-both timed+instant · zero-mouse · ¬btnUpgrade · see `doc/agent-play-mcp.md` §Craft LIVE deepen.
 
+**PATH_A-ext assist (smoke skip-ok):** samples `pa80`–`pa83` · `entities.query`/`play.interact`/`inventory.delta` · `skipIfAbsent` (PATH_A-ext A1 schema+soft-wrap ASSIST · absent method-aware) · pa83 omit skip regress · zero-mouse · see `doc/agent-play-mcp.md` §PATH_A-ext assist.
+
 **RadioMessagePopup (G16):** semantic interrupt / dismiss without mouse.
 
 | Target | action | notes |
