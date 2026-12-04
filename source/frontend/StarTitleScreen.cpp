@@ -24,6 +24,7 @@
 #include "StarEnvironmentPainter.hpp"
 #include "StarAgentUi.hpp"
 #include "StarBiMap.hpp"
+#include "StarSet.hpp"
 
 namespace Star {
 
@@ -126,6 +127,20 @@ void collectTitleFocusables(Widget* root, List<Widget*>& out) {
     out.append(root);
   for (size_t i = 0; i < root->numChildren(); ++i)
     collectTitleFocusables(root->getChildNum(i).get(), out);
+}
+
+void collectTitleFocusablesAcrossTitlePanes(PaneManager& panes, List<Widget*>& out) {
+  Set<Widget*> seen;
+  for (auto const& pane : panes.getAllPanes()) {
+    if (!pane || !pane->active() || !pane->visibility())
+      continue;
+    List<Widget*> local;
+    collectTitleFocusables(pane.get(), local);
+    for (auto* w : local) {
+      if (seen.add(w))
+        out.append(w);
+    }
+  }
 }
 
 size_t resolveTitleFocusIndex(List<Widget*> const& widgets, Widget* focus) {
@@ -241,7 +256,7 @@ bool TitleScreen::gamepadNavigateButtons(Vec2F direction) {
     return false;
 
   List<Widget*> focusables;
-  collectTitleFocusables(top.get(), focusables);
+  collectTitleFocusablesAcrossTitlePanes(m_paneManager, focusables);
   if (focusables.empty())
     return false;
 
@@ -267,7 +282,7 @@ bool TitleScreen::menuCycleFocus(int delta) {
     return false;
 
   List<Widget*> focusables;
-  collectTitleFocusables(top.get(), focusables);
+  collectTitleFocusablesAcrossTitlePanes(m_paneManager, focusables);
   if (focusables.empty())
     return false;
 
@@ -290,7 +305,7 @@ bool TitleScreen::gamepadConfirmFocusedButton() {
     return false;
 
   List<Widget*> focusables;
-  collectTitleFocusables(top.get(), focusables);
+  collectTitleFocusablesAcrossTitlePanes(m_paneManager, focusables);
   if (!focusables.contains(m_gamepadFocusWidget)) {
     m_gamepadFocusWidget = nullptr;
     return false;

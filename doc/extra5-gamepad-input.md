@@ -84,6 +84,7 @@ Terraria Smart Cursor. ¬Auto · ¬R3/L3 smart bind. Build-menu pad = later tip.
 - `source/application/StarMainApplication_sdl.cpp` — emit add/remove
 - `source/client/StarClientApplication.*` — Hybrid aim, R3 camera B1, primary axis filter, menu wiring
 - `source/frontend/StarMainInterface.*` — menu focus / keyboard
+- `source/frontend/StarTitleScreen.cpp` — Title Extra focus nav; Prefer A cross-Hud union
 - `source/frontend/StarClientCommandProcessor.*` — `/gamepad`, `/gamepadsmart`
 - `assets/opensb/binds/gamepad.binds` — LB/RB hotbar; fire via LT/RT Extra; `cameraClick` = RightStick / R3; `essentialCycle` unbound
 - `source/test/gamepad_extra_test.cpp` — NoAssets unit tests
@@ -103,6 +104,15 @@ gate `activate()` on a non-empty callback; slots previously invoked Left
 `firePrimary`). Guard Left like Right/Middle in `ItemSlotWidget` /
 `ItemGridWidget::sendEvent`. Cheap pane-level guards on CharSelect/Create,
 ConfirmationDialog, and JoinRequestDialog outer `std::function` members.
+
+## Title Extra nav · cross-Hud chrome (Prefer A)
+
+Title Extra focus nav unions **all displayed title panes** via `PaneManager::getAllPanes()`
+so Hud chrome (`backMenu` Back) shares the neighbor graph with content panes
+(CharSelect / Create / Options / Mods). Same class of “whole chrome reachable”
+as Terraria pad UI walking inventory+chest panels (**behavior topic only** · ¬copy).
+Dedicated close / Esc / `TitleBack` leave paths remain. Focus stays
+`ButtonWidget` \| `ItemSlotWidget` — ¬virtual UI cursor · TextBoxes off-graph.
 
 ## Compatibility
 
