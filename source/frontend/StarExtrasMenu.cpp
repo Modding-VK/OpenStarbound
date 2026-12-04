@@ -175,7 +175,7 @@ void ExtrasMenu::updateOAuthAccountLabel() {
 void ExtrasMenu::syncGuiFromConf() {
   auto configuration = Root::singleton().configuration();
   bool logoOverwrite = configuration->get("opensbOverwriteTitleLogo").optBool().value(true);
-  bool controllerInput = configuration->get("controllerInput").optBool().value(false);
+  bool controllerInput = configuration->get("controllerInput").optBool().value(true);
   bool chatAc = configuration->get("opensbChatCommandAutocomplete").optBool().value(true);
   bool saveIndicator = configuration->get("opensbShowSaveIndicator").optBool().value(true);
   bool syncCloud = configuration->get("opensbSyncCloud").optBool().value(false);
@@ -842,7 +842,7 @@ void ExtrasMenu::cancelResetConfirm() {
 void ExtrasMenu::confirmResetExtras() {
   // Allowlist Extra 7/8 Reset — distinct from Keybindings setDefault / Programs.
   applyLogoOverwrite(true);
-  applyControllerInput(false);
+  applyControllerInput(true); // Extra 5 default ON (HybridDeck preference)
   applyChatCommandAutocomplete(true);
   applySaveIndicator(true);
   applySyncCloud(false);

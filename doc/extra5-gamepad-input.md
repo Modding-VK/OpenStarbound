@@ -31,7 +31,8 @@ only; see project store Extra 5 docs):
 
 | Control | Behaviour |
 |---|---|
-| Preference / mode | `/gamepad` toggles **Off** ↔ **HybridDeck** (`controllerInput`). Default **Off**. `/gamepadsmart` toggles **PlaceSurface** Assist (default **Off**). PreferSolid is opt-in via `controllerAimSmartPreferSolid` (UX C; never implied by Assist). |
+| Preference / mode | Options→**Extras** checkbox (primary) or `/gamepad` alias toggles **Off** ↔ **HybridDeck** (`controllerInput`). Default **ON** when key missing. Play/HUD Extra still need a connected pad. `/gamepadsmart` toggles **PlaceSurface** Assist (default **Off**). PreferSolid is opt-in via `controllerAimSmartPreferSolid` (UX C; never implied by Assist). |
+| Menu Extra-nav | Extra **Off**: no Extra focus nav (stops pad→key remaps). Extra **On** + pad: `gamepad.binds` D-pad/stick only. Extra **On** ¬pad: keyboard arrows/Tab/Enter. |
 | Device gate | SDL add/remove → device set. **Play + HUD Extra** when mode≠Off ∧ ≥1 pad (`GamepadExtra::active()`). |
 | **HybridDeck (G-T0)** | R stick tilt = **world aim**; trackpad/mouse = **UI pointer** (stick never warps cursor); focus D-pad menus unchanged |
 | **Primary lock** | First pad with significant axis locks; other pads’ axes ignored until idle timeout (`controllerPrimaryIdleFrames`, default 120) — Deck dual-pad |

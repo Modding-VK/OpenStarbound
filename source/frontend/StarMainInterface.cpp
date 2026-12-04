@@ -563,39 +563,44 @@ bool MainInterface::handleInputEvent(InputEvent const& event) {
   if (auto mouseMove = event.ptr<MouseMoveEvent>())
     m_cursorScreenIPos = Vec2I::round(m_cursorScreenPos = mouseMove->mousePosition);
 
-  // Extra 5: keyboard menu nav (arrows / Tab / Enter / Esc) before panes eat keys.
-  // Works with or without a gamepad. Skip while chat/text capture owns the keyboard.
+  // Extra 5: keyboard Extra menu nav (arrows / Tab / Enter) before panes eat keys.
+  // Single path: only when Extra preference ON and pad Extra path is inactive
+  // (avoid double-step with gamepad.binds D-pad; suppress Steam pad→key when Off).
+  // Esc / GuiClose still runs whenever menus are open (OT-285).
   if (auto keyDown = event.ptr<KeyDownEvent>()) {
     bool textCapture = m_chat->hasFocus() || (bool)m_paneManager.keyboardCapturedWidget()
         || textInputActive();
     if (!textCapture && gamepadMenusOpen()) {
       Key key = keyDown->key;
-      if (key == Key::Up) {
-        gamepadNavigateButtons(Vec2F(0, 1));
-        return true;
-      }
-      if (key == Key::Down) {
-        gamepadNavigateButtons(Vec2F(0, -1));
-        return true;
-      }
-      if (key == Key::Left) {
-        gamepadNavigateButtons(Vec2F(-1, 0));
-        return true;
-      }
-      if (key == Key::Right) {
-        gamepadNavigateButtons(Vec2F(1, 0));
-        return true;
-      }
-      if (key == Key::Tab) {
-        bool shift = (keyDown->mods & KeyMod::LShift) != KeyMod::NoMod
-            || (keyDown->mods & KeyMod::RShift) != KeyMod::NoMod
-            || m_guiContext->shiftHeld();
-        menuCycleFocus(shift ? -1 : 1);
-        return true;
-      }
-      if (key == Key::Return || key == Key::KeypadEnter) {
-        gamepadConfirmFocusedButton();
-        return true;
+      bool keyboardExtraNav = GamepadExtra::enabled() && !GamepadExtra::active();
+      if (keyboardExtraNav) {
+        if (key == Key::Up) {
+          gamepadNavigateButtons(Vec2F(0, 1));
+          return true;
+        }
+        if (key == Key::Down) {
+          gamepadNavigateButtons(Vec2F(0, -1));
+          return true;
+        }
+        if (key == Key::Left) {
+          gamepadNavigateButtons(Vec2F(-1, 0));
+          return true;
+        }
+        if (key == Key::Right) {
+          gamepadNavigateButtons(Vec2F(1, 0));
+          return true;
+        }
+        if (key == Key::Tab) {
+          bool shift = (keyDown->mods & KeyMod::LShift) != KeyMod::NoMod
+              || (keyDown->mods & KeyMod::RShift) != KeyMod::NoMod
+              || m_guiContext->shiftHeld();
+          menuCycleFocus(shift ? -1 : 1);
+          return true;
+        }
+        if (key == Key::Return || key == Key::KeypadEnter) {
+          gamepadConfirmFocusedButton();
+          return true;
+        }
       }
       if (key == Key::Escape
           || m_guiContext->actions(event).contains(InterfaceAction::GuiClose)) {
