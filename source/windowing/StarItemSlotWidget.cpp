@@ -103,7 +103,10 @@ void ItemSlotWidget::update(float dt) {
 bool ItemSlotWidget::sendEvent(InputEvent const& event) {
   if (m_visible) {
     if (auto mouseButton = event.ptr<MouseButtonDownEvent>()) {
-      if (mouseButton->mouseButton == MouseButton::Left
+      // Require a non-empty callback per button (mirror firePrimary / Right/Middle).
+      // Hybrid confirm synthesizes Left into sendEvent; an empty m_callback throws
+      // std::bad_function_call.
+      if ((m_callback && mouseButton->mouseButton == MouseButton::Left)
         || (m_rightClickCallback && mouseButton->mouseButton == MouseButton::Right)
         || (m_middleClickCallback && mouseButton->mouseButton == MouseButton::Middle)) {
         Vec2I mousePos = *context()->mousePosition(event);

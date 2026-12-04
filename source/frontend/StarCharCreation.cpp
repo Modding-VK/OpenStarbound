@@ -26,11 +26,15 @@ CharCreationPane::CharCreationPane(std::function<void(PlayerPtr)> requestCloseFu
   m_speciesList = jsonToStringList(root.assets()->json("/interface/windowconfig/charcreation.config:speciesOrdering"));
 
   GuiReader guiReader;
-  guiReader.registerCallback("cancel", [=](Widget*) { requestCloseFunc({}); });
+  guiReader.registerCallback("cancel", [=](Widget*) {
+      if (requestCloseFunc)
+        requestCloseFunc({});
+    });
   guiReader.registerCallback("saveChar", [=](Widget*) {
       if (fetchChild<ButtonWidget>("btnSkipIntro")->isChecked())
         m_previewPlayer->log()->setIntroComplete(true);
-      requestCloseFunc(m_previewPlayer);
+      if (requestCloseFunc)
+        requestCloseFunc(m_previewPlayer);
       createPlayer();
       randomize();
       randomizeName();

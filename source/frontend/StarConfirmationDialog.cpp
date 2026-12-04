@@ -81,14 +81,15 @@ Maybe<EntityId> ConfirmationDialog::sourceEntityId() {
 }
 
 void ConfirmationDialog::dismissed() {
-  if (!m_confirmed)
+  if (!m_confirmed && m_cancelCallback)
     m_cancelCallback(this);
 
   Pane::dismissed();
 }
 
 void ConfirmationDialog::ok() {
-  m_okCallback(this);
+  if (m_okCallback)
+    m_okCallback(this);
   m_confirmed = true;
   dismiss();
 }
