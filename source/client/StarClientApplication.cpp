@@ -4185,23 +4185,26 @@ void ClientApplication::updateCamera(float dt) {
 
   auto playerCameraPosition = m_player->cameraPosition();
 
-  // Extra 5 G-T0 B1: R3/`cameraClick` = Control/CameraShift. Same pan block as
-  // KBM Ctrl — tilt alone never pans; stick direction while R3 held is the pan
-  // vector (Ctrl uses cursor−camera). Aim continues independently (above).
+  // Extra 5 G-T0 B1: R3/`cameraClick` gates stick pan. While Extra+pad active,
+  // ignore KBM CameraShift (LCtrl) so L1→Ctrl OS leaks cannot pan — L1 stays
+  // hotbarPrev. KBM Ctrl pan only when Extra inactive. Aim continues above.
   bool gamepadCamera = m_controllerInput && m_input
       && GamepadExtra::usesStickAim()
       && m_input->bindHeld("gamepad", "cameraClick");
+  bool kbmCamera = isActionTaken(InterfaceAction::CameraShift) && !m_controllerInput;
   Maybe<Vec2F> gamepadPan = gamepadCamera
       ? GamepadExtra::cameraPanDirection(m_controllerRightStick, GamepadExtra::deadzone())
       : Maybe<Vec2F>();
 
-  if (isActionTaken(InterfaceAction::CameraShift) || gamepadCamera) {
+  if (gamepadCamera || kbmCamera) {
     m_snapBackCameraOffset = false;
     m_cameraOffsetDownTime += dt;
     Vec2F aim;
+    float effectivePanFactor = panFactor;
     if (gamepadPan) {
       aim = *gamepadPan;
-    } else if (isActionTaken(InterfaceAction::CameraShift)) {
+      effectivePanFactor = panFactor * GamepadExtra::cameraPanFactor();
+    } else if (kbmCamera) {
       aim = m_universeClient->worldClient()->geometry().diff(
           m_mainInterface->cursorWorldPosition(), playerCameraPosition);
     }
@@ -4215,8 +4218,8 @@ void ClientApplication::updateCamera(float dt) {
       magnitude = (magnitude - deadzone) / (1.0 - deadzone);
       if (magnitude > 1)
         magnitude = 1;
-      cameraXOffset *= magnitude * 0.5f * camera.pixelRatio() * panFactor;
-      cameraYOffset *= magnitude * 0.5f * camera.pixelRatio() * panFactor;
+      cameraXOffset *= magnitude * 0.5f * camera.pixelRatio() * effectivePanFactor;
+      cameraYOffset *= magnitude * 0.5f * camera.pixelRatio() * effectivePanFactor;
       m_cameraXOffset = (m_cameraXOffset * (cameraSpeedFactor - 1.0) + cameraXOffset) / cameraSpeedFactor;
       m_cameraYOffset = (m_cameraYOffset * (cameraSpeedFactor - 1.0) + cameraYOffset) / cameraSpeedFactor;
     }

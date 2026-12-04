@@ -143,6 +143,10 @@ TEST_F(GamepadExtraTest, CameraPanDirectionInvertsY) {
   EXPECT_LT((*pan)[1], 0.0f);
 }
 
+TEST_F(GamepadExtraTest, CameraPanFactorDefault) {
+  EXPECT_NEAR(GamepadExtra::cameraPanFactor(), 2.5f, 1e-4f);
+}
+
 TEST_F(GamepadExtraTest, PickNeighborButtonPrefersForward) {
   List<Vec2F> centers = {Vec2F(0, 0), Vec2F(10, 0), Vec2F(0, 10), Vec2F(-5, 0)};
   auto right = GamepadExtra::pickNeighborButton(centers, 0, Vec2F(1, 0));

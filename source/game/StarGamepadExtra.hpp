@@ -68,6 +68,8 @@ public:
 
   // Camera pan direction (Y inverted). Callers gate with R3 held (B1).
   static Maybe<Vec2F> cameraPanDirection(Vec2F rightStick, float deadzoneRadius);
+  // Multiplier on B1 stick pan offset (DualSense R3 click reduces stick travel).
+  static float cameraPanFactor(); // controllerCameraPanFactor, default 2.5
 
   // Pure aim offset = direction * range (no sens/accel/retain). Tests / camera.
   static Maybe<Vec2F> aimOffset(Vec2F rightStick, float deadzoneRadius, float range);
