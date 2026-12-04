@@ -190,10 +190,12 @@ bool TitleScreen::handleInputEvent(InputEvent const& event) {
   if (auto mouseMove = event.ptr<MouseMoveEvent>())
     m_cursorScreenPos = Vec2I(mouseMove->mousePosition);
 
-  // Extra 5: keyboard menu nav on title (arrows / Tab / Enter) without pad.
+  // Extra 5: keyboard Extra menu nav on title (arrows / Tab / Enter).
+  // Single path with ClientApp pad binds — only when Extra ON and pad path inactive.
   if (auto keyDown = event.ptr<KeyDownEvent>()) {
     bool textCapture = textInputActive();
-    if (!textCapture) {
+    bool keyboardExtraNav = GamepadExtra::enabled() && !GamepadExtra::active();
+    if (!textCapture && keyboardExtraNav) {
       Key key = keyDown->key;
       if (key == Key::Up) {
         gamepadNavigateButtons(Vec2F(0, 1));

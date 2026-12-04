@@ -11,7 +11,9 @@ namespace Star {
 // Extra 5 G-T0 — Hybrid-Deck shell (Sector Runtime, first-party).
 // Builds on OSB baseline SDL gamepad + Extra 5 #148. Does NOT import fork code.
 //
-// Modes: Off (default) | HybridDeck (ORDER Focus Q1 = B+B1).
+// Modes: Off | HybridDeck (ORDER Focus Q1 = B+B1).
+// Persisted preference controllerInput defaults ON when unset; runtime s_mode
+// starts Off until ClientApplication / Extras / /gamepad applies config.
 // HybridDeck: R stick tilt = world aim; trackpad/mouse = UI cursor; camera pan
 // only while R3 (cameraClick) held. Primary device lock for Deck dual-pad.
 enum class GamepadExtraMode : uint8_t {

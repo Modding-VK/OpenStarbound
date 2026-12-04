@@ -252,8 +252,9 @@ void ClientApplication::applicationInit(ApplicationControllerPtr appController) 
   bool maximized = configuration->get("maximized").toBool();
   // Extra 5 / OSB baseline: controllerInput is the preference; play + HUD Extra
   // require a connected gamepad as well (see GamepadExtra::active()).
+  // Missing key defaults ON (HybridDeck preference); Options→Extras + /gamepad toggle.
   GamepadExtra::clearConnectedDevices();
-  GamepadExtra::setEnabled(configuration->get("controllerInput").optBool().value(false));
+  GamepadExtra::setEnabled(configuration->get("controllerInput").optBool().value(true));
   // G-T4 UX C: Assist = PlaceSurface; PreferSolid separate (defaults OFF; Assist ¬implies PreferSolid).
   GamepadExtra::setAimSmartAssist(configuration->get("controllerAimSmartAssist").optBool().value(false));
   GamepadExtra::setAimSmartPreferSolid(configuration->get("controllerAimSmartPreferSolid").optBool().value(false));

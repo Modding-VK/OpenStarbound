@@ -27,7 +27,7 @@ the Options TOOLS buttons and nests Diagnostics under Extras.
 | Key | Default | UI | Notes |
 | --- | --- | --- | --- |
 | `opensbOverwriteTitleLogo` | `true` | Overwrite title logo (OpenStarbound) | Extra 6; title logo applies after **relaunch** / asset reload — see `doc/extra6-title-logo-overwrite.md`. Extra 7 only get/set; does **not** edit `title.config.patch.lua`. |
-| `controllerInput` | `false` | Gamepad Extra (HybridDeck) | Extra 5; toggles via `GamepadExtra::setEnabled` (Off ↔ HybridDeck). |
+| `controllerInput` | `true` (missing key) | Gamepad Extra (HybridDeck) | Extra 5; Options→Extras primary toggle via `GamepadExtra::setEnabled` (Off ↔ HybridDeck). `/gamepad` chat alias. |
 | `opensbChatCommandAutocomplete` | `true` | Chat command autocomplete (Tab) | Extra 3; OFF disables Tab `/` autocomplete (`Chat::tryAutocompleteCommand` returns empty). Privilege filter unchanged when ON. |
 | `opensbShowSaveIndicator` | `true` | Show Saving indicator | Extra 8 U1 HUD text during C1 flush; immediate bool (same pattern as chat AC). |
 | `opensbSyncCloud` / path / provider / accountLabel | `false` / `""` / `""` / `""` | Sync Cloud (Extra 8) | See `doc/extra8-cloud-save.md`. Sidecar + **Browse…** + mutex **Google Drive \| OneDrive** (Q2b=C) + live PKCE; relaunch. Player guide: `doc/extra8-sync-cloud-player-guide.md`. |
@@ -37,7 +37,7 @@ the Options TOOLS buttons and nests Diagnostics under Extras.
 Confirm dialog (Cancel / Confirm) restores **only** the allowlist above:
 
 - `opensbOverwriteTitleLogo` → `true`
-- `controllerInput` → `false` (HybridDeck off)
+- `controllerInput` → `true` (HybridDeck preference on — Extra 5 default)
 - `opensbChatCommandAutocomplete` → `true`
 - `opensbShowSaveIndicator` → `true`
 - `opensbSyncCloud` → `false`, path `""`, provider/accountLabel cleared, sidecar + OAuth slots cleared
