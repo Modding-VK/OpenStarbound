@@ -374,7 +374,17 @@ TEST_F(GamepadExtraTest, HotbarChordHeldAndSoloSuppress) {
   EXPECT_FALSE(GamepadExtra::hotbarSoloSuppressed(false, 0, false, true, false)); // normal solo
 }
 
+// World-smoke FAIL @92c1558f: chord must accept raw-OR-bind shoulder pairs (ViGEm).
+TEST_F(GamepadExtraTest, HotbarChordRawOrBindPairs) {
+  EXPECT_TRUE(GamepadExtra::hotbarChordHeld(true, true)); // raw∧raw / bind∧bind / mix
+  EXPECT_FALSE(GamepadExtra::hotbarChordHeld(false, false));
+}
+
 TEST_F(GamepadExtraTest, AimCursorHiddenLatch) {
+  EXPECT_FALSE(GamepadExtra::aimCursorHidden());
+  GamepadExtra::setAimCursorHidden(true);
+  EXPECT_TRUE(GamepadExtra::aimCursorHidden());
+  GamepadExtra::setAimCursorHidden(false);
   EXPECT_FALSE(GamepadExtra::aimCursorHidden());
   GamepadExtra::setAimCursorHidden(true);
   EXPECT_TRUE(GamepadExtra::aimCursorHidden());
