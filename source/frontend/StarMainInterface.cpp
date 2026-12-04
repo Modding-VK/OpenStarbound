@@ -414,6 +414,16 @@ bool MainInterface::menuNavigationContext() const {
   return inputFocus() || (bool)m_paneManager.topPane({PaneLayer::ModalWindow, PaneLayer::Window});
 }
 
+void MainInterface::gamepadSwapCustomBar() {
+  if (!m_player)
+    return;
+  auto inventory = m_player->inventory();
+  if (!inventory || inventory->customBarGroups() == 0)
+    return;
+  inventory->setCustomBarGroup((uint8_t)((inventory->customBarGroup() + 1) % inventory->customBarGroups()));
+}
+
+
 bool MainInterface::textInputActive() const {
   return m_paneManager.keyboardCapturedForTextInput();
 }

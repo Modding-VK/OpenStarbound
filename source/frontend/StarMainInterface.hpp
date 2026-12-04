@@ -117,6 +117,8 @@ public:
   bool inputFocus() const;
   // Return true when menu/pane context should receive directional pad navigation.
   bool menuNavigationContext() const;
+  // LB+RB chord: advance custom bar group (OT-334 / InterfaceChangeBarGroup).
+  void gamepadSwapCustomBar();
   // If input is focused, should MainInterface also accept text input events?
   bool textInputActive() const;
   void handleInteractAction(InteractAction interactAction);

@@ -9,6 +9,7 @@
 #include "StarRoot.hpp"
 #include "StarVersionOptionParser.hpp"
 #include "StarPlayer.hpp"
+#include "StarPlayerInventory.hpp"
 #include "StarPlayerStorage.hpp"
 #include "StarPlayerLog.hpp"
 #include "StarAssets.hpp"
@@ -341,7 +342,7 @@ void ClientApplication::processInput(InputEvent const& event) {
         || button == ControllerButton::DPadRight;
   };
 
-  if (m_state == MainAppState::Running && m_mainInterface) {
+  if (m_state > MainAppState::Title && m_mainInterface) {
     if (auto controllerDown = event.ptr<ControllerButtonDownEvent>()) {
       if (isDPadDirectional(controllerDown->controllerButton) && !m_mainInterface->menuNavigationContext())
         return;
