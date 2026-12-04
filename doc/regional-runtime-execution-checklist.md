@@ -1,7 +1,7 @@
 # Checklist operacional do runtime regional
 
-**Branch:** `Experimental`  
-**Estado:** fundações em andamento; nenhuma escrita paralela no mundo está autorizada ainda.
+**Branch:** `cursor/r1-regional-owners-9f77` (R1); H0 segue em `Experimental`  
+**Estado:** REG-01 identidade/lifecycle em harness; nenhuma escrita paralela no mundo está autorizada ainda.
 
 Este documento consolida as entregas distribuídas entre os planos de geração,
 regiões, microdungeons, persistência, objetos e diagnóstico.
@@ -38,14 +38,36 @@ histórico, sem outra fila de prioridades. O
 [painel de progressão](sector-runtime/progress.md) consolida percentuais por
 marcos e ordem das 49 tarefas; atualizar junto com roadmap/relatório a cada
 entrega material, mesmo quando o percentual continuar igual.
-Frente ativa: H0 (`cursor/h0-foundations-9f77`). O relatório atual é
-[MOD-01 EffectBoundary deep](sector-runtime-h0-effect-boundary-deep-2026-11-27.md),
-com antecedentes em
-[MOD-01 EffectBoundary complete](sector-runtime-h0-effect-boundary-complete-2026-11-27.md),
-[MOD-01 EffectBoundary expand2](sector-runtime-h0-effect-boundary-expand2-2026-11-27.md),
-[Capstone 2×2 + tight ledger](sector-runtime-h0-sector-shadow-four-sector-tight-ledger-2026-11-27.md),
-[Sombra por setor](sector-runtime-h0-sector-shadow-2026-11-26.md) e
+Branch de integração: `cursor/integration-sector-runtime-7342` (H0+H1+H2+H3+H4+H5+R1+R2).
+Tip INT: `16a6712a` H1/H2 CLAIM100 + R1/H4 CI-fix; tip-final Build `46196273661`; programa 159/196 (81,1%).
+H4 m50: dual_context/multi-driver PASS; live-install gated; wall-clock; setores/s;
+ServerTile private; SHARE_WITH + shared-sibling; independent-review; activation opt-in default OFF
+(WorldThreadHidden; DenseUint32 refused); **sem claim 50%**.
+[activation opt-in](sector-runtime-h4-gpu-m50-renderer-share-activation-opt-in-2026-11-28.md) ·
+[independent-review](sector-runtime-h4-gpu-m50-renderer-share-independent-review-2026-11-28.md) ·
+[shared-sibling compute](sector-runtime-h4-gpu-m50-gl-share-shared-sibling-compute-2026-11-28.md) ·
+[headless handoff](sector-runtime-h4-gpu-m50-gl-share-headless-handoff-2026-11-28.md) ·
+[WorldThread claim](sector-runtime-h4-gpu-m50-gl-share-worldthread-claim-2026-11-28.md) ·
+[SHARE_WITH MakeCurrent](sector-runtime-h4-gpu-m50-gl-share-with-makecurrent-sync-2026-11-28.md) ·
+[GL share donor hook](sector-runtime-h4-gpu-m50-gl-share-donor-hook-2026-11-28.md) ·
+[share design](sector-runtime-h4-gpu-m50-renderer-share-activation-design-2026-11-28.md) ·
+[activation blocked](sector-runtime-h4-gpu-m50-renderer-share-activation-blocked-2026-11-28.md) ·
+[ServerTile private](sector-runtime-h4-gpu-m50-servertile-materialize-private-2026-11-28.md) ·
+[setores/s](sector-runtime-h4-gpu-m50-sector-throughput-2026-11-28.md) ·
+[NVIDIA ledger](sector-runtime-h4-gpu-m50-criteria-ledger-nvidia-2026-11-28.md).
+Painel: [progress.md](sector-runtime/progress.md).
 [contrato de cobertura/exclusões](sector-runtime-memory-envelope.md).
+Frente desta branch (`cursor/r2-regional-ops-9f77`): R2 AuthoritativeOps. O
+[cross-op sombra](sector-runtime-r2-cross-op-shadow-2026-11-27.md).
+- [x] R2 (REG-03/04/05 sombra + AuthoritativeOps): cross-op/handoff/recovery em
+  `cursor/r2-regional-ops-9f77` ([ops](sector-runtime-r2-authoritative-ops-2026-11-27.md)).
+- [ ] R2 além da sombra: multiplayer/recovery vivo e owners OS reais.
+H5 (probe Desktop 44/44 @ `62fba03a`): [scale evidence bundle](sector-runtime-h5-scale-evidence-bundle-2026-11-27.md), [scenario campaign](sector-runtime-h5-scenario-campaign-2026-11-27.md), [gates/metrics](sector-runtime-h5-scale-gates-metrics-2026-11-27.md). `da430a98` retido até probe 46/46.
+H5 Desktop probe: `da430a98` 46/46 + `ffce0834` 48/48 — [attestation](sector-runtime-h5-desktop-probe-attestation-2026-11-27.md), [profile advice](sector-runtime-h5-scale-profile-advice-2026-11-27.md).
+H5 tip `f1bddd2b` (Desktop 49/49 fingerprint) absorvido; H5 standby. [fingerprint](sector-runtime-h5-scale-evidence-fingerprint-2026-11-27.md).
+H1: [LivePublishBridge](sector-runtime-h1-live-publish-bridge-2026-11-28.md) · [stage/path](sector-runtime-h1-prepared-stage-path-2026-11-28.md).
+H1 residual: [47,5%](sector-runtime-h1-residual-47-2026-11-28.md).
+H1 CPU-01: [private context](sector-runtime-h1-cpu01-private-context-2026-11-28.md).
 O primeiro recorte de DAG-01 está implementado/testado sem assets; a aceitação
 integrada permanece pendente. DAG-04 tem o recorte de continuação/avanço
 corrigido opt-in e VAL-01/02 têm harness sintético inicial, com 26 testes H0
@@ -246,11 +268,50 @@ executivo e o planejador menor são propostas, ainda não implementadas.
 
 - [ ] H0/H1: estabilizar IDs, baseline de streaming e grafo executivo com
   preparação CPU/limites processuais; verificar entrega e ordem dos efeitos.
-- [ ] H2: produtos `PreparedSector`, caches versionadas e prefetch por rota,
-  com orçamento de RAM e contabilização de memória compartilhada.
-- [ ] H3: ampliar kernels CPU e preparar batches de publicação validáveis.
+- [x] H2 (primeiro marco dos 6 contratos): cache versionada, retenção,
+  prefetch planejado, batch regional e ticket de promoção Prefetch→Visible em
+  `cursor/h2-products-prefetch-9f77`.
+- [x] CPU-02 (primeiro marco, entrada H1 / continua em H2): identidade e
+  handle `PreparedSector` residente sem publicação (API canônica H1 na integração).
+- [ ] H2 restante: payloads `PreparedSector`/BaseTiles reais, WorldStorage,
+  WorldThread startup e justiça multi-mundo.
+- [x] H3 (CPU-04 + MD-02..05 + WT-04 + IO-02..05 sombra): kernels/
+  estruturas/IO harness em `cursor/h3-kernels-publication-9f77`
+  ([CaveLiquid](sector-runtime-h3-cave-liquid-plan-2026-11-27.md),
+  [Finalize](sector-runtime-h3-finalize-normalize-2026-11-27.md),
+  [TMX static](sector-runtime-h3-tmx-static-product-2026-11-27.md),
+  [TMX binding](sector-runtime-h3-tmx-binding-plan-2026-11-27.md),
+  [Structure commands](sector-runtime-h3-structure-command-plan-2026-11-27.md),
+  [Batch staging](sector-runtime-h3-structure-batch-staging-2026-11-27.md),
+  [Publication pass](sector-runtime-h3-publication-pass-2026-11-27.md),
+  [Shadow DB](sector-runtime-h3-shadow-db-2026-11-27.md),
+  [Shadow checkpoint](sector-runtime-h3-shadow-checkpoint-2026-11-27.md),
+  [Shadow unload](sector-runtime-h3-shadow-unload-2026-11-27.md),
+  [Shadow packet](sector-runtime-h3-shadow-packet-2026-11-27.md),
+  [Shadow integration](sector-runtime-h3-shadow-integration-2026-11-27.md)).
+- [x] H3 integração cruzada sombra WT-04→IO-03→IO-05 (sem elevação a 50%).
+- [x] H3 flora/spawn sombra (CPU-04 adicional; sem elevação a 50%)
+  ([Flora/spawn](sector-runtime-h3-flora-spawn-plan-2026-11-27.md)).
+- [x] H3 replaceBiomeBlocks sombra (CPU-04 adicional; sem elevação a 50%)
+  ([ReplaceBiome](sector-runtime-h3-replace-biome-plan-2026-11-27.md)).
+- [x] H3 decode Json TMX sombra (MD-02 adicional; sem elevação a 50%)
+  ([TMX decode](sector-runtime-h3-tmx-static-decode-2026-11-27.md)).
+- [x] H3 codec TMX gzip/zlib/zstd sombra (MD-02 adicional; sem elevação a 50%)
+  ([TMX codec](sector-runtime-h3-tmx-static-codec-2026-11-27.md)).
+- [x] H3 Assets-backed TMX decode sombra (fixture in-memory; sem elevação a 50%)
+  ([TMX Assets-fixture](sector-runtime-h3-tmx-shadow-assets-2026-11-27.md)).
+- [x] H3 cache/reload TMX sombra (MD-02 adicional; sem elevação a 50%)
+  ([TMX cache](sector-runtime-h3-tmx-shadow-cache-2026-11-27.md)).
+- [x] H3 PublicationLiveShadow 50% local via `live-publish-shadow`
+  ([live-shadow](sector-runtime-h3-publication-live-shadow-2026-11-28.md));
+  writesWorldStorage=false; sem claim 75%.
+- [ ] H3 75%/vivo: equivalência viva / publish autoritativo só com
+  `apis_ready` live-publish (Desktop/install).
 - [ ] H4/H5: GPU compute opcional, comparação CPU/GPU em sombra, seleção por
   custo e orçamento de VRAM/latência; manter execução CPU independente.
+  Recorte inicial H5: seletor por custo com fallback CPU
+  ([relatório](sector-runtime-h5-hardware-selection-2026-11-27.md)); backend GPU
+  e ganho medido ainda abertos.
 
 A [auditoria de 07/11](performance-audit-2026-11-07.md) permanece como
 referência para o crash anterior e seus limites conhecidos.
@@ -593,3 +654,11 @@ etapa acima.
   bloqueio: examina cadeias posteriores já prontas antes do fallback legado de
   BaseTiles-only, sem escrita concorrente, TTL novo ou interesse implícito.
   Requer comparação de entrega, expirações, justiça e saves/mods.
+
+## Política merge H4/H5 (timer + idle antecipado)
+1. Timer 15–20 min CONTINUA — ao vencer, merge lote mesmo com frentes ativas.
+2. Idle antecipado — todas frentes de dev idle antes do timer → merge imediato.
+3. Nunca tip-a-tip. 1 Build tip final se Build anterior terminal; sem spam.
+4. **H4 filtro material (02:02Z):** ignorar micro-lotes DenseUint32/rejectedDuplicates*;
+   merge H4 só tips reais rumo a 50% (GL/terreno/bioma/WorldThread/multi-driver/ganho).
+
