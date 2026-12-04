@@ -732,6 +732,43 @@ function dryProtocol() {
       method: "inventory.swap",
       params: { bag: "material", index: 0 },
     },
+    // --- Mods assist skip-ok deepen · IDs LOCKED mp100–mp104 · tipIB ~144 → ~149 ---
+    {
+      id: "mp100",
+      method: "mods.panes",
+      params: { limit: 32, skipIfAbsent: true },
+    },
+    {
+      id: "mp101",
+      method: "scriptPane.invoke",
+      params: {
+        entityId: 0,
+        widget: "close",
+        action: "click",
+        dryRun: true,
+        skipIfAbsent: true,
+      },
+    },
+    {
+      id: "mp102",
+      method: "scriptPane.invoke",
+      params: {
+        entityId: 0,
+        widget: "close",
+        action: "click",
+        skipIfAbsent: true,
+      },
+    },
+    {
+      id: "mp103",
+      method: "mods.list",
+      params: { limit: 64, skipIfAbsent: true },
+    },
+    {
+      id: "mp104",
+      method: "scriptPane.invoke",
+      params: { entityId: 0, widget: "close", action: "click", dryRun: true },
+    },
   ];
 
   for (const req of samples) {
@@ -962,6 +999,9 @@ function dryProtocol() {
     ["ib90", "IB ib90 snapshot skip"],
     ["ib91", "IB ib91 swap skip"],
     ["ib92", "IB ib92 drop skip"],
+    ["mp100", "MP mp100 panes skip"],
+    ["mp101", "MP mp101 scriptPane dry skip"],
+    ["mp102", "MP mp102 scriptPane skip"],
   ];
   for (const [needle, label] of playMarkers) {
     if (!blob.includes(needle)) fail(`play dry missing marker: ${label}`);
@@ -974,7 +1014,7 @@ function dryProtocol() {
         mode: "dry-protocol",
         denseUint32: "OFF",
         coverage:
-          "G7-G13+play-P0+…+base-deepen+base-residual+merchant+craft+mods+mods-live+mods-pack+c3-itemslot+c3b-bareslot+merchant-live+container-live+craft-live+path-a-assist+inv-bag-live",
+          "G7-G13+play-P0+…+base-deepen+base-residual+merchant+craft+mods+mods-live+mods-pack+c3-itemslot+c3b-bareslot+merchant-live+container-live+craft-live+path-a-assist+inv-bag-live+mods-assist",
         tools,
         samples: samples.length,
         exitCode: process.exitCode || 0,

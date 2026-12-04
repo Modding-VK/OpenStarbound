@@ -82,6 +82,8 @@ Example: `ui.invoke` id=`world.pane.Inventory.widget.itemGrid` action=`click` ar
 
 **Inventory bag LIVE (smoke skip-ok):** samples `ib90`–`ib94` · `inventory.snapshot`/`swap`/`drop`/`delta` · `skipIfAbsent` (PATH_A-ext INV_BAG soft-wrap `swap`\|`drop` · absent=`Inventory`) · host ¬dryRun · ib94 omit skip regress · zero-mouse · see `doc/agent-play-mcp.md` §Inventory bag LIVE.
 
+**Mods assist (smoke skip-ok):** samples `mp100`–`mp104` · `mods.panes`/`scriptPane.invoke` (+`mods.list` confirm) · `skipIfAbsent` (PATH_A-ext MODS_ASSIST soft-wrap · absent=`ScriptPane`) · mp104 omit skip regress · zero-mouse · see `doc/agent-play-mcp.md` §Mods assist.
+
 **RadioMessagePopup (G16):** semantic interrupt / dismiss without mouse.
 
 | Target | action | notes |

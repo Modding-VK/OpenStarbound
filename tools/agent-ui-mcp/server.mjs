@@ -690,16 +690,23 @@ const TOOLS = [
   {
     name: "mods_panes",
     description:
-      "G-MOD0/A5.2: list live world.transient.ScriptPane.* rows (ui.list filter) after open (¬mouse).",
+      "G-MOD0/A5.2: list live world.transient.ScriptPane.* rows (ui.list filter) after open (¬mouse). skipIfAbsent OK.",
     inputSchema: {
       type: "object",
-      properties: { limit: { type: "number" } },
+      properties: {
+        limit: { type: "number" },
+        skipIfAbsent: {
+          type: "boolean",
+          description:
+            "If true, absence / nothing_in_range / out_of_range → SKIP_CLEAN (¬fail). Default false.",
+        },
+      },
     },
   },
   {
     name: "scriptPane_invoke",
     description:
-      "G-MOD1 keep-both / A5: thin wrap ui.invoke on world.transient.ScriptPane.{entityId}[.widget.*] (¬mouse). dryRun→live OK.",
+      "G-MOD1 keep-both / A5: thin wrap ui.invoke on world.transient.ScriptPane.{entityId}[.widget.*] (¬mouse). dryRun→live OK · skipIfAbsent OK.",
     inputSchema: {
       type: "object",
       properties: {
@@ -708,6 +715,11 @@ const TOOLS = [
         action: { type: "string" },
         dryRun: { type: "boolean" },
         args: { type: "object" },
+        skipIfAbsent: {
+          type: "boolean",
+          description:
+            "If true, absence / nothing_in_range / out_of_range → SKIP_CLEAN (¬fail). Default false.",
+        },
       },
       required: ["entityId"],
     },
@@ -1052,6 +1064,27 @@ async function handleToolCall(name, args) {
           skipped: true,
           reason: "skipIfAbsent",
           absent: "Inventory",
+          method,
+          priorError: res.error,
+        },
+      };
+    }
+    // PATH_A-ext A1: MODS_ASSIST soft-wrap · skipIfAbsent → SKIP_CLEAN
+    const MODS_ASSIST_METHODS = new Set(["mods.panes", "scriptPane.invoke"]);
+    if (
+      MODS_ASSIST_METHODS.has(method) &&
+      args?.skipIfAbsent === true &&
+      res?.ok === false &&
+      (res.error === "not_found" ||
+        res.error === "nothing_in_range" ||
+        res.error === "out_of_range")
+    ) {
+      return {
+        ok: true,
+        result: {
+          skipped: true,
+          reason: "skipIfAbsent",
+          absent: "ScriptPane",
           method,
           priorError: res.error,
         },
