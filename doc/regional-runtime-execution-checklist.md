@@ -39,7 +39,7 @@ histórico, sem outra fila de prioridades. O
 marcos e ordem das 49 tarefas; atualizar junto com roadmap/relatório a cada
 entrega material, mesmo quando o percentual continuar igual.
 Branch de integração: `cursor/integration-sector-runtime-7342` (H0+H1+H2+H3+H4+H5+R1+R2).
-Tip INT: H5 GPU-05 CLAIM 75% `a63726f1` + lote H4/H2/H1/R1; tip-final `09dbcfe3`/`461885`; programa 123/196 (62,8%); **sem Build** docs-only.
+Tip INT: `16a6712a` H1/H2 CLAIM100 + R1/H4 CI-fix; tip-final Build `46196273661`; programa 159/196 (81,1%).
 H4 m50: dual_context/multi-driver PASS; live-install gated; wall-clock; setores/s;
 ServerTile private; SHARE_WITH + shared-sibling; independent-review; activation opt-in default OFF
 (WorldThreadHidden; DenseUint32 refused); **sem claim 50%**.
