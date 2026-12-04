@@ -109,6 +109,18 @@ Smoke: `npm run smoke:dry` · coverage `…+merchant-live+container-live` · sam
 
 Smoke: `npm run smoke:dry` · coverage `…+container-live+craft-live` · samples ≈135 (cr70–cr77) · SKIP_CLEAN if no craft station · ¬new thin · ¬Desktop tip-final gate
 
+## PATH_A-ext assist (skip-ok)
+
+| Method | ID | Notes |
+|--------|-----|-------|
+| `entities.query` | PA.0 · PA.3 | skipIfAbsent · pa83 omit skip ≡ hard regress |
+| `play.interact` | PA.1 | dryRun · prefer+requireInteractive · skipIfAbsent |
+| `inventory.delta` | PA.2 | skipIfAbsent |
+
+`entities.query` · `play.interact` · `inventory.delta` · `skipIfAbsent` (default false) · true → SKIP_CLEAN method-aware absent (`entities` / `interact` / `Inventory`) · ¬fail CI · DenseUint32 OFF · keep pane wraps merchant\|container\|craft · ¬re-ship ML/CL/CR
+
+Smoke: `npm run smoke:dry` · coverage `…+craft-live+path-a-assist` · samples ≈139 (pa80–pa83) · SKIP_CLEAN if assist absent · ¬new thin · ¬Desktop tip-final gate
+
 ## Out / later
 
 C4 thin helpers · `tile.set` · DenseUint32 / Cockpit-Tech · mouse · `btnUpgrade` · Workshop

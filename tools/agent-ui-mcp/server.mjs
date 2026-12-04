@@ -240,7 +240,8 @@ const TOOLS = [
   },
   {
     name: "inventory_delta",
-    description: "G-W5b: diff vs last inventory.snapshot/delta (in-process bagHash).",
+    description:
+      "G-W5b: diff vs last inventory.snapshot/delta (in-process bagHash) · skipIfAbsent OK.",
     inputSchema: {
       type: "object",
       properties: {
@@ -248,6 +249,11 @@ const TOOLS = [
         limit: { type: "number" },
         include: { type: "array", items: { type: "string" } },
         since: { type: "string" },
+        skipIfAbsent: {
+          type: "boolean",
+          description:
+            "If true, absence / nothing_in_range / out_of_range → SKIP_CLEAN (¬fail). Default false.",
+        },
       },
     },
   },
@@ -738,7 +744,7 @@ const TOOLS = [
   {
     name: "play_interact",
     description:
-      "G-W7b play: interact with best nearby or entityId. dryRun/preferInteractive/includeNearby/requireReachable/requireInteractive.",
+      "G-W7b play: interact with best nearby or entityId. dryRun/preferInteractive/includeNearby/requireReachable/requireInteractive · skipIfAbsent OK.",
     inputSchema: {
       type: "object",
       properties: {
@@ -748,6 +754,11 @@ const TOOLS = [
         requireReachable: { type: "boolean" },
         requireInteractive: { type: "boolean" },
         dryRun: { type: "boolean" },
+        skipIfAbsent: {
+          type: "boolean",
+          description:
+            "If true, absence / nothing_in_range / out_of_range → SKIP_CLEAN (¬fail). Default false.",
+        },
       },
     },
   },
@@ -810,7 +821,7 @@ const TOOLS = [
   {
     name: "entities_query",
     description:
-      "P1+G-W7c play: spatial entity query. include=health|team|hostile|damageTeam. DenseUint32 OFF · ¬mouse.",
+      "P1+G-W7c play: spatial entity query. include=health|team|hostile|damageTeam. skipIfAbsent OK · DenseUint32 OFF · ¬mouse.",
     inputSchema: {
       type: "object",
       properties: {
@@ -829,6 +840,11 @@ const TOOLS = [
         },
         interactiveOnly: { type: "boolean" },
         limit: { type: "number", description: "max entities ≤128 (default 32)" },
+        skipIfAbsent: {
+          type: "boolean",
+          description:
+            "If true, absence / nothing_in_range / out_of_range → SKIP_CLEAN (¬fail). Default false.",
+        },
       },
     },
   },
@@ -967,6 +983,36 @@ async function handleToolCall(name, args) {
           skipped: true,
           reason: "skipIfAbsent",
           absent,
+          method,
+          priorError: res.error,
+        },
+      };
+    }
+    // PATH_A-ext A1: ASSIST soft-wrap · skipIfAbsent → SKIP_CLEAN
+    const ASSIST_METHODS = new Set([
+      "entities.query",
+      "play.interact",
+      "inventory.delta",
+    ]);
+    const ASSIST_ABSENT = {
+      "entities.query": "entities",
+      "play.interact": "interact",
+      "inventory.delta": "Inventory",
+    };
+    if (
+      ASSIST_METHODS.has(method) &&
+      args?.skipIfAbsent === true &&
+      res?.ok === false &&
+      (res.error === "not_found" ||
+        res.error === "nothing_in_range" ||
+        res.error === "out_of_range")
+    ) {
+      return {
+        ok: true,
+        result: {
+          skipped: true,
+          reason: "skipIfAbsent",
+          absent: ASSIST_ABSENT[method] || "assist",
           method,
           priorError: res.error,
         },

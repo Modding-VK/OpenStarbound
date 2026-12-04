@@ -678,6 +678,33 @@ function dryProtocol() {
       method: "craft.close",
       params: { skipIfAbsent: true },
     },
+    // --- PATH_A-ext assist soft-wrap · IDs LOCKED pa80–pa83 · tipCR @62eafe59 ---
+    {
+      id: "pa80",
+      method: "entities.query",
+      params: { interactiveOnly: true, limit: 32, skipIfAbsent: true },
+    },
+    {
+      id: "pa81",
+      method: "play.interact",
+      params: {
+        entityId: 0,
+        preferInteractive: true,
+        requireInteractive: true,
+        dryRun: true,
+        skipIfAbsent: true,
+      },
+    },
+    {
+      id: "pa82",
+      method: "inventory.delta",
+      params: { skipIfAbsent: true },
+    },
+    {
+      id: "pa83",
+      method: "entities.query",
+      params: { interactiveOnly: true, limit: 32 },
+    },
   ];
 
   for (const req of samples) {
@@ -902,6 +929,9 @@ function dryProtocol() {
     ["cr74", "CR cr74 start timed dry"],
     ["cr75", "CR cr75 start instant dry"],
     ["cr77", "CR cr77 id"],
+    ["pa80", "PA pa80 entities skip"],
+    ["pa81", "PA pa81 interact skip"],
+    ["pa82", "PA pa82 inventory.delta skip"],
   ];
   for (const [needle, label] of playMarkers) {
     if (!blob.includes(needle)) fail(`play dry missing marker: ${label}`);
@@ -914,7 +944,7 @@ function dryProtocol() {
         mode: "dry-protocol",
         denseUint32: "OFF",
         coverage:
-          "G7-G13+play-P0+…+base-deepen+base-residual+merchant+craft+mods+mods-live+mods-pack+c3-itemslot+c3b-bareslot+merchant-live+container-live+craft-live",
+          "G7-G13+play-P0+…+base-deepen+base-residual+merchant+craft+mods+mods-live+mods-pack+c3-itemslot+c3b-bareslot+merchant-live+container-live+craft-live+path-a-assist",
         tools,
         samples: samples.length,
         exitCode: process.exitCode || 0,
