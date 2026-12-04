@@ -30,7 +30,10 @@ CharSelectionPane::CharSelectionPane(PlayerStoragePtr playerStorage,
   guiReader.registerCallback("charSelector2", [=](Widget*) { selectCharacter(1); });
   guiReader.registerCallback("charSelector3", [=](Widget*) { selectCharacter(2); });
   guiReader.registerCallback("charSelector4", [=](Widget*) { selectCharacter(3); });
-  guiReader.registerCallback("createCharButton", [=](Widget*) { m_createCallback(); });
+  guiReader.registerCallback("createCharButton", [=](Widget*) {
+    if (m_createCallback)
+      m_createCallback();
+  });
   guiReader.registerCallback("searchCharacter", [=](Widget* obj) { 
     m_downScroll = 0;
     m_search = convert<TextBoxWidget>(obj)->getText().trim().toLower();
@@ -85,10 +88,12 @@ void CharSelectionPane::selectCharacter(unsigned buttonIndex) {
                        .toString();
       if (!sound.empty())
         context()->playAudio(sound);
-    } else
+    } else if (m_selectCallback) {
       m_selectCallback(player);
-  } else
+    }
+  } else if (m_createCallback) {
     m_createCallback();
+  }
 }
 
 void CharSelectionPane::updateCharacterPlates() {
@@ -104,7 +109,10 @@ void CharSelectionPane::updateCharacterPlates() {
         player->humanoid()->setFacingDirection(Direction::Right);
         charSelector->setPlayer(player);
         if (!m_readOnly)
-          charSelector->enableDelete([this, playerUuid](Widget*) { m_deleteCallback(playerUuid); });
+          charSelector->enableDelete([this, playerUuid](Widget*) {
+            if (m_deleteCallback)
+              m_deleteCallback(playerUuid);
+          });
         return;
       }
     }

@@ -47,12 +47,13 @@ void JoinRequestDialog::displayRequest(String const& userName, function<void(P2P
 
 void JoinRequestDialog::reply(P2PJoinRequestReply reply) {
   m_confirmed = true;
-  m_callback(reply);
+  if (m_callback)
+    m_callback(reply);
   dismiss();
 }
 
 void JoinRequestDialog::dismissed() {
-  if (!m_confirmed)
+  if (!m_confirmed && m_callback)
     m_callback(P2PJoinRequestReply::No);
 
   BaseScriptPane::dismissed();

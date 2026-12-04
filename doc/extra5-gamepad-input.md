@@ -93,6 +93,15 @@ Canonical editor for `gamepad.binds`: **Options → Game Binds → Controller**
 lists **Gamepad (Extra 5)** for mods/scripts (dual-path). HybridDeck toggle stays
 in **Options → Extras**. Glyphs (P9) remain parked.
 
+## Empty-callback crash guard (OT-326)
+
+Hybrid/title confirm focuses `ButtonWidget` \| `ItemSlotWidget`. Buttons already
+gate `activate()` on a non-empty callback; slots previously invoked Left
+`m_callback` from `sendEvent` unguarded (Hybrid synthesizes Left, unlike
+`firePrimary`). Guard Left like Right/Middle in `ItemSlotWidget` /
+`ItemGridWidget::sendEvent`. Cheap pane-level guards on CharSelect/Create,
+ConfirmationDialog, and JoinRequestDialog outer `std::function` members.
+
 ## Compatibility
 
 - Keyboard/mouse unchanged when mode Off or no pad.
