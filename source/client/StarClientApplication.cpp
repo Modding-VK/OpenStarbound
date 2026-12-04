@@ -336,12 +336,20 @@ void ClientApplication::windowChanged(WindowMode windowMode, Vec2U screenSize) {
 void ClientApplication::processInput(InputEvent const& event) {
   InputEvent translatedEvent = event;
   if (auto controllerDown = event.ptr<ControllerButtonDownEvent>()) {
+    if (controllerDown->controllerButton == ControllerButton::LeftShoulder)
+      m_gamepadShoulderPrevHeld = true;
+    else if (controllerDown->controllerButton == ControllerButton::RightShoulder)
+      m_gamepadShoulderNextHeld = true;
     if (controllerDown->controllerButton == ControllerButton::B) {
       translatedEvent = InputEvent(KeyDownEvent{Key::Escape, KeyMod::NoMod});
     } else if (controllerDown->controllerButton == ControllerButton::Touchpad) {
       translatedEvent = InputEvent(MouseButtonDownEvent{MouseButton::Left, m_input->mousePosition()});
     }
   } else if (auto controllerUp = event.ptr<ControllerButtonUpEvent>()) {
+    if (controllerUp->controllerButton == ControllerButton::LeftShoulder)
+      m_gamepadShoulderPrevHeld = false;
+    else if (controllerUp->controllerButton == ControllerButton::RightShoulder)
+      m_gamepadShoulderNextHeld = false;
     if (controllerUp->controllerButton == ControllerButton::B) {
       translatedEvent = InputEvent(KeyUpEvent{Key::Escape});
     } else if (controllerUp->controllerButton == ControllerButton::Touchpad) {
@@ -1207,6 +1215,47 @@ void ClientApplication::updateRunning(float dt) {
         // Keep ability activation on L3.
         if (m_edgeControllerButtons.contains(ControllerButton::LeftStick))
           m_player->special(1);
+
+        // OT-334: shoulders navigate hotbar rows and LB+RB swaps custom bar group.
+        bool prevHeld = m_gamepadShoulderPrevHeld || m_input->bindHeld("gamepad", "hotbarPrev");
+        bool nextHeld = m_gamepadShoulderNextHeld || m_input->bindHeld("gamepad", "hotbarNext");
+        bool chordNow = prevHeld && nextHeld;
+        if (chordNow && !m_gamepadHotbarChordPrev)
+          m_mainInterface->gamepadSwapCustomBar();
+
+        int hotbarDelta = 0;
+        if (!chordNow) {
+          bool bindNext = (bool)m_input->bindDown("gamepad", "hotbarNext");
+          bool bindPrev = (bool)m_input->bindDown("gamepad", "hotbarPrev");
+          bool rawNextEdge = nextHeld && !m_gamepadShoulderNextWasHeld;
+          bool rawPrevEdge = prevHeld && !m_gamepadShoulderPrevWasHeld;
+          hotbarDelta = (int)(bindNext || rawNextEdge) - (int)(bindPrev || rawPrevEdge);
+        }
+
+        m_gamepadShoulderPrevWasHeld = prevHeld;
+        m_gamepadShoulderNextWasHeld = nextHeld;
+        m_gamepadHotbarChordPrev = chordNow;
+
+        if (hotbarDelta != 0) {
+          auto inventory = m_player->inventory();
+          int customCount = inventory->customBarIndexes();
+          if (customCount > 0) {
+            auto abl = inventory->selectedActionBarLocation();
+            int index = 0;
+            if (auto cbi = abl.ptr<CustomBarIndex>())
+              index = *cbi;
+            else if (abl.is<EssentialItem>())
+              index = customCount / 2 + (int)abl.get<EssentialItem>();
+            index = pmod(index + hotbarDelta, customCount + EssentialItemCount);
+            if (index < customCount / 2)
+              abl = (CustomBarIndex)index;
+            else if (index < customCount / 2 + EssentialItemCount)
+              abl = (EssentialItem)(index - customCount / 2);
+            else
+              abl = (CustomBarIndex)(index - EssentialItemCount);
+            inventory->selectActionBarLocation(abl);
+          }
+        }
       }
 
       if (isActionTakenEdge(InterfaceAction::EmoteBlabbering))
