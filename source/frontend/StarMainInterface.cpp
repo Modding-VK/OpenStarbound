@@ -418,6 +418,29 @@ bool MainInterface::textInputActive() const {
   return m_paneManager.keyboardCapturedForTextInput();
 }
 
+void MainInterface::updateChatVirtualKeyboardOffset() {
+  if (!m_chatBasePositionInitialized) {
+    m_chatBasePosition = m_chat->position();
+    m_chatBasePositionInitialized = true;
+  }
+
+  if (!m_chatRaisedForVirtualKeyboard && !m_virtualKeyboardOpen && m_chat->position() != m_chatBasePosition)
+    m_chatBasePosition = m_chat->position();
+
+  if (m_virtualKeyboardOpen && m_chat->hasFocus()) {
+    int interfaceWindowHeight = max<int>(1, (int)round((double)windowHeight() / interfaceScale()));
+    int targetY = max(m_chatBasePosition[1], interfaceWindowHeight / 2 - m_chat->size()[1] / 2);
+    Vec2I raisedPosition = m_chatBasePosition;
+    raisedPosition[1] = targetY;
+    if (m_chat->position() != raisedPosition)
+      m_chat->setPosition(raisedPosition);
+    m_chatRaisedForVirtualKeyboard = true;
+  } else if (m_chatRaisedForVirtualKeyboard) {
+    m_chat->setPosition(m_chatBasePosition);
+    m_chatRaisedForVirtualKeyboard = false;
+  }
+}
+
 void MainInterface::handleInteractAction(InteractAction interactAction) {
   auto assets = Root::singleton().assets();
   auto world = m_client->worldClient();
@@ -567,6 +590,7 @@ void MainInterface::preUpdate(float) {
 void MainInterface::update(float dt) {
   m_paneManager.update(dt);
   m_cursor.update(dt);
+  updateChatVirtualKeyboardOffset();
 
   m_questLogInterface->pollDialog(&m_paneManager);
 
@@ -934,6 +958,10 @@ void MainInterface::setCursorScreenPosition(Vec2F const& cursorPos, bool warpMou
 
 void MainInterface::setControllerLookActive(bool active) {
   m_controllerLookActive = active;
+}
+
+void MainInterface::setVirtualKeyboardOpen(bool open) {
+  m_virtualKeyboardOpen = open;
 }
 
 bool MainInterface::isDebugDisplayed() {

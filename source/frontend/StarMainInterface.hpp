@@ -134,6 +134,7 @@ public:
   Vec2F cursorScreenPosition() const;
   void setCursorScreenPosition(Vec2F const& cursorPos, bool warpMouseCursor);
   void setControllerLookActive(bool active);
+  void setVirtualKeyboardOpen(bool open);
 
   bool isDebugDisplayed();
 
@@ -189,6 +190,7 @@ private:
   void renderSectorHeatMap();
 
   void updateCursor();
+  void updateChatVirtualKeyboardOffset();
   void renderCursor();
 
   bool overButton(PolyI const& buttonPoly, Vec2F const& mousePos) const;
@@ -237,6 +239,10 @@ private:
 
   ActionBarPtr m_actionBar;
   bool m_controllerLookActive = false;
+  bool m_virtualKeyboardOpen = false;
+  bool m_chatRaisedForVirtualKeyboard = false;
+  bool m_chatBasePositionInitialized = false;
+  Vec2I m_chatBasePosition{};
   Vec2F m_cursorScreenPos{};
   Vec2I m_cursorScreenIPos{};
   ItemSlotWidgetPtr m_cursorItem;

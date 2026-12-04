@@ -1411,6 +1411,7 @@ void ClientApplication::updateRunning(float dt) {
 
     bool inputActive = m_mainInterface->textInputActive();
     m_input->setTextInputActive(inputActive);
+    m_mainInterface->setVirtualKeyboardOpen(m_controllerInput && inputActive);
     if (inputActive)
       app->setTextArea(m_mainInterface->paneManager()->keyboardCapturedWidget()->keyboardCaptureArea());
     else
