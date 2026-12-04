@@ -334,7 +334,8 @@ const TOOLS = [
   },
   {
     name: "inventory_drop",
-    description: "G-W5c play: drop held / hotbar slot / bag index / name (player throw path).",
+    description:
+      "G-W5c play: drop held / hotbar slot / bag index / name (player throw path). skipIfAbsent OK · ¬dryRun host.",
     inputSchema: {
       type: "object",
       properties: {
@@ -342,6 +343,11 @@ const TOOLS = [
         bag: { type: "string" },
         index: { type: "number" },
         name: { type: "string" },
+        skipIfAbsent: {
+          type: "boolean",
+          description:
+            "If true, absence / nothing_in_range / out_of_range → SKIP_CLEAN (¬fail). Default false.",
+        },
       },
     },
   },
@@ -408,12 +414,18 @@ const TOOLS = [
   },
   {
     name: "inventory_swap",
-    description: "G-W8b: shiftSwap held or bag+index with swap slot.",
+    description:
+      "G-W8b: shiftSwap held or bag+index with swap slot. skipIfAbsent OK · ¬dryRun host.",
     inputSchema: {
       type: "object",
       properties: {
         bag: { type: "string" },
         index: { type: "number" },
+        skipIfAbsent: {
+          type: "boolean",
+          description:
+            "If true, absence / nothing_in_range / out_of_range → SKIP_CLEAN (¬fail). Default false.",
+        },
       },
     },
   },
@@ -808,13 +820,19 @@ const TOOLS = [
   },
   {
     name: "inventory_snapshot",
-    description: "P0 play: read-only inventory slots/hands/swap/currency.",
+    description:
+      "P0 play: read-only inventory slots/hands/swap/currency. skipIfAbsent OK.",
     inputSchema: {
       type: "object",
       properties: {
         bag: { type: "string" },
         limit: { type: "number" },
         include: { type: "array", items: { type: "string" } },
+        skipIfAbsent: {
+          type: "boolean",
+          description:
+            "If true, absence / nothing_in_range / out_of_range → SKIP_CLEAN (¬fail). Default false.",
+        },
       },
     },
   },
@@ -1013,6 +1031,27 @@ async function handleToolCall(name, args) {
           skipped: true,
           reason: "skipIfAbsent",
           absent: ASSIST_ABSENT[method] || "assist",
+          method,
+          priorError: res.error,
+        },
+      };
+    }
+    // PATH_A-ext A1: INV_BAG soft-wrap · skipIfAbsent → SKIP_CLEAN · ¬dryRun host
+    const INV_BAG_METHODS = new Set(["inventory.swap", "inventory.drop"]);
+    if (
+      INV_BAG_METHODS.has(method) &&
+      args?.skipIfAbsent === true &&
+      res?.ok === false &&
+      (res.error === "not_found" ||
+        res.error === "nothing_in_range" ||
+        res.error === "out_of_range")
+    ) {
+      return {
+        ok: true,
+        result: {
+          skipped: true,
+          reason: "skipIfAbsent",
+          absent: "Inventory",
           method,
           priorError: res.error,
         },

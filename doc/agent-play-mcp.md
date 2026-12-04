@@ -121,6 +121,19 @@ Smoke: `npm run smoke:dry` · coverage `…+container-live+craft-live` · sample
 
 Smoke: `npm run smoke:dry` · coverage `…+craft-live+path-a-assist` · samples ≈139 (pa80–pa83) · SKIP_CLEAN if assist absent · ¬new thin · ¬Desktop tip-final gate
 
+## Inventory bag LIVE (skip-ok)
+
+| Method | ID | Notes |
+|--------|-----|-------|
+| `inventory.snapshot` | IB.0 | baseline · `skipIfAbsent` |
+| `inventory.swap` / `inventory.drop` | IB.1–IB.2 | CORE · bag `material` index 0 · `skipIfAbsent` · **¬dryRun** host (mutates LIVE) |
+| `inventory.delta` | IB.3 | confirm · reuse ASSIST wrap |
+| `inventory.swap` omit skip | IB.4 | hard regress |
+
+`inventory.swap` · `inventory.drop` · `skipIfAbsent` (default false) · true → SKIP_CLEAN absent=`Inventory` · PATH_A-ext INV_BAG soft-wrap (after ASSIST) · host **¬dryRun** · DenseUint32 OFF · keep ASSIST/pa* · ¬re-ship PA/ML/CL/CR
+
+Smoke: `npm run smoke:dry` · coverage `…+path-a-assist+inv-bag-live` · samples ≈144 (ib90–ib94) · prefer empty bag → SKIP_CLEAN · ¬new thin · ¬Desktop tip-final gate
+
 ## Out / later
 
 C4 thin helpers · `tile.set` · DenseUint32 / Cockpit-Tech · mouse · `btnUpgrade` · Workshop

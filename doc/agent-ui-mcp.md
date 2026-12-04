@@ -80,6 +80,8 @@ Example: `ui.invoke` id=`world.pane.Inventory.widget.itemGrid` action=`click` ar
 
 **PATH_A-ext assist (smoke skip-ok):** samples `pa80`–`pa83` · `entities.query`/`play.interact`/`inventory.delta` · `skipIfAbsent` (PATH_A-ext A1 schema+soft-wrap ASSIST · absent method-aware) · pa83 omit skip regress · zero-mouse · see `doc/agent-play-mcp.md` §PATH_A-ext assist.
 
+**Inventory bag LIVE (smoke skip-ok):** samples `ib90`–`ib94` · `inventory.snapshot`/`swap`/`drop`/`delta` · `skipIfAbsent` (PATH_A-ext INV_BAG soft-wrap `swap`\|`drop` · absent=`Inventory`) · host ¬dryRun · ib94 omit skip regress · zero-mouse · see `doc/agent-play-mcp.md` §Inventory bag LIVE.
+
 **RadioMessagePopup (G16):** semantic interrupt / dismiss without mouse.
 
 | Target | action | notes |
