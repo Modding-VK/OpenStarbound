@@ -334,6 +334,23 @@ void ClientApplication::windowChanged(WindowMode windowMode, Vec2U screenSize) {
 }
 
 void ClientApplication::processInput(InputEvent const& event) {
+  auto isDPadDirectional = [](ControllerButton button) {
+    return button == ControllerButton::DPadUp
+        || button == ControllerButton::DPadDown
+        || button == ControllerButton::DPadLeft
+        || button == ControllerButton::DPadRight;
+  };
+
+  if (m_state == MainAppState::Running && m_mainInterface) {
+    if (auto controllerDown = event.ptr<ControllerButtonDownEvent>()) {
+      if (isDPadDirectional(controllerDown->controllerButton) && !m_mainInterface->menuNavigationContext())
+        return;
+    } else if (auto controllerUp = event.ptr<ControllerButtonUpEvent>()) {
+      if (isDPadDirectional(controllerUp->controllerButton) && !m_mainInterface->menuNavigationContext())
+        return;
+    }
+  }
+
   InputEvent translatedEvent = event;
   if (auto controllerDown = event.ptr<ControllerButtonDownEvent>()) {
     if (controllerDown->controllerButton == ControllerButton::LeftShoulder)
@@ -1165,12 +1182,16 @@ void ClientApplication::updateRunning(float dt) {
       // Keep the virtual cursor aligned with right-stick look so aim does not
       // snap back to a stale physical mouse position when the stick is released.
       float rightMagnitude = m_controllerRightStick.magnitude();
+      bool controllerLookActive = rightMagnitude > 0.2f;
+      m_mainInterface->setControllerLookActive(controllerLookActive && !m_mainInterface->inputFocus() && !m_cinematicOverlay->suppressInput());
       if (rightMagnitude > 0.2f) {
         float speed = 1200.0f;
         Vec2F cursorPos = m_mainInterface->cursorScreenPosition();
         cursorPos += Vec2F(m_controllerRightStick[0], -m_controllerRightStick[1]) * speed * dt;
         m_mainInterface->setCursorScreenPosition(cursorPos, true);
       }
+    } else {
+      m_mainInterface->setControllerLookActive(false);
     }
 
     if (!m_mainInterface->inputFocus() && !m_cinematicOverlay->suppressInput()) {

@@ -61,6 +61,8 @@ public:
       String const& pressedImage = "",
       String const& disabledImage = "");
   void setOverlayImage(String const& overlayImage = "");
+  void setNineSliceBorder(Vec4I const& border);
+  void clearNineSliceBorder();
 
   // Used to offset drawing when the button is being pressed / checked
   Vec2I const& pressedOffset() const;
@@ -117,6 +119,7 @@ protected:
   String m_overlayImage;
 
   bool m_invisible;
+  Maybe<Vec4I> m_nineSliceBorder;
 
   Vec2I m_pressedOffset;
   Vec2U m_buttonBoundSize;

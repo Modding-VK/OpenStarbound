@@ -115,6 +115,8 @@ public:
   bool handleInputEvent(InputEvent const& event);
   // Return true if mouse / keyboard events are currently locked here
   bool inputFocus() const;
+  // Return true when menu/pane context should receive directional pad navigation.
+  bool menuNavigationContext() const;
   // If input is focused, should MainInterface also accept text input events?
   bool textInputActive() const;
   void handleInteractAction(InteractAction interactAction);
@@ -131,6 +133,7 @@ public:
   Vec2F cursorWorldPosition() const;
   Vec2F cursorScreenPosition() const;
   void setCursorScreenPosition(Vec2F const& cursorPos, bool warpMouseCursor);
+  void setControllerLookActive(bool active);
 
   bool isDebugDisplayed();
 
@@ -233,6 +236,7 @@ private:
   WirePanePtr m_wireInterface;
 
   ActionBarPtr m_actionBar;
+  bool m_controllerLookActive = false;
   Vec2F m_cursorScreenPos{};
   Vec2I m_cursorScreenIPos{};
   ItemSlotWidgetPtr m_cursorItem;

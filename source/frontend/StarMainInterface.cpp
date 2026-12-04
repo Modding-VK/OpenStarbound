@@ -410,6 +410,10 @@ bool MainInterface::inputFocus() const {
   return (bool)m_paneManager.keyboardCapturedWidget();
 }
 
+bool MainInterface::menuNavigationContext() const {
+  return inputFocus() || (bool)m_paneManager.topPane({PaneLayer::ModalWindow, PaneLayer::Window});
+}
+
 bool MainInterface::textInputActive() const {
   return m_paneManager.keyboardCapturedForTextInput();
 }
@@ -926,6 +930,10 @@ void MainInterface::setCursorScreenPosition(Vec2F const& cursorPos, bool warpMou
   m_cursorScreenIPos = Vec2I::round(clamped);
   if (warpMouseCursor)
     m_guiContext->applicationController()->setCursorPosition(m_cursorScreenIPos);
+}
+
+void MainInterface::setControllerLookActive(bool active) {
+  m_controllerLookActive = active;
 }
 
 bool MainInterface::isDebugDisplayed() {
@@ -1966,6 +1974,8 @@ void MainInterface::updateCursor() {
 void MainInterface::renderCursor() {
   // if we're currently playing a cinematic, we should not render the mouse.
   if (m_cinematicOverlay && !m_cinematicOverlay->completed())
+    return m_guiContext->applicationController()->setCursorVisible(false);
+  if (m_controllerLookActive && !inputFocus())
     return m_guiContext->applicationController()->setCursorVisible(false);
 
   Vec2I cursorPos = m_cursorScreenIPos;
