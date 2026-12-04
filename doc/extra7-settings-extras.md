@@ -18,6 +18,9 @@ still lists category `gamepad` (dual-path, Q7).
 - Lazy modal (`PaneLayer::ModalWindow`).
 - Agent UI: `ExtrasMenu` · `ExplorationProfilingMenu` / `Diagnostics` still
   openable directly (Agent path unchanged).
+- OT-327: Options volume rows realigned (Tunes/Music/Sound above Graphics /
+  Binds); Extras Sync Cloud widgets stay Extra8 IDs/callbacks but occupy one
+  vertical band so Diagnostics / Reset defaults / Back do not clip.
 
 Cite layout Extra7 #173: Extras pane + TOOLS patch; this tip only relocates
 the Options TOOLS buttons and nests Diagnostics under Extras.
