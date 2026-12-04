@@ -498,6 +498,10 @@ bool GamepadExtra::hotbarChordHeld(bool prevHeld, bool nextHeld) {
   return prevHeld && nextHeld;
 }
 
+bool GamepadExtra::hotbarChordActive(bool prevHeld, bool nextHeld, bool pulseArmed) {
+  return hotbarChordHeld(prevHeld, nextHeld) || pulseArmed;
+}
+
 unsigned GamepadExtra::hotbarChordExitGraceFrames() {
   return 1u;
 }

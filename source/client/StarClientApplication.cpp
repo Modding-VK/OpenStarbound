@@ -416,12 +416,16 @@ void ClientApplication::processInput(InputEvent const& event) {
         m_controllerTriggerRight = cAxis->controllerAxisValue;
     }
   } else if (auto cButtonDown = event.ptr<ControllerButtonDownEvent>()) {
-    // Extra 5 H-SWAP: raw LB/RB alongside Input binds (ViGEm world-smoke FAIL @92c1558f).
+    // Extra 5 H-SWAP: raw LB/RB + same-pump chord PULSE (ViGEm FAIL @8378d53d / @92c1558f).
+    // acceptAxisFrom claims primary on first significant shoulder so dual-pad still gates.
     if (GamepadExtra::acceptAxisFrom(cButtonDown->controller, 1.0f)) {
       if (cButtonDown->controllerButton == ControllerButton::LeftShoulder)
         m_gamepadShoulderPrevHeld = true;
       else if (cButtonDown->controllerButton == ControllerButton::RightShoulder)
         m_gamepadShoulderNextHeld = true;
+      // Arm pulse while both down — survives Down→Up inside one processEvents() pump.
+      if (m_gamepadShoulderPrevHeld && m_gamepadShoulderNextHeld)
+        m_gamepadHotbarChordPulse = true;
     }
   } else if (auto cButtonUp = event.ptr<ControllerButtonUpEvent>()) {
     auto primary = GamepadExtra::primaryDevice();
@@ -470,6 +474,7 @@ void ClientApplication::processInput(InputEvent const& event) {
       m_gamepadShoulderNextHeld = false;
       m_gamepadShoulderPrevWasHeld = false;
       m_gamepadShoulderNextWasHeld = false;
+      m_gamepadHotbarChordPulse = false;
       m_gamepadRightStickWasOut = false;
       m_gamepadHideCursorMousePosValid = false;
       GamepadExtra::setAimCursorHidden(false);
@@ -3895,10 +3900,10 @@ void ClientApplication::updateRunning(float dt) {
             m_player->moveDown();
 
           // Extra 5 H-SWAP: LB+RB chord → ActionBar group++ (≡ KBM X). Solos keep slot cycle.
-          // Raw SDL shoulders OR Input binds (world-smoke: ViGEm XInput 768, bindHeld alone FAIL).
+          // Raw ∨ bindHeld ∨ same-pump PULSE (ViGEm can Down+Up both shoulders before update).
           bool prevHeld = m_gamepadShoulderPrevHeld || m_input->bindHeld("gamepad", "hotbarPrev");
           bool nextHeld = m_gamepadShoulderNextHeld || m_input->bindHeld("gamepad", "hotbarNext");
-          bool chordNow = GamepadExtra::hotbarChordHeld(prevHeld, nextHeld);
+          bool chordNow = GamepadExtra::hotbarChordActive(prevHeld, nextHeld, m_gamepadHotbarChordPulse);
           if (chordNow && !m_gamepadHotbarChordPrev) {
             m_mainInterface->gamepadSwapCustomBar();
             m_gamepadWasHotbarChord = true;
@@ -3906,6 +3911,7 @@ void ClientApplication::updateRunning(float dt) {
           if (m_gamepadHotbarChordPrev && !chordNow)
             m_gamepadHotbarExitGrace = GamepadExtra::hotbarChordExitGraceFrames();
           m_gamepadHotbarChordPrev = chordNow;
+          m_gamepadHotbarChordPulse = false;
 
           bool suppressSolo = GamepadExtra::hotbarSoloSuppressed(
               chordNow, m_gamepadHotbarExitGrace, m_gamepadWasHotbarChord, prevHeld, nextHeld);
@@ -4012,14 +4018,11 @@ void ClientApplication::updateRunning(float dt) {
         if (GamepadExtra::aimCursorHidden() && m_guiContext)
           m_guiContext->applicationController()->setCursorVisible(true);
         GamepadExtra::setAimCursorHidden(false);
+        // Do NOT wipe raw shoulder held/pulse here — UI focus flicker destroyed H-SWAP @8378d53d.
         m_gamepadHotbarChordPrev = false;
         m_gamepadWasHotbarChord = false;
         m_gamepadHotbarExitGrace = 0;
         m_gamepadRightStickWasOut = false;
-        m_gamepadShoulderPrevHeld = false;
-        m_gamepadShoulderNextHeld = false;
-        m_gamepadShoulderPrevWasHeld = false;
-        m_gamepadShoulderNextWasHeld = false;
         m_gamepadHideCursorMousePosValid = false;
       } else {
         float dzHide = GamepadExtra::deadzone();
