@@ -161,8 +161,15 @@ private:
   bool m_gamepadHotbarChordPrev = false;
   bool m_gamepadWasHotbarChord = false;
   unsigned m_gamepadHotbarExitGrace = 0;
+  // Raw shoulders (SDL ControllerButton) — ViGEm/XInput path may miss bindHeld latch.
+  bool m_gamepadShoulderPrevHeld = false;
+  bool m_gamepadShoulderNextHeld = false;
+  bool m_gamepadShoulderPrevWasHeld = false;
+  bool m_gamepadShoulderNextWasHeld = false;
   // Extra 5 H-HIDE: rising R-out-DZ edge hides cursor (mouse peek stays until next edge).
   bool m_gamepadRightStickWasOut = false;
+  Vec2F m_gamepadHideCursorMousePos;
+  bool m_gamepadHideCursorMousePosValid = false;
   // Extra 5 G-T7: restore action bar after auto-select BeamAxe.
   bool m_gamepadAutoBeamLatched = false;
   Maybe<SelectedActionBarLocation> m_gamepadAutoBeamRestore;

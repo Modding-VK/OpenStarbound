@@ -415,12 +415,45 @@ void ClientApplication::processInput(InputEvent const& event) {
       else if (cAxis->controllerAxis == ControllerAxis::TriggerRight)
         m_controllerTriggerRight = cAxis->controllerAxisValue;
     }
+  } else if (auto cButtonDown = event.ptr<ControllerButtonDownEvent>()) {
+    // Extra 5 H-SWAP: raw LB/RB alongside Input binds (ViGEm world-smoke FAIL @92c1558f).
+    if (GamepadExtra::acceptAxisFrom(cButtonDown->controller, 1.0f)) {
+      if (cButtonDown->controllerButton == ControllerButton::LeftShoulder)
+        m_gamepadShoulderPrevHeld = true;
+      else if (cButtonDown->controllerButton == ControllerButton::RightShoulder)
+        m_gamepadShoulderNextHeld = true;
+    }
+  } else if (auto cButtonUp = event.ptr<ControllerButtonUpEvent>()) {
+    auto primary = GamepadExtra::primaryDevice();
+    if (!primary || *primary == cButtonUp->controller) {
+      if (cButtonUp->controllerButton == ControllerButton::LeftShoulder)
+        m_gamepadShoulderPrevHeld = false;
+      else if (cButtonUp->controllerButton == ControllerButton::RightShoulder)
+        m_gamepadShoulderNextHeld = false;
+    }
   } else if (auto added = event.ptr<ControllerAddedEvent>()) {
     GamepadExtra::notifyDeviceAdded(added->controller);
   } else if (auto mouseMove = event.ptr<MouseMoveEvent>()) {
-    // Extra 5 H-HIDE: mouse/trackpad Δ restores cursor (REAPPEAR_ONLY_MOUSE ∨ UI).
-    if (GamepadExtra::aimCursorHidden() && mouseMove->mouseMove.magnitudeSquared() > 0.0f)
+    // Extra 5 H-HIDE: mouse/trackpad restores cursor (Δrel ∨ absolute pos change ∨ UI).
+    bool moved = mouseMove->mouseMove.magnitudeSquared() > 0.0f
+        || (m_gamepadHideCursorMousePosValid
+            && mouseMove->mousePosition != m_gamepadHideCursorMousePos);
+    m_gamepadHideCursorMousePos = mouseMove->mousePosition;
+    m_gamepadHideCursorMousePosValid = true;
+    if (GamepadExtra::aimCursorHidden() && moved) {
       GamepadExtra::setAimCursorHidden(false);
+      if (m_guiContext)
+        m_guiContext->applicationController()->setCursorVisible(true);
+    }
+  } else if (auto mouseDown = event.ptr<MouseButtonDownEvent>()) {
+    // Desktop / trackpad click also counts as mouse resume after R-stick hide.
+    if (GamepadExtra::aimCursorHidden()) {
+      GamepadExtra::setAimCursorHidden(false);
+      if (m_guiContext)
+        m_guiContext->applicationController()->setCursorVisible(true);
+    }
+    m_gamepadHideCursorMousePos = mouseDown->mousePosition;
+    m_gamepadHideCursorMousePosValid = true;
   } else if (auto removed = event.ptr<ControllerRemovedEvent>()) {
     GamepadExtra::notifyDeviceRemoved(removed->controller);
     if (!GamepadExtra::deviceConnected()) {
@@ -433,8 +466,15 @@ void ClientApplication::processInput(InputEvent const& event) {
       m_gamepadHotbarChordPrev = false;
       m_gamepadWasHotbarChord = false;
       m_gamepadHotbarExitGrace = 0;
+      m_gamepadShoulderPrevHeld = false;
+      m_gamepadShoulderNextHeld = false;
+      m_gamepadShoulderPrevWasHeld = false;
+      m_gamepadShoulderNextWasHeld = false;
       m_gamepadRightStickWasOut = false;
+      m_gamepadHideCursorMousePosValid = false;
       GamepadExtra::setAimCursorHidden(false);
+      if (m_guiContext)
+        m_guiContext->applicationController()->setCursorVisible(true);
       if (m_mainInterface)
         m_mainInterface->gamepadClearHudFocus();
     }
@@ -3855,8 +3895,9 @@ void ClientApplication::updateRunning(float dt) {
             m_player->moveDown();
 
           // Extra 5 H-SWAP: LB+RB chord → ActionBar group++ (≡ KBM X). Solos keep slot cycle.
-          bool prevHeld = m_input->bindHeld("gamepad", "hotbarPrev");
-          bool nextHeld = m_input->bindHeld("gamepad", "hotbarNext");
+          // Raw SDL shoulders OR Input binds (world-smoke: ViGEm XInput 768, bindHeld alone FAIL).
+          bool prevHeld = m_gamepadShoulderPrevHeld || m_input->bindHeld("gamepad", "hotbarPrev");
+          bool nextHeld = m_gamepadShoulderNextHeld || m_input->bindHeld("gamepad", "hotbarNext");
           bool chordNow = GamepadExtra::hotbarChordHeld(prevHeld, nextHeld);
           if (chordNow && !m_gamepadHotbarChordPrev) {
             m_mainInterface->gamepadSwapCustomBar();
@@ -3875,9 +3916,14 @@ void ClientApplication::updateRunning(float dt) {
 
           int hotbarDelta = 0;
           if (!suppressSolo) {
-            hotbarDelta = (int)(bool)m_input->bindDown("gamepad", "hotbarNext")
-                - (int)(bool)m_input->bindDown("gamepad", "hotbarPrev");
+            bool bindNext = (bool)m_input->bindDown("gamepad", "hotbarNext");
+            bool bindPrev = (bool)m_input->bindDown("gamepad", "hotbarPrev");
+            bool rawNextEdge = m_gamepadShoulderNextHeld && !m_gamepadShoulderNextWasHeld;
+            bool rawPrevEdge = m_gamepadShoulderPrevHeld && !m_gamepadShoulderPrevWasHeld;
+            hotbarDelta = (int)(bindNext || rawNextEdge) - (int)(bindPrev || rawPrevEdge);
           }
+          m_gamepadShoulderPrevWasHeld = m_gamepadShoulderPrevHeld;
+          m_gamepadShoulderNextWasHeld = m_gamepadShoulderNextHeld;
           if (hotbarDelta != 0) {
             auto inventory = m_player->inventory();
             auto abl = inventory->selectedActionBarLocation();
@@ -3963,17 +4009,30 @@ void ClientApplication::updateRunning(float dt) {
           || !m_player || m_mainInterface->inputFocus()
           || m_cinematicOverlay->suppressInput() || m_mainInterface->gamepadMenusOpen();
       if (forceShowCursor) {
+        if (GamepadExtra::aimCursorHidden() && m_guiContext)
+          m_guiContext->applicationController()->setCursorVisible(true);
         GamepadExtra::setAimCursorHidden(false);
         m_gamepadHotbarChordPrev = false;
         m_gamepadWasHotbarChord = false;
         m_gamepadHotbarExitGrace = 0;
         m_gamepadRightStickWasOut = false;
+        m_gamepadShoulderPrevHeld = false;
+        m_gamepadShoulderNextHeld = false;
+        m_gamepadShoulderPrevWasHeld = false;
+        m_gamepadShoulderNextWasHeld = false;
+        m_gamepadHideCursorMousePosValid = false;
       } else {
         float dzHide = GamepadExtra::deadzone();
         bool rOutHide = GamepadExtra::applyDeadzone(m_controllerRightStick, dzHide).magnitudeSquared() > 0.0f;
         // Rising edge only — mouse peek while R still out stays visible (stick-wins aim).
-        if (rOutHide && !m_gamepadRightStickWasOut)
+        if (rOutHide && !m_gamepadRightStickWasOut) {
           GamepadExtra::setAimCursorHidden(true);
+          if (m_guiContext)
+            m_guiContext->applicationController()->setCursorVisible(false);
+          // Anchor mouse pos so absolute-only moves still resume.
+          m_gamepadHideCursorMousePos = m_input->mousePosition();
+          m_gamepadHideCursorMousePosValid = true;
+        }
         m_gamepadRightStickWasOut = rOutHide;
       }
     }

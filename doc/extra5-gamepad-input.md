@@ -42,8 +42,8 @@ only; see project store Extra 5 docs):
 | A / X / B / L3 | Jump / interact / shift / tech1 via `gamepad.binds` |
 | tech2 | D-Pad Up |
 | **LB / RB (G-T3)** | `hotbarPrev` / `hotbarNext` — cycle action bar without opening inventory |
-| **LB+RB chord (H-SWAP)** | Both shoulders → `ActionBar::swapCustomBar` / custom bar **group++** (≡ KBM **X** / `InterfaceChangeBarGroup`). Solo LB/RB still slot-cycle; exit-grace + peer-held suppress ghost Prev/Next. Play HUD only (¬inventoryLike). |
-| **R stick hide cursor (H-HIDE)** | R stick out of deadzone → hide OS/UI cursor while aiming/placing. Cursor returns on **mouse/trackpad move** or UI force-show (inventory/menus/chat/unplug/Extra Off). R idle alone does **not** auto-show. |
+| **LB+RB chord (H-SWAP)** | Both shoulders → `ActionBar::swapCustomBar` / custom bar **group++** (≡ KBM **X** / `InterfaceChangeBarGroup`). Chord = **raw SDL Left/RightShoulder ∨** `hotbarPrev`/`hotbarNext` binds (ViGEm world-smoke fix). Solo LB/RB still slot-cycle; exit-grace + peer-held suppress ghost Prev/Next. Play HUD only (¬inventoryLike). |
+| **R stick hide cursor (H-HIDE)** | R stick out of deadzone → hide OS/UI cursor while aiming/placing. Cursor returns on **mouse/trackpad move** (Δrel ∨ absolute pos), **mouse button**, or UI force-show (inventory/menus/chat/unplug/Extra Off). R idle alone does **not** auto-show. |
 | **LT / RT (G-T3)** | Alt / primary fire via Extra axis threshold (`controllerTriggerThreshold`). Bind defaults for `primaryFire`/`altFire` are empty (triggers are axes, not `ControllerButton`); Mod Binds can still assign buttons |
 | Y / Start | Inventory / escape menu |
 | Back | Close top Window/Modal, else Escape |
