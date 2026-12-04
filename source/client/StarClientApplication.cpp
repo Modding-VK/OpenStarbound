@@ -128,8 +128,8 @@ Json const AdditionalDefaultConfiguration = Json::parseJson(R"JSON(
         "ChatPageDown" :  [ { "type" : "key", "value" : "PageDown", "mods" : [] } ],
         "ChatPreviousLine" :  [ { "type" : "key", "value" : "Up", "mods" : [] } ],
         "ChatNextLine" :  [ { "type" : "key", "value" : "Down", "mods" : [] } ],
-        "ChatSendLine" :  [ { "type" : "key", "value" : "Return", "mods" : [] } ],
-        "ChatBegin" :  [ { "type" : "key", "value" : "Return", "mods" : [] } ],
+        "ChatSendLine" :  [ { "type" : "key", "value" : "Return", "mods" : [] }, { "type" : "key", "value" : "KeypadEnter", "mods" : [] } ],
+        "ChatBegin" :  [ { "type" : "key", "value" : "Return", "mods" : [] }, { "type" : "key", "value" : "KeypadEnter", "mods" : [] } ],
         "ChatBeginCommand" :  [ { "type" : "key", "value" : "/", "mods" : [] } ],
         "ChatStop" :  [ { "type" : "key", "value" : "Esc", "mods" : [] } ],
         "InterfaceHideHud" :  [ { "type" : "key", "value" : "F1", "mods" : [] } ],
@@ -359,6 +359,8 @@ void ClientApplication::processInput(InputEvent const& event) {
       m_gamepadShoulderNextHeld = true;
     if (controllerDown->controllerButton == ControllerButton::B) {
       translatedEvent = InputEvent(KeyDownEvent{Key::Escape, KeyMod::NoMod});
+    } else if (controllerDown->controllerButton == ControllerButton::Back || controllerDown->controllerButton == ControllerButton::Misc1) {
+      translatedEvent = InputEvent(KeyDownEvent{Key::Return, KeyMod::NoMod});
     } else if (controllerDown->controllerButton == ControllerButton::Touchpad) {
       translatedEvent = InputEvent(MouseButtonDownEvent{MouseButton::Left, m_input->mousePosition()});
     }
@@ -369,6 +371,8 @@ void ClientApplication::processInput(InputEvent const& event) {
       m_gamepadShoulderNextHeld = false;
     if (controllerUp->controllerButton == ControllerButton::B) {
       translatedEvent = InputEvent(KeyUpEvent{Key::Escape});
+    } else if (controllerUp->controllerButton == ControllerButton::Back || controllerUp->controllerButton == ControllerButton::Misc1) {
+      translatedEvent = InputEvent(KeyUpEvent{Key::Return});
     } else if (controllerUp->controllerButton == ControllerButton::Touchpad) {
       translatedEvent = InputEvent(MouseButtonUpEvent{MouseButton::Left, m_input->mousePosition()});
     }
