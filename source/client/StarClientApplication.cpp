@@ -438,10 +438,8 @@ void ClientApplication::processInput(InputEvent const& event) {
   } else if (auto added = event.ptr<ControllerAddedEvent>()) {
     GamepadExtra::notifyDeviceAdded(added->controller);
   } else if (auto mouseMove = event.ptr<MouseMoveEvent>()) {
-    // Extra 5 H-HIDE: mouse/trackpad restores cursor (Δrel ∨ absolute pos change ∨ UI).
-    bool moved = mouseMove->mouseMove.magnitudeSquared() > 0.0f
-        || (m_gamepadHideCursorMousePosValid
-            && mouseMove->mousePosition != m_gamepadHideCursorMousePos);
+    // Extra 5 H-HIDE: resume on real mouse delta; keep menu/UI force-show path in update().
+    bool moved = mouseMove->mouseMove.magnitudeSquared() > 0.0f;
     m_gamepadHideCursorMousePos = mouseMove->mousePosition;
     m_gamepadHideCursorMousePosValid = true;
     if (GamepadExtra::aimCursorHidden() && moved) {
