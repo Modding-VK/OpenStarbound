@@ -135,7 +135,6 @@ void ExtrasMenu::applyLogoOverwrite(bool enabled) {
 }
 
 void ExtrasMenu::applyControllerInput(bool enabled) {
-  // Keep Extra 5 runtime mode + persisted controllerInput flag aligned.
   GamepadExtra::setEnabled(enabled);
 }
 
