@@ -42,6 +42,8 @@ only; see project store Extra 5 docs):
 | A / X / B / L3 | Jump / interact / shift / tech1 via `gamepad.binds` |
 | tech2 | D-Pad Up |
 | **LB / RB (G-T3)** | `hotbarPrev` / `hotbarNext` — cycle action bar without opening inventory |
+| **LB+RB chord (H-SWAP)** | Both shoulders → `ActionBar::swapCustomBar` / custom bar **group++** (≡ KBM **X** / `InterfaceChangeBarGroup`). Solo LB/RB still slot-cycle; exit-grace + peer-held suppress ghost Prev/Next. Play HUD only (¬inventoryLike). |
+| **R stick hide cursor (H-HIDE)** | R stick out of deadzone → hide OS/UI cursor while aiming/placing. Cursor returns on **mouse/trackpad move** or UI force-show (inventory/menus/chat/unplug/Extra Off). R idle alone does **not** auto-show. |
 | **LT / RT (G-T3)** | Alt / primary fire via Extra axis threshold (`controllerTriggerThreshold`). Bind defaults for `primaryFire`/`altFire` are empty (triggers are axes, not `ControllerButton`); Mod Binds can still assign buttons |
 | Y / Start | Inventory / escape menu |
 | Back | Close top Window/Modal, else Escape |
@@ -124,5 +126,5 @@ Dedicated close / Esc / `TitleBack` leave paths remain. Focus stays
 
 ## Validation
 
-- Unit: `gamepad_extra` (NoAssets) — mode, HybridDeck, primary lock, deadzone, aim/pan, sens/retain, floor snap, Smart surface path, PreferSolid N0–N8, neighbor pick.
-- Manual: Desktop / Steam Deck — `/gamepad`, `/gamepadsmart`, PreferSolid under-fire (P1–P8) + Hybrid regress (H1–H8); Deck K* HOLD ok; dual-pad, stick aim + trackpad UI, R3 camera, LB/RB hotbar, LT/RT fire (shoulders ¬fire), snap/smart ON/OFF place, menus, Esc, Off/KBM intact.
+- Unit: `gamepad_extra` (NoAssets) — mode, HybridDeck, primary lock, deadzone, aim/pan, sens/retain, floor snap, Smart surface path, PreferSolid N0–N8, neighbor pick, H-SWAP chord suppress, H-HIDE cursor latch.
+- Manual: Desktop / Steam Deck — `/gamepad`, `/gamepadsmart`, PreferSolid under-fire (P1–P8) + Hybrid regress (H1–H8); Deck K* HOLD ok; dual-pad, stick aim + trackpad UI, R3 camera, LB/RB hotbar + **LB+RB group swap**, **R-stick hide cursor / mouse resume**, LT/RT fire (shoulders ¬fire), snap/smart ON/OFF place, menus, Esc, Off/KBM intact.

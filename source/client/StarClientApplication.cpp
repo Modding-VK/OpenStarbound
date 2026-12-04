@@ -417,6 +417,10 @@ void ClientApplication::processInput(InputEvent const& event) {
     }
   } else if (auto added = event.ptr<ControllerAddedEvent>()) {
     GamepadExtra::notifyDeviceAdded(added->controller);
+  } else if (auto mouseMove = event.ptr<MouseMoveEvent>()) {
+    // Extra 5 H-HIDE: mouse/trackpad Δ restores cursor (REAPPEAR_ONLY_MOUSE ∨ UI).
+    if (GamepadExtra::aimCursorHidden() && mouseMove->mouseMove.magnitudeSquared() > 0.0f)
+      GamepadExtra::setAimCursorHidden(false);
   } else if (auto removed = event.ptr<ControllerRemovedEvent>()) {
     GamepadExtra::notifyDeviceRemoved(removed->controller);
     if (!GamepadExtra::deviceConnected()) {
@@ -426,6 +430,11 @@ void ClientApplication::processInput(InputEvent const& event) {
       m_controllerTriggerLeft = 0.0f;
       m_controllerTriggerRight = 0.0f;
       m_gamepadMenuStickActive = false;
+      m_gamepadHotbarChordPrev = false;
+      m_gamepadWasHotbarChord = false;
+      m_gamepadHotbarExitGrace = 0;
+      m_gamepadRightStickWasOut = false;
+      GamepadExtra::setAimCursorHidden(false);
       if (m_mainInterface)
         m_mainInterface->gamepadClearHudFocus();
     }
@@ -3845,8 +3854,30 @@ void ClientApplication::updateRunning(float dt) {
           if (left[1] >= vertThresh)
             m_player->moveDown();
 
-          int hotbarDelta = (int)(bool)m_input->bindDown("gamepad", "hotbarNext")
-              - (int)(bool)m_input->bindDown("gamepad", "hotbarPrev");
+          // Extra 5 H-SWAP: LB+RB chord → ActionBar group++ (≡ KBM X). Solos keep slot cycle.
+          bool prevHeld = m_input->bindHeld("gamepad", "hotbarPrev");
+          bool nextHeld = m_input->bindHeld("gamepad", "hotbarNext");
+          bool chordNow = GamepadExtra::hotbarChordHeld(prevHeld, nextHeld);
+          if (chordNow && !m_gamepadHotbarChordPrev) {
+            m_mainInterface->gamepadSwapCustomBar();
+            m_gamepadWasHotbarChord = true;
+          }
+          if (m_gamepadHotbarChordPrev && !chordNow)
+            m_gamepadHotbarExitGrace = GamepadExtra::hotbarChordExitGraceFrames();
+          m_gamepadHotbarChordPrev = chordNow;
+
+          bool suppressSolo = GamepadExtra::hotbarSoloSuppressed(
+              chordNow, m_gamepadHotbarExitGrace, m_gamepadWasHotbarChord, prevHeld, nextHeld);
+          if (m_gamepadHotbarExitGrace > 0)
+            --m_gamepadHotbarExitGrace;
+          if (!prevHeld && !nextHeld && m_gamepadHotbarExitGrace == 0)
+            m_gamepadWasHotbarChord = false;
+
+          int hotbarDelta = 0;
+          if (!suppressSolo) {
+            hotbarDelta = (int)(bool)m_input->bindDown("gamepad", "hotbarNext")
+                - (int)(bool)m_input->bindDown("gamepad", "hotbarPrev");
+          }
           if (hotbarDelta != 0) {
             auto inventory = m_player->inventory();
             auto abl = inventory->selectedActionBarLocation();
@@ -3924,6 +3955,28 @@ void ClientApplication::updateRunning(float dt) {
       return;
 
     m_mainInterface->preUpdate(dt);
+
+    // Extra 5 H-HIDE: R-stick out-DZ hides cursor; R idle alone ¬show (0940).
+    // Reappear: mouseΔ (processInput) ∨ UI/menus/cinematic/unplug force-show here.
+    {
+      bool forceShowCursor = !m_controllerInput || !GamepadExtra::active()
+          || !m_player || m_mainInterface->inputFocus()
+          || m_cinematicOverlay->suppressInput() || m_mainInterface->gamepadMenusOpen();
+      if (forceShowCursor) {
+        GamepadExtra::setAimCursorHidden(false);
+        m_gamepadHotbarChordPrev = false;
+        m_gamepadWasHotbarChord = false;
+        m_gamepadHotbarExitGrace = 0;
+        m_gamepadRightStickWasOut = false;
+      } else {
+        float dzHide = GamepadExtra::deadzone();
+        bool rOutHide = GamepadExtra::applyDeadzone(m_controllerRightStick, dzHide).magnitudeSquared() > 0.0f;
+        // Rising edge only — mouse peek while R still out stays visible (stick-wins aim).
+        if (rOutHide && !m_gamepadRightStickWasOut)
+          GamepadExtra::setAimCursorHidden(true);
+        m_gamepadRightStickWasOut = rOutHide;
+      }
+    }
 
     // Extra 5 G-T0…G-T6 HybridDeck B1: R3 = Ctrl (cam while aiming). Stick aim
     // pipeline + optional G-T6 AimUse / MoveStickAim (defaults OFF).

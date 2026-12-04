@@ -12,6 +12,7 @@ protected:
     GamepadExtra::resetAimAssistState();
     GamepadExtra::setAimSmartAssist(false);
     GamepadExtra::setAimSmartPreferSolid(false);
+    GamepadExtra::setAimCursorHidden(false);
   }
 
   void TearDown() override {
@@ -20,6 +21,7 @@ protected:
     GamepadExtra::resetAimAssistState();
     GamepadExtra::setAimSmartAssist(false);
     GamepadExtra::setAimSmartPreferSolid(false);
+    GamepadExtra::setAimCursorHidden(false);
   }
 };
 
@@ -359,4 +361,27 @@ TEST_F(GamepadExtraTest, PreferSolidN8_AssistMigratesPlaceSurfaceOnly) {
       GamepadExtra::tilesAlongAim(Vec2I(0, 0), Vec2I(5, 0), 12u), occupied);
   ASSERT_TRUE(firstOcc);
   EXPECT_EQ(*firstOcc, Vec2I(2, 0));
+}
+
+TEST_F(GamepadExtraTest, HotbarChordHeldAndSoloSuppress) {
+  EXPECT_TRUE(GamepadExtra::hotbarChordHeld(true, true));
+  EXPECT_FALSE(GamepadExtra::hotbarChordHeld(true, false));
+  EXPECT_FALSE(GamepadExtra::hotbarChordHeld(false, true));
+  EXPECT_EQ(GamepadExtra::hotbarChordExitGraceFrames(), 1u);
+  EXPECT_TRUE(GamepadExtra::hotbarSoloSuppressed(true, 0, false, true, true));
+  EXPECT_TRUE(GamepadExtra::hotbarSoloSuppressed(false, 1, true, false, false));
+  EXPECT_TRUE(GamepadExtra::hotbarSoloSuppressed(false, 0, true, true, false)); // peer-held
+  EXPECT_FALSE(GamepadExtra::hotbarSoloSuppressed(false, 0, false, true, false)); // normal solo
+}
+
+TEST_F(GamepadExtraTest, AimCursorHiddenLatch) {
+  EXPECT_FALSE(GamepadExtra::aimCursorHidden());
+  GamepadExtra::setAimCursorHidden(true);
+  EXPECT_TRUE(GamepadExtra::aimCursorHidden());
+  GamepadExtra::setMode(GamepadExtraMode::Off);
+  EXPECT_FALSE(GamepadExtra::aimCursorHidden());
+  GamepadExtra::setEnabled(true);
+  GamepadExtra::setAimCursorHidden(true);
+  GamepadExtra::clearConnectedDevices();
+  EXPECT_FALSE(GamepadExtra::aimCursorHidden());
 }

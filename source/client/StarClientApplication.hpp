@@ -157,6 +157,12 @@ private:
   bool m_gamepadAltFireHeld = false;
   bool m_gamepadInteractHeld = false;
   bool m_gamepadMenuStickActive = false;
+  // Extra 5 H-SWAP: LB+RB chord latch (Prev∧Next → customBarGroup++).
+  bool m_gamepadHotbarChordPrev = false;
+  bool m_gamepadWasHotbarChord = false;
+  unsigned m_gamepadHotbarExitGrace = 0;
+  // Extra 5 H-HIDE: rising R-out-DZ edge hides cursor (mouse peek stays until next edge).
+  bool m_gamepadRightStickWasOut = false;
   // Extra 5 G-T7: restore action bar after auto-select BeamAxe.
   bool m_gamepadAutoBeamLatched = false;
   Maybe<SelectedActionBarLocation> m_gamepadAutoBeamRestore;

@@ -60,6 +60,9 @@ float s_aimHoldSeconds = 0.0f;
 Maybe<Vec2F> s_retainedAimOffset;
 unsigned s_retainFramesLeft = 0;
 
+// H-HIDE: stick aim yields OS/UI cursor until mouseΔ (ClientApplication + renderCursor).
+bool s_aimCursorHidden = false;
+
 void persistEnabledFlag() {
   if (auto root = Root::singletonPtr()) {
     if (auto configuration = root->configuration())
@@ -79,6 +82,7 @@ void GamepadExtra::setMode(GamepadExtraMode mode) {
     s_primary = {};
     s_framesSincePrimaryInput = 0;
     resetAimAssistState();
+    s_aimCursorHidden = false;
   }
 }
 
@@ -108,8 +112,10 @@ void GamepadExtra::notifyDeviceRemoved(ControllerId id) {
     s_primary = {};
     s_framesSincePrimaryInput = 0;
   }
-  if (s_connected.empty())
+  if (s_connected.empty()) {
     resetAimAssistState();
+    s_aimCursorHidden = false;
+  }
 }
 
 void GamepadExtra::clearConnectedDevices() {
@@ -117,6 +123,7 @@ void GamepadExtra::clearConnectedDevices() {
   s_primary = {};
   s_framesSincePrimaryInput = 0;
   resetAimAssistState();
+  s_aimCursorHidden = false;
 }
 
 bool GamepadExtra::active() {
@@ -485,6 +492,32 @@ Maybe<size_t> GamepadExtra::pickNeighborButton(List<Vec2F> const& centers, size_
     }
   }
   return best;
+}
+
+bool GamepadExtra::hotbarChordHeld(bool prevHeld, bool nextHeld) {
+  return prevHeld && nextHeld;
+}
+
+unsigned GamepadExtra::hotbarChordExitGraceFrames() {
+  return 1u;
+}
+
+bool GamepadExtra::hotbarSoloSuppressed(
+    bool chordNow, unsigned exitGrace, bool wasChordRecently, bool prevHeld, bool nextHeld) {
+  if (chordNow || exitGrace > 0)
+    return true;
+  // Peer-held after a chord: exactly one shoulder still down.
+  if (wasChordRecently && (prevHeld != nextHeld))
+    return true;
+  return false;
+}
+
+void GamepadExtra::setAimCursorHidden(bool hidden) {
+  s_aimCursorHidden = hidden;
+}
+
+bool GamepadExtra::aimCursorHidden() {
+  return s_aimCursorHidden;
 }
 
 }
