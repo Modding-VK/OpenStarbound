@@ -5,15 +5,37 @@ Atualizado em **29/11/2026**. Branch de integração:
 Tip INT: H5 VAL/MOD m100 `0aa45b03` absorvido; tip-final m50 `46199484228` @`77f97c80` intacto.
 programa **100%** (196/196). H0–H5/R1/R2 claim100; tip-final m75+m100 HOLD.
 Última H4: CLAIM 100% + CI-fix M75CloudChecklist `b5714cc3`.
+H4 residual L5 ServerTile→LiveInstall: tip material `e7be5b5b`
+(`cursor/h4-l5-servertile-liveinstall-026a`, fora-painel; denominador 196
+inalterado) — ver [L5](../sector-runtime-h4-l5-servertile-liveinstall-2026-11-29.md).
 Última H5: VAL-03/04/05+MOD-02/03/04 **100%** (`0aa45b03`); GPU-05 100%; H5 **100%**.
 H5 residual VAL←STR bridge m25: tip material NoAssets (fora-painel; painel
 196 inalterado) — ver [bridge](../sector-runtime-h5-val-str-bridge-m25-cloud-2026-11-29.md).
+H5 residual VAL-LIVE bridge m25: tip material NoAssets cites L01 (fora-painel;
+`claim_val_live_m25`) — ver [live bridge](../sector-runtime-h5-val-live-bridge-m25-cloud-2026-11-29.md).
+H5 residual TD-01 L5 Tracy diag zones cite: tip material `e2257e99` NoAssets
+(fora-painel; denominador 196 inalterado) — ver
+[TD-01](../sector-runtime-h5-td01-l5-tracy-zones-cite-2026-11-29.md).
+H5 residual TD-02 diag cite ↔ DeliveryMetrics L01 bridge: tip material `96367aed`
+NoAssets (fora-painel; denominador 196 inalterado) — ver
+[TD-02](../sector-runtime-h5-td02-diag-cite-delivery-bridge-2026-11-29.md).
+H5 residual TD-03 Linux Tracy diag CI: tip material `dad9ca7f` NoAssets +
+preset/workflow (fora-painel; denominador 196 inalterado) — ver
+[TD-03](../sector-runtime-h5-td03-linux-tracy-diag-ci-2026-11-29.md).
+H5 residual TD-04 tracy-csvexport cite (opção B): tip material `8a051ee5`
+NoAssets pin+Z1–Z5 (fora-painel; denominador 196 inalterado) — ver
+[TD-04](../sector-runtime-h5-td04-csvexport-cite-2026-11-29.md).
+H5 residual TD-06 EP opt-in on L5 probe (same-session EP↔Tracy CSV): tip
+material `--write-exploration-profile` (fora-painel; denominador 196
+inalterado; DenseUint32 off) — ver
+[TD-06](../sector-runtime-h5-td06-ep-l5-probe-corr-2026-11-30.md).
 Última H3: CLAIM 100% CPU-04…IO-05; H3 **100%**.
 Última R2: CLAIM 100% REG-03/04/05; R2 **100%**.
 Última R1: CLAIM 100% tip-final `46197314205` WorldRegionM100 PASS (R01B); claim100=true.
-R1-BRIDGE ACEITO: BR-01/BR-02 absorvidos INT; tip m25 BR-03
-`WorldRegionRegionalSnapshotShadow` (branch `cursor/r1-bridge-regional-snapshot-b4a3`,
-base `490ba9e3`).
+R1-BRIDGE ACEITO: BR-01..03 absorvidos INT; tip m25 BR-05-H FakeWST shadow
+(`WorldRegionFakeWorldServerThread`, branch `cursor/br05-fakewst-shadow-harness-bbcc`,
+base `2059decd`); BR-05 vivo (.world/WST/MP) permanece Desktop residual.
+Denominador 196 intacto.
 Última H0: CLAIM 100% m100 adoção fundações (`3fd1d064`); H0 **100%**; claim100=true.
 H0 residual streaming-real m25: **claim_streaming_m25=true** (tip `f1eedef3` /
 INT `8d12292d` / tip-final `46205308556` / Desktop STR-E/F PASS) — fora do
@@ -36,6 +58,11 @@ denominador 196; ver [claim](../sector-runtime-h0-streaming-real-m25-claim-2026-
 · [H5 VAL/MOD m75](../sector-runtime-h5-val-mod-m75-cloud-2026-11-28.md)
 · [H5 VAL/MOD m100](../sector-runtime-h5-val-mod-m100-cloud-2026-11-28.md)
 · [H5 VAL←STR bridge m25](../sector-runtime-h5-val-str-bridge-m25-cloud-2026-11-29.md)
+· [H5 VAL-LIVE bridge m25](../sector-runtime-h5-val-live-bridge-m25-cloud-2026-11-29.md)
+· [H5 TD-01 L5 Tracy zones cite](../sector-runtime-h5-td01-l5-tracy-zones-cite-2026-11-29.md)
+· [H5 TD-02 diag cite DeliveryMetrics bridge](../sector-runtime-h5-td02-diag-cite-delivery-bridge-2026-11-29.md)
+· [H5 TD-03 Linux Tracy diag CI](../sector-runtime-h5-td03-linux-tracy-diag-ci-2026-11-29.md)
+· [H5 TD-04 tracy-csvexport cite B](../sector-runtime-h5-td04-csvexport-cite-2026-11-29.md)
 · [H0 m75 DAG/RAM/MOD 50%](../sector-runtime-h0-m75-dag-ram-mod-50-2026-11-28.md)
 · [H0 m75 wall-clock harness](../sector-runtime-h0-m75-wallclock-harness-2026-11-28.md)
 · [H0 MOD-01 call sites](../sector-runtime-h0-mod01-call-sites-2026-11-28.md)
@@ -69,6 +96,7 @@ denominador 196; ver [claim](../sector-runtime-h0-streaming-real-m25-claim-2026-
 · [Claim H4 50%](../sector-runtime-h4-gpu-m50-fifty-pct-claim-2026-11-28.md)
 · [H4 CLAIM 100%](../sector-runtime-h4-gpu-m100-claim-2026-11-28.md)
 · [H4 GPU live m25 CLAIM](../sector-runtime-h4-gpu-live-m25-claim-2026-11-29.md)
+· [H4 L5 ServerTile→LiveInstall](../sector-runtime-h4-l5-servertile-liveinstall-2026-11-29.md)
 · [H4 CLAIM 75%](../sector-runtime-h4-gpu-m75-claim-2026-11-28.md)
 · [SelectionQuery H4→H5](../sector-runtime-h4-gpu-m50-selection-query-for-gpu05-2026-11-28.md)
 · [m75 criteria proposal H4](../sector-runtime-h4-gpu-m75-criteria-proposal-2026-11-28.md)
@@ -135,8 +163,7 @@ ordem de trabalho. Não é uma estimativa da conclusão de todo o OpenStarbound.
 | Progresso de maturidade do programa | **100%** — 196 marcos verificados de 196 |
 | Contratos com avanço registrado | **49 de 49**; 34 em 100% (H1×10 + H2×6 + H3×10 + H4×4 + GPU-05 + R2×3) |
 | Contratos integralmente aceitos | **34 de 49 (69,4%)** no novo programa |
-| Última evidência de testes | tip-final `46196273661` FAIL R01B; lote R01B+H0 no HEAD;
-|                            | tip-final Build novo; R1/H0 claim false até CI |
+| Última evidência de testes | L7-D Equal→stage→install (`installLiveAfterShadowEqual`); tip-final `46211175165` @`73bb3b16`; Desktop testbed PASS |
 | Ganho de setores/s da nova arquitetura | Ainda não demonstrado por benchmark integrado equivalente |
 | Smoke / instalador local | Pendente base local do usuário; sem smoke até lá |
 
@@ -942,8 +969,16 @@ painel junto com roadmap, relatório e checklist. A regra também consta no
 | 29/11/2026 | R1-BRIDGE BR-02 m25 | Interest batch→noteInterest/releaseInterest harness; H1 DemandBatch read-only; base INT `2c934623` | 100% |
 | 29/11/2026 | R1-BRIDGE BR-03 m25 | captureRegionalSnapshots shadow + versioned owner consume; base INT `490ba9e3` | 100% |
 | 29/11/2026 | H5 VAL←STR bridge m25 | NoAssets STR A/B + cite Desktop STR-E/F; fora-painel; **sem** reopen 196 | 100% |
+| 29/11/2026 | H5 VAL-LIVE bridge m25 | NoAssets live pump + cite L01-A/B; Tracy não fecha claim; **sem** reopen 196 | 100% |
+| 29/11/2026 | H5 TD-01 L5 Tracy zones cite | Zonas diag + cite NoAssets; Tracy normal OUT; **sem** reopen 196 | 100% |
+| 29/11/2026 | H5 TD-02 diag cite↔DeliveryMetrics | Bridge NoAssets session cite↔L01; TD-05 HOLD; **sem** reopen 196 | 100% |
+| 29/11/2026 | H5 TD-03 Linux Tracy diag CI | Preset/workflow Linux STAR_ENABLE_TRACY=ON; Normal OFF; **sem** reopen 196 | 100% |
+| 29/11/2026 | H5 TD-04 tracy-csvexport cite B | NoAssets pin b8c2e25 + Z1–Z5 filters; sem binário/TD-05; **sem** reopen 196 | 100% |
 | 29/11/2026 | H4 GPU live m25 CLAIM | tip `998c8f5b` Desktop GL-C/F PASS + tip-final `8d12292d`; fora-painel; **sem** reopen 196 | 100% |
 | 29/11/2026 | R1-BRIDGE glue installedSectors | SnapshotShadow frame via FakeStorage::installedSectors; sem dual index | 100% |
+| 29/11/2026 | R1-BRIDGE P3 interest→LoadShadow | Harness auto-promote/demote SectorLoadLevel on note/release | 100% |
+| 29/11/2026 | H4 L7-D tip Equal→install | `installLiveAfterShadowEqual` + gtest; A/B/C ACEITA; tip absorb→Desktop; % inalterado | 100% |
+| 29/11/2026 | R1-BRIDGE BR-05-H m25 | FakeWST tick shadow (interest→load→snapshot→consume); sem .world/WST/MP vivo; base `2059decd` | 100% |
 
 Compatibilidade com mods/saves/multiplayer e fallback CPU são gates essenciais.
 Externalização de NPCs permanece suspensa; Linux Clang continua adiado.
