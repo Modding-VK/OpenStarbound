@@ -8,19 +8,21 @@
 
 namespace Star {
 
-// Extra 8 P0-2b — browser PKCE flow. Auth code arrives via gitignored drop file
-// (loopback helper / future in-process listener). Never log codes/tokens/verifiers.
+// Extra 8 P0-2b / E8-loopback — browser PKCE flow. Auth code arrives via in-process
+// loopback listener (127.0.0.1:8765/opensb/oauth, memory-first) with gitignored drop
+// file fallback. Never log codes/tokens/verifiers.
 class CloudOAuthFlow {
 public:
   static String authCodeDropFileName();
   static String authCodeDropPath(String const& searchDirectory);
 
-  // Opens system browser to vendor authorize URL. Returns none on success, or status error.
+  // Opens system browser to vendor authorize URL. Starts loopback listener when possible.
+  // Returns none on success, or status error. Bind failure leaves drop fallback usable.
   static Maybe<String> begin(String const& searchDirectory, CloudOAuthProvider provider,
       std::function<void(String const& url)> openUrl);
 
-  // Poll drop file; on code, exchange + store refresh + return non-secret account label.
-  // Returns none if still waiting or idle; error string on failure.
+  // Poll order: memory capture → drop file → wait. On code, exchange + store refresh +
+  // return non-secret account label. Returns none if still waiting or idle; error on failure.
   // On success returns none and fills outLabel.
   static Maybe<String> poll(String const& searchDirectory, Maybe<String>& outLabel);
 

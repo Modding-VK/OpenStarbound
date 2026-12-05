@@ -5,16 +5,25 @@
 #include "StarEncode.hpp"
 #include "StarException.hpp"
 #include "StarFile.hpp"
+#include "StarHostAddress.hpp"
 #include "StarHttpClient.hpp"
 #include "StarJson.hpp"
 #include "StarLogging.hpp"
+#include "StarMap.hpp"
 #include "StarRandom.hpp"
+#include "StarTcp.hpp"
+#include "StarThread.hpp"
 
+#include <cctype>
 #include <functional>
+#include <memory>
 
 namespace Star {
 
 namespace {
+  constexpr uint16_t LoopbackPort = 8765;
+  constexpr char const* LoopbackPath = "/opensb/oauth";
+
   struct PendingAuth {
     CloudOAuthProvider provider = CloudOAuthProvider::None;
     String clientId;
@@ -24,9 +33,201 @@ namespace {
     String state;
   };
 
+  struct LoopbackState {
+    Mutex mutex;
+    Maybe<String> code;
+    Maybe<String> state;
+    Maybe<String> error;
+    std::unique_ptr<TcpServer> server;
+  };
+
   PendingAuth& pending() {
     static PendingAuth p;
     return p;
+  }
+
+  LoopbackState& loopback() {
+    static LoopbackState s;
+    return s;
+  }
+
+  String urlDecodeComponent(String const& in) {
+    String out;
+    auto utf8 = in.utf8();
+    for (size_t i = 0; i < utf8.size(); ++i) {
+      char c = utf8[i];
+      if (c == '+') {
+        out.append(" ");
+      } else if (c == '%' && i + 2 < utf8.size()
+          && std::isxdigit((unsigned char)utf8[i + 1])
+          && std::isxdigit((unsigned char)utf8[i + 2])) {
+        auto hexVal = [](char h) -> int {
+          if (h >= '0' && h <= '9')
+            return h - '0';
+          if (h >= 'a' && h <= 'f')
+            return 10 + (h - 'a');
+          if (h >= 'A' && h <= 'F')
+            return 10 + (h - 'A');
+          return 0;
+        };
+        char decoded = (char)((hexVal(utf8[i + 1]) << 4) | hexVal(utf8[i + 2]));
+        out.append(String(1, decoded));
+        i += 2;
+      } else {
+        out.append(String(1, c));
+      }
+    }
+    return out;
+  }
+
+  Map<String, String> parseQuery(String const& query) {
+    Map<String, String> out;
+    if (query.empty())
+      return out;
+    for (auto const& part : query.split("&")) {
+      if (part.empty())
+        continue;
+      auto eq = part.find("=");
+      if (eq == NPos)
+        out[urlDecodeComponent(part)] = "";
+      else
+        out[urlDecodeComponent(part.substr(0, eq))] = urlDecodeComponent(part.substr(eq + 1));
+    }
+    return out;
+  }
+
+  void sendLoopbackResponse(TcpSocketPtr const& conn, int status, String const& body) {
+    if (!conn)
+      return;
+    String reason = status == 200 ? "OK" : (status == 404 ? "Not Found" : "Bad Request");
+    String payload = String("HTTP/1.1 ") + toString(status) + " " + reason + "\r\n"
+        + "Content-Type: text/html; charset=utf-8\r\n"
+        + "Connection: close\r\n"
+        + "Content-Length: " + toString(body.utf8Size()) + "\r\n"
+        + "\r\n" + body;
+    try {
+      conn->setTimeout(2000);
+      auto bytes = payload.utf8();
+      size_t sent = 0;
+      while (sent < bytes.size())
+        sent += conn->send(bytes.data() + sent, bytes.size() - sent);
+    } catch (...) {
+    }
+  }
+
+  void handleLoopbackConnection(TcpSocketPtr conn) {
+    if (!conn)
+      return;
+    try {
+      conn->setTimeout(2000);
+      String req;
+      char buf[1024];
+      while (req.utf8Size() < 8192 && !req.contains("\r\n\r\n")) {
+        size_t n = conn->receive(buf, sizeof(buf));
+        if (n == 0)
+          break;
+        req.append(String(buf, n));
+      }
+
+      auto firstLineEnd = req.find("\r\n");
+      String requestLine = firstLineEnd == NPos ? req : req.substr(0, firstLineEnd);
+      auto parts = requestLine.split(" ");
+      if (parts.size() < 2 || parts[0] != "GET") {
+        sendLoopbackResponse(conn, 400, "<html><body><p>Bad request.</p></body></html>");
+        return;
+      }
+
+      String target = parts[1];
+      String path = target;
+      String query;
+      auto qpos = target.find("?");
+      if (qpos != NPos) {
+        path = target.substr(0, qpos);
+        query = target.substr(qpos + 1);
+      }
+      if (path != LoopbackPath) {
+        sendLoopbackResponse(conn, 404, "<html><body><p>Not found.</p></body></html>");
+        return;
+      }
+
+      auto params = parseQuery(query);
+      {
+        MutexLocker lock(loopback().mutex);
+        if (auto err = params.maybe("error"))
+          loopback().error = *err;
+        if (auto code = params.maybe("code"))
+          loopback().code = *code;
+        if (auto state = params.maybe("state"))
+          loopback().state = *state;
+      }
+
+      // Never echo code/state into the page body.
+      sendLoopbackResponse(conn, 200,
+          "<html><body><p>OpenStarbound Sync Cloud sign-in complete. You can close this window.</p></body></html>");
+    } catch (...) {
+    }
+  }
+
+  void stopLoopbackListener() {
+    std::unique_ptr<TcpServer> dying;
+    {
+      MutexLocker lock(loopback().mutex);
+      dying = std::move(loopback().server);
+      loopback().code = {};
+      loopback().state = {};
+      loopback().error = {};
+    }
+    if (dying) {
+      try {
+        dying->stop();
+      } catch (...) {
+      }
+      dying.reset();
+    }
+  }
+
+  Maybe<String> startLoopbackListener() {
+    stopLoopbackListener();
+    try {
+      HostAddressWithPort addr(HostAddress::localhost(NetworkMode::IPv4), LoopbackPort);
+      auto server = std::make_unique<TcpServer>(addr);
+      server->setAcceptCallback([](TcpSocketPtr socket) {
+        handleLoopbackConnection(std::move(socket));
+      }, 50);
+      {
+        MutexLocker lock(loopback().mutex);
+        loopback().server = std::move(server);
+        loopback().code = {};
+        loopback().state = {};
+        loopback().error = {};
+      }
+      Logger::info("OpenStarbound Sync Cloud OAuth: loopback listening on 127.0.0.1:{}", LoopbackPort);
+      return {};
+    } catch (std::exception const& e) {
+      Logger::warn("OpenStarbound Sync Cloud OAuth: loopback bind failed: {}",
+          outputException(e, false));
+      return String("Loopback bind failed on 127.0.0.1:8765 — use authcode drop fallback");
+    }
+  }
+
+  // true = memory had a result (codeOut/stateOut or errorOut filled). false = still waiting.
+  bool takeMemoryCapture(String& codeOut, String& stateOut, Maybe<String>& errorOut) {
+    MutexLocker lock(loopback().mutex);
+    errorOut = {};
+    if (loopback().error) {
+      errorOut = *loopback().error;
+      loopback().error = {};
+      loopback().code = {};
+      loopback().state = {};
+      return true;
+    }
+    if (!loopback().code)
+      return false;
+    codeOut = *loopback().code;
+    stateOut = loopback().state ? *loopback().state : String();
+    loopback().code = {};
+    loopback().state = {};
+    return true;
   }
 
   Maybe<String> exchangeGoogle(PendingAuth const& p, String const& code, String& accessOut, String& refreshOut) {
@@ -221,6 +422,7 @@ CloudOAuthProvider CloudOAuthFlow::pendingProvider() {
 }
 
 void CloudOAuthFlow::cancelPending() {
+  stopLoopbackListener();
   pending() = PendingAuth{};
   Logger::info("OpenStarbound Sync Cloud OAuth: pending PKCE flow cancelled");
 }
@@ -232,6 +434,9 @@ Maybe<String> CloudOAuthFlow::begin(String const& searchDirectory, CloudOAuthPro
   auto cfg = CloudOAuthClients::tryLoad(searchDirectory, provider);
   if (!cfg)
     return String("OAuth client ID missing — add opensb-oauth-clients.json (see doc)");
+
+  // Ensure any prior listener is down before arming a new pending PKCE.
+  stopLoopbackListener();
 
   auto pkce = cloudOAuthGeneratePkce();
   String state = base64Encode(Random::randBytes(16), true);
@@ -251,6 +456,8 @@ Maybe<String> CloudOAuthFlow::begin(String const& searchDirectory, CloudOAuthPro
   p.state = state;
   pending() = std::move(p);
 
+  Maybe<String> bindErr = startLoopbackListener();
+
   try {
     openUrl(url);
   } catch (std::exception const& e) {
@@ -261,6 +468,9 @@ Maybe<String> CloudOAuthFlow::begin(String const& searchDirectory, CloudOAuthPro
 
   Logger::info("OpenStarbound Sync Cloud OAuth: browser auth started for {}",
       cloudOAuthProviderId(provider));
+  // Bind fail leaves pending + drop fallback usable (Extras still polls).
+  if (bindErr)
+    return bindErr;
   return {};
 }
 
@@ -269,34 +479,54 @@ Maybe<String> CloudOAuthFlow::poll(String const& searchDirectory, Maybe<String>&
   if (!isPending())
     return {};
 
-  String drop = authCodeDropPath(searchDirectory);
-  if (!File::isFile(drop))
-    return {};
-
   String code;
   String state;
   String providerId;
-  try {
-    Json json = Json::parseJson(File::readFileString(drop));
-    code = json.getString("code", "");
-    state = json.getString("state", "");
-    providerId = json.getString("provider", "");
-  } catch (std::exception const& e) {
-    Logger::warn("OpenStarbound Sync Cloud OAuth: authcode drop parse failed: {}",
-        outputException(e, false));
-    try {
-      File::remove(drop);
-    } catch (...) {
+  bool haveCode = false;
+
+  // 1) Memory capture from in-process loopback (primary).
+  Maybe<String> memError;
+  if (takeMemoryCapture(code, state, memError)) {
+    if (memError) {
+      cancelPending();
+      return String("OAuth loopback error: ") + *memError;
     }
-    return String("OAuth callback file invalid");
+    haveCode = true;
   }
 
-  try {
-    File::remove(drop);
-  } catch (std::exception const& e) {
-    Logger::warn("OpenStarbound Sync Cloud OAuth: failed to remove authcode drop: {}",
-        outputException(e, false));
+  // 2) Drop-file fallback (opensb-oauth-authcode.json).
+  if (!haveCode) {
+    String drop = authCodeDropPath(searchDirectory);
+    if (!File::isFile(drop))
+      return {};
+
+    try {
+      Json json = Json::parseJson(File::readFileString(drop));
+      code = json.getString("code", "");
+      state = json.getString("state", "");
+      providerId = json.getString("provider", "");
+    } catch (std::exception const& e) {
+      Logger::warn("OpenStarbound Sync Cloud OAuth: authcode drop parse failed: {}",
+          outputException(e, false));
+      try {
+        File::remove(drop);
+      } catch (...) {
+      }
+      cancelPending();
+      return String("OAuth callback file invalid");
+    }
+
+    try {
+      File::remove(drop);
+    } catch (std::exception const& e) {
+      Logger::warn("OpenStarbound Sync Cloud OAuth: failed to remove authcode drop: {}",
+          outputException(e, false));
+    }
+    haveCode = true;
   }
+
+  if (!haveCode)
+    return {};
 
   auto& p = pending();
   if (!providerId.empty() && providerId != cloudOAuthProviderId(p.provider)) {
@@ -321,7 +551,7 @@ Maybe<String> CloudOAuthFlow::poll(String const& searchDirectory, Maybe<String>&
     err = exchangeOneDrive(p, code, access, refresh);
 
   CloudOAuthProvider doneProvider = p.provider;
-  // Clear verifier from memory before any further work.
+  // Clear verifier + stop listener before any further work.
   cancelPending();
 
   if (err)
