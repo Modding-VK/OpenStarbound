@@ -52,7 +52,8 @@ only; see project store Extra 5 docs):
 | D-Pad L/R (play) | Unbound for hotbar (shoulders own cycle); menus still use D-Pad |
 | D-Pad Down (play) | Chat toggle |
 | Title screen | D-pad/stick + A + Back when Extra active; keyboard always |
-| Unplug | Clears Extra stick/trigger state, primary lock, gamepad HUD focus |
+| Unplug | Clears Extra stick/trigger state, primary lock, **console family**, gamepad HUD focus |
+| **Console family (OT-332 tip A)** | On SDL `GAMEPAD_ADDED`: `SDL_GetGamepadType` + `SDL_GetGamepadName` → `GamepadConsoleFamily` (`Unknown` / `Generic` / `Xbox` / `PlayStation` / `Nintendo`). Stored in `GamepadExtra` (`deviceFamily` / `primaryDeviceFamily`). Type wins when known; else name heuristic (ViGEm `Xbox 360 Controller` → **Xbox**). Player-facing set: Xbox / PlayStation / genérico (`playerFacingFamily` coerces Unknown→Generic). **¬glyphs · ¬Steam Input · ¬Options one-liner** in tip A. HybridDeck binds/aim unchanged by family. |
 
 Tunables: `controllerDeadzone` (0.20), `controllerAimRange` (**12**, G-T1),
 `controllerAimSensitivity` (1.0 power curve), `controllerAimAccel` (0 OFF),
@@ -81,15 +82,15 @@ Terraria Smart Cursor. ¬Auto · ¬R3/L3 smart bind. Build-menu pad = later tip.
 
 ## Files
 
-- `source/game/StarGamepadExtra.{hpp,cpp}` — modes Off/HybridDeck, primary lock, deadzone, aim/pan, neighbor pick
-- `source/core/StarInputEvent.hpp` — `ControllerAddedEvent` / `ControllerRemovedEvent`
-- `source/application/StarMainApplication_sdl.cpp` — emit add/remove
-- `source/client/StarClientApplication.*` — Hybrid aim, R3 camera B1, primary axis filter, menu wiring
+- `source/game/StarGamepadExtra.{hpp,cpp}` — modes Off/HybridDeck, primary lock, deadzone, aim/pan, neighbor pick, **OT-332 console family**
+- `source/core/StarInputEvent.hpp` — `ControllerAddedEvent` (+ `sdlGamepadType` / `controllerName`) / `ControllerRemovedEvent`
+- `source/application/StarMainApplication_sdl.cpp` — emit add/remove with SDL type+name
+- `source/client/StarClientApplication.*` — Hybrid aim, R3 camera B1, primary axis filter, menu wiring, family notify
 - `source/frontend/StarMainInterface.*` — menu focus / keyboard
 - `source/frontend/StarTitleScreen.cpp` — Title Extra focus nav; Prefer A cross-Hud union
 - `source/frontend/StarClientCommandProcessor.*` — `/gamepad`, `/gamepadsmart`
 - `assets/opensb/binds/gamepad.binds` — LB/RB hotbar; fire via LT/RT Extra; `cameraClick` = RightStick / R3; `essentialCycle` unbound
-- `source/test/gamepad_extra_test.cpp` — NoAssets unit tests
+- `source/test/gamepad_extra_test.cpp` — NoAssets unit tests (incl. identity E1–E10)
 
 ## Settings UX (Extra 7)
 
@@ -126,5 +127,6 @@ Dedicated close / Esc / `TitleBack` leave paths remain. Focus stays
 
 ## Validation
 
-- Unit: `gamepad_extra` (NoAssets) — mode, HybridDeck, primary lock, deadzone, aim/pan, sens/retain, floor snap, Smart surface path, PreferSolid N0–N8, neighbor pick, H-SWAP chord suppress, H-HIDE cursor latch.
-- Manual: Desktop / Steam Deck — `/gamepad`, `/gamepadsmart`, PreferSolid under-fire (P1–P8) + Hybrid regress (H1–H8); Deck K* HOLD ok; dual-pad, stick aim + trackpad UI, R3 camera, LB/RB hotbar + **LB+RB group swap**, **R-stick hide cursor / mouse resume**, LT/RT fire (shoulders ¬fire), snap/smart ON/OFF place, menus, Esc, Off/KBM intact.
+- Unit: `gamepad_extra` (NoAssets) — mode, HybridDeck, primary lock, deadzone, aim/pan, sens/retain, floor snap, Smart surface path, PreferSolid N0–N8, neighbor pick, H-SWAP chord suppress, H-HIDE cursor latch, **OT-332 identity E1–E10** (ViGEm X360→Xbox, replug clear, remove clear).
+- Manual: Desktop / Steam Deck — `/gamepad`, `/gamepadsmart`, PreferSolid under-fire (P1–P8) + Hybrid regress (H1–H8); Deck K* HOLD ok; dual-pad, stick aim + trackpad UI, R3 camera, LB/RB hotbar + **LB+RB group swap**, **R-stick hide cursor / mouse resume**, LT/RT fire (shoulders ¬fire), snap/smart ON/OFF place, menus, Esc, Off/KBM intact; **ViGEm soft-cite family==Xbox** (optional ACEITA soft).
+- DenseUint32: **OFF**. Glyphs / Steam Input: **parked**.

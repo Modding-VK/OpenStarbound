@@ -404,3 +404,74 @@ TEST_F(GamepadExtraTest, AimCursorHiddenLatch) {
   GamepadExtra::clearConnectedDevices();
   EXPECT_FALSE(GamepadExtra::aimCursorHidden());
 }
+
+// OT-332 tip A — G3/G4 unit gates E1–E10 (ACEITA-dry).
+TEST_F(GamepadExtraTest, IdentityE1_ViGEmXbox360Name) {
+  EXPECT_EQ(GamepadExtra::classifyFromName("Xbox 360 Controller"), GamepadConsoleFamily::Xbox);
+  GamepadExtra::notifyDeviceAdded(42, 0, "Xbox 360 Controller");
+  EXPECT_EQ(GamepadExtra::deviceFamily(42), GamepadConsoleFamily::Xbox);
+}
+
+TEST_F(GamepadExtraTest, IdentityE2_SdlXboxTypeWins) {
+  EXPECT_EQ(GamepadExtra::classifyDevice(2 /*Xbox360*/, "DualSense"), GamepadConsoleFamily::Xbox);
+  EXPECT_EQ(GamepadExtra::classifyFromSdlType(3 /*XboxOne*/), GamepadConsoleFamily::Xbox);
+}
+
+TEST_F(GamepadExtraTest, IdentityE3_EmptyNameGeneric) {
+  EXPECT_EQ(GamepadExtra::classifyFromName(""), GamepadConsoleFamily::Generic);
+  EXPECT_EQ(GamepadExtra::classifyDevice(0, ""), GamepadConsoleFamily::Generic);
+}
+
+TEST_F(GamepadExtraTest, IdentityE4_WeakNameGeneric) {
+  EXPECT_EQ(GamepadExtra::classifyFromName("Controller"), GamepadConsoleFamily::Generic);
+  EXPECT_EQ(GamepadExtra::classifyFromName("Gamepad"), GamepadConsoleFamily::Generic);
+}
+
+TEST_F(GamepadExtraTest, IdentityE5_XboxNameVariants) {
+  EXPECT_EQ(GamepadExtra::classifyFromName("Xbox One"), GamepadConsoleFamily::Xbox);
+  EXPECT_EQ(GamepadExtra::classifyFromName("Xbox Wireless Controller"), GamepadConsoleFamily::Xbox);
+}
+
+TEST_F(GamepadExtraTest, IdentityE6_XInputName) {
+  EXPECT_EQ(GamepadExtra::classifyFromName("XInput Pad"), GamepadConsoleFamily::Xbox);
+}
+
+TEST_F(GamepadExtraTest, IdentityE7_360AloneNotXbox) {
+  EXPECT_EQ(GamepadExtra::classifyFromName("Model 360"), GamepadConsoleFamily::Generic);
+}
+
+TEST_F(GamepadExtraTest, IdentityE8_PlayStationNames) {
+  EXPECT_EQ(GamepadExtra::classifyFromName("DualSense Wireless Controller"), GamepadConsoleFamily::PlayStation);
+  EXPECT_EQ(GamepadExtra::classifyFromName("DualShock 4"), GamepadConsoleFamily::PlayStation);
+  EXPECT_EQ(GamepadExtra::classifyFromName("PlayStation Controller"), GamepadConsoleFamily::PlayStation);
+  EXPECT_EQ(GamepadExtra::classifyFromSdlType(6 /*PS5*/), GamepadConsoleFamily::PlayStation);
+}
+
+TEST_F(GamepadExtraTest, IdentityE9_ReplugClearsThenXbox) {
+  ControllerId id = 7;
+  GamepadExtra::notifyDeviceAdded(id, 0, "Xbox 360 Controller");
+  EXPECT_EQ(GamepadExtra::deviceFamily(id), GamepadConsoleFamily::Xbox);
+  GamepadExtra::notifyDeviceRemoved(id);
+  EXPECT_EQ(GamepadExtra::deviceFamily(id), GamepadConsoleFamily::Unknown);
+  GamepadExtra::notifyDeviceAdded(id, 0, "Xbox 360 Controller");
+  EXPECT_EQ(GamepadExtra::deviceFamily(id), GamepadConsoleFamily::Xbox);
+}
+
+TEST_F(GamepadExtraTest, IdentityE10_RemoveClearsPrimaryFamily) {
+  GamepadExtra::setMode(GamepadExtraMode::HybridDeck);
+  ControllerId id = 9;
+  GamepadExtra::notifyDeviceAdded(id, 0, "Xbox 360 Controller");
+  EXPECT_TRUE(GamepadExtra::acceptAxisFrom(id, 0.9f));
+  ASSERT_TRUE(GamepadExtra::primaryDevice());
+  EXPECT_EQ(GamepadExtra::primaryDeviceFamily(), GamepadConsoleFamily::Xbox);
+  GamepadExtra::notifyDeviceRemoved(id);
+  EXPECT_EQ(GamepadExtra::deviceFamily(id), GamepadConsoleFamily::Unknown);
+  EXPECT_EQ(GamepadExtra::primaryDeviceFamily(), GamepadConsoleFamily::Unknown);
+}
+
+TEST_F(GamepadExtraTest, IdentityPlayerFacingUnknownToGeneric) {
+  EXPECT_EQ(GamepadExtra::playerFacingFamily(GamepadConsoleFamily::Unknown), GamepadConsoleFamily::Generic);
+  EXPECT_EQ(GamepadExtra::playerFacingFamily(GamepadConsoleFamily::Xbox), GamepadConsoleFamily::Xbox);
+  EXPECT_STREQ(GamepadExtra::familyLabel(GamepadConsoleFamily::PlayStation), "PlayStation");
+  EXPECT_STREQ(GamepadExtra::familyLabel(GamepadConsoleFamily::Generic), "Generic");
+}

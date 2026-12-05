@@ -4,6 +4,7 @@
 #include "StarSet.hpp"
 #include "StarList.hpp"
 #include "StarMaybe.hpp"
+#include "StarString.hpp"
 #include "StarVector.hpp"
 
 namespace Star {
@@ -21,6 +22,16 @@ enum class GamepadExtraMode : uint8_t {
   HybridDeck = 1
 };
 
+// OT-332 tip A — console family detect/expose (¬glyphs · ¬Steam Input).
+// Player-facing set: Xbox / PlayStation / genérico (Generic). Nintendo classify OK internal.
+enum class GamepadConsoleFamily : uint8_t {
+  Unknown = 0,
+  Generic = 1,
+  Xbox = 2,
+  PlayStation = 3,
+  Nintendo = 4
+};
+
 class GamepadExtra {
 public:
   static GamepadExtraMode mode();
@@ -33,8 +44,20 @@ public:
   static bool deviceConnected();
   static size_t connectedDeviceCount();
   static void notifyDeviceAdded(ControllerId id);
+  // OT-332: classify from SDL type hint (SDL_GamepadType as int) + name heuristic.
+  static void notifyDeviceAdded(ControllerId id, int sdlGamepadType, String const& name);
   static void notifyDeviceRemoved(ControllerId id);
   static void clearConnectedDevices();
+
+  // OT-332 tip A identity helpers (NoAssets-testable).
+  static GamepadConsoleFamily classifyFromSdlType(int sdlGamepadType);
+  static GamepadConsoleFamily classifyFromName(String const& name);
+  static GamepadConsoleFamily classifyDevice(int sdlGamepadType, String const& name);
+  static GamepadConsoleFamily deviceFamily(ControllerId id);
+  static GamepadConsoleFamily primaryDeviceFamily();
+  // Unknown → Generic for Options/UI copy; keep Unknown in deviceFamily API.
+  static GamepadConsoleFamily playerFacingFamily(GamepadConsoleFamily family);
+  static char const* familyLabel(GamepadConsoleFamily family);
 
   // mode≠Off and ≥1 pad connected.
   static bool active();

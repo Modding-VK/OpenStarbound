@@ -1,6 +1,7 @@
 #include "StarGamepadExtra.hpp"
 
 #include "StarConfiguration.hpp"
+#include "StarMap.hpp"
 #include "StarMathCommon.hpp"
 #include "StarRoot.hpp"
 
@@ -11,8 +12,32 @@ namespace Star {
 namespace {
 GamepadExtraMode s_mode = GamepadExtraMode::Off;
 HashSet<ControllerId> s_connected;
+HashMap<ControllerId, GamepadConsoleFamily> s_deviceFamily;
 Maybe<ControllerId> s_primary;
 unsigned s_framesSincePrimaryInput = 0;
+
+// Mirror SDL3 SDL_GamepadType values used by StarMainApplication_sdl.
+enum : int {
+  SdlGamepadTypeUnknown = 0,
+  SdlGamepadTypeStandard = 1,
+  SdlGamepadTypeXbox360 = 2,
+  SdlGamepadTypeXboxOne = 3,
+  SdlGamepadTypePs3 = 4,
+  SdlGamepadTypePs4 = 5,
+  SdlGamepadTypePs5 = 6,
+  SdlGamepadTypeSwitchPro = 7,
+  SdlGamepadTypeJoyConLeft = 8,
+  SdlGamepadTypeJoyConRight = 9,
+  SdlGamepadTypeJoyConPair = 10
+};
+
+void clearDeviceFamily(ControllerId id) {
+  s_deviceFamily.remove(id);
+}
+
+void clearAllDeviceFamilies() {
+  s_deviceFamily.clear();
+}
 
 float configFloat(char const* key, float fallback) {
   if (auto root = Root::singletonPtr()) {
@@ -81,6 +106,7 @@ void GamepadExtra::setMode(GamepadExtraMode mode) {
   if (s_mode == GamepadExtraMode::Off) {
     s_primary = {};
     s_framesSincePrimaryInput = 0;
+    clearAllDeviceFamilies();
     resetAimAssistState();
     s_aimCursorHidden = false;
   }
@@ -104,10 +130,17 @@ size_t GamepadExtra::connectedDeviceCount() {
 
 void GamepadExtra::notifyDeviceAdded(ControllerId id) {
   s_connected.add(id);
+  s_deviceFamily.set(id, GamepadConsoleFamily::Unknown);
+}
+
+void GamepadExtra::notifyDeviceAdded(ControllerId id, int sdlGamepadType, String const& name) {
+  s_connected.add(id);
+  s_deviceFamily.set(id, classifyDevice(sdlGamepadType, name));
 }
 
 void GamepadExtra::notifyDeviceRemoved(ControllerId id) {
   s_connected.remove(id);
+  clearDeviceFamily(id);
   if (s_primary && *s_primary == id) {
     s_primary = {};
     s_framesSincePrimaryInput = 0;
@@ -120,10 +153,95 @@ void GamepadExtra::notifyDeviceRemoved(ControllerId id) {
 
 void GamepadExtra::clearConnectedDevices() {
   s_connected.clear();
+  clearAllDeviceFamilies();
   s_primary = {};
   s_framesSincePrimaryInput = 0;
   resetAimAssistState();
   s_aimCursorHidden = false;
+}
+
+GamepadConsoleFamily GamepadExtra::classifyFromSdlType(int sdlGamepadType) {
+  switch (sdlGamepadType) {
+    case SdlGamepadTypeXbox360:
+    case SdlGamepadTypeXboxOne:
+      return GamepadConsoleFamily::Xbox;
+    case SdlGamepadTypePs3:
+    case SdlGamepadTypePs4:
+    case SdlGamepadTypePs5:
+      return GamepadConsoleFamily::PlayStation;
+    case SdlGamepadTypeSwitchPro:
+    case SdlGamepadTypeJoyConLeft:
+    case SdlGamepadTypeJoyConRight:
+    case SdlGamepadTypeJoyConPair:
+      return GamepadConsoleFamily::Nintendo;
+    case SdlGamepadTypeStandard:
+      return GamepadConsoleFamily::Generic;
+    case SdlGamepadTypeUnknown:
+    default:
+      return GamepadConsoleFamily::Unknown;
+  }
+}
+
+GamepadConsoleFamily GamepadExtra::classifyFromName(String const& name) {
+  if (name.empty())
+    return GamepadConsoleFamily::Generic;
+
+  auto ci = String::CaseInsensitive;
+  if (name.contains("playstation", ci) || name.contains("dualsense", ci)
+      || name.contains("dualshock", ci) || name.contains("ds4", ci)
+      || name.contains("ds5", ci))
+    return GamepadConsoleFamily::PlayStation;
+
+  if (name.contains("xbox", ci) || name.contains("xinput", ci)
+      || (name.contains("360", ci) && name.contains("controller", ci)))
+    return GamepadConsoleFamily::Xbox;
+
+  if (name.contains("switch", ci) || name.contains("joy-con", ci)
+      || name.contains("joycon", ci))
+    return GamepadConsoleFamily::Nintendo;
+
+  return GamepadConsoleFamily::Generic;
+}
+
+GamepadConsoleFamily GamepadExtra::classifyDevice(int sdlGamepadType, String const& name) {
+  auto fromType = classifyFromSdlType(sdlGamepadType);
+  if (fromType != GamepadConsoleFamily::Unknown)
+    return fromType;
+  return classifyFromName(name);
+}
+
+GamepadConsoleFamily GamepadExtra::deviceFamily(ControllerId id) {
+  if (auto* family = s_deviceFamily.ptr(id))
+    return *family;
+  return GamepadConsoleFamily::Unknown;
+}
+
+GamepadConsoleFamily GamepadExtra::primaryDeviceFamily() {
+  if (s_primary)
+    return deviceFamily(*s_primary);
+  return GamepadConsoleFamily::Unknown;
+}
+
+GamepadConsoleFamily GamepadExtra::playerFacingFamily(GamepadConsoleFamily family) {
+  if (family == GamepadConsoleFamily::Unknown)
+    return GamepadConsoleFamily::Generic;
+  return family;
+}
+
+char const* GamepadExtra::familyLabel(GamepadConsoleFamily family) {
+  switch (family) {
+    case GamepadConsoleFamily::Xbox:
+      return "Xbox";
+    case GamepadConsoleFamily::PlayStation:
+      return "PlayStation";
+    case GamepadConsoleFamily::Nintendo:
+      return "Nintendo";
+    case GamepadConsoleFamily::Generic:
+      return "Generic";
+    case GamepadConsoleFamily::Unknown:
+    default:
+      return "Unknown";
+  }
 }
 
 bool GamepadExtra::active() {
