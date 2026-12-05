@@ -223,7 +223,7 @@ const TOOLS = [
   {
     name: "tile_damage",
     description:
-      "G-W2b play: player-path damageTiles at x,y (¬tile.set admin). DenseUint32 OFF.",
+      "G-W2b play: player-path damageTiles at x,y. DenseUint32 OFF.",
     inputSchema: {
       type: "object",
       properties: {
@@ -236,6 +236,27 @@ const TOOLS = [
         radius: { type: "number", description: "≤3" },
       },
       required: ["x", "y"],
+    },
+  },
+  {
+    name: "tile_set",
+    description:
+      "NG-TILESET play: write material at tile x,y via PlaceMaterial/modifyTile. dryRun validates. DenseUint32 OFF · ¬mouse.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        x: { type: "number" },
+        y: { type: "number" },
+        material: {
+          description: "material name (e.g. dirt) | empty | numeric id",
+          oneOf: [{ type: "string" }, { type: "number" }],
+        },
+        layer: { type: "string", description: "foreground | background" },
+        hueShift: { type: "number" },
+        allowOverlap: { type: "boolean" },
+        dryRun: { type: "boolean", description: "validate without modifyTile" },
+      },
+      required: ["x", "y", "material"],
     },
   },
   {
@@ -996,6 +1017,7 @@ async function handleToolCall(name, args) {
     sectors_list: "sectors.list",
     tile_get: "tile.get",
     tile_damage: "tile.damage",
+    tile_set: "tile.set",
     play_move: "play.move",
     play_aim: "play.aim",
     play_use: "play.use",

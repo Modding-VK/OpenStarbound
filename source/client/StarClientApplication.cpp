@@ -44,6 +44,7 @@
 #include "StarApplication.hpp"
 #include "StarWarping.hpp"
 #include "StarMaterialDatabase.hpp"
+#include "StarTileModification.hpp"
 #include "StarLiquidsDatabase.hpp"
 #include "StarPlayerTypes.hpp"
 #include "StarItem.hpp"
@@ -1580,7 +1581,7 @@ Json ClientApplication::handleAgentPlayMethod(String const& method, Json const& 
     return JsonObject{{"ok", true}, {"result", JsonObject{{"cells", cells}}}};
   }
 
-  // G-W2b — player-path tile.damage (¬admin tile.set). DenseUint32 OFF.
+  // G-W2b — player-path tile.damage. DenseUint32 OFF.
   if (method == "tile.damage") {
     if (!inWorld)
       return notInWorld();
@@ -1635,7 +1636,88 @@ Json ClientApplication::handleAgentPlayMethod(String const& method, Json const& 
                 {"protected", res == TileDamageResult::Protected}}}};
   }
 
-  // G-W2c — tile.scan paginated region dump (¬tile.set · DenseUint32 OFF).
+  // NG-TILESET — tile.set write material via PlaceMaterial / modifyTile. DenseUint32 OFF · ¬mouse.
+  if (method == "tile.set") {
+    if (!inWorld)
+      return notInWorld();
+    bool dryRun = params.getBool("dryRun", false);
+    if (!dryRun && inputBlocked())
+      return AgentUi::errorResult(Json(), "input_blocked");
+    if (!params.contains("x") || !params.contains("y"))
+      return missingParam("x,y required");
+    if (!params.contains("material"))
+      return missingParam("material required");
+    int x = params.getInt("x");
+    int y = params.getInt("y");
+    Vec2I pos{x, y};
+    String layerName = params.getString("layer", "foreground");
+    PlaceMaterial placeMaterial;
+    if (layerName.equalsIgnoreCase("background"))
+      placeMaterial.layer = TileLayer::Background;
+    else if (layerName.equalsIgnoreCase("foreground"))
+      placeMaterial.layer = TileLayer::Foreground;
+    else
+      return AgentUi::errorResult(Json(), "missing_param", String("layer must be foreground|background"));
+
+    if (!m_root)
+      return AgentUi::errorResult(Json(), "not_in_world", String("no root"));
+    auto materialDatabase = m_root->materialDatabase();
+    if (!materialDatabase)
+      return AgentUi::errorResult(Json(), "not_in_world", String("no materialDatabase"));
+
+    MaterialId matId = NullMaterialId;
+    Json materialParam = params.get("material");
+    try {
+      if (materialParam.isType(Json::Type::String)) {
+        String matName = materialParam.toString();
+        if (matName.equalsIgnoreCase("empty"))
+          matId = EmptyMaterialId;
+        else
+          matId = materialDatabase->materialId(matName);
+      } else if (materialParam.isType(Json::Type::Int) || materialParam.isType(Json::Type::Float)) {
+        matId = (MaterialId)materialParam.toInt();
+      } else {
+        return AgentUi::errorResult(Json(), "missing_param", String("material must be name|id"));
+      }
+    } catch (...) {
+      return AgentUi::errorResult(Json(), "not_found", String("unknown material"));
+    }
+    if (matId == NullMaterialId || !materialDatabase->isValidMaterialId(matId))
+      return AgentUi::errorResult(Json(), "not_found", String("unknown material"));
+    placeMaterial.material = matId;
+
+    if (params.contains("hueShift"))
+      placeMaterial.materialHueShift = (MaterialHue)clamp(params.getInt("hueShift"), (int64_t)0, (int64_t)255);
+    bool allowOverlap = params.getBool("allowOverlap", false);
+
+    if (!world->tileLoaded(pos))
+      return AgentUi::errorResult(Json(), "not_loaded", String(strf("tile {},{}", x, y)));
+    if (world->isTileProtected(pos))
+      return AgentUi::errorResult(Json(), "denied", String(strf("protected {},{}", x, y)));
+
+    bool canPlace = world->canModifyTile(pos, placeMaterial, allowOverlap);
+    if (dryRun) {
+      return JsonObject{{"ok", true},
+          {"result",
+              JsonObject{{"x", x}, {"y", y},
+                  {"layer", placeMaterial.layer == TileLayer::Foreground ? "foreground" : "background"},
+                  {"material", materialJson(matId)}, {"wouldPlace", canPlace}, {"dryRun", true},
+                  {"protected", false}}}};
+    }
+    if (!canPlace)
+      return AgentUi::errorResult(Json(), "denied", String(strf("cannot place {},{}", x, y)));
+    bool placed = world->modifyTile(pos, placeMaterial, allowOverlap);
+    if (!placed)
+      return AgentUi::errorResult(Json(), "denied", String(strf("modifyTile failed {},{}", x, y)));
+    return JsonObject{{"ok", true},
+        {"result",
+            JsonObject{{"x", x}, {"y", y},
+                {"layer", placeMaterial.layer == TileLayer::Foreground ? "foreground" : "background"},
+                {"material", materialJson(matId)}, {"placed", true}, {"dryRun", false},
+                {"after", materialJson(world->material(pos, placeMaterial.layer))}}}};
+  }
+
+  // G-W2c — tile.scan paginated region dump (DenseUint32 OFF).
   if (method == "tile.scan") {
     if (!inWorld)
       return notInWorld();
