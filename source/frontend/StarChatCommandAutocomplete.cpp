@@ -37,6 +37,26 @@ String longestCommonPrefix(StringList const& names) {
   return prefix;
 }
 
+// E3-R3: keep the player's typed letter-case for the overlap; remainder from canonical.
+String preserveTypedCase(String const& typedRest, String const& canonical) {
+  String out;
+  size_t n = min(typedRest.size(), canonical.size());
+  for (size_t i = 0; i < n; ++i) {
+    auto t = typedRest[i];
+    auto c = canonical[i];
+    auto tl = String::toLower(t);
+    auto tu = String::toUpper(t);
+    if (tl != tu) {
+      out += (t == tu) ? String::toUpper(c) : String::toLower(c);
+    } else {
+      out += c;
+    }
+  }
+  if (canonical.size() > n)
+    out += canonical.substr(n);
+  return out;
+}
+
 }
 
 StringList ChatCommandAutocomplete::allowedCommands(Json const& helpConfig, bool isAdmin, StringList const& extraNames) {
@@ -68,7 +88,7 @@ StringList ChatCommandAutocomplete::matches(String const& commandPrefix, StringL
 }
 
 Maybe<String> ChatCommandAutocomplete::complete(String const& chatText, StringList const& allowedSorted, size_t& cycleIndex,
-    StringList* matchedOut, size_t* selectedOut) {
+    StringList* matchedOut, size_t* selectedOut, bool reverse) {
   if (!chatText.beginsWith("/"))
     return {};
 
@@ -76,6 +96,13 @@ Maybe<String> ChatCommandAutocomplete::complete(String const& chatText, StringLi
   // Only autocomplete the command token (before first whitespace).
   if (rest.find(' ') != NPos || rest.find('\t') != NPos)
     return {};
+
+  // E3-R4: bare `/`+Tab is a no-op (avoid full-allowlist cycle / preview blast).
+  if (rest.empty()) {
+    if (matchedOut)
+      matchedOut->clear();
+    return {};
+  }
 
   auto matched = matches(rest, allowedSorted);
   if (matchedOut)
@@ -87,7 +114,7 @@ Maybe<String> ChatCommandAutocomplete::complete(String const& chatText, StringLi
     cycleIndex = 0;
     if (selectedOut)
       *selectedOut = 0;
-    return String("/") + matched[0] + " ";
+    return String("/") + preserveTypedCase(rest, matched[0]) + " ";
   }
 
   String common = longestCommonPrefix(matched);
@@ -95,15 +122,23 @@ Maybe<String> ChatCommandAutocomplete::complete(String const& chatText, StringLi
     cycleIndex = 0;
     if (selectedOut)
       *selectedOut = 0;
-    return String("/") + common;
+    return String("/") + preserveTypedCase(rest, common);
   }
 
-  cycleIndex = cycleIndex % matched.size();
+  size_t n = matched.size();
+  size_t pickIndex;
+  if (reverse) {
+    // E3-R2: cycleIndex is next-forward; walk to the candidate before last shown.
+    // Initial Shift+Tab (cycle==0) starts at the last match.
+    pickIndex = (cycleIndex == 0) ? (n - 1) : ((cycleIndex + n - 2) % n);
+  } else {
+    pickIndex = cycleIndex % n;
+  }
   if (selectedOut)
-    *selectedOut = cycleIndex;
-  String pick = matched[cycleIndex];
-  ++cycleIndex;
-  return String("/") + pick + " ";
+    *selectedOut = pickIndex;
+  String pick = matched[pickIndex];
+  cycleIndex = pickIndex + 1;
+  return String("/") + preserveTypedCase(rest, pick) + " ";
 }
 
 StringList ChatCommandAutocomplete::previewSlice(StringList const& matched, size_t selectedIndex, size_t maxRows,
