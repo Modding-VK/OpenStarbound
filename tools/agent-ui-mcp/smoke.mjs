@@ -839,7 +839,7 @@ function dryProtocol() {
         ],
       },
     },
-    // --- Extra5 #42 stick inject · si140–si143 ---
+// --- Extra5 #42 stick inject · si140–si143 ---
     {
       id: "si140",
       method: "play.stickAim",
@@ -859,6 +859,47 @@ function dryProtocol() {
       id: "si143",
       method: "input.stick",
       params: { clear: true },
+    },
+    // --- NG-QSM quest state-machine · qs140–qs147 · DenseUint32 OFF ---
+    {
+      id: "qs140",
+      method: "quest.accept",
+      params: { questId: "example", dryRun: true, skipIfAbsent: true },
+    },
+    {
+      id: "qs141",
+      method: "quest.decline",
+      params: { questId: "example", dryRun: true, skipIfAbsent: true },
+    },
+    {
+      id: "qs142",
+      method: "quest.track",
+      params: { questId: "example", dryRun: true, skipIfAbsent: true },
+    },
+    {
+      id: "qs143",
+      method: "quest.track",
+      params: { dryRun: true },
+    },
+    {
+      id: "qs144",
+      method: "quest.abandon",
+      params: { questId: "example", dryRun: true, skipIfAbsent: true },
+    },
+    {
+      id: "qs145",
+      method: "quest.markRead",
+      params: { questId: "example", dryRun: true, skipIfAbsent: true },
+    },
+    {
+      id: "qs146",
+      method: "quest.dialogAck",
+      params: { questId: "example", dryRun: true, skipIfAbsent: true },
+    },
+    {
+      id: "qs147",
+      method: "quest.accept",
+      params: { questId: "example", dryRun: true },
     },
   ];
 
@@ -926,6 +967,12 @@ function dryProtocol() {
     "quest_list",
     "quest_status",
     "quest_objectives",
+    "quest_accept",
+    "quest_decline",
+    "quest_track",
+    "quest_abandon",
+    "quest_markRead",
+    "quest_dialogAck",
     "combat_tail",
     "vehicle_query",
     "play_mount",
@@ -1014,6 +1061,15 @@ function dryProtocol() {
     ["quest.list", "quest.list"],
     ["quest.status", "quest.status"],
     ["quest.objectives", "quest.objectives"],
+    ["quest.accept", "NG-QSM quest.accept"],
+    ["quest.decline", "NG-QSM quest.decline"],
+    ["quest.track", "NG-QSM quest.track"],
+    ["quest.abandon", "NG-QSM quest.abandon"],
+    ["quest.markRead", "NG-QSM quest.markRead"],
+    ["quest.dialogAck", "NG-QSM quest.dialogAck"],
+    ["qs140", "NG-QSM qs140 accept dry skip"],
+    ["qs144", "NG-QSM qs144 abandon dry skip"],
+    ["qs147", "NG-QSM qs147 accept dry omit-skip"],
     ["combat.tail", "combat.tail"],
     ["vehicle.query", "vehicle.query"],
     ["play.mount", "play.mount"],
@@ -1121,7 +1177,7 @@ function dryProtocol() {
         mode: "dry-protocol",
         denseUint32: "OFF",
         coverage:
-"G7-G13+play-P0+…+base-deepen+base-residual+merchant+craft+mods+mods-live+mods-pack+c3-itemslot+c3b-bareslot+merchant-live+container-live+craft-live+path-a-assist+inv-bag-live+mods-assist+qc-assist+pickup-equip+gamepad-query+ng-tileset+stick-inject",
+          "G7-G13+play-P0+…+base-deepen+base-residual+merchant+craft+mods+mods-live+mods-pack+c3-itemslot+c3b-bareslot+merchant-live+container-live+craft-live+path-a-assist+inv-bag-live+mods-assist+qc-assist+pickup-equip+gamepad-query+ng-tileset+stick-inject+ng-qsm",
         tools,
         samples: samples.length,
         exitCode: process.exitCode || 0,
