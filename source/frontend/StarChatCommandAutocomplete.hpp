@@ -25,10 +25,12 @@ public:
 
   // Completes the command token after leading '/'. Ignores args after first space.
   // cycleIndex advances when multiple matches share no longer common prefix.
+  // reverse=true (Shift+Tab / E3-R2) walks the cycle backward.
   // Returns full replacement text for the chat box (includes leading '/').
   // Optional outs: full match list + index of the applied pick (0 for single/LCP).
+  // E3-R3: preserves typed casing on the overlapping prefix of the completed token.
   static Maybe<String> complete(String const& chatText, StringList const& allowedSorted, size_t& cycleIndex,
-      StringList* matchedOut = nullptr, size_t* selectedOut = nullptr);
+      StringList* matchedOut = nullptr, size_t* selectedOut = nullptr, bool reverse = false);
 
   // Matches whose names begin with prefix (case-insensitive), sorted.
   static StringList matches(String const& commandPrefix, StringList const& allowedSorted);

@@ -10,8 +10,10 @@ Tab-complete `/` commands in **native** chat, filtered by local admin privilege
 | Input | Behavior |
 | --- | --- |
 | `Tab` (no modifiers) while chat focused and text starts with `/` | Complete command token (pre-space) |
-| 1 match | Expand to `/cmd ` · preview hidden |
+| `Shift+Tab` | Reverse cycle among matches (E3-R2) |
+| 1 match | Expand to `/cmd ` · preview hidden · typed casing preserved (E3-R3) |
 | N matches | Longest common prefix, then cycle Tab · **short preview list** (≤8 rows, highlight = pick) |
+| Edit command token mid-cycle | Cycle index resets (E3-R9) |
 | Space / Esc / blur / leave `/` token | Preview hidden |
 | Args after first space | No-op (Extra3 ignores args) · preview hidden |
 
@@ -53,9 +55,12 @@ Single-match completion hides the list. No new Extras checkbox (master switch co
 
 `/` alone + Tab → **no-op** (no cycle, no preview). Require ≥1 character after `/`.
 
-## Still out / later residuals
+## Deliberate residual CLOSE (ORDER E3-R*)
 
-- Scripted chat (StarCustomChat etc.) — E3-R10
-- Arg / subcommand completion — E3-R8
-- ExtrasMenu checkbox UI (Extra7)
-- Shift+Tab reverse cycle — E3-R2 · casing preserve — E3-R3 · mid-line cycle reset — E3-R9 · server cmds fora help — E3-R7
+| ID | Verdict |
+| --- | --- |
+| **E3-R7** | Server cmds outside `help.config` stay out of native AC (help = source of truth) |
+| **E3-R8** | Arg/subcommand completion remains v0 no-op (space ends token) |
+| **E3-R10** | Scripted chat (`m_scripted`) stays OUT — gate in `Chat::tryAutocompleteCommand` |
+
+ExtrasMenu checkbox UI remains Extra7. DenseUint32 **OFF**.

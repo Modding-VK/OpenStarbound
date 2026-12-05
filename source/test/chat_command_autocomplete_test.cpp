@@ -75,6 +75,31 @@ TEST(ChatCommandAutocompleteTest, BareSlashNoOp) {
   EXPECT_EQ(*one, "/whoami ");
 }
 
+// E3-R2: Shift+Tab walks the cycle backward.
+TEST(ChatCommandAutocompleteTest, ReverseCycle) {
+  StringList allowed{"deaths", "debug"};
+  size_t cycle = 0;
+  auto forward = ChatCommandAutocomplete::complete("/de", allowed, cycle, nullptr, nullptr, false);
+  ASSERT_TRUE(forward);
+  EXPECT_EQ(*forward, "/deaths ");
+  // After forward pick index 0 (cycle→1), reverse jumps to the other match.
+  auto reverse = ChatCommandAutocomplete::complete("/de", allowed, cycle, nullptr, nullptr, true);
+  ASSERT_TRUE(reverse);
+  EXPECT_EQ(*reverse, "/debug ");
+  auto reverseAgain = ChatCommandAutocomplete::complete("/de", allowed, cycle, nullptr, nullptr, true);
+  ASSERT_TRUE(reverseAgain);
+  EXPECT_EQ(*reverseAgain, "/deaths ");
+}
+
+// E3-R3: preserve typed casing on the completed token overlap.
+TEST(ChatCommandAutocompleteTest, PreserveTypedCase) {
+  StringList allowed{"deaths", "debug"};
+  size_t cycle = 0;
+  auto one = ChatCommandAutocomplete::complete("/Dea", allowed, cycle);
+  ASSERT_TRUE(one);
+  EXPECT_EQ(*one, "/Deaths ");
+}
+
 // E3-R5/R6 policy locks (processor applies filters; pure allowlist must honor tiers).
 TEST(ChatCommandAutocompleteTest, NonAdminOmitsDebugTierAndKeepsPublicIdentity) {
   Json help = JsonObject{

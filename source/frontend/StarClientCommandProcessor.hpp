@@ -31,9 +31,9 @@ public:
 
   // Extra 3: command names the local player may autocomplete (privilege-filtered).
   StringList allowedAutocompleteCommands() const;
-  // matchedOut / selectedOut optional for E3-R1 chat preview.
+  // matchedOut / selectedOut optional for E3-R1 chat preview; reverse = Shift+Tab (E3-R2).
   Maybe<String> autocompleteCommand(String const& chatText, size_t& cycleIndex,
-      StringList* matchedOut = nullptr, size_t* selectedOut = nullptr) const;
+      StringList* matchedOut = nullptr, size_t* selectedOut = nullptr, bool reverse = false) const;
 
   // Extra 4 — wire MainInterface agent UI handlers for /ui chat + MCP bridge.
   void setAgentUiHandlers(
