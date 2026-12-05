@@ -53,8 +53,9 @@ sign-in → **Link…** → **Apply** → relaunch.
 1. Sync Cloud **ON** with a folder path staged (§2).
 2. Click **exactly one** mutex button: **Google Drive** *or* **OneDrive**
    (never both).
-3. Complete browser sign-in when prompted. Follow on-screen status. Do **not**
-   share codes or tokens with anyone.
+3. Complete browser sign-in when prompted. The game listens on local
+   `127.0.0.1:8765` so the browser can return automatically; follow on-screen
+   status. Do **not** share codes or tokens with anyone.
 4. Click **Link…** so the game can find or create a **user-visible** folder
    (usually matching your path’s folder name, or `OpenStarboundStorage`).
 5. Click **Apply Sync Cloud (relaunch)**, then **quit and relaunch**.

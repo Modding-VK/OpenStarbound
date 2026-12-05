@@ -84,9 +84,10 @@
 
 2. Register the loopback redirect `http://127.0.0.1:8765/opensb/oauth` on both
    public clients. Google: Desktop / loopback; Microsoft: public client + that URI.
-3. Selecting a provider opens the system browser (DesktopService). After consent,
-   drop `opensb-oauth-authcode.json` next to boot (helper / future in-process
-   listener):
+3. Selecting a provider opens the system browser (DesktopService) and starts an
+   in-process loopback listener on `127.0.0.1:8765/opensb/oauth` (memory-first
+   capture of `{code,state}`). If bind fails, the gitignored drop fallback still
+   works — place `opensb-oauth-authcode.json` next to boot:
 
 ```json
 {
@@ -96,9 +97,9 @@
 }
 ```
 
-4. Extras polls the drop file, exchanges code+PKCE verifier, stores refresh in the
-   vendor slot, and shows a non-secret email/name label. **Never** log codes,
-   verifiers, or tokens.
+4. Extras polls **memory → drop → wait**, exchanges code+PKCE verifier, stores
+   refresh in the vendor slot, and shows a non-secret email/name label. **Never**
+   log codes, verifiers, or tokens.
 5. **TR-8 / AC-7 scopes (single consent set):** Google
    `openid email profile` + `drive.file`; OneDrive
    `openid profile email offline_access User.Read Files.ReadWrite`
@@ -203,5 +204,4 @@
 - Discord OAuth
 - Multiplayer storage barrier packet / 2PC
 - DenseUint32
-- In-process loopback listener (authcode drop is the interim bridge)
 - TR-1 Keychain/DPAPI upgrade

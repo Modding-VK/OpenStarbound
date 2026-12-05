@@ -467,7 +467,7 @@ void ExtrasMenu::selectOAuthProvider(CloudOAuthProvider provider, bool enabled) 
   updateOAuthAccountLabel();
   if (m_syncCloudStatusLabel) {
     m_syncCloudStatusLabel->setText(cloudOAuthProviderLabel(provider)
-        + " — browser open; drop auth code then Apply");
+        + " — browser open; return here then Apply");
   }
 }
 
