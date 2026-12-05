@@ -155,6 +155,22 @@ const TOOLS = [
     },
   },
   {
+    name: "gamepad_query",
+    description:
+      "Extra5 OT-351: read stick/outDz/windowSize/bolinhaScreen/predictedScreen/aim/mode/active/family. DenseUint32 OFF · ¬inject stick · ¬mouse.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        include: {
+          type: "array",
+          items: { type: "string" },
+          description:
+            "stickR|stickL|outDz|windowSize|bolinhaScreen|predictedScreen|aim|mode|active|family",
+        },
+      },
+    },
+  },
+  {
     name: "sectors_list",
     description:
       "P0+G-W1c play: list loaded sectors. detail=metrics attaches Extra1 heat when ON (never forces ON).",
@@ -976,6 +992,7 @@ async function handleToolCall(name, args) {
   }
   const playMap = {
     world_query: "world.query",
+    gamepad_query: "gamepad.query",
     sectors_list: "sectors.list",
     tile_get: "tile.get",
     tile_damage: "tile.damage",

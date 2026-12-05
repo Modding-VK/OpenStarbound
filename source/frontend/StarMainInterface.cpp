@@ -1317,6 +1317,10 @@ void MainInterface::setStickBolinhaScreenPos(Maybe<Vec2F> screenPos) {
   m_stickBolinhaScreenPos = screenPos->piecewiseClamp(Vec2F(), Vec2F(m_guiContext->windowSize()) - Vec2F(1, 1));
 }
 
+Maybe<Vec2F> MainInterface::stickBolinhaScreenPos() const {
+  return m_stickBolinhaScreenPos;
+}
+
 void MainInterface::setControllerLookActive(bool active) {
   m_controllerLookActive = active;
 }

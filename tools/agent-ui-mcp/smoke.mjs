@@ -809,6 +809,25 @@ function dryProtocol() {
       method: "play.pickup",
       params: { radius: 4, limit: 1 },
     },
+    // --- Extra5 gamepad.query OT-351 telemetry · gq130 ---
+    {
+      id: "gq130",
+      method: "gamepad.query",
+      params: {
+        include: [
+          "stickR",
+          "stickL",
+          "outDz",
+          "windowSize",
+          "bolinhaScreen",
+          "predictedScreen",
+          "aim",
+          "mode",
+          "active",
+          "family",
+        ],
+      },
+    },
   ];
 
   for (const req of samples) {
@@ -849,6 +868,7 @@ function dryProtocol() {
     "screenshot",
     "ui.events",
     "world_query",
+    "gamepad_query",
     "sectors_list",
     "tile_get",
     "tile_damage",
@@ -1042,6 +1062,9 @@ function dryProtocol() {
     ["mp100", "MP mp100 panes skip"],
     ["mp101", "MP mp101 scriptPane dry skip"],
     ["mp102", "MP mp102 scriptPane skip"],
+    ["gamepad.query", "Extra5 gamepad.query"],
+    ["gq130", "Extra5 gq130 id"],
+    ['"bolinhaScreen"', "Extra5 bolinhaScreen include"],
   ];
   for (const [needle, label] of playMarkers) {
     if (!blob.includes(needle)) fail(`play dry missing marker: ${label}`);
@@ -1054,7 +1077,7 @@ function dryProtocol() {
         mode: "dry-protocol",
         denseUint32: "OFF",
         coverage:
-          "G7-G13+play-P0+…+base-deepen+base-residual+merchant+craft+mods+mods-live+mods-pack+c3-itemslot+c3b-bareslot+merchant-live+container-live+craft-live+path-a-assist+inv-bag-live+mods-assist+qc-assist+pickup-equip",
+          "G7-G13+play-P0+…+base-deepen+base-residual+merchant+craft+mods+mods-live+mods-pack+c3-itemslot+c3b-bareslot+merchant-live+container-live+craft-live+path-a-assist+inv-bag-live+mods-assist+qc-assist+pickup-equip+gamepad-query",
         tools,
         samples: samples.length,
         exitCode: process.exitCode || 0,

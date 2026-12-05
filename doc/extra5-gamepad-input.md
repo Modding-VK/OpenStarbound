@@ -86,6 +86,10 @@ stick is outside deadzone, `MainInterface` draws an **explicit bolinha drawable*
 at `screenEdgeAimScreenPos` each frame (OS cursor warp alone is not enough under
 gamepad).
 
+**MCP telemetry:** `gamepad.query` (Agent Play bridge) exposes stick / `outDz` /
+`windowSize` / `bolinhaScreen` / `predictedScreen` / aim / mode / active / family
+for Desktop validation without video-only inference. See `doc/agent-play-mcp.md`.
+
 ## Files
 
 - `source/game/StarGamepadExtra.{hpp,cpp}` — modes Off/HybridDeck, primary lock, deadzone, aim/pan, neighbor pick, **OT-332 console family**
