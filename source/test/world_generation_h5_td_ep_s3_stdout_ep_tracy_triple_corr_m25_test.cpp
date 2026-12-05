@@ -9,7 +9,7 @@ namespace {
 WorldGenerationH5TdEpS3StdoutEpTracyTripleCorrInputs makeReadyInputs() {
   WorldGenerationH5TdEpS3StdoutEpTracyTripleCorrInputs inputs;
   // Tip material SHA prefix — provisional until first material commit SHA lands.
-  inputs.tipPrefix = 0xa6e50001u;
+  inputs.tipPrefix = 0xe3e82ee8u;
   inputs.session.tipPrefix = inputs.tipPrefix;
   inputs.session.zoneSetFingerprint =
       WorldGenerationH5Td01L5TracyZoneCatalog::GoldenZoneSetFingerprint;
