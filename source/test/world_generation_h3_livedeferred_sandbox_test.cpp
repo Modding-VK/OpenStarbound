@@ -2,10 +2,14 @@
 
 #include "gtest/gtest.h"
 
+#include "StarMaybeCompatTest.hpp"
+
 using namespace Star;
 
 // Cloud-safe H3 LiveDeferred AuthorizedSandbox consumer (FakeStorage only).
 // Filter: WorldGenerationH3LiveDeferredSandboxTest.*
+// A7-H3-K2: presence asserts → wgHasValue; unwrap -> unchanged.
+// DenseUint32 off.
 
 namespace {
 WorldRegionPartition partition() {
@@ -28,13 +32,13 @@ PlanBundle makePlan(List<WorldGenerationStructureCommandDraft> drafts) {
   layer.gids = {1u};
   blueprint.layers = {layer};
   auto staticProduct = WorldGenerationTmxStaticProduct::tryBuild(std::move(blueprint));
-  EXPECT_TRUE(staticProduct.has_value());
+  EXPECT_TRUE(wgHasValue(staticProduct));
 
   WorldGenerationTmxBindingPlanIdentity bindingId;
   bindingId.staticIdentity = staticProduct->identity();
   bindingId.bindingSeed = 41;
   auto binding = WorldGenerationTmxBindingPlan::tryPlan(bindingId, *staticProduct, {});
-  EXPECT_TRUE(binding.has_value());
+  EXPECT_TRUE(wgHasValue(binding));
 
   WorldGenerationStructureCommandPlanIdentity identity;
   identity.bindingIdentity = binding->identity();
@@ -47,7 +51,7 @@ PlanBundle makePlan(List<WorldGenerationStructureCommandDraft> drafts) {
   }
   auto plan = WorldGenerationStructureCommandPlan::tryPlan(
       identity, *binding, drafts, {128, 128}, partition(), revisions);
-  EXPECT_TRUE(plan.has_value());
+  EXPECT_TRUE(wgHasValue(plan));
   return {std::move(*plan), std::move(revisions)};
 }
 
@@ -100,9 +104,9 @@ TEST(WorldGenerationH3LiveDeferredSandboxTest, ConfirmedPassAuthorizedSandbox) {
       {WorldGenerationStructureCommandKind::SetForegroundMaterial, {1, 1}, {}, {}, {}, 2, 0, "a"}};
   auto bundle = makePlan(drafts);
   auto staging = WorldGenerationStructureBatchStaging::tryOpen(bundle.plan, 2);
-  ASSERT_TRUE(staging.has_value());
+  ASSERT_TRUE(wgHasValue(staging));
   auto pass = WorldGenerationPublicationPass::tryOpen(std::move(*staging), {4, 64});
-  ASSERT_TRUE(pass.has_value());
+  ASSERT_TRUE(wgHasValue(pass));
   ASSERT_EQ(WorldGenerationPublicationPassExit::Complete,
       pass->run(bundle.plan.identity(), bundle.revisions, bundle.plan));
   ASSERT_TRUE(pass->frontierConfirmed());
