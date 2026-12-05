@@ -144,6 +144,7 @@ public:
   void setCursorScreenPosition(Vec2F const& cursorPos, bool warpMouseCursor);
   // OT-351: explicit on-screen bolinha while HybridDeck stick aims (≠ OS cursor only).
   void setStickBolinhaScreenPos(Maybe<Vec2F> screenPos);
+  Maybe<Vec2F> stickBolinhaScreenPos() const;
   void setControllerLookActive(bool active);
   void setVirtualKeyboardOpen(bool open);
 

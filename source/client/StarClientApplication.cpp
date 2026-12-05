@@ -1359,6 +1359,85 @@ Json ClientApplication::handleAgentPlayMethod(String const& method, Json const& 
     return JsonObject{{"ok", true}, {"result", result}};
   }
 
+  // Extra5 OT-351 telemetry — stick → bolinhaScreen / predictedScreen (read-only).
+  // Usable Title/World; aim/bolinha null when ¬player / ¬drawn. DenseUint32 OFF.
+  if (method == "gamepad.query") {
+    JsonArray include = params.getArray("include",
+        JsonArray{"stickR", "stickL", "outDz", "windowSize", "bolinhaScreen", "predictedScreen", "aim", "mode",
+            "active", "family"});
+    HashSet<String> want;
+    for (auto const& v : include)
+      want.add(v.toString());
+    if (want.empty()) {
+      want.add("stickR");
+      want.add("stickL");
+      want.add("outDz");
+      want.add("windowSize");
+      want.add("bolinhaScreen");
+      want.add("predictedScreen");
+      want.add("aim");
+      want.add("mode");
+      want.add("active");
+      want.add("family");
+    }
+
+    float dz = GamepadExtra::deadzone();
+    Vec2F stickR = m_controllerRightStick;
+    Vec2F stickL = m_controllerLeftStick;
+    bool rOut = GamepadExtra::applyDeadzone(stickR, dz).magnitudeSquared() > 0.0f;
+    bool lOut = GamepadExtra::applyDeadzone(stickL, dz).magnitudeSquared() > 0.0f;
+    bool outDz = rOut || (GamepadExtra::moveStickAim() && lOut);
+
+    Maybe<Vec2U> windowSize;
+    if (m_guiContext)
+      windowSize = m_guiContext->windowSize();
+
+    JsonObject result;
+    if (want.contains("stickR"))
+      result["stickR"] = vec2fJson(stickR);
+    if (want.contains("stickL"))
+      result["stickL"] = vec2fJson(stickL);
+    if (want.contains("outDz"))
+      result["outDz"] = outDz;
+    if (want.contains("windowSize")) {
+      if (windowSize)
+        result["windowSize"] = JsonObject{{"w", (int64_t)(*windowSize)[0]}, {"h", (int64_t)(*windowSize)[1]}};
+      else
+        result["windowSize"] = Json();
+    }
+    if (want.contains("bolinhaScreen")) {
+      if (m_mainInterface && m_mainInterface->stickBolinhaScreenPos())
+        result["bolinhaScreen"] = vec2fJson(*m_mainInterface->stickBolinhaScreenPos());
+      else
+        result["bolinhaScreen"] = Json();
+    }
+    if (want.contains("predictedScreen")) {
+      Json predicted = Json();
+      if (windowSize) {
+        Vec2F stick = rOut ? stickR : (GamepadExtra::moveStickAim() && lOut ? stickL : Vec2F());
+        if (auto screenPos = GamepadExtra::screenEdgeAimScreenPos(stick, *windowSize, dz))
+          predicted = vec2fJson(*screenPos);
+      }
+      result["predictedScreen"] = predicted;
+    }
+    if (want.contains("aim")) {
+      if (player)
+        result["aim"] = vec2fJson(player->aimPosition());
+      else
+        result["aim"] = Json();
+    }
+    if (want.contains("mode")) {
+      result["mode"] = GamepadExtra::mode() == GamepadExtraMode::HybridDeck ? String("HybridDeck") : String("Off");
+    }
+    if (want.contains("active"))
+      result["active"] = GamepadExtra::active();
+    if (want.contains("family")) {
+      auto facing = GamepadExtra::playerFacingFamily(GamepadExtra::primaryDeviceFamily());
+      result["family"] = String(GamepadExtra::familyLabel(facing));
+    }
+    return JsonObject{{"ok", true}, {"result", result}};
+  }
+
   if (method == "sectors.list") {
     if (!inWorld)
       return notInWorld();
@@ -3442,6 +3521,7 @@ void ClientApplication::pollAgentUiBridge() {
         || method.beginsWith("quest.") || method.beginsWith("combat.") || method.beginsWith("vehicle.")
         || method.beginsWith("warp.") || method.beginsWith("merchant.") || method.beginsWith("container.")
         || method.beginsWith("craft.") || method.beginsWith("mods.") || method.beginsWith("scriptPane.")
+        || method.beginsWith("gamepad.")
         || method == "sectors.list" || method == "chat.tail" || method == "heatmap.sample")
       return handleAgentPlayMethod(method, params);
 
