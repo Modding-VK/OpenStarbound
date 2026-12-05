@@ -33,7 +33,7 @@ only; see project store Extra 5 docs):
 |---|---|
 | Preference / mode | Options→**Extras** checkbox (primary) or `/gamepad` alias toggles **Off** ↔ **HybridDeck** (`controllerInput`). Default **ON** when key missing. Play/HUD Extra still need a connected pad. `/gamepadsmart` toggles **PlaceSurface** Assist (default **Off**). PreferSolid is opt-in via `controllerAimSmartPreferSolid` (UX C; never implied by Assist). |
 | Menu Extra-nav | Extra **Off**: no Extra focus nav (stops pad→key remaps). Extra **On** + pad: `gamepad.binds` D-pad/stick only. Extra **On** ¬pad: keyboard arrows/Tab/Enter. |
-| Device gate | SDL add/remove → device set. **Play + HUD Extra** when mode≠Off ∧ ≥1 pad (`GamepadExtra::active()`). |
+| Device gate | SDL add/remove → device set. **Play + HUD Extra** when mode≠Off ∧ (≥1 pad **or** MCP stick-inject latch) (`GamepadExtra::active()`). |
 | **HybridDeck (G-T0 + OT-351)** | R stick tilt = **bolinha / world aim** via **absolute screen-edge** map (full tilt = viewport edge along ray → `screenToWorld`); mouse/trackpad reclaim when stick idle; focus D-pad menus unchanged |
 | **Primary lock** | First pad with significant axis locks; other pads’ axes ignored until idle timeout (`controllerPrimaryIdleFrames`, default 120) — Deck dual-pad |
 | Left stick | Deadzoned move + vertical threshold → `moveUp`/`moveDown` (play only) |
@@ -87,8 +87,13 @@ at `screenEdgeAimScreenPos` each frame (OS cursor warp alone is not enough under
 gamepad).
 
 **MCP telemetry:** `gamepad.query` (Agent Play bridge) exposes stick / `outDz` /
-`windowSize` / `bolinhaScreen` / `predictedScreen` / aim / mode / active / family
-for Desktop validation without video-only inference. See `doc/agent-play-mcp.md`.
+`windowSize` / `bolinhaScreen` / `predictedScreen` / aim / mode / active / family /
+`inject` for Desktop validation without video-only inference.
+
+**MCP stick inject (`#42`):** `play.stickAim` / `input.stick` overwrite SDL axes
+for N ticks after `processInput` (HybridDeck ON). Latch opens `active()` without
+a physical pad; ViGEm/hardware remains the Desktop contrast path. DenseUint32
+OFF. See `doc/agent-play-mcp.md`.
 
 ## Files
 

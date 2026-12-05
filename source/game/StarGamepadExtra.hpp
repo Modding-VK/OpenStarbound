@@ -60,8 +60,11 @@ public:
   static GamepadConsoleFamily playerFacingFamily(GamepadConsoleFamily family);
   static char const* familyLabel(GamepadConsoleFamily family);
 
-  // mode≠Off and ≥1 pad connected.
+  // mode≠Off and (≥1 pad connected OR agent stick-inject latch).
   static bool active();
+  // Extra5 MCP: allow HybridDeck stick path without physical pad while inject armed.
+  static void setAgentStickInjectLatch(bool armed);
+  static bool agentStickInjectLatch();
 
   // HybridDeck (and future stick-aim modes): R stick drives aim.
   static bool usesStickAim();

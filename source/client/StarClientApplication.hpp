@@ -202,6 +202,17 @@ private:
   Maybe<String> m_agentPlayFireHand; // "primary" | "alt"
   int m_agentPlayFireHoldTicks = 0;
 
+  // Extra5 MCP stick inject — overrides SDL axes for N ticks (input.stick / play.stickAim).
+  struct AgentStickInject {
+    Vec2F left;
+    Vec2F right;
+    bool writeLeft = false;
+    bool writeRight = false;
+    int ticksRemaining = 0;
+  };
+  Maybe<AgentStickInject> m_agentStickInject;
+  void applyAgentStickInject();
+
   // G-W4d — sticky play.goto follow session (in-process, ¬disk).
   struct AgentPlayGotoFollow {
     Vec2F dest;

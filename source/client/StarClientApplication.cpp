@@ -1136,6 +1136,30 @@ void ClientApplication::flushPendingAgentScreenshot() {
   }
 }
 
+void ClientApplication::applyAgentStickInject() {
+  if (!m_agentStickInject) {
+    if (GamepadExtra::agentStickInjectLatch())
+      GamepadExtra::setAgentStickInjectLatch(false);
+    return;
+  }
+
+  auto& inj = *m_agentStickInject;
+  GamepadExtra::setAgentStickInjectLatch(true);
+  if (inj.writeLeft)
+    m_controllerLeftStick = inj.left;
+  if (inj.writeRight)
+    m_controllerRightStick = inj.right;
+
+  if (--inj.ticksRemaining <= 0) {
+    m_agentStickInject.reset();
+    GamepadExtra::setAgentStickInjectLatch(false);
+    if (!GamepadExtra::deviceConnected()) {
+      m_controllerLeftStick = Vec2F();
+      m_controllerRightStick = Vec2F();
+    }
+  }
+}
+
 void ClientApplication::applyAgentPlayArms() {
   if (!m_player)
     return;
@@ -1360,12 +1384,106 @@ Json ClientApplication::handleAgentPlayMethod(String const& method, Json const& 
     return JsonObject{{"ok", true}, {"result", result}};
   }
 
+  // Extra5 #42 stick inject — MCP overwrite of SDL axes (DenseUint32 OFF).
+  // input.stick / play.stickAim share arm; HybridDeck must be ON. Latch opens
+  // active() without physical pad (ViGEm/hardware remains Desktop contrast).
+  if (method == "input.stick" || method == "play.stickAim") {
+    if (params.getBool("clear", false)) {
+      m_agentStickInject.reset();
+      GamepadExtra::setAgentStickInjectLatch(false);
+      if (!GamepadExtra::deviceConnected()) {
+        m_controllerLeftStick = Vec2F();
+        m_controllerRightStick = Vec2F();
+      }
+      return JsonObject{{"ok", true},
+          {"result", JsonObject{{"cleared", true}, {"injected", false}, {"ticksRemaining", 0}}}};
+    }
+
+    if (GamepadExtra::mode() == GamepadExtraMode::Off)
+      return AgentUi::errorResult(Json(), "gamepad_mode_off",
+          String("HybridDeck Off — enable controllerInput / HybridDeck for stick inject"));
+
+    auto clampAxis = [](float v) { return clamp(v, -1.0f, 1.0f); };
+    auto dirToStick = [](String const& dir) -> Maybe<Vec2F> {
+      String d = dir.toLower();
+      // SDL stick Y+ down; dir up/down are screen-facing (Y flipped in screenEdge).
+      if (d == "left")
+        return Vec2F(-1, 0);
+      if (d == "right")
+        return Vec2F(1, 0);
+      if (d == "up")
+        return Vec2F(0, -1);
+      if (d == "down")
+        return Vec2F(0, 1);
+      if (d == "ne" || d == "upright")
+        return Vec2F(0.70710678f, -0.70710678f);
+      if (d == "nw" || d == "upleft")
+        return Vec2F(-0.70710678f, -0.70710678f);
+      if (d == "se" || d == "downright")
+        return Vec2F(0.70710678f, 0.70710678f);
+      if (d == "sw" || d == "downleft")
+        return Vec2F(-0.70710678f, 0.70710678f);
+      return {};
+    };
+
+    String stickName = params.getString("stick", "R").toUpper();
+    bool writeLeft = stickName == "L" || stickName == "LEFT" || stickName == "BOTH";
+    bool writeRight = stickName == "R" || stickName == "RIGHT" || stickName == "BOTH" || stickName.empty();
+    if (!writeLeft && !writeRight)
+      return AgentUi::errorResult(Json(), "invalid_stick", String("stick must be R|L|BOTH"));
+
+    Maybe<Vec2F> value;
+    if (params.contains("dir") && !params.get("dir").isNull()) {
+      value = dirToStick(params.getString("dir"));
+      if (!value)
+        return AgentUi::errorResult(Json(), "invalid_dir",
+            String("dir must be left|right|up|down|ne|nw|se|sw"));
+    } else {
+      float x = 0.0f;
+      float y = 0.0f;
+      bool have = false;
+      if (params.contains("x") || params.contains("y")) {
+        x = params.getFloat("x", 0.0f);
+        y = params.getFloat("y", 0.0f);
+        have = true;
+      } else if (params.contains("dx") || params.contains("dy")) {
+        // Stick-space (same as x,y); not world coords — play.aim remains world path.
+        x = params.getFloat("dx", 0.0f);
+        y = params.getFloat("dy", 0.0f);
+        have = true;
+      }
+      if (!have)
+        return AgentUi::errorResult(Json(), "missing_stick",
+            String("provide x,y | dx,dy | dir (or clear:true)"));
+      value = Vec2F(clampAxis(x), clampAxis(y));
+    }
+
+    int ticks = (int)clamp(params.getInt("ticks", 45), (int64_t)1, (int64_t)600);
+    AgentStickInject inj;
+    inj.writeLeft = writeLeft;
+    inj.writeRight = writeRight;
+    inj.left = writeLeft ? *value : Vec2F();
+    inj.right = writeRight ? *value : Vec2F();
+    inj.ticksRemaining = ticks;
+    m_agentStickInject = inj;
+    GamepadExtra::setAgentStickInjectLatch(true);
+
+    JsonObject result{{"injected", true}, {"ticks", ticks}, {"stick", stickName.empty() ? String("R") : stickName},
+        {"value", vec2fJson(*value)}, {"mode", String("HybridDeck")}, {"method", method},
+        {"denseUint32", String("OFF")}};
+    if (auto windowSize = m_guiContext ? Maybe<Vec2U>(m_guiContext->windowSize()) : Maybe<Vec2U>()) {
+      if (auto predicted = GamepadExtra::screenEdgeAimScreenPos(*value, *windowSize))
+        result["predictedScreen"] = vec2fJson(*predicted);
+    }
+    return JsonObject{{"ok", true}, {"result", result}};
+  }
+
   // Extra5 OT-351 telemetry — stick → bolinhaScreen / predictedScreen (read-only).
   // Usable Title/World; aim/bolinha null when ¬player / ¬drawn. DenseUint32 OFF.
   if (method == "gamepad.query") {
     JsonArray include = params.getArray("include",
         JsonArray{"stickR", "stickL", "outDz", "windowSize", "bolinhaScreen", "predictedScreen", "aim", "mode",
-            "active", "family"});
+            "active", "family", "inject"});
     HashSet<String> want;
     for (auto const& v : include)
       want.add(v.toString());
@@ -1380,6 +1498,7 @@ Json ClientApplication::handleAgentPlayMethod(String const& method, Json const& 
       want.add("mode");
       want.add("active");
       want.add("family");
+      want.add("inject");
     }
 
     float dz = GamepadExtra::deadzone();
@@ -1435,6 +1554,15 @@ Json ClientApplication::handleAgentPlayMethod(String const& method, Json const& 
     if (want.contains("family")) {
       auto facing = GamepadExtra::playerFacingFamily(GamepadExtra::primaryDeviceFamily());
       result["family"] = String(GamepadExtra::familyLabel(facing));
+    }
+    if (want.contains("inject")) {
+      if (m_agentStickInject) {
+        result["inject"] = JsonObject{{"armed", true}, {"ticksRemaining", m_agentStickInject->ticksRemaining},
+            {"writeLeft", m_agentStickInject->writeLeft}, {"writeRight", m_agentStickInject->writeRight},
+            {"latch", GamepadExtra::agentStickInjectLatch()}};
+      } else {
+        result["inject"] = JsonObject{{"armed", false}, {"latch", GamepadExtra::agentStickInjectLatch()}};
+      }
     }
     return JsonObject{{"ok", true}, {"result", result}};
   }
@@ -3603,7 +3731,7 @@ void ClientApplication::pollAgentUiBridge() {
         || method.beginsWith("quest.") || method.beginsWith("combat.") || method.beginsWith("vehicle.")
         || method.beginsWith("warp.") || method.beginsWith("merchant.") || method.beginsWith("container.")
         || method.beginsWith("craft.") || method.beginsWith("mods.") || method.beginsWith("scriptPane.")
-        || method.beginsWith("gamepad.")
+        || method.beginsWith("gamepad.") || method.beginsWith("input.")
         || method == "sectors.list" || method == "chat.tail" || method == "heatmap.sample")
       return handleAgentPlayMethod(method, params);
 
@@ -3931,7 +4059,11 @@ void ClientApplication::updateRunning(float dt) {
       p2pNetworkingService->setActivityData("In Game", finalDetails.utf8Ptr(), m_timeSinceJoin, party);
     }
 
-    // Extra 5 play + HUD only while preference ON and a gamepad is connected.
+    // Extra5 MCP stick inject: overwrite SDL axes after processInput, before
+    // HybridDeck / HUD gates so play.stickAim / input.stick drive bolinha path.
+    applyAgentStickInject();
+
+    // Extra 5 play + HUD while HybridDeck ON and (pad connected OR inject latch).
     // Preference alone (`/gamepad` / controllerInput) does not change HUD.
     bool wasControllerInput = m_controllerInput;
     m_controllerInput = GamepadExtra::active();
