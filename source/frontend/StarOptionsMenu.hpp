@@ -54,7 +54,6 @@ private:
   void displayVoiceSettings();
   void displayModBindings();
   void displayGraphics();
-  void displayExtras();
   void displayDiagnostics();
   void displayExtras();
 
@@ -84,7 +83,6 @@ private:
   BindingsMenuPtr m_modBindingsMenu;
   KeybindingsMenuPtr m_keybindingsMenu;
   GraphicsMenuPtr m_graphicsMenu;
-  ExtrasMenuPtr m_extrasMenu;
   ExplorationProfilingMenuPtr m_explorationProfilingMenu;
   ExtrasMenuPtr m_extrasMenu;
   PaneManager* m_paneManager;
