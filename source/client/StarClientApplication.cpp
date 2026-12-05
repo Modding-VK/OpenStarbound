@@ -4009,12 +4009,14 @@ void ClientApplication::updateRunning(float dt) {
 
     m_mainInterface->preUpdate(dt);
 
-    // Extra 5 H-HIDE: R-stick out-DZ hides cursor; R idle alone ¬show (0940).
-    // Reappear: mouseΔ (processInput) ∨ UI/menus/cinematic/unplug force-show here.
+    // Extra 5 H-HIDE: historically hid OS cursor during short-leash stick aim.
+    // OT-351 bolinha: stick drives visible cursor to screen edges — do not hide
+    // while HybridDeck stick-aim is active. Still force-show on UI/menus/unplug.
     {
       bool forceShowCursor = !m_controllerInput || !GamepadExtra::active()
           || !m_player || m_mainInterface->inputFocus()
-          || m_cinematicOverlay->suppressInput() || m_mainInterface->gamepadMenusOpen();
+          || m_cinematicOverlay->suppressInput() || m_mainInterface->gamepadMenusOpen()
+          || GamepadExtra::usesStickForUiCursor();
       if (forceShowCursor) {
         if (GamepadExtra::aimCursorHidden() && m_guiContext)
           m_guiContext->applicationController()->setCursorVisible(true);
@@ -4081,16 +4083,23 @@ void ClientApplication::updateRunning(float dt) {
           stickAiming = true;
         };
 
-        if (auto offset = GamepadExtra::hybridAimOffset(m_controllerRightStick, dt)) {
-          applyWorldAim(m_player->position() + *offset);
-        } else if (GamepadExtra::moveStickAim()) {
-          // Pure aimOffset — do not reuse hybrid retain/accel state from R stick.
-          if (auto leftOff = GamepadExtra::aimOffset(
-                  m_controllerLeftStick, GamepadExtra::deadzone(), GamepadExtra::aimRange())) {
-            applyWorldAim(m_player->position() + *leftOff);
-          } else {
-            GamepadExtra::resetAimAssistState();
-          }
+        // OT-351: absolute stick → screen edge along ray → screenToWorld → aim.
+        // Bolinha = cursor position (warp OS/UI cursor). ≠ Terraria fixed-radius disc.
+        auto applyScreenEdgeStick = [&](Vec2F stick) -> bool {
+          if (!m_guiContext || !m_worldPainter)
+            return false;
+          auto screenPos = GamepadExtra::screenEdgeAimScreenPos(stick, m_guiContext->windowSize());
+          if (!screenPos)
+            return false;
+          m_mainInterface->setCursorScreenPosition(*screenPos, true);
+          applyWorldAim(m_worldPainter->camera().screenToWorld(*screenPos));
+          return true;
+        };
+
+        if (applyScreenEdgeStick(m_controllerRightStick)) {
+          GamepadExtra::resetAimAssistState();
+        } else if (GamepadExtra::moveStickAim() && applyScreenEdgeStick(m_controllerLeftStick)) {
+          GamepadExtra::resetAimAssistState();
         } else {
           GamepadExtra::resetAimAssistState();
         }

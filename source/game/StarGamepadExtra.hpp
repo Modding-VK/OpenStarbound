@@ -15,8 +15,9 @@ namespace Star {
 // Modes: Off | HybridDeck (ORDER Focus Q1 = B+B1).
 // Persisted preference controllerInput defaults ON when unset; runtime s_mode
 // starts Off until ClientApplication / Extras / /gamepad applies config.
-// HybridDeck: R stick tilt = world aim; trackpad/mouse = UI cursor; camera pan
-// only while R3 (cameraClick) held. Primary device lock for Deck dual-pad.
+// HybridDeck: R stick tilt = bolinha/world aim via screen-edge map (OT-351);
+// mouse/trackpad reclaim when stick idle; camera pan only while R3 (cameraClick)
+// held. Primary device lock for Deck dual-pad.
 enum class GamepadExtraMode : uint8_t {
   Off = 0,
   HybridDeck = 1
@@ -62,9 +63,10 @@ public:
   // mode≠Off and ≥1 pad connected.
   static bool active();
 
-  // HybridDeck (and future stick-aim modes): R stick drives aim, not UI cursor.
+  // HybridDeck (and future stick-aim modes): R stick drives aim.
   static bool usesStickAim();
-  // Always false in G-T0 (no virtual cursor). Trackpad/mouse own the UI pointer.
+  // OT-351: HybridDeck drives the UI/bolinha cursor via screen-edge mapping while
+  // stick is outside deadzone. Mouse/trackpad reclaim on move when stick idle.
   static bool usesStickForUiCursor();
 
   // Primary device lock (Steam Deck Neptune + Steam Virtual Gamepad).
@@ -99,8 +101,15 @@ public:
 
   // G-T1 HybridDeck placement aim: deadzone → sens → accel → range → retain.
   // B1: still runs while R3 held (Ctrl-mirror — aim continues during cam).
+  // Kept for tests / optional short-leash; Hybrid play path uses screenEdgeAimScreenPos (OT-351).
   static Maybe<Vec2F> hybridAimOffset(Vec2F rightStick, float dt);
   static void resetAimAssistState();
+
+  // OT-351 bolinha: absolute stick → screen position.
+  // Full tilt = viewport edge along the stick ray (≠ Terraria fixed-radius disc).
+  // Stick SDL Y+ down; returned screen Y+ up (WorldCamera / mouse convention).
+  static Maybe<Vec2F> screenEdgeAimScreenPos(Vec2F rightStick, Vec2U screenSize);
+  static Maybe<Vec2F> screenEdgeAimScreenPos(Vec2F rightStick, Vec2U screenSize, float deadzoneRadius);
 
   // G-T2 optional tile snap (default OFF). Quantize world aim to floor tile.
   static bool aimGridSnap(); // controllerAimGridSnap

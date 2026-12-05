@@ -253,8 +253,8 @@ bool GamepadExtra::usesStickAim() {
 }
 
 bool GamepadExtra::usesStickForUiCursor() {
-  // G-T0: HybridDeck never drives the UI pointer with the stick.
-  return false;
+  // OT-351: HybridDeck drives bolinha/UI cursor via screen-edge stick mapping.
+  return s_mode == GamepadExtraMode::HybridDeck;
 }
 
 Maybe<ControllerId> GamepadExtra::primaryDevice() {
@@ -403,6 +403,45 @@ Maybe<Vec2F> GamepadExtra::hybridAimOffset(Vec2F rightStick, float dt) {
   s_retainedAimOffset = offset;
   s_retainFramesLeft = aimRetainFrames();
   return offset;
+}
+
+Maybe<Vec2F> GamepadExtra::screenEdgeAimScreenPos(Vec2F rightStick, Vec2U screenSize) {
+  return screenEdgeAimScreenPos(rightStick, screenSize, deadzone());
+}
+
+Maybe<Vec2F> GamepadExtra::screenEdgeAimScreenPos(Vec2F rightStick, Vec2U screenSize, float deadzoneRadius) {
+  if (screenSize[0] < 2 || screenSize[1] < 2)
+    return {};
+
+  Vec2F filtered = applyDeadzone(rightStick, deadzoneRadius);
+  float mag = filtered.magnitude();
+  if (mag <= 0.0f)
+    return {};
+
+  // Optional mid-stick curve (controllerAimSensitivity); full tilt still reaches edge.
+  float magSens = applyAimSensitivity(mag, aimSensitivity());
+  magSens = clamp(magSens, 0.0f, 1.0f);
+  if (magSens <= 0.0f)
+    return {};
+
+  // SDL Y+ down → screen Y+ up (matches WorldCamera / mouse).
+  Vec2F dir = Vec2F(filtered[0] / mag, -filtered[1] / mag);
+  Vec2F half = Vec2F(screenSize) * 0.5f;
+
+  // Distance from screen center to rectangle edge along `dir`.
+  Maybe<float> tEdge;
+  if (fabs(dir[0]) > 1e-6f)
+    tEdge = half[0] / fabs(dir[0]);
+  if (fabs(dir[1]) > 1e-6f) {
+    float ty = half[1] / fabs(dir[1]);
+    tEdge = tEdge ? min(*tEdge, ty) : ty;
+  }
+  if (!tEdge || *tEdge <= 0.0f)
+    return {};
+
+  Vec2F screenPos = half + dir * (magSens * *tEdge);
+  screenPos = screenPos.piecewiseClamp(Vec2F(), Vec2F(screenSize) - Vec2F(1, 1));
+  return screenPos;
 }
 
 bool GamepadExtra::aimGridSnap() {
