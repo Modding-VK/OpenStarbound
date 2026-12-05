@@ -1935,7 +1935,7 @@ Json ClientApplication::handleAgentPlayMethod(String const& method, Json const& 
                 {"layer", layer == TileLayer::Foreground ? "foreground" : "background"}}}};
   }
 
-  // G-W4c/G-W4d — play.goto thin planner + sticky follow (¬full A* · DenseUint32 OFF).
+  // G-W4c/G-W4d / NG-PATH — play.goto thin|deep + agent path[] + sticky follow (¬PlatformerA* · DenseUint32 OFF).
   if (method == "play.goto") {
     if (!inWorld)
       return notInWorld();
@@ -1962,9 +1962,16 @@ Json ClientApplication::handleAgentPlayMethod(String const& method, Json const& 
       return missingParam("to:{x,y} required (or resume/follow with session)");
     }
 
+    String planner = params.getString("planner",
+        m_agentPlayGotoFollow ? m_agentPlayGotoFollow->planner : String("thin"))
+                         .toLower();
+    if (planner != "thin" && planner != "deep")
+      return missingParam("planner must be thin|deep");
+
+    int budgetCap = planner == "deep" ? 512 : 120;
     int budget = (int)clamp(params.getInt("budget",
-            m_agentPlayGotoFollow ? m_agentPlayGotoFollow->budget : 60),
-        (int64_t)1, (int64_t)120);
+            m_agentPlayGotoFollow ? m_agentPlayGotoFollow->budget : (planner == "deep" ? 256 : 60)),
+        (int64_t)1, (int64_t)budgetCap);
     int stepTicks = (int)clamp(params.getInt("stepTicks",
             m_agentPlayGotoFollow ? m_agentPlayGotoFollow->stepTicks : 4),
         (int64_t)1, (int64_t)8);
@@ -1999,7 +2006,7 @@ Json ClientApplication::handleAgentPlayMethod(String const& method, Json const& 
               JsonObject{{"from", vec2fJson(from)}, {"to", vec2fJson(dest)}, {"path", JsonArray{}},
                   {"stepsArmed", 0}, {"reached", true}, {"blocked", false}, {"mode", mode},
                   {"pos", vec2fJson(from)}, {"dryRun", dryRun}, {"following", false},
-                  {"pathIndex", 0}}}};
+                  {"pathIndex", 0}, {"planner", planner}, {"side", "host"}}}};
     }
 
     auto blockedAt = [&](Vec2F p) -> bool {
@@ -2009,39 +2016,153 @@ Json ClientApplication::handleAgentPlayMethod(String const& method, Json const& 
       return world->pointTileCollision(p);
     };
 
+    // NG-PATH: optional agent-supplied waypoints (agent-side A* via MCP pathfind).
+    List<Vec2F> agentWaypoints;
+    bool haveAgentPath = false;
+    if (params.contains("path") && params.get("path").isType(Json::Type::Array)) {
+      haveAgentPath = true;
+      for (auto const& node : params.getArray("path")) {
+        if (!node.isType(Json::Type::Object))
+          continue;
+        auto o = node.toObject();
+        if (!o.contains("x") || !o.contains("y"))
+          continue;
+        agentWaypoints.append(Vec2F(o.get("x").toFloat(), o.get("y").toFloat()));
+      }
+    } else if (resume && m_agentPlayGotoFollow && !m_agentPlayGotoFollow->waypoints.empty()) {
+      haveAgentPath = true;
+      agentWaypoints = m_agentPlayGotoFollow->waypoints;
+    }
+
     JsonArray path;
     Vec2F cursor = from;
     bool blocked = false;
-    for (int step = 0; step < budget; ++step) {
-      if (dist2(cursor, dest) <= tol2)
-        break;
-      float dx = dest[0] - cursor[0];
-      float dy = dest[1] - cursor[1];
-      float sx = dx == 0.f ? 0.f : (dx > 0.f ? 1.f : -1.f);
-      float sy = dy == 0.f ? 0.f : (dy > 0.f ? 1.f : -1.f);
-      if (fabs(dx) < 0.5f)
-        sx = 0.f;
-      if (fabs(dy) < 0.5f)
-        sy = 0.f;
-      if (sx == 0.f && sy == 0.f)
-        break;
+    String side = haveAgentPath ? String("agent") : String("host");
 
-      Vec2F candidates[3] = {cursor + Vec2F(sx, sy), cursor + Vec2F(sx, 0.f), cursor + Vec2F(0.f, sy)};
-      bool advanced = false;
-      for (auto const& next : candidates) {
-        if (next[0] == cursor[0] && next[1] == cursor[1])
-          continue;
-        Vec2F probe(next[0], next[1] + 0.5f);
-        if (blockedAt(probe))
-          continue;
-        cursor = next;
+    if (haveAgentPath) {
+      int pathIndexStart = m_agentPlayGotoFollow ? m_agentPlayGotoFollow->pathIndex : 0;
+      int i = clamp(pathIndexStart, 0, (int)agentWaypoints.size());
+      for (; i < (int)agentWaypoints.size() && (int)path.size() < budget; ++i) {
+        Vec2F wp = agentWaypoints[i];
+        if (blockedAt(Vec2F(wp[0], wp[1] + 0.5f))) {
+          blocked = true;
+          break;
+        }
+        cursor = wp;
         path.append(JsonObject{{"x", cursor[0]}, {"y", cursor[1]}});
-        advanced = true;
-        break;
       }
-      if (!advanced) {
+    } else if (planner == "deep") {
+      // Host-side bounded A* on tile collision (¬PlatformerA* · DenseUint32 OFF).
+      Vec2I start = Vec2I::floor(from);
+      Vec2I goal = Vec2I::floor(dest);
+      HashMap<Vec2I, Vec2I> came;
+      HashMap<Vec2I, float> gScore;
+      struct Node {
+        Vec2I p;
+        float f;
+      };
+      std::vector<Node> open;
+      auto h = [&](Vec2I a) {
+        return (float)max(abs(a[0] - goal[0]), abs(a[1] - goal[1]));
+      };
+      gScore[start] = 0.f;
+      open.push_back(Node{start, h(start)});
+      HashSet<Vec2I> closed;
+      bool found = false;
+      Vec2I foundAt = start;
+      int explored = 0;
+      while (!open.empty() && explored < budget) {
+        size_t best = 0;
+        for (size_t i = 1; i < open.size(); ++i) {
+          if (open[i].f < open[best].f)
+            best = i;
+        }
+        Node cur = open[best];
+        open[best] = open.back();
+        open.pop_back();
+        if (closed.contains(cur.p))
+          continue;
+        closed.add(cur.p);
+        ++explored;
+        if (cur.p == goal) {
+          found = true;
+          foundAt = cur.p;
+          break;
+        }
+        static int const dirs[8][2] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}, {1, 1}, {1, -1}, {-1, 1}, {-1, -1}};
+        for (auto const& d : dirs) {
+          Vec2I np{cur.p[0] + d[0], cur.p[1] + d[1]};
+          if (closed.contains(np))
+            continue;
+          Vec2F probe(np[0] + 0.5f, np[1] + 0.5f);
+          if (blockedAt(probe))
+            continue;
+          if (d[0] != 0 && d[1] != 0) {
+            if (blockedAt(Vec2F(cur.p[0] + d[0] + 0.5f, cur.p[1] + 0.5f))
+                || blockedAt(Vec2F(cur.p[0] + 0.5f, cur.p[1] + d[1] + 0.5f)))
+              continue;
+          }
+          float stepCost = (d[0] != 0 && d[1] != 0) ? 1.414f : 1.f;
+          float tentative = gScore[cur.p] + stepCost;
+          if (gScore.contains(np) && tentative >= gScore[np])
+            continue;
+          came[np] = cur.p;
+          gScore[np] = tentative;
+          open.push_back(Node{np, tentative + h(np)});
+        }
+      }
+      if (found) {
+        List<Vec2I> rev;
+        Vec2I c = foundAt;
+        while (c != start) {
+          rev.append(c);
+          if (!came.contains(c))
+            break;
+          c = came[c];
+        }
+        for (size_t ri = rev.size(); ri > 0; --ri) {
+          auto const& p = rev[ri - 1];
+          cursor = Vec2F(p[0] + 0.5f, p[1] + 0.5f);
+          path.append(JsonObject{{"x", cursor[0]}, {"y", cursor[1]}});
+        }
+        if (!path.empty())
+          path[path.size() - 1] = JsonObject{{"x", dest[0]}, {"y", dest[1]}};
+      } else {
         blocked = true;
-        break;
+      }
+    } else {
+      // thin greedy (G-W4c)
+      for (int step = 0; step < budget; ++step) {
+        if (dist2(cursor, dest) <= tol2)
+          break;
+        float dx = dest[0] - cursor[0];
+        float dy = dest[1] - cursor[1];
+        float sx = dx == 0.f ? 0.f : (dx > 0.f ? 1.f : -1.f);
+        float sy = dy == 0.f ? 0.f : (dy > 0.f ? 1.f : -1.f);
+        if (fabs(dx) < 0.5f)
+          sx = 0.f;
+        if (fabs(dy) < 0.5f)
+          sy = 0.f;
+        if (sx == 0.f && sy == 0.f)
+          break;
+
+        Vec2F candidates[3] = {cursor + Vec2F(sx, sy), cursor + Vec2F(sx, 0.f), cursor + Vec2F(0.f, sy)};
+        bool advanced = false;
+        for (auto const& next : candidates) {
+          if (next[0] == cursor[0] && next[1] == cursor[1])
+            continue;
+          Vec2F probe(next[0], next[1] + 0.5f);
+          if (blockedAt(probe))
+            continue;
+          cursor = next;
+          path.append(JsonObject{{"x", cursor[0]}, {"y", cursor[1]}});
+          advanced = true;
+          break;
+        }
+        if (!advanced) {
+          blocked = true;
+          break;
+        }
       }
     }
 
@@ -2052,7 +2173,8 @@ Json ClientApplication::handleAgentPlayMethod(String const& method, Json const& 
       AgentPlayMoveArm arm;
       arm.shift = shift;
       arm.kind = AgentPlayMoveArm::Kind::Vector;
-      arm.vector = dest - from;
+      Vec2F aimPoint = path.size() ? Vec2F(path[0].getFloat("x"), path[0].getFloat("y")) : dest;
+      arm.vector = aimPoint - from;
       if (mode == "jump") {
         arm.kind = AgentPlayMoveArm::Kind::Dir;
         arm.dir = "jump";
@@ -2069,8 +2191,17 @@ Json ClientApplication::handleAgentPlayMethod(String const& method, Json const& 
       fol.budget = budget;
       fol.stepTicks = stepTicks;
       fol.tolerance = tolerance;
-      fol.pathIndex = pathIndex + (path.empty() ? 0 : 1);
+      fol.pathIndex = pathIndex + (path.empty() ? 0 : max(1, (int)path.size()));
       fol.active = true;
+      fol.planner = planner;
+      if (haveAgentPath) {
+        fol.waypoints = agentWaypoints;
+      } else {
+        for (auto const& n : path) {
+          auto o = n.toObject();
+          fol.waypoints.append(Vec2F(o.get("x").toFloat(), o.get("y").toFloat()));
+        }
+      }
       m_agentPlayGotoFollow = fol;
     } else if (reached || blocked) {
       m_agentPlayGotoFollow.reset();
@@ -2083,7 +2214,8 @@ Json ClientApplication::handleAgentPlayMethod(String const& method, Json const& 
                 {"pos", vec2fJson(player->position())}, {"dryRun", dryRun},
                 {"budget", budget}, {"stepTicks", stepTicks},
                 {"following", follow && m_agentPlayGotoFollow.isValid()},
-                {"pathIndex", m_agentPlayGotoFollow ? m_agentPlayGotoFollow->pathIndex : pathIndex}}}};
+                {"pathIndex", m_agentPlayGotoFollow ? m_agentPlayGotoFollow->pathIndex : pathIndex},
+                {"planner", planner}, {"side", side}}}};
   }
 
   if (method == "play.move" || method == "play.aim" || method == "play.use" || method == "play.interact"

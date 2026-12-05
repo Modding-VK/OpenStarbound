@@ -16,6 +16,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
+import { pathfindGrid, drySolidFixture } from "./pathfind.mjs";
 
 const STORAGE = process.env.OSB_STORAGE_DIR || "";
 const TIMEOUT_MS = Number(process.env.OSB_AGENT_UI_TIMEOUT_MS || 5000);
@@ -246,6 +247,47 @@ function dryProtocol() {
       id: "p6d",
       method: "play.goto",
       params: { to: { x: 120.5, y: 64.0 }, mode: "run", budget: 40, follow: true },
+    },
+    // --- NG-PATH play.goto deep + agent pathfind · ng140 ---
+    {
+      id: "ng140",
+      method: "play.goto",
+      params: {
+        to: { x: 130.5, y: 64.0 },
+        mode: "run",
+        planner: "deep",
+        budget: 128,
+        dryRun: true,
+      },
+    },
+    {
+      id: "ng141",
+      method: "play.pathfind",
+      params: {
+        from: { x: 0.5, y: 0.5 },
+        to: { x: 10.5, y: 0.5 },
+        budget: 256,
+        dryRun: true,
+      },
+    },
+    {
+      id: "ng142",
+      method: "play.goto",
+      params: {
+        to: { x: 10.5, y: 0.5 },
+        planner: "deep",
+        path: [
+          { x: 1.5, y: 0.5 },
+          { x: 10.5, y: 0.5 },
+        ],
+        follow: true,
+        dryRun: true,
+      },
+    },
+    {
+      id: "ng143",
+      method: "play.pathfind",
+      params: { to: { x: 8.5, y: 4.5 }, dryRun: true, allowDiagonal: true },
     },
     {
       id: "p6e",
@@ -952,6 +994,7 @@ function dryProtocol() {
     "play_aim",
     "play_use",
     "play_goto",
+    "play_pathfind",
     "play_target",
     "play_pickup",
     "play_interact",
@@ -1046,6 +1089,12 @@ function dryProtocol() {
     ['"to":{', "play.move to"],
     ["play.goto", "play.goto"],
     ['"follow":true', "play.goto follow"],
+    ['"planner":"deep"', "NG-PATH play.goto deep"],
+    ["play.pathfind", "NG-PATH play.pathfind"],
+    ["ng140", "NG-PATH ng140 id"],
+    ["ng141", "NG-PATH ng141 pathfind dry"],
+    ["ng142", "NG-PATH ng142 path[]"],
+    ["ng143", "NG-PATH ng143 id"],
     ["play.target", "play.target"],
     ['"preferHostile":true', "play.aim preferHostile"],
     ["play.pickup", "play.pickup"],
@@ -1171,13 +1220,28 @@ function dryProtocol() {
     else pass(`play marker ${label}`);
   }
 
+  // NG-PATH agent-side A* self-check (fixture corridor around wall)
+  {
+    const plan = pathfindGrid(
+      { x: 0.5, y: 0.5 },
+      { x: 10.5, y: 0.5 },
+      drySolidFixture(),
+      { budget: 256 }
+    );
+    if (!plan.ok || plan.blocked || !plan.reached || !Array.isArray(plan.path) || plan.path.length < 2) {
+      fail(`NG-PATH pathfind fixture failed: ${JSON.stringify(plan)}`);
+    } else {
+      pass(`NG-PATH pathfind fixture pathLen=${plan.path.length} explored=${plan.explored}`);
+    }
+  }
+
   console.log(
     JSON.stringify(
       {
         mode: "dry-protocol",
         denseUint32: "OFF",
         coverage:
-          "G7-G13+play-P0+…+base-deepen+base-residual+merchant+craft+mods+mods-live+mods-pack+c3-itemslot+c3b-bareslot+merchant-live+container-live+craft-live+path-a-assist+inv-bag-live+mods-assist+qc-assist+pickup-equip+gamepad-query+ng-tileset+stick-inject+ng-qsm",
+"G7-G13+play-P0+…+base-deepen+base-residual+merchant+craft+mods+mods-live+mods-pack+c3-itemslot+c3b-bareslot+merchant-live+container-live+craft-live+path-a-assist+inv-bag-live+mods-assist+qc-assist+pickup-equip+gamepad-query+ng-tileset+stick-inject+ng-qsm+ng-path",
         tools,
         samples: samples.length,
         exitCode: process.exitCode || 0,
