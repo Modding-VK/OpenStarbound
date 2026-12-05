@@ -226,6 +226,8 @@ private:
 
   bool overButton(PolyI const& buttonPoly, Vec2F const& mousePos) const;
   bool overHeatMapButton(RectF const& rect, Vec2F const& mousePos) const;
+  // Extra1 P2: invert pointer → grid cell using last renderSectorHeatMap geometry.
+  Maybe<Vec2I> heatMapCellAt(Vec2F const& mousePos) const;
 
   bool overlayClick(Vec2F const& mousePos, MouseButton mouseButton);
 
@@ -297,6 +299,14 @@ private:
   std::vector<float> m_threadUtilization;
   RectF m_heatMapCpuButton{RectF::null()};
   RectF m_heatMapQueueButton{RectF::null()};
+  // Extra1 P2 hover: geometry cached each render for heatMapCellAt / readout.
+  size_t m_heatMapGridN = 0;
+  float m_heatMapGridLeft = 0;
+  float m_heatMapContentTop = 0;
+  float m_heatMapCellW = 0;
+  float m_heatMapCellH = 0;
+  float m_heatMapCellGap = 0;
+  Maybe<Vec2I> m_heatMapHoverCell;
 
   NameplatePainterPtr m_nameplatePainter;
   QuestIndicatorPainterPtr m_questIndicatorPainter;
