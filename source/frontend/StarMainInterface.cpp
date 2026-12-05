@@ -415,9 +415,12 @@ bool MainInterface::menuNavigationContext() const {
 }
 
 void MainInterface::gamepadSwapCustomBar() {
-  if (!m_player)
+  if (!m_client)
     return;
-  auto inventory = m_player->inventory();
+  auto player = m_client->mainPlayer();
+  if (!player)
+    return;
+  auto inventory = player->inventory();
   if (!inventory || inventory->customBarGroups() == 0)
     return;
   inventory->setCustomBarGroup((uint8_t)((inventory->customBarGroup() + 1) % inventory->customBarGroups()));
