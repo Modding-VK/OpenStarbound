@@ -77,6 +77,13 @@ Maybe<String> ChatCommandAutocomplete::complete(String const& chatText, StringLi
   if (rest.find(' ') != NPos || rest.find('\t') != NPos)
     return {};
 
+  // E3-R4: bare `/`+Tab is a no-op (avoid full-allowlist cycle / preview blast).
+  if (rest.empty()) {
+    if (matchedOut)
+      matchedOut->clear();
+    return {};
+  }
+
   auto matched = matches(rest, allowedSorted);
   if (matchedOut)
     *matchedOut = matched;

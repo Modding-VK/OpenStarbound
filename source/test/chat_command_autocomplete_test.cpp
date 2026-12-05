@@ -59,6 +59,46 @@ TEST(ChatCommandAutocompleteTest, NoCompleteOnArgsOrNonSlash) {
   EXPECT_FALSE(ChatCommandAutocomplete::complete("/debug foo", allowed, cycle));
 }
 
+// E3-R4: bare `/` must not cycle the full allowlist or feed preview.
+TEST(ChatCommandAutocompleteTest, BareSlashNoOp) {
+  StringList allowed{"debug", "deaths", "reload", "whoami"};
+  size_t cycle = 7;
+  StringList matchedOut{"sentinel"};
+  size_t selected = 99;
+  EXPECT_FALSE(ChatCommandAutocomplete::complete("/", allowed, cycle, &matchedOut, &selected));
+  EXPECT_EQ(cycle, 7u);
+  EXPECT_TRUE(matchedOut.empty());
+  EXPECT_EQ(selected, 99u);
+  // Still completes once a character is typed.
+  auto one = ChatCommandAutocomplete::complete("/w", allowed, cycle);
+  ASSERT_TRUE(one);
+  EXPECT_EQ(*one, "/whoami ");
+}
+
+// E3-R5/R6 policy locks (processor applies filters; pure allowlist must honor tiers).
+TEST(ChatCommandAutocompleteTest, NonAdminOmitsDebugTierAndKeepsPublicIdentity) {
+  Json help = JsonObject{
+    {"basicCommands", JsonObject{{"help", "h"}}},
+    {"openSbCommands", JsonObject{{"sectors", "s"}, {"gamepad", "g"}, {"ui", "u"}}},
+    {"openSbDebugCommands", JsonObject{{"debug", "d"}, {"run", "r"}}}
+  };
+  // Non-admin extras mirror post-R6 publicBuiltins (no debug/reload/macros).
+  auto player = ChatCommandAutocomplete::allowedCommands(help, false,
+      {"whoami", "played", "deaths", "sectors", "gamepad", "gamepadsmart", "ui"});
+  EXPECT_TRUE(player.contains("whoami"));
+  EXPECT_TRUE(player.contains("sectors"));
+  EXPECT_TRUE(player.contains("ui"));
+  EXPECT_FALSE(player.contains("debug"));
+  EXPECT_FALSE(player.contains("run"));
+  EXPECT_FALSE(player.contains("reload"));
+
+  auto admin = ChatCommandAutocomplete::allowedCommands(help, true,
+      {"whoami", "debug", "reload", "mymacro"});
+  EXPECT_TRUE(admin.contains("debug"));
+  EXPECT_TRUE(admin.contains("reload"));
+  EXPECT_TRUE(admin.contains("mymacro"));
+}
+
 // Residual vs Extra7 #178: runtime gate + RootLoader live there; NoAssets covers key contract.
 TEST(ChatCommandAutocompleteTest, ExtrasToggleConfigGate) {
   EXPECT_EQ(String(ChatCommandAutocomplete::ConfigKey), String("opensbChatCommandAutocomplete"));

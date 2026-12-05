@@ -187,11 +187,11 @@ bool ClientCommandProcessor::sectorHeatMapEnabled() const {
 
 StringList ClientCommandProcessor::allowedAutocompleteCommands() const {
   bool isAdmin = adminCommandAllowed();
-  // Client builtins: public always; remainder only when admin.
+  // E3-R6: public extras align with openSbCommands / always-safe identity cmds.
+  // Power-user + debug (`debug`, lighting, reload, …) arrive only via admin
+  // builtins or help admin/debug tiers — not forced onto non-admin AC.
   static StringList const publicBuiltins = {
-    "whoami", "played", "deaths", "debug", "boxes", "sectors", "gamepad", "gamepadsmart", "ui",
-    "fullbright", "asyncLighting", "fixedCamera", "monochromeLighting",
-    "reload", "hotReload", "worldgenShareSync"
+    "whoami", "played", "deaths", "sectors", "gamepad", "gamepadsmart", "ui"
   };
   StringList extras = publicBuiltins;
   if (isAdmin) {
@@ -199,9 +199,7 @@ StringList ClientCommandProcessor::allowedAutocompleteCommands() const {
       if (!extras.contains(pair.first.toLower()))
         extras.append(pair.first.toLower());
     }
-    for (auto const& pair : m_macroCommands)
-      extras.append(pair.first.toLower());
-  } else {
+    // E3-R5 Sketch A: macros are admin-only in Tab AC (drop non-admin else-append).
     for (auto const& pair : m_macroCommands)
       extras.append(pair.first.toLower());
   }

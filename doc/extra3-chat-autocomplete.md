@@ -38,9 +38,24 @@ Single-match completion hides the list. No new Extras checkbox (master switch co
 - `source/frontend/StarMainInterface.cpp` — wire completer
 - `source/test/chat_command_autocomplete_test.cpp` — NoAssets (incl. Extras key + preview slice)
 
-## Out of scope
+## Privilege extras (E3-R5 / E3-R6)
 
-- Scripted chat (StarCustomChat etc.)
-- Arg / subcommand completion
+| Source | Non-admin Tab AC | Admin Tab AC |
+| --- | --- | --- |
+| `help.config` tiers | basic + openSb | + admin + debug + openSbDebug |
+| `publicBuiltins` | identity + Extra public (`whoami`/`played`/`deaths`/`sectors`/`gamepad`/`gamepadsmart`/`ui`) | same seed |
+| Client builtins (power-user) | **omitted** (E3-R6) | all `m_builtinCommands` |
+| Interface macros | **omitted** (E3-R5 Sketch A) | all `m_macroCommands` keys |
+
+`debug` lives in `openSbDebugCommands` only — not forced onto non-admin via extras.
+
+## Bare `/` (E3-R4)
+
+`/` alone + Tab → **no-op** (no cycle, no preview). Require ≥1 character after `/`.
+
+## Still out / later residuals
+
+- Scripted chat (StarCustomChat etc.) — E3-R10
+- Arg / subcommand completion — E3-R8
 - ExtrasMenu checkbox UI (Extra7)
-- Bare `/`+Tab guard (E3-R4) · Shift+Tab (E3-R2) · casing (E3-R3)
+- Shift+Tab reverse cycle — E3-R2 · casing preserve — E3-R3 · mid-line cycle reset — E3-R9 · server cmds fora help — E3-R7
