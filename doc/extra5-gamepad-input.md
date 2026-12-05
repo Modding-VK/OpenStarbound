@@ -34,11 +34,11 @@ only; see project store Extra 5 docs):
 | Preference / mode | Options→**Extras** checkbox (primary) or `/gamepad` alias toggles **Off** ↔ **HybridDeck** (`controllerInput`). Default **ON** when key missing. Play/HUD Extra still need a connected pad. `/gamepadsmart` toggles **PlaceSurface** Assist (default **Off**). PreferSolid is opt-in via `controllerAimSmartPreferSolid` (UX C; never implied by Assist). |
 | Menu Extra-nav | Extra **Off**: no Extra focus nav (stops pad→key remaps). Extra **On** + pad: `gamepad.binds` D-pad/stick only. Extra **On** ¬pad: keyboard arrows/Tab/Enter. |
 | Device gate | SDL add/remove → device set. **Play + HUD Extra** when mode≠Off ∧ ≥1 pad (`GamepadExtra::active()`). |
-| **HybridDeck (G-T0)** | R stick tilt = **world aim**; trackpad/mouse = **UI pointer** (stick never warps cursor); focus D-pad menus unchanged |
+| **HybridDeck (G-T0 + OT-351)** | R stick tilt = **bolinha / world aim** via **absolute screen-edge** map (full tilt = viewport edge along ray → `screenToWorld`); mouse/trackpad reclaim when stick idle; focus D-pad menus unchanged |
 | **Primary lock** | First pad with significant axis locks; other pads’ axes ignored until idle timeout (`controllerPrimaryIdleFrames`, default 120) — Deck dual-pad |
 | Left stick | Deadzoned move + vertical threshold → `moveUp`/`moveDown` (play only) |
 | Right stick + **R3 held (B1)** | Stick pan while `cameraClick` (R3) held; tilt alone ¬pan. While Extra+pad **active**, **KBM CameraShift (Ctrl) is ignored** so L1→Ctrl OS leaks cannot pan (L1 stays hotbar). KBM Ctrl pan when Extra inactive. `controllerCameraPanFactor` (default **2.5**) boosts stick pan (DualSense R3 travel). **Aim continues** while R3 held. |
-| Right stick (no R3) | Aim offset around player (Y inverted for SDL) |
+| Right stick (no R3) | **OT-351 bolinha:** stick → screen half-extents along ray → warp cursor → `screenToWorld` aim (≠ Terraria fixed-radius disc; ≠ old short `aimRange` leash). `hybridAimOffset` kept for tests only. |
 | A / X / B / L3 | Jump / interact / shift / tech1 via `gamepad.binds` |
 | tech2 | D-Pad Up |
 | **LB / RB (G-T3)** | `hotbarPrev` / `hotbarNext` — cycle action bar without opening inventory |
@@ -74,11 +74,17 @@ Bind `essentialCycle` (default unbound) cycles essential tools with items.
 **AimSmartMode (UX C):** PreferSolid bool **wins** → PreferSolid; else Assist →
 PlaceSurface; else Off. Assist **never** implies PreferSolid.
 
-Placement aim: `hybridAimOffset` → optional `maybeSnapAim` → optional Smart-ish
-(`maybeSmartAim` + `useHeld` for PreferSolid). Idle / ¬useHeld PreferSolid =
-passthrough (no solid glue). G-T6 opt-in: AimUse while R aiming; MoveStickAim
-uses pure `aimOffset` on L when R idle. Applies during R3 hold too (B1). **Not**
-Terraria Smart Cursor. ¬Auto · ¬R3/L3 smart bind. Build-menu pad = later tip.
+Placement aim: `screenEdgeAimScreenPos` → cursor warp → `screenToWorld` → optional
+`maybeSnapAim` → optional Smart-ish (`maybeSmartAim` + `useHeld` for PreferSolid).
+Idle / ¬useHeld PreferSolid = passthrough (no solid glue). G-T6 opt-in: AimUse
+while R aiming; MoveStickAim uses the same screen-edge map on L when R idle.
+Applies during R3 hold too (B1). **Not** Terraria Smart Cursor / fixed-radius
+cursor disc (Terraria springs back inside a max radius; oSB full tilt always
+reaches the screen edge along the stick ray). ¬Auto · ¬R3/L3 smart bind.
+H-HIDE does not hide the bolinha while HybridDeck stick-UI is active. While the
+stick is outside deadzone, `MainInterface` draws an **explicit bolinha drawable**
+at `screenEdgeAimScreenPos` each frame (OS cursor warp alone is not enough under
+gamepad).
 
 ## Files
 

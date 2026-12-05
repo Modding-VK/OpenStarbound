@@ -4009,12 +4009,14 @@ void ClientApplication::updateRunning(float dt) {
 
     m_mainInterface->preUpdate(dt);
 
-    // Extra 5 H-HIDE: R-stick out-DZ hides cursor; R idle alone ¬show (0940).
-    // Reappear: mouseΔ (processInput) ∨ UI/menus/cinematic/unplug force-show here.
+    // Extra 5 H-HIDE: historically hid OS cursor during short-leash stick aim.
+    // OT-351 bolinha: stick drives visible cursor to screen edges — do not hide
+    // while HybridDeck stick-aim is active. Still force-show on UI/menus/unplug.
     {
       bool forceShowCursor = !m_controllerInput || !GamepadExtra::active()
           || !m_player || m_mainInterface->inputFocus()
-          || m_cinematicOverlay->suppressInput() || m_mainInterface->gamepadMenusOpen();
+          || m_cinematicOverlay->suppressInput() || m_mainInterface->gamepadMenusOpen()
+          || GamepadExtra::usesStickForUiCursor();
       if (forceShowCursor) {
         if (GamepadExtra::aimCursorHidden() && m_guiContext)
           m_guiContext->applicationController()->setCursorVisible(true);
@@ -4081,20 +4083,30 @@ void ClientApplication::updateRunning(float dt) {
           stickAiming = true;
         };
 
-        if (auto offset = GamepadExtra::hybridAimOffset(m_controllerRightStick, dt)) {
-          applyWorldAim(m_player->position() + *offset);
-        } else if (GamepadExtra::moveStickAim()) {
-          // Pure aimOffset — do not reuse hybrid retain/accel state from R stick.
-          if (auto leftOff = GamepadExtra::aimOffset(
-                  m_controllerLeftStick, GamepadExtra::deadzone(), GamepadExtra::aimRange())) {
-            applyWorldAim(m_player->position() + *leftOff);
-          } else {
-            GamepadExtra::resetAimAssistState();
-          }
+        // OT-351: absolute stick → screen edge along ray → screenToWorld → aim.
+        // Visible bolinha = explicit drawable at screen pos (OS cursor alone is insufficient).
+        auto applyScreenEdgeStick = [&](Vec2F stick) -> bool {
+          if (!m_guiContext || !m_worldPainter)
+            return false;
+          auto screenPos = GamepadExtra::screenEdgeAimScreenPos(stick, m_guiContext->windowSize());
+          if (!screenPos)
+            return false;
+          m_mainInterface->setCursorScreenPosition(*screenPos, false);
+          m_mainInterface->setStickBolinhaScreenPos(*screenPos);
+          applyWorldAim(m_worldPainter->camera().screenToWorld(*screenPos));
+          return true;
+        };
+
+        if (applyScreenEdgeStick(m_controllerRightStick)) {
+          GamepadExtra::resetAimAssistState();
+        } else if (GamepadExtra::moveStickAim() && applyScreenEdgeStick(m_controllerLeftStick)) {
+          GamepadExtra::resetAimAssistState();
         } else {
+          m_mainInterface->setStickBolinhaScreenPos({});
           GamepadExtra::resetAimAssistState();
         }
       } else {
+        m_mainInterface->setStickBolinhaScreenPos({});
         GamepadExtra::resetAimAssistState();
       }
 
@@ -4159,18 +4171,22 @@ void ClientApplication::updateRunning(float dt) {
         if (auto next = GamepadExtra::nextEssentialIndex(cur, hasMask))
           inventory->selectActionBarLocation((EssentialItem)*next);
       }
-    } else if (!m_controllerInput) {
-      if (m_gamepadPrimaryFireHeld) {
-        m_player->endPrimaryFire();
-        m_gamepadPrimaryFireHeld = false;
+    } else {
+      if (m_mainInterface)
+        m_mainInterface->setStickBolinhaScreenPos({});
+      if (!m_controllerInput) {
+        if (m_gamepadPrimaryFireHeld) {
+          m_player->endPrimaryFire();
+          m_gamepadPrimaryFireHeld = false;
+        }
+        if (m_gamepadAltFireHeld) {
+          m_player->endAltFire();
+          m_gamepadAltFireHeld = false;
+        }
+        m_gamepadInteractHeld = false;
+        m_gamepadAutoBeamLatched = false;
+        m_gamepadAutoBeamRestore = {};
       }
-      if (m_gamepadAltFireHeld) {
-        m_player->endAltFire();
-        m_gamepadAltFireHeld = false;
-      }
-      m_gamepadInteractHeld = false;
-      m_gamepadAutoBeamLatched = false;
-      m_gamepadAutoBeamRestore = {};
     }
 
     m_universeClient->update(dt);

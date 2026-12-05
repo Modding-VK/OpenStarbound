@@ -39,7 +39,8 @@ TEST_F(GamepadExtraTest, SetEnabledMapsToHybridDeck) {
   EXPECT_EQ(GamepadExtra::mode(), GamepadExtraMode::HybridDeck);
   EXPECT_TRUE(GamepadExtra::enabled());
   EXPECT_TRUE(GamepadExtra::usesStickAim());
-  EXPECT_FALSE(GamepadExtra::usesStickForUiCursor());
+  // OT-351: HybridDeck drives bolinha/UI cursor via screen-edge mapping.
+  EXPECT_TRUE(GamepadExtra::usesStickForUiCursor());
   GamepadExtra::setEnabled(false);
   EXPECT_EQ(GamepadExtra::mode(), GamepadExtraMode::Off);
 }
@@ -187,6 +188,51 @@ TEST_F(GamepadExtraTest, HybridAimOffsetDefaults) {
 
   // Enter deadzone with default retain=0 → immediate nullopt
   EXPECT_FALSE(GamepadExtra::hybridAimOffset(Vec2F(0.0f, 0.0f), 0.016f));
+}
+
+TEST_F(GamepadExtraTest, ScreenEdgeAimFullTiltHitsEdge) {
+  Vec2U screen(1920, 1080);
+  float dz = 0.0f;
+
+  EXPECT_FALSE(GamepadExtra::screenEdgeAimScreenPos(Vec2F(0.0f, 0.0f), screen, dz));
+
+  auto right = GamepadExtra::screenEdgeAimScreenPos(Vec2F(1.0f, 0.0f), screen, dz);
+  ASSERT_TRUE(right);
+  EXPECT_NEAR((*right)[0], 1919.0f, 1.0f); // clamp to size-1
+  EXPECT_NEAR((*right)[1], 540.0f, 1.0f);
+
+  // SDL Y+ down → screen Y decreases (up is +screen Y).
+  auto stickDown = GamepadExtra::screenEdgeAimScreenPos(Vec2F(0.0f, 1.0f), screen, dz);
+  ASSERT_TRUE(stickDown);
+  EXPECT_NEAR((*stickDown)[0], 960.0f, 1.0f);
+  EXPECT_NEAR((*stickDown)[1], 0.0f, 1.0f);
+
+  auto stickUp = GamepadExtra::screenEdgeAimScreenPos(Vec2F(0.0f, -1.0f), screen, dz);
+  ASSERT_TRUE(stickUp);
+  EXPECT_NEAR((*stickUp)[0], 960.0f, 1.0f);
+  EXPECT_NEAR((*stickUp)[1], 1079.0f, 1.0f);
+}
+
+TEST_F(GamepadExtraTest, ScreenEdgeAimHalfTiltIsHalfRay) {
+  Vec2U screen(800, 600);
+  auto mid = GamepadExtra::screenEdgeAimScreenPos(Vec2F(0.5f, 0.0f), screen, 0.0f);
+  ASSERT_TRUE(mid);
+  // mag 0.5 → halfway from center (400) to right edge (~799)
+  EXPECT_NEAR((*mid)[0], 400.0f + 0.5f * 399.0f, 2.0f);
+  EXPECT_NEAR((*mid)[1], 300.0f, 1.0f);
+}
+
+TEST_F(GamepadExtraTest, ScreenEdgeAimDiagonalHitsBoxEdgeNotCornerRadius) {
+  // 45° on a wide screen hits top/bottom before the corner — ray-to-edge (Focus),
+  // not fixed-radius disc (Terraria).
+  Vec2U screen(1920, 1080);
+  auto diag = GamepadExtra::screenEdgeAimScreenPos(Vec2F(1.0f, -1.0f), screen, 0.0f);
+  ASSERT_TRUE(diag);
+  // dir screen ≈ normalize(1,1) after Y invert of stick (1,-1)→(1,1)
+  // tEdge = min(960/√2, 540/√2) = 540/√2 → hits top/bottom edge first
+  EXPECT_NEAR((*diag)[1], 1079.0f, 2.0f);
+  EXPECT_LT((*diag)[0], 1919.0f);
+  EXPECT_GT((*diag)[0], 960.0f);
 }
 
 TEST_F(GamepadExtraTest, DefaultAimRangeIsTwelve) {
