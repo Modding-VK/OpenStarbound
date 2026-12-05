@@ -2193,8 +2193,11 @@ void MainInterface::renderThreads() {
 
 void MainInterface::renderSectorHeatMap() {
   // Extra 1 S1: world-thread load + CPU-tick sector grid (OFF = zero Extra sampling).
-  if (!SectorHeatMapExtra::enabled())
+  if (!SectorHeatMapExtra::enabled()) {
+    m_heatMapGridN = 0;
+    m_heatMapHoverCell.reset();
     return;
+  }
 
   auto heatToColor = [](float t) -> Vec4B {
     t = clamp(t, 0.0f, 1.0f);
@@ -2267,6 +2270,15 @@ void MainInterface::renderSectorHeatMap() {
   float cellW = (gridWidth - cellGap * (n - 1)) / max<size_t>(n, 1);
   float cellH = (contentHeight - cellGap * (n - 1)) / max<size_t>(n, 1);
 
+  // Extra1 P2: persist grid geometry so hover can invert mouse → (x,y).
+  m_heatMapGridN = n;
+  m_heatMapGridLeft = gridLeft;
+  m_heatMapContentTop = contentTop;
+  m_heatMapCellW = cellW;
+  m_heatMapCellH = cellH;
+  m_heatMapCellGap = cellGap;
+  m_heatMapHoverCell = heatMapCellAt(m_cursorScreenPos);
+
   float metricMin = 0;
   float metricMax = 0;
   bool haveMetric = false;
@@ -2315,10 +2327,50 @@ void MainInterface::renderSectorHeatMap() {
           color = heatToColor(0.0f);
         }
       }
-      m_guiContext->drawQuad(RectF::withSize(Vec2F(cx, cy), Vec2F(cellW, cellH)), color);
+      RectF cellRect = RectF::withSize(Vec2F(cx, cy), Vec2F(cellW, cellH));
+      m_guiContext->drawQuad(cellRect, color);
+      if (m_heatMapHoverCell && m_heatMapHoverCell->x() == (int)x && m_heatMapHoverCell->y() == (int)y) {
+        // Light inset outline for the hovered cell (hover-only; ¬click).
+        m_guiContext->drawQuad(RectF::withSize(Vec2F(cx, cy + cellH - 1.0f), Vec2F(cellW, 1.0f)),
+            Vec4B{235, 240, 245, 220});
+        m_guiContext->drawQuad(RectF::withSize(Vec2F(cx, cy), Vec2F(cellW, 1.0f)),
+            Vec4B{235, 240, 245, 220});
+        m_guiContext->drawQuad(RectF::withSize(Vec2F(cx, cy), Vec2F(1.0f, cellH)),
+            Vec4B{235, 240, 245, 220});
+        m_guiContext->drawQuad(RectF::withSize(Vec2F(cx + cellW - 1.0f, cy), Vec2F(1.0f, cellH)),
+            Vec4B{235, 240, 245, 220});
+      }
     }
   }
 
+  // Extra1 P2: readout from latest() for hovered cell (CPU vs Fila by current view).
+  String hoverLine = "hover: —";
+  if (m_heatMapHoverCell && snap) {
+    size_t hx = (size_t)m_heatMapHoverCell->x();
+    size_t hy = (size_t)m_heatMapHoverCell->y();
+    size_t idx = hy * n + hx;
+    if (idx < snap->cells.size()) {
+      auto const& cell = snap->cells[idx];
+      char const* stateName = "Missing";
+      if (cell.state == SectorHeatMapCellState::Loaded)
+        stateName = "Loaded";
+      else if (cell.state == SectorHeatMapCellState::Unloaded)
+        stateName = "Unloaded";
+      if (cpuSelected) {
+        if (cell.state == SectorHeatMapCellState::Loaded)
+          hoverLine = strf("hover: sx={} sy={} · {} · cpu={:.4f}", cell.sx, cell.sy, stateName, cell.cpuTick);
+        else
+          hoverLine = strf("hover: sx={} sy={} · {} · cpu=—", cell.sx, cell.sy, stateName);
+      } else {
+        hoverLine = strf("hover: sx={} sy={} · {} · fila={:.3f}", cell.sx, cell.sy, stateName, cell.queueLoad);
+      }
+    }
+  } else if (m_heatMapHoverCell && !snap) {
+    hoverLine = "hover: —";
+  }
+
+  m_guiContext->setFontColor(Vec4B{200, 210, 220, 255});
+  m_guiContext->renderText(hoverLine, TextPositioning{Vec2F(left + 10, top - height + 28)});
   m_guiContext->setFontColor(Vec4B{166, 177, 192, 255});
   m_guiContext->renderText(strf("cinza=nao gerado  ·  {}x{}  ·  CPU/Fila  ·  min/max viewport", n, n),
       TextPositioning{Vec2F(left + 10, top - height + 14)});
@@ -2434,6 +2486,39 @@ bool MainInterface::overButton(PolyI const& buttonPoly, Vec2F const& mousePos) c
 
 bool MainInterface::overHeatMapButton(RectF const& rect, Vec2F const& mousePos) const {
   return !rect.isNull() && rect.contains(mousePos);
+}
+
+Maybe<Vec2I> MainInterface::heatMapCellAt(Vec2F const& mousePos) const {
+  if (m_heatMapGridN == 0 || m_heatMapCellW <= 0.0f || m_heatMapCellH <= 0.0f)
+    return {};
+
+  size_t n = m_heatMapGridN;
+  float strideX = m_heatMapCellW + m_heatMapCellGap;
+  float strideY = m_heatMapCellH + m_heatMapCellGap;
+  float gridWidth = m_heatMapCellW * n + m_heatMapCellGap * (n > 0 ? n - 1 : 0);
+  float gridHeight = m_heatMapCellH * n + m_heatMapCellGap * (n > 0 ? n - 1 : 0);
+  RectF gridRect = RectF::withSize(
+      Vec2F(m_heatMapGridLeft, m_heatMapContentTop - gridHeight),
+      Vec2F(gridWidth, gridHeight));
+  if (!gridRect.contains(mousePos))
+    return {};
+
+  float localX = mousePos[0] - m_heatMapGridLeft;
+  float localY = m_heatMapContentTop - mousePos[1];
+  if (localX < 0.0f || localY < 0.0f)
+    return {};
+
+  size_t x = (size_t)(localX / strideX);
+  size_t y = (size_t)(localY / strideY);
+  if (x >= n || y >= n)
+    return {};
+
+  float ox = localX - x * strideX;
+  float oy = localY - y * strideY;
+  if (ox > m_heatMapCellW || oy > m_heatMapCellH)
+    return {}; // pointer in cellGap gutter
+
+  return Vec2I{(int)x, (int)y};
 }
 
 bool MainInterface::overlayClick(Vec2F const& mousePos, MouseButton) {
