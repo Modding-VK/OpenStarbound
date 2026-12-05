@@ -1297,10 +1297,20 @@ private:
           {0.0f, 0.0f},
           {event.gtouchpad.x * (float)m_windowSize[0], (1.0f - event.gtouchpad.y) * (float)m_windowSize[1]}});
       } else if (event.type == SDL_EVENT_GAMEPAD_ADDED) {
+        // OT-332 tip A: open → type+name → Client classifies family (G1). Failed open ¬emit (G1.6 ¬sticky).
         auto insertion = m_SdlControllers.insert_or_assign(event.gdevice.which, SDLGameControllerUPtr(SDL_OpenGamepad(event.gdevice.which), SDL_CloseGamepad));
-        if (SDL_Gamepad* controller = insertion.first->second.get())
-          Logger::info("Controller device '{}' added", SDL_GetGamepadName(controller));
-        starEvent.set(ControllerAddedEvent{(ControllerId)event.gdevice.which});
+        if (SDL_Gamepad* controller = insertion.first->second.get()) {
+          ControllerAddedEvent added{(ControllerId)event.gdevice.which};
+          char const* name = SDL_GetGamepadName(controller);
+          added.controllerName = name ? name : "";
+          added.sdlGamepadType = (int)SDL_GetGamepadType(controller);
+          Logger::info("Controller device '{}' added (sdlType={})", added.controllerName, added.sdlGamepadType);
+          starEvent.set(std::move(added));
+        } else {
+          m_SdlControllers.erase(event.gdevice.which);
+          Logger::info("Controller device {} add open failed — no sticky family", event.gdevice.which);
+          starEvent.reset();
+        }
       } else if (event.type == SDL_EVENT_GAMEPAD_REMOVED) {
         auto find = m_SdlControllers.find(event.gdevice.which);
         if (find != m_SdlControllers.end()) {

@@ -436,7 +436,10 @@ void ClientApplication::processInput(InputEvent const& event) {
         m_gamepadShoulderNextHeld = false;
     }
   } else if (auto added = event.ptr<ControllerAddedEvent>()) {
-    GamepadExtra::notifyDeviceAdded(added->controller);
+    // OT-332 tip A: SDL type+name → GamepadExtra family map (G1/G4).
+    GamepadExtra::notifyDeviceAdded(added->controller, added->sdlGamepadType, added->controllerName);
+    auto family = GamepadExtra::deviceFamily(added->controller);
+    Logger::info("Controller family '{}' for device {}", GamepadExtra::familyLabel(family), added->controller);
   } else if (auto mouseMove = event.ptr<MouseMoveEvent>()) {
     // Extra 5 H-HIDE: resume on real mouse delta; keep menu/UI force-show path in update().
     bool moved = mouseMove->mouseMove.magnitudeSquared() > 0.0f;

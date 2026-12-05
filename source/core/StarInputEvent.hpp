@@ -279,8 +279,11 @@ struct ControllerButtonUpEvent {
 };
 
 // Extra 5: SDL gamepad plug/unplug. Lets the client gate HUD/play on a real device.
+// OT-332 tip A: optional SDL type (SDL_GamepadType as int) + name for family classify.
 struct ControllerAddedEvent {
   ControllerId controller;
+  int sdlGamepadType = 0;
+  String controllerName;
 };
 
 struct ControllerRemovedEvent {
