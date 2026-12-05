@@ -124,6 +124,15 @@ inline bool composeWorldGenerationH5TdEpS3StdoutEpTracyTripleCorrNoAssets(
   report.session.diagnosticSoleProof = false;
   report.session.correlationNotSoleProof = true;
   report.session.cloudFixtureNotDesktopCapture = true;
+
+  // DenseUint32 must stay OFF: refuse before clearing the session flag so the
+  // ban is observable (TdEpS3_DenseUint32Blocks expects compose==false).
+  if (inputs.session.denseUint32) {
+    report.denseUint32 = true;
+    report.session.denseUint32 = true;
+    return false;
+  }
+  report.denseUint32 = false;
   report.session.denseUint32 = false;
 
   if (report.session.zoneSetFingerprint == 0 && inputs.requireTd01ZoneSetMatch)
