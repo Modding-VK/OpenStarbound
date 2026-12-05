@@ -163,6 +163,25 @@ bool Pane::sendEvent(InputEvent const& event) {
       if (m_focusWidget->sendEvent(event))
         return true;
     }
+
+    // Directional nav (D-pad / arrow keys) must reach ListWidgets even when the
+    // pane was opened by a hotkey and no list item has mouse focus yet.
+    bool directionalNav = false;
+    if (auto controllerDown = event.ptr<ControllerButtonDownEvent>()) {
+      directionalNav = controllerDown->controllerButton == ControllerButton::DPadUp
+          || controllerDown->controllerButton == ControllerButton::DPadDown
+          || controllerDown->controllerButton == ControllerButton::DPadLeft
+          || controllerDown->controllerButton == ControllerButton::DPadRight;
+    } else if (auto keyDown = event.ptr<KeyDownEvent>()) {
+      directionalNav = keyDown->key == Key::Up || keyDown->key == Key::Down
+          || keyDown->key == Key::Left || keyDown->key == Key::Right;
+    }
+    if (directionalNav) {
+      for (auto const& widget : reverseIterate(m_members)) {
+        if (widget->active() && widget->sendEvent(event))
+          return true;
+      }
+    }
   }
   return false;
 }
