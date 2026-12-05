@@ -142,6 +142,8 @@ public:
   Vec2F cursorWorldPosition() const;
   Vec2F cursorScreenPosition() const;
   void setCursorScreenPosition(Vec2F const& cursorPos, bool warpMouseCursor);
+  // OT-351: explicit on-screen bolinha while HybridDeck stick aims (≠ OS cursor only).
+  void setStickBolinhaScreenPos(Maybe<Vec2F> screenPos);
   void setControllerLookActive(bool active);
   void setVirtualKeyboardOpen(bool open);
 
@@ -278,6 +280,7 @@ private:
   Vec2I m_chatBasePosition{};
   Vec2F m_cursorScreenPos{};
   Vec2I m_cursorScreenIPos{};
+  Maybe<Vec2F> m_stickBolinhaScreenPos;
   ItemSlotWidgetPtr m_cursorItem;
   Maybe<String> m_cursorTooltip;
 

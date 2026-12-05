@@ -81,7 +81,10 @@ while R aiming; MoveStickAim uses the same screen-edge map on L when R idle.
 Applies during R3 hold too (B1). **Not** Terraria Smart Cursor / fixed-radius
 cursor disc (Terraria springs back inside a max radius; oSB full tilt always
 reaches the screen edge along the stick ray). ¬Auto · ¬R3/L3 smart bind.
-H-HIDE does not hide the bolinha while HybridDeck stick-UI is active.
+H-HIDE does not hide the bolinha while HybridDeck stick-UI is active. While the
+stick is outside deadzone, `MainInterface` draws an **explicit bolinha drawable**
+at `screenEdgeAimScreenPos` each frame (OS cursor warp alone is not enough under
+gamepad).
 
 ## Files
 

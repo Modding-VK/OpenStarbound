@@ -1309,6 +1309,14 @@ void MainInterface::setCursorScreenPosition(Vec2F const& cursorPos, bool warpMou
     m_guiContext->applicationController()->setCursorPosition(m_cursorScreenIPos);
 }
 
+void MainInterface::setStickBolinhaScreenPos(Maybe<Vec2F> screenPos) {
+  if (!screenPos) {
+    m_stickBolinhaScreenPos = {};
+    return;
+  }
+  m_stickBolinhaScreenPos = screenPos->piecewiseClamp(Vec2F(), Vec2F(m_guiContext->windowSize()) - Vec2F(1, 1));
+}
+
 void MainInterface::setControllerLookActive(bool active) {
   m_controllerLookActive = active;
 }
@@ -2417,6 +2425,21 @@ void MainInterface::renderCursor() {
   // if we're currently playing a cinematic, we should not render the mouse.
   if (m_cinematicOverlay && !m_cinematicOverlay->completed())
     return m_guiContext->applicationController()->setCursorVisible(false);
+
+  // OT-351: explicit bolinha at stick screen-edge pos (always drawable — ¬rely on OS cursor).
+  if (m_stickBolinhaScreenPos && !inputFocus()) {
+    m_guiContext->applicationController()->setCursorVisible(false);
+    Vec2F c = *m_stickBolinhaScreenPos;
+    float s = max(1.0f, interfaceScale());
+    float outer = 10.0f * s;
+    float inner = 4.0f * s;
+    // Soft outer ring + bright core (readable on dark/light tiles).
+    m_guiContext->drawQuad(RectF::withCenter(c, Vec2F(outer * 2.0f, outer * 2.0f)), Vec4B(0, 0, 0, 160));
+    m_guiContext->drawQuad(RectF::withCenter(c, Vec2F((outer - s) * 2.0f, (outer - s) * 2.0f)), Vec4B(255, 255, 255, 220));
+    m_guiContext->drawQuad(RectF::withCenter(c, Vec2F(inner * 2.0f, inner * 2.0f)), Vec4B(80, 220, 255, 255));
+    return;
+  }
+
   if (m_controllerLookActive && !inputFocus())
     return m_guiContext->applicationController()->setCursorVisible(false);
 

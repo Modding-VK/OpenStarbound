@@ -4084,14 +4084,15 @@ void ClientApplication::updateRunning(float dt) {
         };
 
         // OT-351: absolute stick → screen edge along ray → screenToWorld → aim.
-        // Bolinha = cursor position (warp OS/UI cursor). ≠ Terraria fixed-radius disc.
+        // Visible bolinha = explicit drawable at screen pos (OS cursor alone is insufficient).
         auto applyScreenEdgeStick = [&](Vec2F stick) -> bool {
           if (!m_guiContext || !m_worldPainter)
             return false;
           auto screenPos = GamepadExtra::screenEdgeAimScreenPos(stick, m_guiContext->windowSize());
           if (!screenPos)
             return false;
-          m_mainInterface->setCursorScreenPosition(*screenPos, true);
+          m_mainInterface->setCursorScreenPosition(*screenPos, false);
+          m_mainInterface->setStickBolinhaScreenPos(*screenPos);
           applyWorldAim(m_worldPainter->camera().screenToWorld(*screenPos));
           return true;
         };
@@ -4101,9 +4102,11 @@ void ClientApplication::updateRunning(float dt) {
         } else if (GamepadExtra::moveStickAim() && applyScreenEdgeStick(m_controllerLeftStick)) {
           GamepadExtra::resetAimAssistState();
         } else {
+          m_mainInterface->setStickBolinhaScreenPos({});
           GamepadExtra::resetAimAssistState();
         }
       } else {
+        m_mainInterface->setStickBolinhaScreenPos({});
         GamepadExtra::resetAimAssistState();
       }
 
@@ -4168,18 +4171,22 @@ void ClientApplication::updateRunning(float dt) {
         if (auto next = GamepadExtra::nextEssentialIndex(cur, hasMask))
           inventory->selectActionBarLocation((EssentialItem)*next);
       }
-    } else if (!m_controllerInput) {
-      if (m_gamepadPrimaryFireHeld) {
-        m_player->endPrimaryFire();
-        m_gamepadPrimaryFireHeld = false;
+    } else {
+      if (m_mainInterface)
+        m_mainInterface->setStickBolinhaScreenPos({});
+      if (!m_controllerInput) {
+        if (m_gamepadPrimaryFireHeld) {
+          m_player->endPrimaryFire();
+          m_gamepadPrimaryFireHeld = false;
+        }
+        if (m_gamepadAltFireHeld) {
+          m_player->endAltFire();
+          m_gamepadAltFireHeld = false;
+        }
+        m_gamepadInteractHeld = false;
+        m_gamepadAutoBeamLatched = false;
+        m_gamepadAutoBeamRestore = {};
       }
-      if (m_gamepadAltFireHeld) {
-        m_player->endAltFire();
-        m_gamepadAltFireHeld = false;
-      }
-      m_gamepadInteractHeld = false;
-      m_gamepadAutoBeamLatched = false;
-      m_gamepadAutoBeamRestore = {};
     }
 
     m_universeClient->update(dt);
