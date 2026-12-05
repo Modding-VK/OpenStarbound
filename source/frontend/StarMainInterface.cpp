@@ -484,11 +484,6 @@ bool MainInterface::gamepadToggleChat() {
   return true;
 }
 
-void MainInterface::gamepadSwapCustomBar() {
-  if (m_actionBar)
-    m_actionBar->agentSwapGroup();
-}
-
 MerchantPanePtr MainInterface::activeMerchantPane() const {
   if (m_paneManager.isDisplayed(m_merchantWindow))
     return m_merchantWindow;
@@ -744,8 +739,48 @@ bool MainInterface::inputFocus() const {
   return (bool)m_paneManager.keyboardCapturedWidget();
 }
 
+bool MainInterface::menuNavigationContext() const {
+  return inputFocus() || (bool)m_paneManager.topPane({PaneLayer::ModalWindow, PaneLayer::Window});
+}
+
+void MainInterface::gamepadSwapCustomBar() {
+  if (!m_client)
+    return;
+  auto player = m_client->mainPlayer();
+  if (!player)
+    return;
+  auto inventory = player->inventory();
+  if (!inventory || inventory->customBarGroups() == 0)
+    return;
+  inventory->setCustomBarGroup((uint8_t)((inventory->customBarGroup() + 1) % inventory->customBarGroups()));
+}
+
+
 bool MainInterface::textInputActive() const {
   return m_paneManager.keyboardCapturedForTextInput();
+}
+
+void MainInterface::updateChatVirtualKeyboardOffset() {
+  if (!m_chatBasePositionInitialized) {
+    m_chatBasePosition = m_chat->position();
+    m_chatBasePositionInitialized = true;
+  }
+
+  if (!m_chatRaisedForVirtualKeyboard && !m_virtualKeyboardOpen && m_chat->position() != m_chatBasePosition)
+    m_chatBasePosition = m_chat->position();
+
+  if (m_virtualKeyboardOpen && m_chat->hasFocus()) {
+    int interfaceWindowHeight = max<int>(1, (int)round((double)windowHeight() / interfaceScale()));
+    int targetY = max(m_chatBasePosition[1], interfaceWindowHeight / 2 - m_chat->size()[1] / 2);
+    Vec2I raisedPosition = m_chatBasePosition;
+    raisedPosition[1] = targetY;
+    if (m_chat->position() != raisedPosition)
+      m_chat->setPosition(raisedPosition);
+    m_chatRaisedForVirtualKeyboard = true;
+  } else if (m_chatRaisedForVirtualKeyboard) {
+    m_chat->setPosition(m_chatBasePosition);
+    m_chatRaisedForVirtualKeyboard = false;
+  }
 }
 
 void MainInterface::handleInteractAction(InteractAction interactAction) {
@@ -897,6 +932,7 @@ void MainInterface::preUpdate(float) {
 void MainInterface::update(float dt) {
   m_paneManager.update(dt);
   m_cursor.update(dt);
+  updateChatVirtualKeyboardOffset();
 
   m_questLogInterface->pollDialog(&m_paneManager);
 
@@ -1258,6 +1294,26 @@ void MainInterface::render() {
 
 Vec2F MainInterface::cursorWorldPosition() const {
   return m_worldPainter->camera().screenToWorld(m_cursorScreenPos);
+}
+
+Vec2F MainInterface::cursorScreenPosition() const {
+  return m_cursorScreenPos;
+}
+
+void MainInterface::setCursorScreenPosition(Vec2F const& cursorPos, bool warpMouseCursor) {
+  auto clamped = cursorPos.piecewiseClamp(Vec2F(), Vec2F(m_guiContext->windowSize()) - Vec2F(1, 1));
+  m_cursorScreenPos = clamped;
+  m_cursorScreenIPos = Vec2I::round(clamped);
+  if (warpMouseCursor)
+    m_guiContext->applicationController()->setCursorPosition(m_cursorScreenIPos);
+}
+
+void MainInterface::setControllerLookActive(bool active) {
+  m_controllerLookActive = active;
+}
+
+void MainInterface::setVirtualKeyboardOpen(bool open) {
+  m_virtualKeyboardOpen = open;
 }
 
 bool MainInterface::isDebugDisplayed() {
@@ -2307,6 +2363,8 @@ void MainInterface::updateCursor() {
 void MainInterface::renderCursor() {
   // if we're currently playing a cinematic, we should not render the mouse.
   if (m_cinematicOverlay && !m_cinematicOverlay->completed())
+    return m_guiContext->applicationController()->setCursorVisible(false);
+  if (m_controllerLookActive && !inputFocus())
     return m_guiContext->applicationController()->setCursorVisible(false);
 
   // Extra 5 H-HIDE: R-stick aim yields cursor until mouse move (GamepadExtra latch).

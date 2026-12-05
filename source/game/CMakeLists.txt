@@ -27,6 +27,8 @@ SET (star_game_HEADERS
     StarChatAction.hpp
     StarChatProcessor.hpp
     StarChatTypes.hpp
+    StarCloudStorageConfig.hpp
+    StarGamepadExtra.hpp
     StarClientContext.hpp
     StarCodex.hpp
     StarCodexDatabase.hpp
@@ -333,7 +335,6 @@ SET (star_game_HEADERS
     StarWorldParameters.hpp
     StarWorldPerformance.hpp
     StarSectorHeatMapExtra.hpp
-    StarGamepadExtra.hpp
     StarWorldRenderData.hpp
     StarWorldServer.hpp
     StarWorldServerThread.hpp
@@ -466,6 +467,8 @@ SET (star_game_SOURCES
     StarChatAction.cpp
     StarChatProcessor.cpp
     StarChatTypes.cpp
+    StarCloudStorageConfig.cpp
+    StarGamepadExtra.cpp
     StarClientContext.cpp
     StarCodex.cpp
     StarCodexDatabase.cpp
@@ -694,7 +697,6 @@ SET (star_game_SOURCES
     StarWorldParameters.cpp
     StarWorldPerformance.cpp
     StarSectorHeatMapExtra.cpp
-    StarGamepadExtra.cpp
     StarWorldServer.cpp
     StarWorldServerThread.cpp
     StarWorldStorage.cpp

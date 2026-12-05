@@ -321,6 +321,14 @@ void ButtonWidget::setOverlayImage(String const& overlayImage) {
   m_overlayImage = overlayImage;
 }
 
+void ButtonWidget::setNineSliceBorder(Vec4I const& border) {
+  m_nineSliceBorder = border;
+}
+
+void ButtonWidget::clearNineSliceBorder() {
+  m_nineSliceBorder.reset();
+}
+
 Vec2I const& ButtonWidget::pressedOffset() const {
   return m_pressedOffset;
 }
@@ -397,8 +405,12 @@ RectI ButtonWidget::getScissorRect() const {
 
 void ButtonWidget::drawButtonPart(String const& image, Vec2F const& position) {
   auto& guiContext = GuiContext::singleton();
-  auto imageSize = guiContext.textureSize(image);
-  guiContext.drawInterfaceQuad(image, position + Vec2F(m_buttonBoundSize - imageSize) / 2);
+  if (m_nineSliceBorder) {
+    guiContext.drawInterfaceNineSliceQuad(image, RectF::withSize(position, Vec2F(m_buttonBoundSize)), *m_nineSliceBorder);
+  } else {
+    auto imageSize = guiContext.textureSize(image);
+    guiContext.drawInterfaceQuad(image, position + Vec2F(m_buttonBoundSize - imageSize) / 2);
+  }
 }
 
 void ButtonWidget::updateSize() {

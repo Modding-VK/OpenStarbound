@@ -1292,6 +1292,10 @@ private:
         starEvent.set(ControllerButtonDownEvent{ (ControllerId)event.gbutton.which, controllerButtonFromSdlControllerButton(event.gbutton.button) });
       } else if (event.type == SDL_EVENT_GAMEPAD_BUTTON_UP) {
         starEvent.set(ControllerButtonUpEvent{ (ControllerId)event.gbutton.which, controllerButtonFromSdlControllerButton(event.gbutton.button) });
+      } else if (event.type == SDL_EVENT_GAMEPAD_TOUCHPAD_MOTION) {
+        starEvent.set(MouseMoveEvent{
+          {0.0f, 0.0f},
+          {event.gtouchpad.x * (float)m_windowSize[0], (1.0f - event.gtouchpad.y) * (float)m_windowSize[1]}});
       } else if (event.type == SDL_EVENT_GAMEPAD_ADDED) {
         auto insertion = m_SdlControllers.insert_or_assign(event.gdevice.which, SDLGameControllerUPtr(SDL_OpenGamepad(event.gdevice.which), SDL_CloseGamepad));
         if (SDL_Gamepad* controller = insertion.first->second.get())
