@@ -1168,28 +1168,57 @@ void ClientApplication::applyAgentPlayArms() {
   if (m_cinematicOverlay && m_cinematicOverlay->suppressInput())
     return;
 
-  // G-W4d — sticky follow: when move arm expires, re-arm toward session dest.
+  // P4b F2 — prefer Dir (pendingMoves) over Vector; Vector can be cleared by KBM path.
+  auto armPreferDir = [](AgentPlayMoveArm& arm, Vec2F delta, String const& mode, bool shift) {
+    arm.shift = shift;
+    if (mode == "jump") {
+      arm.kind = AgentPlayMoveArm::Kind::Dir;
+      arm.dir = "jump";
+      return;
+    }
+    float adx = fabs(delta[0]);
+    float ady = fabs(delta[1]);
+    float const eps = 0.05f;
+    if (adx >= ady && adx > eps) {
+      arm.kind = AgentPlayMoveArm::Kind::Dir;
+      arm.dir = delta[0] < 0.f ? "left" : "right";
+    } else if (ady > eps) {
+      arm.kind = AgentPlayMoveArm::Kind::Dir;
+      arm.dir = delta[1] < 0.f ? "down" : "up";
+    } else {
+      arm.kind = AgentPlayMoveArm::Kind::Vector;
+      arm.vector = delta;
+    }
+  };
+
+  // G-W4d — sticky follow: when move arm expires, re-arm toward current WP / dest.
   if (m_agentPlayGotoFollow && m_agentPlayGotoFollow->active && !m_agentPlayMoveArm) {
     auto& fol = *m_agentPlayGotoFollow;
     Vec2F pos = m_player->position();
-    float dx = pos[0] - fol.dest[0];
-    float dy = pos[1] - fol.dest[1];
     float tol2 = fol.tolerance * fol.tolerance;
-    if (dx * dx + dy * dy <= tol2) {
+    float dxDest = pos[0] - fol.dest[0];
+    float dyDest = pos[1] - fol.dest[1];
+    if (dxDest * dxDest + dyDest * dyDest <= tol2) {
       fol.active = false;
       m_agentPlayGotoFollow.reset();
     } else {
-      AgentPlayMoveArm arm;
-      arm.shift = fol.shift;
-      arm.kind = AgentPlayMoveArm::Kind::Vector;
-      arm.vector = fol.dest - pos;
-      if (fol.mode == "jump") {
-        arm.kind = AgentPlayMoveArm::Kind::Dir;
-        arm.dir = "jump";
+      // F3: aim current waypoint; advance pathIndex only when player near WP.
+      Vec2F aim = fol.dest;
+      while (fol.pathIndex < (int)fol.waypoints.size()) {
+        Vec2F wp = fol.waypoints[fol.pathIndex];
+        float ax = pos[0] - wp[0];
+        float ay = pos[1] - wp[1];
+        if (ax * ax + ay * ay <= tol2) {
+          fol.pathIndex += 1;
+          continue;
+        }
+        aim = wp;
+        break;
       }
-      arm.ticksRemaining = clamp(fol.stepTicks * min(fol.budget, 8), 1, 120);
+      AgentPlayMoveArm arm;
+      armPreferDir(arm, aim - pos, fol.mode, fol.shift);
+      arm.ticksRemaining = clamp(fol.stepTicks * 4, 1, 120);
       m_agentPlayMoveArm = arm;
-      fol.pathIndex += 1;
     }
   }
 
@@ -2045,17 +2074,22 @@ Json ClientApplication::handleAgentPlayMethod(String const& method, Json const& 
     bool blocked = false;
     String side = haveAgentPath ? String("agent") : String("host");
 
+    int agentPathIndexStart = 0;
     if (haveAgentPath) {
-      int pathIndexStart = m_agentPlayGotoFollow ? m_agentPlayGotoFollow->pathIndex : 0;
-      int i = clamp(pathIndexStart, 0, (int)agentWaypoints.size());
-      for (; i < (int)agentWaypoints.size() && (int)path.size() < budget; ++i) {
-        Vec2F wp = agentWaypoints[i];
+      // F3: one WP at a time — skip WPs player already reached; ¬consume whole path.
+      agentPathIndexStart = m_agentPlayGotoFollow ? m_agentPlayGotoFollow->pathIndex : 0;
+      agentPathIndexStart = clamp(agentPathIndexStart, 0, (int)agentWaypoints.size());
+      while (agentPathIndexStart < (int)agentWaypoints.size()
+          && dist2(from, agentWaypoints[agentPathIndexStart]) <= tol2)
+        ++agentPathIndexStart;
+      if (agentPathIndexStart < (int)agentWaypoints.size()) {
+        Vec2F wp = agentWaypoints[agentPathIndexStart];
         if (blockedAt(Vec2F(wp[0], wp[1] + 0.5f))) {
           blocked = true;
-          break;
+        } else {
+          cursor = wp;
+          path.append(JsonObject{{"x", cursor[0]}, {"y", cursor[1]}});
         }
-        cursor = wp;
-        path.append(JsonObject{{"x", cursor[0]}, {"y", cursor[1]}});
       }
     } else if (planner == "deep") {
       // Host-side bounded A* on tile collision (¬PlatformerA* · DenseUint32 OFF).
@@ -2176,30 +2210,60 @@ Json ClientApplication::handleAgentPlayMethod(String const& method, Json const& 
     bool pathReached = dist2(cursor, dest) <= tol2;
     bool playerReached = dist2(from, dest) <= tol2;
     int stepsArmed = 0;
-    int pathIndex = m_agentPlayGotoFollow ? m_agentPlayGotoFollow->pathIndex : 0;
+    int pathIndex = haveAgentPath ? agentPathIndexStart
+                                  : (m_agentPlayGotoFollow ? m_agentPlayGotoFollow->pathIndex : 0);
+    // F3: stay on current WP index (advance only when player near WP in sticky tick / skip-near).
     int nextPathIndex = pathIndex;
-    if (haveAgentPath) {
-      // After consuming waypoints into `path`, next index is pathIndex + path.size().
-      nextPathIndex = pathIndex + (int)path.size();
-    } else if (!path.empty()) {
-      nextPathIndex = pathIndex + (int)path.size();
+    if (!haveAgentPath && !path.empty()) {
+      // Host deep/thin: session starts at first remaining WP (0 after near-skip on rebuild).
+      nextPathIndex = 0;
+      while (nextPathIndex < (int)path.size()) {
+        Vec2F wp(path[nextPathIndex].getFloat("x"), path[nextPathIndex].getFloat("y"));
+        if (dist2(from, wp) <= tol2)
+          ++nextPathIndex;
+        else
+          break;
+      }
     }
-    if (!dryRun && !path.empty()) {
-      AgentPlayMoveArm arm;
-      arm.shift = shift;
-      arm.kind = AgentPlayMoveArm::Kind::Vector;
-      Vec2F aimPoint = path.size() ? Vec2F(path[0].getFloat("x"), path[0].getFloat("y")) : dest;
-      arm.vector = aimPoint - from;
-      if (mode == "jump") {
+
+    auto armPreferDir = [](AgentPlayMoveArm& arm, Vec2F delta, String const& modeName, bool shiftFlag) {
+      arm.shift = shiftFlag;
+      if (modeName == "jump") {
         arm.kind = AgentPlayMoveArm::Kind::Dir;
         arm.dir = "jump";
+        return;
       }
-      stepsArmed = min(budget, (int)path.size());
-      arm.ticksRemaining = clamp(stepsArmed * stepTicks, 1, 120);
+      float adx = fabs(delta[0]);
+      float ady = fabs(delta[1]);
+      float const eps = 0.05f;
+      if (adx >= ady && adx > eps) {
+        arm.kind = AgentPlayMoveArm::Kind::Dir;
+        arm.dir = delta[0] < 0.f ? "left" : "right";
+      } else if (ady > eps) {
+        arm.kind = AgentPlayMoveArm::Kind::Dir;
+        arm.dir = delta[1] < 0.f ? "down" : "up";
+      } else {
+        arm.kind = AgentPlayMoveArm::Kind::Vector;
+        arm.vector = delta;
+      }
+    };
+
+    // Arm one WP (or dest if past-end) — F2 prefer Dir so KBM clear ¬kills motion.
+    if (!dryRun && !blocked && !playerReached && (!path.empty() || haveAgentPath || follow || resume)) {
+      Vec2F aimPoint = dest;
+      if (haveAgentPath && agentPathIndexStart < (int)agentWaypoints.size()) {
+        aimPoint = agentWaypoints[agentPathIndexStart];
+      } else if (!path.empty()) {
+        int aimIdx = clamp(nextPathIndex, 0, (int)path.size() - 1);
+        aimPoint = Vec2F(path[aimIdx].getFloat("x"), path[aimIdx].getFloat("y"));
+      }
+      AgentPlayMoveArm arm;
+      armPreferDir(arm, aimPoint - from, mode, shift);
+      stepsArmed = 1;
+      arm.ticksRemaining = clamp(max(stepTicks, 1) * 4, 1, 120);
       m_agentPlayMoveArm = arm;
     }
     // Arm sticky while player still short of dest — even if pathReached (last WP ≈ to).
-    // Also arm when stepsArmed>0 + follow + !playerReached (LIVE P4/P5).
     bool armFollow = !dryRun && follow && !blocked && !playerReached
         && (stepsArmed > 0 || !path.empty() || haveAgentPath || m_agentPlayGotoFollow.isValid());
     if (armFollow) {
@@ -2215,11 +2279,13 @@ Json ClientApplication::handleAgentPlayMethod(String const& method, Json const& 
       fol.planner = planner;
       if (haveAgentPath) {
         fol.waypoints = agentWaypoints;
+        fol.pathIndex = agentPathIndexStart;
       } else {
         for (auto const& n : path) {
           auto o = n.toObject();
           fol.waypoints.append(Vec2F(o.get("x").toFloat(), o.get("y").toFloat()));
         }
+        fol.pathIndex = nextPathIndex;
       }
       m_agentPlayGotoFollow = fol;
     } else if (playerReached || blocked) {
@@ -4530,12 +4596,19 @@ void ClientApplication::updateRunning(float dt) {
       config->set("zoomLevel", min(1000000.f, newZoom));
     }
 
+    // P4b F1 — ¬clear agent Vector arm (applyAgentPlayArms ran earlier this frame).
+    bool agentVectorArm = m_agentPlayMoveArm
+        && m_agentPlayMoveArm->kind == AgentPlayMoveArm::Kind::Vector;
     if (m_controllerInput && !m_mainInterface->gamepadMenusOpen()) {
       Vec2F left = GamepadExtra::applyDeadzone(m_controllerLeftStick, GamepadExtra::deadzone());
       if (left.magnitudeSquared() > 0.0f)
         m_player->setMoveVector(left);
+      else if (agentVectorArm)
+        m_player->setMoveVector(m_agentPlayMoveArm->vector);
       else
         m_player->setMoveVector(Vec2F());
+    } else if (agentVectorArm) {
+      m_player->setMoveVector(m_agentPlayMoveArm->vector);
     } else {
       m_player->setMoveVector(Vec2F());
     }
