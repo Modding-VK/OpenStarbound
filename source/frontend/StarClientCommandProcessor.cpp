@@ -39,6 +39,7 @@ ClientCommandProcessor::ClientCommandProcessor(UniverseClientPtr universeClient,
     {"sectors", bind(&ClientCommandProcessor::sectors, this)},
     {"gamepad", bind(&ClientCommandProcessor::gamepad, this)},
     {"gamepadsmart", bind(&ClientCommandProcessor::gamepadsmart, this)},
+    {"gamepadaim", bind(&ClientCommandProcessor::gamepadaim, this, _1)},
     {"ui", bind(&ClientCommandProcessor::ui, this, _1)},
     {"fullbright", bind(&ClientCommandProcessor::fullbright, this)},
     {"asyncLighting", bind(&ClientCommandProcessor::asyncLighting, this)},
@@ -191,7 +192,7 @@ StringList ClientCommandProcessor::allowedAutocompleteCommands() const {
   // Power-user + debug (`debug`, lighting, reload, …) arrive only via admin
   // builtins or help admin/debug tiers — not forced onto non-admin AC.
   static StringList const publicBuiltins = {
-    "whoami", "played", "deaths", "sectors", "gamepad", "gamepadsmart", "ui"
+    "whoami", "played", "deaths", "sectors", "gamepad", "gamepadsmart", "gamepadaim", "ui"
   };
   StringList extras = publicBuiltins;
   if (isAdmin) {
@@ -365,6 +366,29 @@ String ClientCommandProcessor::gamepadsmart() {
   return state
       ? "Gamepad Smart-ish PlaceSurface ON (HybridDeck stick → surface empty tile)"
       : "Gamepad Smart-ish PlaceSurface OFF";
+}
+
+String ClientCommandProcessor::gamepadaim(String const& argumentsString) {
+  // OT-383: /gamepadaim [mouse|bolinha|toggle|status] — Mouse ↔ Bolinha (¬trackpad).
+  auto arguments = m_parser.tokenizeToStringList(argumentsString);
+  if (arguments.empty() || arguments.at(0).equalsIgnoreCase("status") || arguments.at(0).equalsIgnoreCase("help")) {
+    return strf("Aim control mode: {} (Hybrid stick bolinha {}; /gamepadaim mouse|bolinha|toggle; bind aimModeToggle=DPadLeft)",
+        GamepadExtra::aimControlModeLabel(GamepadExtra::aimControlMode()),
+        GamepadExtra::stickBolinhaAimActive() ? "active" : "gated");
+  }
+  String a = arguments.at(0).toLower();
+  if (a == "toggle" || a == "swap") {
+    GamepadExtra::toggleAimControlMode();
+  } else if (a == "mouse" || a == "kbm" || a == "cursor") {
+    GamepadExtra::setAimControlMode(GamepadExtra::AimControlMode::Mouse);
+  } else if (a == "bolinha" || a == "joystick" || a == "stick" || a == "pad") {
+    GamepadExtra::setAimControlMode(GamepadExtra::AimControlMode::Bolinha);
+  } else {
+    return "Usage: /gamepadaim mouse|bolinha|toggle|status";
+  }
+  return strf("Aim control mode → {} (stick bolinha {})",
+      GamepadExtra::aimControlModeLabel(GamepadExtra::aimControlMode()),
+      GamepadExtra::stickBolinhaAimActive() ? "active" : "gated");
 }
 
 void ClientCommandProcessor::setAgentUiHandlers(

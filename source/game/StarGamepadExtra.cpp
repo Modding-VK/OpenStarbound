@@ -16,6 +16,8 @@ HashMap<ControllerId, GamepadConsoleFamily> s_deviceFamily;
 Maybe<ControllerId> s_primary;
 unsigned s_framesSincePrimaryInput = 0;
 bool s_agentStickInjectLatch = false;
+// OT-383 default Bolinha = OT-351 regress; Mouse via D-pad/L bind or MCP.
+GamepadExtra::AimControlMode s_aimControlMode = GamepadExtra::AimControlMode::Bolinha;
 
 // Mirror SDL3 SDL_GamepadType values used by StarMainApplication_sdl.
 enum : int {
@@ -263,7 +265,51 @@ bool GamepadExtra::usesStickAim() {
 
 bool GamepadExtra::usesStickForUiCursor() {
   // OT-351: HybridDeck drives bolinha/UI cursor via screen-edge stick mapping.
-  return s_mode == GamepadExtraMode::HybridDeck;
+  // OT-383: only while Bolinha mode (Mouse mode leaves cursor to KBM/trackpad-as-mouse).
+  return stickBolinhaAimActive();
+}
+
+char const* GamepadExtra::aimControlModeLabel(AimControlMode mode) {
+  switch (mode) {
+    case AimControlMode::Mouse:
+      return "Mouse";
+    case AimControlMode::Bolinha:
+      return "Bolinha";
+  }
+  return "Bolinha";
+}
+
+GamepadExtra::AimControlMode GamepadExtra::aimControlMode() {
+  if (auto root = Root::singletonPtr()) {
+    if (auto configuration = root->configuration()) {
+      if (auto v = configuration->get("controllerAimControlMode")) {
+        String s = v.toString().toLower();
+        if (s == "mouse" || s == "kbm" || s == "cursor")
+          return AimControlMode::Mouse;
+        if (s == "bolinha" || s == "joystick" || s == "stick" || s == "pad")
+          return AimControlMode::Bolinha;
+      }
+    }
+  }
+  return s_aimControlMode;
+}
+
+void GamepadExtra::setAimControlMode(AimControlMode mode) {
+  s_aimControlMode = mode;
+  if (auto root = Root::singletonPtr()) {
+    if (auto configuration = root->configuration())
+      configuration->set("controllerAimControlMode", String(aimControlModeLabel(mode)));
+  }
+  if (mode != AimControlMode::Bolinha)
+    setAimCursorHidden(false);
+}
+
+void GamepadExtra::toggleAimControlMode() {
+  setAimControlMode(aimControlMode() == AimControlMode::Bolinha ? AimControlMode::Mouse : AimControlMode::Bolinha);
+}
+
+bool GamepadExtra::stickBolinhaAimActive() {
+  return s_mode == GamepadExtraMode::HybridDeck && aimControlMode() == AimControlMode::Bolinha;
 }
 
 Maybe<ControllerId> GamepadExtra::primaryDevice() {

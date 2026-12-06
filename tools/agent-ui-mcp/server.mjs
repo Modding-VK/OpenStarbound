@@ -158,7 +158,7 @@ const TOOLS = [
   {
     name: "gamepad_query",
     description:
-      "Extra5 OT-351: read stick/outDz/windowSize/bolinhaScreen/predictedScreen/aim/mode/active/family/inject. DenseUint32 OFF · ¬mouse.",
+      "Extra5 OT-351/OT-383: read stick/outDz/windowSize/bolinhaScreen/predictedScreen/aim/mode/active/family/inject/aimControlMode. DenseUint32 OFF · ¬mouse.",
     inputSchema: {
       type: "object",
       properties: {
@@ -166,8 +166,34 @@ const TOOLS = [
           type: "array",
           items: { type: "string" },
           description:
-            "stickR|stickL|outDz|windowSize|bolinhaScreen|predictedScreen|aim|mode|active|family|inject",
+            "stickR|stickL|outDz|windowSize|bolinhaScreen|predictedScreen|aim|mode|active|family|inject|aimControlMode",
         },
+      },
+    },
+  },
+  {
+    name: "input_aimMode",
+    description:
+      "Extra5 OT-383: get/set aimControlMode Mouse|Bolinha (toggle:true). DPadLeft bind sibling. ¬trackpad toggle. DenseUint32 OFF.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        mode: { type: "string", description: "Mouse|Bolinha (aliases kbm|stick|joystick)" },
+        aimControlMode: { type: "string", description: "alias of mode" },
+        toggle: { type: "boolean", description: "flip Mouse ↔ Bolinha" },
+      },
+    },
+  },
+  {
+    name: "play_aimMode",
+    description:
+      "Extra5 OT-383: same as input_aimMode (play.* alias). DenseUint32 OFF · ¬trackpad.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        mode: { type: "string" },
+        aimControlMode: { type: "string" },
+        toggle: { type: "boolean" },
       },
     },
   },
@@ -1256,6 +1282,8 @@ async function handleToolCall(name, args) {
     gamepad_query: "gamepad.query",
     input_stick: "input.stick",
     play_stickAim: "play.stickAim",
+    input_aimMode: "input.aimMode",
+    play_aimMode: "play.aimMode",
     sectors_list: "sectors.list",
     tile_get: "tile.get",
     tile_damage: "tile.damage",

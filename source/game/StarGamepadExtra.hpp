@@ -72,6 +72,20 @@ public:
   // stick is outside deadzone. Mouse/trackpad reclaim on move when stick idle.
   static bool usesStickForUiCursor();
 
+  // OT-383: aim resource toggle Mouse ↔ Bolinha/Joystick (same aim pipeline).
+  // Default Bolinha preserves OT-351 Hybrid stick path; Focus: Mouse útil ¬menu via toggle.
+  // Toggle input = L-stick and/or D-pad bind (¬trackpad). Config: controllerAimControlMode.
+  enum class AimControlMode : uint8_t {
+    Mouse = 0,
+    Bolinha = 1
+  };
+  static AimControlMode aimControlMode();
+  static void setAimControlMode(AimControlMode mode);
+  static void toggleAimControlMode();
+  static char const* aimControlModeLabel(AimControlMode mode);
+  // HybridDeck ∧ Bolinha — ClientApplication gates screen-edge stick aim on this.
+  static bool stickBolinhaAimActive();
+
   // Primary device lock (Steam Deck Neptune + Steam Virtual Gamepad).
   static Maybe<ControllerId> primaryDevice();
   // Significant axis activity from `id`: acquire/refresh primary; return whether
