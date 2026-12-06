@@ -56,6 +56,7 @@ private:
   String sectors();
   String gamepad();
   String gamepadsmart();
+  String gamepadaim(String const& argumentsString);
   String ui(String const& argumentsString);
   String fullbright();
   String asyncLighting();

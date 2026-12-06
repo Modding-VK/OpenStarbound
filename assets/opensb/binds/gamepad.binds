@@ -61,6 +61,11 @@
         "group": "play",
         "default": [{ "type": "controller", "value": "DPadDown" }]
       },
+      "aimModeToggle": {
+        "name": "Aim Mode Toggle (Mouse ↔ Bolinha)",
+        "group": "play",
+        "default": [{ "type": "controller", "value": "DPadLeft" }]
+      },
       "essentialCycle": {
         "name": "Cycle Essential Tools",
         "group": "play",

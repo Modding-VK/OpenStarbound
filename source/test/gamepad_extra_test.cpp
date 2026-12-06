@@ -14,6 +14,7 @@ protected:
     GamepadExtra::setAimSmartAssist(false);
     GamepadExtra::setAimSmartPreferSolid(false);
     GamepadExtra::setAimCursorHidden(false);
+    GamepadExtra::setAimControlMode(GamepadExtra::AimControlMode::Bolinha);
   }
 
   void TearDown() override {
@@ -24,6 +25,7 @@ protected:
     GamepadExtra::setAimSmartAssist(false);
     GamepadExtra::setAimSmartPreferSolid(false);
     GamepadExtra::setAimCursorHidden(false);
+    GamepadExtra::setAimControlMode(GamepadExtra::AimControlMode::Bolinha);
   }
 };
 
@@ -546,4 +548,29 @@ TEST_F(GamepadExtraTest, IdentityPlayerFacingUnknownToGeneric) {
   EXPECT_EQ(GamepadExtra::playerFacingFamily(GamepadConsoleFamily::Xbox), GamepadConsoleFamily::Xbox);
   EXPECT_STREQ(GamepadExtra::familyLabel(GamepadConsoleFamily::PlayStation), "PlayStation");
   EXPECT_STREQ(GamepadExtra::familyLabel(GamepadConsoleFamily::Generic), "Generic");
+}
+
+TEST_F(GamepadExtraTest, Ot383AimControlModeDefaultBolinha) {
+  // OT-383: default Bolinha preserves OT-351 Hybrid stick path.
+  EXPECT_EQ(GamepadExtra::aimControlMode(), GamepadExtra::AimControlMode::Bolinha);
+  EXPECT_STREQ(GamepadExtra::aimControlModeLabel(GamepadExtra::AimControlMode::Mouse), "Mouse");
+  EXPECT_STREQ(GamepadExtra::aimControlModeLabel(GamepadExtra::AimControlMode::Bolinha), "Bolinha");
+  EXPECT_FALSE(GamepadExtra::stickBolinhaAimActive());
+  GamepadExtra::setEnabled(true);
+  EXPECT_TRUE(GamepadExtra::stickBolinhaAimActive());
+  EXPECT_TRUE(GamepadExtra::usesStickForUiCursor());
+}
+
+TEST_F(GamepadExtraTest, Ot383MouseGatesStickBolinha) {
+  GamepadExtra::setEnabled(true);
+  GamepadExtra::setAimControlMode(GamepadExtra::AimControlMode::Mouse);
+  EXPECT_EQ(GamepadExtra::aimControlMode(), GamepadExtra::AimControlMode::Mouse);
+  EXPECT_TRUE(GamepadExtra::usesStickAim()); // Hybrid capability still on
+  EXPECT_FALSE(GamepadExtra::stickBolinhaAimActive());
+  EXPECT_FALSE(GamepadExtra::usesStickForUiCursor());
+  GamepadExtra::toggleAimControlMode();
+  EXPECT_EQ(GamepadExtra::aimControlMode(), GamepadExtra::AimControlMode::Bolinha);
+  EXPECT_TRUE(GamepadExtra::stickBolinhaAimActive());
+  GamepadExtra::toggleAimControlMode();
+  EXPECT_EQ(GamepadExtra::aimControlMode(), GamepadExtra::AimControlMode::Mouse);
 }

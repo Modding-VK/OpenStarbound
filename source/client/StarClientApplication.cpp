@@ -1512,7 +1512,7 @@ Json ClientApplication::handleAgentPlayMethod(String const& method, Json const& 
   if (method == "gamepad.query") {
     JsonArray include = params.getArray("include",
         JsonArray{"stickR", "stickL", "outDz", "windowSize", "bolinhaScreen", "predictedScreen", "aim", "mode",
-            "active", "family", "inject"});
+            "active", "family", "inject", "aimControlMode"});
     HashSet<String> want;
     for (auto const& v : include)
       want.add(v.toString());
@@ -1528,6 +1528,7 @@ Json ClientApplication::handleAgentPlayMethod(String const& method, Json const& 
       want.add("active");
       want.add("family");
       want.add("inject");
+      want.add("aimControlMode");
     }
 
     float dz = GamepadExtra::deadzone();
@@ -1593,7 +1594,39 @@ Json ClientApplication::handleAgentPlayMethod(String const& method, Json const& 
         result["inject"] = JsonObject{{"armed", false}, {"latch", GamepadExtra::agentStickInjectLatch()}};
       }
     }
+    // OT-383: aimControlMode Mouse|Bolinha (default Bolinha · OT-351 regress).
+    if (want.contains("aimControlMode") || want.contains("aimMode")) {
+      result["aimControlMode"] = String(GamepadExtra::aimControlModeLabel(GamepadExtra::aimControlMode()));
+      result["stickBolinhaAimActive"] = GamepadExtra::stickBolinhaAimActive();
+    }
     return JsonObject{{"ok", true}, {"result", result}};
+  }
+
+  // OT-383: set/query aim Mouse ↔ Bolinha (MCP nativo · ¬trackpad toggle).
+  if (method == "input.aimMode" || method == "play.aimMode") {
+    if (params.contains("mode") || params.contains("aimControlMode") || params.getBool("toggle", false)) {
+      if (params.getBool("toggle", false)) {
+        GamepadExtra::toggleAimControlMode();
+      } else {
+        String mode = params.getString("mode", params.getString("aimControlMode", ""));
+        String m = mode.toLower();
+        if (m == "mouse" || m == "kbm" || m == "cursor")
+          GamepadExtra::setAimControlMode(GamepadExtra::AimControlMode::Mouse);
+        else if (m == "bolinha" || m == "joystick" || m == "stick" || m == "pad")
+          GamepadExtra::setAimControlMode(GamepadExtra::AimControlMode::Bolinha);
+        else
+          return AgentUi::errorResult(Json(), "invalid_aim_mode",
+              String("mode must be Mouse|Bolinha (or toggle:true)"));
+      }
+      if (m_mainInterface && GamepadExtra::aimControlMode() != GamepadExtra::AimControlMode::Bolinha)
+        m_mainInterface->setStickBolinhaScreenPos({});
+    }
+    return JsonObject{{"ok", true},
+        {"result",
+            JsonObject{{"aimControlMode", String(GamepadExtra::aimControlModeLabel(GamepadExtra::aimControlMode()))},
+                {"stickBolinhaAimActive", GamepadExtra::stickBolinhaAimActive()},
+                {"hybrid", GamepadExtra::mode() == GamepadExtraMode::HybridDeck},
+                {"method", method}}}};
   }
 
   if (method == "sectors.list") {
@@ -4413,6 +4446,14 @@ void ClientApplication::updateRunning(float dt) {
       m_player->setShifting(isActionTaken(InterfaceAction::PlayerShifting) || gamepadShift
           || (m_agentPlayMoveArm && m_agentPlayMoveArm->shift));
 
+      // OT-383: D-pad Left (aimModeToggle) flips Mouse ↔ Bolinha while play HUD (¬menus).
+      // Stick L walk untouched — toggle is a button bind, not stick tilt. ¬trackpad.
+      if (gamepadPlay && m_input->bindDown("gamepad", "aimModeToggle")) {
+        GamepadExtra::toggleAimControlMode();
+        if (GamepadExtra::aimControlMode() != GamepadExtra::AimControlMode::Bolinha)
+          m_mainInterface->setStickBolinhaScreenPos({});
+      }
+
       if (isActionTaken(InterfaceAction::PlayerRight))
         m_player->moveRight();
       if (isActionTaken(InterfaceAction::PlayerLeft))
@@ -4644,9 +4685,11 @@ void ClientApplication::updateRunning(float dt) {
     // OT-351 bolinha: stick drives visible cursor to screen edges — do not hide
     // while HybridDeck stick-aim is active. Still force-show on UI/menus/unplug.
     {
+      // OT-383: Mouse mode keeps OS cursor; Bolinha keeps OT-351 force-show (no H-HIDE).
       bool forceShowCursor = !m_controllerInput || !GamepadExtra::active()
           || !m_player || m_mainInterface->inputFocus()
           || m_cinematicOverlay->suppressInput() || m_mainInterface->gamepadMenusOpen()
+          || GamepadExtra::aimControlMode() == GamepadExtra::AimControlMode::Mouse
           || GamepadExtra::usesStickForUiCursor();
       if (forceShowCursor) {
         if (GamepadExtra::aimCursorHidden() && m_guiContext)
@@ -4689,7 +4732,8 @@ void ClientApplication::updateRunning(float dt) {
       bool useHeld = m_input->bindHeld("gamepad", "primaryFire")
           || m_controllerTriggerRight >= trig
           || (GamepadExtra::aimUseWhileAiming() && aimStickOut);
-      if (GamepadExtra::usesStickAim()) {
+      // OT-383: screen-edge bolinha only in Bolinha mode; Mouse leaves aim to cursor path.
+      if (GamepadExtra::stickBolinhaAimActive()) {
         auto applyWorldAim = [&](Vec2F worldAim) {
           worldAim = GamepadExtra::maybeSnapAim(worldAim);
           if (GamepadExtra::aimSmartMode() != GamepadExtra::AimSmartMode::Off) {
@@ -4758,7 +4802,7 @@ void ClientApplication::updateRunning(float dt) {
       m_gamepadAltFireHeld = wantAlt;
 
       // Extra 5 G-T7: opt-in auto-select BeamAxe while stick-aiming occupied FG.
-      if (GamepadExtra::usesStickAim() && GamepadExtra::autoSelectBeam()) {
+      if (GamepadExtra::stickBolinhaAimActive() && GamepadExtra::autoSelectBeam()) {
         bool wantBeam = stickAiming;
         if (wantBeam) {
           if (auto* world = m_player->world())

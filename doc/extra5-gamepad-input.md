@@ -34,7 +34,7 @@ only; see project store Extra 5 docs):
 | Preference / mode | Options→**Extras** checkbox (primary) or `/gamepad` alias toggles **Off** ↔ **HybridDeck** (`controllerInput`). Default **ON** when key missing. Play/HUD Extra still need a connected pad. `/gamepadsmart` toggles **PlaceSurface** Assist (default **Off**). PreferSolid is opt-in via `controllerAimSmartPreferSolid` (UX C; never implied by Assist). |
 | Menu Extra-nav | Extra **Off**: no Extra focus nav (stops pad→key remaps). Extra **On** + pad: `gamepad.binds` D-pad/stick only. Extra **On** ¬pad: keyboard arrows/Tab/Enter. |
 | Device gate | SDL add/remove → device set. **Play + HUD Extra** when mode≠Off ∧ (≥1 pad **or** MCP stick-inject latch) (`GamepadExtra::active()`). |
-| **HybridDeck (G-T0 + OT-351)** | R stick tilt = **bolinha / world aim** via **absolute screen-edge** map (full tilt = viewport edge along ray → `screenToWorld`); mouse/trackpad reclaim when stick idle; focus D-pad menus unchanged |
+| **HybridDeck (G-T0 + OT-351 + OT-383)** | R stick tilt = **bolinha / world aim** via **absolute screen-edge** map when `aimControlMode=Bolinha` (default; OT-351 regress); **Mouse** mode leaves aim to cursor/trackpad-as-mouse (R stick ¬edge-bolinha). Toggle: bind `aimModeToggle` (**DPadLeft** play) · `/gamepadaim` · MCP `input.aimMode`/`play.aimMode`. Stick L walk untouched. ¬trackpad-as-toggle. Menus: Extra focus-nav; toggle ignored while `gamepadMenusOpen()`. |
 | **Primary lock** | First pad with significant axis locks; other pads’ axes ignored until idle timeout (`controllerPrimaryIdleFrames`, default 120) — Deck dual-pad |
 | Left stick | Deadzoned move + vertical threshold → `moveUp`/`moveDown` (play only) |
 | Right stick + **R3 held (B1)** | Stick pan while `cameraClick` (R3) held; tilt alone ¬pan. **OT-377 Fix A:** KBM `CameraShift` (Ctrl) pans even with Hybrid+pad **active**; L1/`hotbarPrev` held still suppresses Ctrl so L1→Ctrl OS leaks cannot pan (L1 stays hotbar). **OT-377 Fix B:** `controllerCameraPanSensitivity` (default **2.0**) power-curves stick pan magnitude (mid-tilt saturates earlier ≈ mouse ~100 px). `controllerCameraPanFactor` (default **2.5**) still boosts DualSense R3 travel. **Aim continues** while R3 held. |
@@ -49,7 +49,8 @@ only; see project store Extra 5 docs):
 | Back | Close top Window/Modal, else Escape |
 | D-Pad / left stick (menus) | Navigate ButtonWidgets + ItemSlotWidgets; A confirms |
 | Keyboard (menus) | Arrows / Tab / Enter / Esc (without pad OK) |
-| D-Pad L/R (play) | Unbound for hotbar (shoulders own cycle); menus still use D-Pad |
+| D-Pad L (play) | **OT-383** `aimModeToggle` — Mouse ↔ Bolinha (default bind); menus still use D-Pad Left for focus-nav |
+| D-Pad R (play) | Unbound for hotbar (shoulders own cycle); menus still use D-Pad |
 | D-Pad Down (play) | Chat toggle |
 | Title screen | D-pad/stick + A + Back when Extra active; keyboard always |
 | Unplug | Clears Extra stick/trigger state, primary lock, **console family**, gamepad HUD focus |
@@ -69,8 +70,10 @@ primary use held: RT / `primaryFire` / AimUse·stick-out-DZ; LT/alt alone never)
 `controllerVerticalMoveThreshold` (0.55), `controllerTriggerThreshold` (0.50),
 `controllerPrimaryIdleFrames` (120), `controllerPrimaryAcquireThreshold` (0.15),
 `controllerCameraPanFactor` (**2.5**, B1 stick pan multiplier),
-`controllerCameraPanSensitivity` (**2.0**, OT-377 Fix B stick-pan power curve).
+`controllerCameraPanSensitivity` (**2.0**, OT-377 Fix B stick-pan power curve),
+`controllerAimControlMode` (**Bolinha**, OT-383 — `Mouse`\|`Bolinha`; Focus: Mouse útil ¬menu via toggle).
 Bind `essentialCycle` (default unbound) cycles essential tools with items.
+Bind `aimModeToggle` (default **DPadLeft**) flips aim control mode while play HUD.
 
 **AimSmartMode (UX C):** PreferSolid bool **wins** → PreferSolid; else Assist →
 PlaceSurface; else Off. Assist **never** implies PreferSolid.
@@ -89,6 +92,7 @@ gamepad).
 
 **MCP telemetry:** `gamepad.query` (Agent Play bridge) exposes stick / `outDz` /
 `windowSize` / `bolinhaScreen` / `predictedScreen` / aim / mode / active / family /
+`aimControlMode` (OT-383) /
 `inject` for Desktop validation without video-only inference.
 
 **MCP stick inject (`#42`):** `play.stickAim` / `input.stick` overwrite SDL axes
@@ -104,9 +108,9 @@ OFF. See `doc/agent-play-mcp.md`.
 - `source/client/StarClientApplication.*` — Hybrid aim, R3 camera B1, primary axis filter, menu wiring, family notify
 - `source/frontend/StarMainInterface.*` — menu focus / keyboard
 - `source/frontend/StarTitleScreen.cpp` — Title Extra focus nav; Prefer A cross-Hud union
-- `source/frontend/StarClientCommandProcessor.*` — `/gamepad`, `/gamepadsmart`
-- `assets/opensb/binds/gamepad.binds` — LB/RB hotbar; fire via LT/RT Extra; `cameraClick` = RightStick / R3; `essentialCycle` unbound
-- `source/test/gamepad_extra_test.cpp` — NoAssets unit tests (incl. identity E1–E10)
+- `source/frontend/StarClientCommandProcessor.*` — `/gamepad`, `/gamepadsmart`, `/gamepadaim` (OT-383)
+- `assets/opensb/binds/gamepad.binds` — LB/RB hotbar; fire via LT/RT Extra; `cameraClick` = RightStick / R3; `aimModeToggle` = DPadLeft (OT-383); `essentialCycle` unbound
+- `source/test/gamepad_extra_test.cpp` — NoAssets unit tests (incl. identity E1–E10, OT-383 aim mode)
 
 ## Settings UX (Extra 7)
 
