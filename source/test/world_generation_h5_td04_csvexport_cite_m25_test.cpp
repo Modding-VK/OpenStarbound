@@ -22,8 +22,8 @@ WorldGenerationH5Td04CsvExportCiteInputs makeReadyInputs() {
 
 TEST(WorldGenerationH5Td04CsvExportCiteM25Test, Td04_CatalogPinAndFilters) {
   using Cat = WorldGenerationH5Td04CsvExportCiteCatalog;
-  EXPECT_STREQ(Cat::TracyVersion, "0.11.2");
-  EXPECT_STREQ(Cat::TracyRevision, "b8c2e25c3d02009059e09f623072921677dd6bb4");
+  EXPECT_STREQ(Cat::TracyVersion, "0.15.0");
+  EXPECT_STREQ(Cat::TracyRevision, "f2a4f2529e7e71844c9e434b877770a21ecf7587");
   EXPECT_STREQ(Cat::OptionLabel, "B");
   EXPECT_STREQ(Cat::ToolName, "tracy-csvexport");
   EXPECT_EQ(Cat::FilterCount, 5u);

@@ -26,7 +26,7 @@ TEST(WorldGenerationH5Td03LinuxTracyDiagCiM25Test, Td03_CatalogLiteralsStable) {
   EXPECT_STREQ(Cat::NormalLinuxPreset, "linux-release");
   EXPECT_STREQ(Cat::NormalWindowsCiPreset, "windows-release-ci");
   EXPECT_STREQ(Cat::WindowsTracyManualWorkflow, "build-tracy.yml");
-  EXPECT_STREQ(Cat::TracyRevision, "b8c2e25c3d02009059e09f623072921677dd6bb4");
+  EXPECT_STREQ(Cat::TracyRevision, "f2a4f2529e7e71844c9e434b877770a21ecf7587");
   EXPECT_TRUE(worldGenerationH5Td03LinuxTracyDiagCiCatalogComplete());
 }
 

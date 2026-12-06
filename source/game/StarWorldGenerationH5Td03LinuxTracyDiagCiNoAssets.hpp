@@ -21,7 +21,7 @@ struct WorldGenerationH5Td03LinuxTracyDiagCiCatalog {
   static constexpr char const* WindowsTracyManualWorkflow = "build-tracy.yml";
   // Pinned Tracy revision (same as windows-tracy-ci / FetchContent).
   static constexpr char const* TracyRevision =
-      "b8c2e25c3d02009059e09f623072921677dd6bb4";
+      "f2a4f2529e7e71844c9e434b877770a21ecf7587";
 };
 
 struct WorldGenerationH5Td03LinuxTracyDiagCiCite {
