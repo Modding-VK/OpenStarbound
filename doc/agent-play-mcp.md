@@ -6,7 +6,7 @@ Same envelope as [`agent-ui-mcp.md`](agent-ui-mcp.md). Bridge: `<storage>/agent-
 
 ## Core play surface
 
-`world.query` (time/planet/counts/statusEffects/liquidAt/biome) · `gamepad.query` (stick/outDz/windowSize/bolinhaScreen/predictedScreen/aim/mode/active/family · Extra5 OT-351) · `sectors.list` · `tile.get`/`tile.damage`/`tile.set`/`tile.scan` · `play.move`/`goto`/`aim`/`target`/`use`/`interact`/`equip`/`place`/`mine`/`pickup`/`mount`/`dismount` · `inventory.snapshot`/`delta`/`drop`/`swap` · `entities.query` · `perf.snapshot`/`mark` · `quest.list`/`status`/`objectives` · `combat.tail` · `vehicle.query` · `warp.nearby` · `chat.tail` · `heatmap.sample` · `merchant.open`/`close`/`list`/`buy`/`sell` · `container.open`/`close`/`take`/`put` · `craft.open`/`close`/`list`/`start` · `mods.list`/`info`/`panes` · `scriptPane.invoke`
+`world.query` (time/planet/counts/statusEffects/liquidAt/biome) · `gamepad.query` (stick/outDz/windowSize/bolinhaScreen/predictedScreen/aim/mode/active/family · Extra5 OT-351) · `sectors.list` · `tile.get`/`tile.damage`/`tile.set`/`tile.scan` · `play.move`/`goto`/`aim`/`target`/`use`/`interact`/`equip`/`place`/`mine`/`pickup`/`mount`/`dismount` · `inventory.snapshot`/`delta`/`drop`/`swap` · `entities.query` · `perf.snapshot`/`mark` · `quest.list`/`status`/`objectives` · `quest.accept`/`decline`/`track`/`abandon`/`markRead`/`dialogAck` · `combat.tail` · `vehicle.query` · `warp.nearby` · `chat.tail` · `heatmap.sample` · `merchant.open`/`close`/`list`/`buy`/`sell` · `container.open`/`close`/`take`/`put` · `craft.open`/`close`/`list`/`start` · `mods.list`/`info`/`panes` · `scriptPane.invoke`
 
 ## Residual batch (R9)
 
@@ -161,6 +161,21 @@ Smoke: `npm run smoke:dry` · coverage `…+inv-bag-live+mods-assist` · samples
 
 Smoke: `npm run smoke:dry` · coverage `…+mods-assist+qc-assist` · samples qc110–qc114
 
+## NG-QSM · quest state-machine hooks (MCP 100%)
+
+| Method | ID | Notes |
+|--------|-----|-------|
+| `quest.accept` | QS.0 | Offer→Active (`start`) · dryRun · skipIfAbsent |
+| `quest.decline` | QS.1 | Offer→New (`declineOffer`) · dryRun · skipIfAbsent |
+| `quest.track` | QS.2 | `setAsTracked(questId)` · omit/null clears · dryRun · skipIfAbsent |
+| `quest.abandon` | QS.3 | Active→Failed (`abandon`) · `canBeAbandoned` · dryRun · skipIfAbsent |
+| `quest.markRead` | QS.4 | `markAsRead` · dryRun · skipIfAbsent |
+| `quest.dialogAck` | QS.5 | Complete\|Failed `setDialogShown` · dryRun · skipIfAbsent |
+
+Player-facing SM only · **¬admin** `complete`/`fail` cheats · DenseUint32 **OFF** · FILESET `quest.*` only (¬`tile.set` · ¬pathfind) · soft-wrap QSM after PE_ASSIST · wrong-state → `denied`
+
+Smoke: `npm run smoke:dry` · coverage `…+gamepad-query+ng-qsm` · samples qs140–qs147
+
 ## Pickup/equip assist (skip-ok) · Batch1 T13
 
 | Method | ID | Notes |
@@ -198,4 +213,4 @@ Smoke: `npm run smoke:dry` · coverage `…+gamepad-query+ng-tileset` · samples
 
 ## Out / later
 
-DenseUint32 / Cockpit-Tech · mouse · `btnUpgrade` · Workshop · NG-PATH · NG-QSM
+C4 thin helpers · DenseUint32 / Cockpit-Tech · mouse · `btnUpgrade` · Workshop · NG-PATH · admin quest complete/fail cheats

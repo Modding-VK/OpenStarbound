@@ -450,6 +450,113 @@ const TOOLS = [
     },
   },
   {
+    name: "quest_accept",
+    description:
+      "NG-QSM: Offer→Active (start). dryRun OK · skipIfAbsent OK · ¬admin complete/fail",
+    inputSchema: {
+      type: "object",
+      properties: {
+        questId: { type: "string" },
+        id: { type: "string" },
+        dryRun: { type: "boolean" },
+        skipIfAbsent: {
+          type: "boolean",
+          description:
+            "If true, absence / nothing_in_range / out_of_range → SKIP_CLEAN (¬fail). Default false.",
+        },
+      },
+    },
+  },
+  {
+    name: "quest_decline",
+    description:
+      "NG-QSM: Offer→New (declineOffer). dryRun OK · skipIfAbsent OK",
+    inputSchema: {
+      type: "object",
+      properties: {
+        questId: { type: "string" },
+        id: { type: "string" },
+        dryRun: { type: "boolean" },
+        skipIfAbsent: {
+          type: "boolean",
+          description:
+            "If true, absence / nothing_in_range / out_of_range → SKIP_CLEAN (¬fail). Default false.",
+        },
+      },
+    },
+  },
+  {
+    name: "quest_track",
+    description:
+      "NG-QSM: setAsTracked(questId) or clear when omitted/null. dryRun OK · skipIfAbsent OK",
+    inputSchema: {
+      type: "object",
+      properties: {
+        questId: { type: "string" },
+        id: { type: "string" },
+        dryRun: { type: "boolean" },
+        skipIfAbsent: {
+          type: "boolean",
+          description:
+            "If true, absence / nothing_in_range / out_of_range → SKIP_CLEAN (¬fail). Default false.",
+        },
+      },
+    },
+  },
+  {
+    name: "quest_abandon",
+    description:
+      "NG-QSM: Active→Failed (abandon) when canBeAbandoned. dryRun OK · skipIfAbsent OK",
+    inputSchema: {
+      type: "object",
+      properties: {
+        questId: { type: "string" },
+        id: { type: "string" },
+        dryRun: { type: "boolean" },
+        skipIfAbsent: {
+          type: "boolean",
+          description:
+            "If true, absence / nothing_in_range / out_of_range → SKIP_CLEAN (¬fail). Default false.",
+        },
+      },
+    },
+  },
+  {
+    name: "quest_markRead",
+    description: "NG-QSM: markAsRead(questId). dryRun OK · skipIfAbsent OK",
+    inputSchema: {
+      type: "object",
+      properties: {
+        questId: { type: "string" },
+        id: { type: "string" },
+        dryRun: { type: "boolean" },
+        skipIfAbsent: {
+          type: "boolean",
+          description:
+            "If true, absence / nothing_in_range / out_of_range → SKIP_CLEAN (¬fail). Default false.",
+        },
+      },
+    },
+  },
+  {
+    name: "quest_dialogAck",
+    description:
+      "NG-QSM: Complete|Failed setDialogShown (dismiss dialog flag). dryRun OK · skipIfAbsent OK",
+    inputSchema: {
+      type: "object",
+      properties: {
+        questId: { type: "string" },
+        id: { type: "string" },
+        dryRun: { type: "boolean" },
+        skipIfAbsent: {
+          type: "boolean",
+          description:
+            "If true, absence / nothing_in_range / out_of_range → SKIP_CLEAN (¬fail). Default false.",
+        },
+      },
+    },
+  },
+  {
     name: "combat_tail",
     description:
       "G-WD0: recent damage taken/dealt events (StatusController streams). DenseUint32 OFF. · skipIfAbsent OK",
@@ -1099,6 +1206,12 @@ async function handleToolCall(name, args) {
     quest_list: "quest.list",
     quest_status: "quest.status",
     quest_objectives: "quest.objectives",
+    quest_accept: "quest.accept",
+    quest_decline: "quest.decline",
+    quest_track: "quest.track",
+    quest_abandon: "quest.abandon",
+    quest_markRead: "quest.markRead",
+    quest_dialogAck: "quest.dialogAck",
     combat_tail: "combat.tail",
     vehicle_query: "vehicle.query",
     warp_nearby: "warp.nearby",
@@ -1259,6 +1372,34 @@ async function handleToolCall(name, args) {
           skipped: true,
           reason: "skipIfAbsent",
           absent: PE_ABSENT[method] || "assist",
+          method,
+          priorError: res.error,
+        },
+      };
+    }
+    // NG-QSM: quest state-machine soft-wrap · skipIfAbsent → SKIP_CLEAN
+    const QSM_METHODS = new Set([
+      "quest.accept",
+      "quest.decline",
+      "quest.track",
+      "quest.abandon",
+      "quest.markRead",
+      "quest.dialogAck",
+    ]);
+    if (
+      QSM_METHODS.has(method) &&
+      args?.skipIfAbsent === true &&
+      res?.ok === false &&
+      (res.error === "not_found" ||
+        res.error === "nothing_in_range" ||
+        res.error === "out_of_range")
+    ) {
+      return {
+        ok: true,
+        result: {
+          skipped: true,
+          reason: "skipIfAbsent",
+          absent: "Quest",
           method,
           priorError: res.error,
         },

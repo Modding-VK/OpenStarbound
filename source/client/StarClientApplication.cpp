@@ -3290,6 +3290,117 @@ Json ClientApplication::handleAgentPlayMethod(String const& method, Json const& 
     return JsonObject{{"ok", true}, {"result", result}};
   }
 
+  // NG-QSM — quest state-machine hooks (player-facing · ¬admin complete/fail cheats).
+  // DenseUint32 OFF · FILESET quest.* only (¬tile.set · ¬pathfind).
+  if (method == "quest.accept" || method == "quest.decline" || method == "quest.track"
+      || method == "quest.abandon" || method == "quest.markRead" || method == "quest.dialogAck") {
+    if (!inWorld)
+      return notInWorld();
+    auto qm = player->questManager();
+    if (!qm)
+      return AgentUi::errorResult(Json(), "not_in_world", String("no quest manager"));
+
+    auto resolveQuestId = [&]() -> Maybe<String> {
+      if (params.contains("questId") && !params.get("questId").isNull())
+        return params.getString("questId");
+      if (params.contains("id") && !params.get("id").isNull())
+        return params.getString("id");
+      return {};
+    };
+
+    bool dryRun = params.getBool("dryRun", false);
+
+    if (method == "quest.track") {
+      // Clear tracker when questId omitted/null.
+      Maybe<String> qid = resolveQuestId();
+      if (!qid) {
+        if (!dryRun)
+          qm->setAsTracked({});
+        return JsonObject{{"ok", true},
+            {"result", JsonObject{{"tracked", Json()}, {"cleared", true}, {"dryRun", dryRun}}}};
+      }
+      auto q = qm->getQuest(*qid);
+      if (!q)
+        return AgentUi::errorResult(Json(), "not_found", String(strf("quest {}", *qid)));
+      if (!dryRun)
+        qm->setAsTracked(*qid);
+      return JsonObject{{"ok", true},
+          {"result",
+              JsonObject{{"id", q->questId()}, {"tracked", true},
+                  {"status", QuestStateNames.getRight(q->state())}, {"dryRun", dryRun}}}};
+    }
+
+    Maybe<String> qid = resolveQuestId();
+    if (!qid)
+      return missingParam("questId required");
+    auto q = qm->getQuest(*qid);
+    if (!q)
+      return AgentUi::errorResult(Json(), "not_found", String(strf("quest {}", *qid)));
+    String fromState = QuestStateNames.getRight(q->state());
+
+    if (method == "quest.accept") {
+      if (q->state() != QuestState::Offer)
+        return AgentUi::errorResult(Json(), "denied",
+            String(strf("quest {} state {} (need Offer)", *qid, fromState)));
+      if (!dryRun)
+        q->start();
+      return JsonObject{{"ok", true},
+          {"result",
+              JsonObject{{"id", q->questId()}, {"action", "accept"}, {"from", fromState},
+                  {"to", dryRun ? String("Active") : QuestStateNames.getRight(q->state())},
+                  {"dryRun", dryRun}}}};
+    }
+
+    if (method == "quest.decline") {
+      if (q->state() != QuestState::Offer)
+        return AgentUi::errorResult(Json(), "denied",
+            String(strf("quest {} state {} (need Offer)", *qid, fromState)));
+      if (!dryRun)
+        q->declineOffer();
+      return JsonObject{{"ok", true},
+          {"result",
+              JsonObject{{"id", q->questId()}, {"action", "decline"}, {"from", fromState},
+                  {"to", dryRun ? String("New") : QuestStateNames.getRight(q->state())},
+                  {"dryRun", dryRun}}}};
+    }
+
+    if (method == "quest.abandon") {
+      if (q->state() != QuestState::Active)
+        return AgentUi::errorResult(Json(), "denied",
+            String(strf("quest {} state {} (need Active)", *qid, fromState)));
+      if (!q->canBeAbandoned())
+        return AgentUi::errorResult(Json(), "denied", String(strf("quest {} cannot be abandoned", *qid)));
+      if (!dryRun)
+        q->abandon();
+      return JsonObject{{"ok", true},
+          {"result",
+              JsonObject{{"id", q->questId()}, {"action", "abandon"}, {"from", fromState},
+                  {"to", dryRun ? String("Failed") : QuestStateNames.getRight(q->state())},
+                  {"dryRun", dryRun}}}};
+    }
+
+    if (method == "quest.markRead") {
+      if (!dryRun)
+        qm->markAsRead(*qid);
+      return JsonObject{{"ok", true},
+          {"result",
+              JsonObject{{"id", q->questId()}, {"action", "markRead"}, {"unread", dryRun ? q->unread() : false},
+                  {"status", fromState}, {"dryRun", dryRun}}}};
+    }
+
+    // quest.dialogAck — dismiss Complete/Failed showDialog flag (UI dialog already shown path).
+    if (q->state() != QuestState::Complete && q->state() != QuestState::Failed)
+      return AgentUi::errorResult(Json(), "denied",
+          String(strf("quest {} state {} (need Complete|Failed)", *qid, fromState)));
+    bool showing = q->showDialog();
+    if (!dryRun)
+      q->setDialogShown();
+    return JsonObject{{"ok", true},
+        {"result",
+            JsonObject{{"id", q->questId()}, {"action", "dialogAck"}, {"from", fromState},
+                {"showDialog", dryRun ? showing : false}, {"dryRun", dryRun}}}};
+  }
+
   if (method == "heatmap.sample") {
     // G-W6 — Extra1 gate: OFF → typed heatmap_off, zero forced sampling.
     if (!SectorHeatMapExtra::enabled())
