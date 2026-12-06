@@ -15,6 +15,7 @@ HashSet<ControllerId> s_connected;
 HashMap<ControllerId, GamepadConsoleFamily> s_deviceFamily;
 Maybe<ControllerId> s_primary;
 unsigned s_framesSincePrimaryInput = 0;
+bool s_agentStickInjectLatch = false;
 
 // Mirror SDL3 SDL_GamepadType values used by StarMainApplication_sdl.
 enum : int {
@@ -244,8 +245,16 @@ char const* GamepadExtra::familyLabel(GamepadConsoleFamily family) {
   }
 }
 
+void GamepadExtra::setAgentStickInjectLatch(bool armed) {
+  s_agentStickInjectLatch = armed;
+}
+
+bool GamepadExtra::agentStickInjectLatch() {
+  return s_agentStickInjectLatch;
+}
+
 bool GamepadExtra::active() {
-  return s_mode != GamepadExtraMode::Off && !s_connected.empty();
+  return s_mode != GamepadExtraMode::Off && (!s_connected.empty() || s_agentStickInjectLatch);
 }
 
 bool GamepadExtra::usesStickAim() {

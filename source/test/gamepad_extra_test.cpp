@@ -9,6 +9,7 @@ protected:
   void SetUp() override {
     GamepadExtra::setMode(GamepadExtraMode::Off);
     GamepadExtra::clearConnectedDevices();
+    GamepadExtra::setAgentStickInjectLatch(false);
     GamepadExtra::resetAimAssistState();
     GamepadExtra::setAimSmartAssist(false);
     GamepadExtra::setAimSmartPreferSolid(false);
@@ -18,6 +19,7 @@ protected:
   void TearDown() override {
     GamepadExtra::setMode(GamepadExtraMode::Off);
     GamepadExtra::clearConnectedDevices();
+    GamepadExtra::setAgentStickInjectLatch(false);
     GamepadExtra::resetAimAssistState();
     GamepadExtra::setAimSmartAssist(false);
     GamepadExtra::setAimSmartPreferSolid(false);
@@ -67,6 +69,22 @@ TEST_F(GamepadExtraTest, ActiveRequiresHybridDeckAndDevice) {
 
   GamepadExtra::notifyDeviceRemoved(7);
   EXPECT_FALSE(GamepadExtra::deviceConnected());
+  EXPECT_FALSE(GamepadExtra::active());
+}
+
+TEST_F(GamepadExtraTest, AgentStickInjectLatchActivatesWithoutPad) {
+  // Extra5 #42 MCP: HybridDeck + inject latch → active without physical pad.
+  GamepadExtra::setMode(GamepadExtraMode::HybridDeck);
+  EXPECT_FALSE(GamepadExtra::deviceConnected());
+  EXPECT_FALSE(GamepadExtra::active());
+  GamepadExtra::setAgentStickInjectLatch(true);
+  EXPECT_TRUE(GamepadExtra::agentStickInjectLatch());
+  EXPECT_TRUE(GamepadExtra::active());
+  GamepadExtra::setAgentStickInjectLatch(false);
+  EXPECT_FALSE(GamepadExtra::active());
+  // Latch alone does not activate while mode Off.
+  GamepadExtra::setMode(GamepadExtraMode::Off);
+  GamepadExtra::setAgentStickInjectLatch(true);
   EXPECT_FALSE(GamepadExtra::active());
 }
 

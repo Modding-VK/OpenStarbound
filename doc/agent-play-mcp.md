@@ -177,7 +177,16 @@ Smoke: `npm run smoke:dry` · coverage `…+mods-assist+qc-assist+pickup-equip` 
 
 | Method | Notes |
 |--------|-------|
-| `gamepad.query` | Read-only stick R/L · `outDz` · `windowSize` px · `bolinhaScreen` · `predictedScreen` (`screenEdgeAimScreenPos`) · `aim` world · `mode`/`active`/`family`. Tool `gamepad_query`. ¬inject stick · ¬`play.aim` substitute. Smoke dry `gq130`. |
+| `gamepad.query` | Read-only stick R/L · `outDz` · `windowSize` px · `bolinhaScreen` · `predictedScreen` (`screenEdgeAimScreenPos`) · `aim` world · `mode`/`active`/`family` · `inject`. Tool `gamepad_query`. ¬`play.aim` substitute. Smoke dry `gq130`. |
+
+## Extra5 · stick inject (`#42`)
+
+| Method | Notes |
+|--------|-------|
+| `play.stickAim` | Preferred: HybridDeck stick-aim inject for bolinha path. Params `x,y`\|`dx,dy`\|`dir` · `stick` R\|L\|BOTH · `ticks` 1–600 · `clear`. SDL Y+ down. Tool `play_stickAim`. |
+| `input.stick` | Same arm as `play.stickAim` (generic axis overwrite). Tool `input_stick`. |
+
+DenseUint32 **OFF**. HybridDeck must be ON (`gamepad_mode_off` otherwise). Agent inject latch opens `GamepadExtra::active()` without a physical pad; ViGEm/hardware remains Desktop contrast path (coord Terraria). ¬mouse. `play.aim` remains world aim — not stick proof. Smoke dry `si140`–`si143` · coverage `+stick-inject`.
 
 ## NG-TILESET · `tile.set` (write material)
 
@@ -189,4 +198,4 @@ Smoke: `npm run smoke:dry` · coverage `…+gamepad-query+ng-tileset` · samples
 
 ## Out / later
 
-DenseUint32 / Cockpit-Tech · mouse · `btnUpgrade` · Workshop · stick inject / `play.stickAim` · NG-PATH · NG-QSM
+DenseUint32 / Cockpit-Tech · mouse · `btnUpgrade` · Workshop · NG-PATH · NG-QSM

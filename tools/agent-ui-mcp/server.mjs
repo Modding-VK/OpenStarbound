@@ -157,7 +157,7 @@ const TOOLS = [
   {
     name: "gamepad_query",
     description:
-      "Extra5 OT-351: read stick/outDz/windowSize/bolinhaScreen/predictedScreen/aim/mode/active/family. DenseUint32 OFF · ¬inject stick · ¬mouse.",
+      "Extra5 OT-351: read stick/outDz/windowSize/bolinhaScreen/predictedScreen/aim/mode/active/family/inject. DenseUint32 OFF · ¬mouse.",
     inputSchema: {
       type: "object",
       properties: {
@@ -165,8 +165,47 @@ const TOOLS = [
           type: "array",
           items: { type: "string" },
           description:
-            "stickR|stickL|outDz|windowSize|bolinhaScreen|predictedScreen|aim|mode|active|family",
+            "stickR|stickL|outDz|windowSize|bolinhaScreen|predictedScreen|aim|mode|active|family|inject",
         },
+      },
+    },
+  },
+  {
+    name: "input_stick",
+    description:
+      "Extra5 #42: inject stick axes for N ticks (SDL overwrite). HybridDeck ON · works without physical pad via latch. x,y|dx,dy|dir · stick R|L|BOTH · clear. DenseUint32 OFF.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        x: { type: "number", description: "stick X [-1..1]; SDL Y+ down" },
+        y: { type: "number", description: "stick Y [-1..1]; SDL Y+ down" },
+        dx: { type: "number", description: "alias of x (stick-space, ≠ world)" },
+        dy: { type: "number", description: "alias of y (stick-space, ≠ world)" },
+        dir: {
+          type: "string",
+          description: "left|right|up|down|ne|nw|se|sw",
+        },
+        stick: { type: "string", description: "R|L|BOTH (default R)" },
+        ticks: { type: "number", description: "1–600; default 45" },
+        clear: { type: "boolean", description: "disarm inject immediately" },
+      },
+    },
+  },
+  {
+    name: "play_stickAim",
+    description:
+      "Extra5 #42: HybridDeck stick-aim inject (same arm as input.stick). Preferred for bolinha path. DenseUint32 OFF · ¬play.aim world substitute.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        x: { type: "number" },
+        y: { type: "number" },
+        dx: { type: "number" },
+        dy: { type: "number" },
+        dir: { type: "string" },
+        stick: { type: "string" },
+        ticks: { type: "number" },
+        clear: { type: "boolean" },
       },
     },
   },
@@ -1014,6 +1053,8 @@ async function handleToolCall(name, args) {
   const playMap = {
     world_query: "world.query",
     gamepad_query: "gamepad.query",
+    input_stick: "input.stick",
+    play_stickAim: "play.stickAim",
     sectors_list: "sectors.list",
     tile_get: "tile.get",
     tile_damage: "tile.damage",

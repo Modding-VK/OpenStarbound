@@ -835,8 +835,30 @@ function dryProtocol() {
           "mode",
           "active",
           "family",
+          "inject",
         ],
       },
+    },
+    // --- Extra5 #42 stick inject · si140–si143 ---
+    {
+      id: "si140",
+      method: "play.stickAim",
+      params: { dir: "right", stick: "R", ticks: 30 },
+    },
+    {
+      id: "si141",
+      method: "input.stick",
+      params: { x: 0.0, y: -1.0, stick: "R", ticks: 20 },
+    },
+    {
+      id: "si142",
+      method: "gamepad.query",
+      params: { include: ["stickR", "inject", "predictedScreen", "active"] },
+    },
+    {
+      id: "si143",
+      method: "input.stick",
+      params: { clear: true },
     },
   ];
 
@@ -879,6 +901,8 @@ function dryProtocol() {
     "ui.events",
     "world_query",
     "gamepad_query",
+    "input_stick",
+    "play_stickAim",
     "sectors_list",
     "tile_get",
     "tile_damage",
@@ -1081,6 +1105,10 @@ function dryProtocol() {
     ["gamepad.query", "Extra5 gamepad.query"],
     ["gq130", "Extra5 gq130 id"],
     ['"bolinhaScreen"', "Extra5 bolinhaScreen include"],
+    ["play.stickAim", "Extra5 play.stickAim"],
+    ["input.stick", "Extra5 input.stick"],
+    ["si140", "Extra5 si140 id"],
+    ["si143", "Extra5 si143 clear"],
   ];
   for (const [needle, label] of playMarkers) {
     if (!blob.includes(needle)) fail(`play dry missing marker: ${label}`);
@@ -1093,7 +1121,7 @@ function dryProtocol() {
         mode: "dry-protocol",
         denseUint32: "OFF",
         coverage:
-          "G7-G13+play-P0+…+base-deepen+base-residual+merchant+craft+mods+mods-live+mods-pack+c3-itemslot+c3b-bareslot+merchant-live+container-live+craft-live+path-a-assist+inv-bag-live+mods-assist+qc-assist+pickup-equip+gamepad-query+ng-tileset",
+"G7-G13+play-P0+…+base-deepen+base-residual+merchant+craft+mods+mods-live+mods-pack+c3-itemslot+c3b-bareslot+merchant-live+container-live+craft-live+path-a-assist+inv-bag-live+mods-assist+qc-assist+pickup-equip+gamepad-query+ng-tileset+stick-inject",
         tools,
         samples: samples.length,
         exitCode: process.exitCode || 0,
