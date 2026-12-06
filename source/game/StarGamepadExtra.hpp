@@ -98,6 +98,9 @@ public:
   static Maybe<Vec2F> cameraPanDirection(Vec2F rightStick, float deadzoneRadius);
   // Multiplier on B1 stick pan offset (DualSense R3 click reduces stick travel).
   static float cameraPanFactor(); // controllerCameraPanFactor, default 2.5
+  // Power-curve sensitivity for stick pan magnitude (1 = linear; >1 saturates mid-tilt earlier).
+  // OT-377 Fix B — default 2.0 so R3+mid-stick feels closer to Ctrl+mouse ~100 px.
+  static float cameraPanSensitivity(); // controllerCameraPanSensitivity, default 2.0
 
   // Pure aim offset = direction * range (no sens/accel/retain). Tests / camera.
   static Maybe<Vec2F> aimOffset(Vec2F rightStick, float deadzoneRadius, float range);

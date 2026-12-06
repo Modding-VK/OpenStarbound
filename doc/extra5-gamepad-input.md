@@ -37,7 +37,7 @@ only; see project store Extra 5 docs):
 | **HybridDeck (G-T0 + OT-351)** | R stick tilt = **bolinha / world aim** via **absolute screen-edge** map (full tilt = viewport edge along ray → `screenToWorld`); mouse/trackpad reclaim when stick idle; focus D-pad menus unchanged |
 | **Primary lock** | First pad with significant axis locks; other pads’ axes ignored until idle timeout (`controllerPrimaryIdleFrames`, default 120) — Deck dual-pad |
 | Left stick | Deadzoned move + vertical threshold → `moveUp`/`moveDown` (play only) |
-| Right stick + **R3 held (B1)** | Stick pan while `cameraClick` (R3) held; tilt alone ¬pan. While Extra+pad **active**, **KBM CameraShift (Ctrl) is ignored** so L1→Ctrl OS leaks cannot pan (L1 stays hotbar). KBM Ctrl pan when Extra inactive. `controllerCameraPanFactor` (default **2.5**) boosts stick pan (DualSense R3 travel). **Aim continues** while R3 held. |
+| Right stick + **R3 held (B1)** | Stick pan while `cameraClick` (R3) held; tilt alone ¬pan. **OT-377 Fix A:** KBM `CameraShift` (Ctrl) pans even with Hybrid+pad **active**; L1/`hotbarPrev` held still suppresses Ctrl so L1→Ctrl OS leaks cannot pan (L1 stays hotbar). **OT-377 Fix B:** `controllerCameraPanSensitivity` (default **2.0**) power-curves stick pan magnitude (mid-tilt saturates earlier ≈ mouse ~100 px). `controllerCameraPanFactor` (default **2.5**) still boosts DualSense R3 travel. **Aim continues** while R3 held. |
 | Right stick (no R3) | **OT-351 bolinha:** stick → screen half-extents along ray → warp cursor → `screenToWorld` aim (≠ Terraria fixed-radius disc; ≠ old short `aimRange` leash). `hybridAimOffset` kept for tests only. |
 | A / X / B / L3 | Jump / interact / shift / tech1 via `gamepad.binds` |
 | tech2 | D-Pad Up |
@@ -68,7 +68,8 @@ primary use held: RT / `primaryFire` / AimUse·stick-out-DZ; LT/alt alone never)
 `controllerAutoSelectBeam` (**false**, G-T7 — auto BeamAxe while aim on solid),
 `controllerVerticalMoveThreshold` (0.55), `controllerTriggerThreshold` (0.50),
 `controllerPrimaryIdleFrames` (120), `controllerPrimaryAcquireThreshold` (0.15),
-`controllerCameraPanFactor` (**2.5**, B1 stick pan multiplier).
+`controllerCameraPanFactor` (**2.5**, B1 stick pan multiplier),
+`controllerCameraPanSensitivity` (**2.0**, OT-377 Fix B stick-pan power curve).
 Bind `essentialCycle` (default unbound) cycles essential tools with items.
 
 **AimSmartMode (UX C):** PreferSolid bool **wins** → PreferSolid; else Assist →
