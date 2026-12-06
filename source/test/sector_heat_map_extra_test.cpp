@@ -154,3 +154,32 @@ TEST_F(SectorHeatMapExtraTest, ConfigurableGridNPublishBounds) {
   SectorHeatMapExtra::setEnabled(false);
   EXPECT_EQ(SectorHeatMapExtra::gridN(), SectorHeatMapExtra::StubGridN);
 }
+
+TEST_F(SectorHeatMapExtraTest, PaintPercentileSpanEmptyAndSingle) {
+  auto empty = SectorHeatMapExtra::paintPercentileSpan(nullptr, 0);
+  EXPECT_FALSE(empty.have);
+
+  float one[] = {0.42f};
+  auto single = SectorHeatMapExtra::paintPercentileSpan(one, 1);
+  ASSERT_TRUE(single.have);
+  EXPECT_FLOAT_EQ(single.lo, 0.42f);
+  EXPECT_FLOAT_EQ(single.hi, 0.42f);
+}
+
+TEST_F(SectorHeatMapExtraTest, PaintPercentileSpanRejectsOutliers) {
+  // Extra1 P3: p5–p95 ignores extreme min/max so one hot cell does not collapse contrast.
+  float values[] = {1.0f, 2.0f, 3.0f, 4.0f, 5.0f, 6.0f, 7.0f, 8.0f, 9.0f, 100.0f};
+  auto span = SectorHeatMapExtra::paintPercentileSpan(values, sizeof(values) / sizeof(values[0]));
+  ASSERT_TRUE(span.have);
+  EXPECT_LT(span.lo, span.hi);
+  EXPECT_GE(span.lo, 1.0f);
+  EXPECT_LE(span.hi, 9.0f); // p95 lands on 9 for n=10 (index floor(0.95*9)=8 → 9)
+  EXPECT_LT(span.hi, 100.0f);
+
+  // Outlier maps to saturated hot after clamp against hi.
+  float denom = span.hi - span.lo;
+  if (denom < 1e-9f)
+    denom = 1e-9f;
+  float tHot = (100.0f - span.lo) / denom;
+  EXPECT_GT(tHot, 1.0f);
+}

@@ -2320,9 +2320,9 @@ void MainInterface::renderSectorHeatMap() {
   m_heatMapCellGap = cellGap;
   m_heatMapHoverCell = heatMapCellAt(m_cursorScreenPos);
 
-  float metricMin = 0;
-  float metricMax = 0;
-  bool haveMetric = false;
+  // Extra1 P3: paint scale = p5–p95 over usable metrics (anti-outlier vs raw min/max).
+  std::array<float, SectorHeatMapMaxCells> metricSamples{};
+  size_t metricSampleCount = 0;
   size_t cellCount = min(n * n, snap ? snap->cells.size() : n * n);
   if (snap) {
     for (size_t i = 0; i < cellCount; ++i) {
@@ -2338,18 +2338,17 @@ void MainInterface::renderSectorHeatMap() {
         value = cell.queueLoad;
         usable = cell.queueLoad > 0 || cell.state == SectorHeatMapCellState::Loaded;
       }
-      if (!usable)
+      if (!usable || metricSampleCount >= metricSamples.size())
         continue;
-      if (!haveMetric) {
-        metricMin = metricMax = value;
-        haveMetric = true;
-      } else {
-        metricMin = min(metricMin, value);
-        metricMax = max(metricMax, value);
-      }
+      metricSamples[metricSampleCount++] = value;
     }
   }
-  float metricSpan = haveMetric ? max(metricMax - metricMin, 1e-9f) : 1.0f;
+  auto paintSpan = SectorHeatMapExtra::paintPercentileSpan(
+      metricSamples.data(), metricSampleCount);
+  float metricLo = paintSpan.lo;
+  float metricHi = paintSpan.hi;
+  bool haveMetric = paintSpan.have;
+  float metricSpan = haveMetric ? max(metricHi - metricLo, 1e-9f) : 1.0f;
 
   for (size_t y = 0; y < n; ++y) {
     for (size_t x = 0; x < n; ++x) {
@@ -2361,9 +2360,9 @@ void MainInterface::renderSectorHeatMap() {
         auto const& cell = snap->cells[idx];
         if (cpuSelected) {
           if (cell.state == SectorHeatMapCellState::Loaded && haveMetric)
-            color = heatToColor((cell.cpuTick - metricMin) / metricSpan);
+            color = heatToColor(clamp((cell.cpuTick - metricLo) / metricSpan, 0.0f, 1.0f));
         } else if (cell.queueLoad > 0 && haveMetric) {
-          color = heatToColor((cell.queueLoad - metricMin) / metricSpan);
+          color = heatToColor(clamp((cell.queueLoad - metricLo) / metricSpan, 0.0f, 1.0f));
         } else if (cell.state == SectorHeatMapCellState::Loaded) {
           color = heatToColor(0.0f);
         }
@@ -2413,7 +2412,7 @@ void MainInterface::renderSectorHeatMap() {
   m_guiContext->setFontColor(Vec4B{200, 210, 220, 255});
   m_guiContext->renderText(hoverLine, TextPositioning{Vec2F(left + 10, top - height + 28)});
   m_guiContext->setFontColor(Vec4B{166, 177, 192, 255});
-  m_guiContext->renderText(strf("cinza=nao gerado  ·  {}x{}  ·  CPU/Fila  ·  min/max viewport", n, n),
+  m_guiContext->renderText(strf("cinza=nao gerado  ·  {}x{}  ·  CPU/Fila  ·  p5–p95 viewport", n, n),
       TextPositioning{Vec2F(left + 10, top - height + 14)});
 }
 
