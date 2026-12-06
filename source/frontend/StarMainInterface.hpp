@@ -145,6 +145,8 @@ public:
   // OT-351: explicit on-screen bolinha while HybridDeck stick aims (≠ OS cursor only).
   void setStickBolinhaScreenPos(Maybe<Vec2F> screenPos);
   Maybe<Vec2F> stickBolinhaScreenPos() const;
+  // OT-382: optional Game Bar OSD lines (empty = Off / no draw).
+  void setInputOsdLines(StringList lines);
   void setControllerLookActive(bool active);
   void setVirtualKeyboardOpen(bool open);
 
@@ -282,6 +284,7 @@ private:
   Vec2F m_cursorScreenPos{};
   Vec2I m_cursorScreenIPos{};
   Maybe<Vec2F> m_stickBolinhaScreenPos;
+  StringList m_inputOsdLines;
   ItemSlotWidgetPtr m_cursorItem;
   Maybe<String> m_cursorTooltip;
 

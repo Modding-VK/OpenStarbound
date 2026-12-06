@@ -200,3 +200,48 @@ TEST(AgentUiTest, EventLogToggleDefaultOff) {
   AgentUi::clearEventLog();
   File::removeDirectoryRecursive(dir);
 }
+
+TEST(AgentUiTest, InputEventLogToggleDefaultOff) {
+  // OT-382: input.events mirror of ui.events · default OFF · separate jsonl.
+  String dir = File::temporaryDirectory();
+  String bridge = AgentUi::bridgeDirectory(dir);
+  File::makeDirectoryRecursive(bridge);
+  AgentUi::bindInputEventLogBridge(bridge);
+  AgentUi::setInputEventLogEnabled(false);
+  AgentUi::clearInputEventLog();
+  AgentUi::setInputOsdMode(AgentUi::InputOsdMode::Off);
+
+  EXPECT_FALSE(AgentUi::inputEventLogEnabled());
+  auto status = AgentUi::handleInputEventsRequest(JsonObject{{"action", "status"}});
+  EXPECT_TRUE(status.getBool("ok"));
+  EXPECT_FALSE(status.get("result").getBool("enabled"));
+  EXPECT_FALSE(status.get("result").getBool("default"));
+  EXPECT_STREQ(AgentUi::inputOsdModeLabel(AgentUi::inputOsdMode()), "off");
+
+  AgentUi::logInputEvent("key", JsonObject{{"action", String("CameraShift")}, {"down", true}, {"source", String("native")}});
+  EXPECT_FALSE(File::isFile(File::relativeTo(bridge, AgentUi::InputEventsFileName)));
+
+  auto en = AgentUi::handleInputEventsRequest(JsonObject{{"action", "enable"}});
+  EXPECT_TRUE(en.getBool("ok"));
+  EXPECT_TRUE(AgentUi::inputEventLogEnabled());
+
+  AgentUi::logInputEvent("key", JsonObject{{"action", String("CameraShift")}, {"down", true}, {"source", String("native")}});
+  AgentUi::logInputEvent("arm", JsonObject{{"arm", String("move")}, {"mode", String("Dir")}, {"dir", String("right")},
+      {"ticks", 12}, {"source", String("agent")}});
+  EXPECT_TRUE(File::isFile(File::relativeTo(bridge, AgentUi::InputEventsFileName)));
+
+  auto tail = AgentUi::handleInputEventsRequest(JsonObject{{"action", "tail"}, {"limit", 10}});
+  EXPECT_TRUE(tail.getBool("ok"));
+  EXPECT_EQ(tail.get("result").getArray("events").size(), 2u);
+  EXPECT_EQ(tail.get("result").getArray("events").get(0).getString("kind"), "key");
+  EXPECT_EQ(tail.get("result").getArray("events").get(1).getString("kind"), "arm");
+
+  AgentUi::setInputOsdMode(AgentUi::InputOsdMode::Compact);
+  EXPECT_STREQ(AgentUi::inputOsdModeLabel(AgentUi::inputOsdMode()), "compact");
+  AgentUi::setInputOsdMode(AgentUi::InputOsdMode::Off);
+
+  AgentUi::handleInputEventsRequest(JsonObject{{"action", "disable"}});
+  EXPECT_FALSE(AgentUi::inputEventLogEnabled());
+  AgentUi::clearInputEventLog();
+  File::removeDirectoryRecursive(dir);
+}

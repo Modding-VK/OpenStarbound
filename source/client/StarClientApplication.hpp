@@ -239,6 +239,20 @@ private:
 
   // G-WP3 perf.mark — open begin marks (name → epoch ms).
   StringMap<int64_t> m_agentPerfMarks;
+
+  // OT-382: native input.events edge sample + OSD lines.
+  bool m_inputOsdConfigLoaded = false;
+  bool m_inputLogPrevCameraShift = false;
+  bool m_inputLogPrevCameraClick = false;
+  bool m_inputLogPrevPrimaryFire = false;
+  bool m_inputLogPrevMoveLeft = false;
+  bool m_inputLogPrevMoveRight = false;
+  bool m_inputLogPrevMoveUp = false;
+  bool m_inputLogPrevMoveDown = false;
+  bool m_inputLogPrevJump = false;
+  bool m_inputLogPrevStickOut = false;
+  void sampleNativeInputEvents();
+  void updateInputOsdOverlay();
 };
 
 }

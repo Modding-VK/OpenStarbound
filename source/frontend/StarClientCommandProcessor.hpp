@@ -58,6 +58,7 @@ private:
   String gamepadsmart();
   String gamepadaim(String const& argumentsString);
   String ui(String const& argumentsString);
+  String input(String const& argumentsString);
   String fullbright();
   String asyncLighting();
   String setGravity(String const& argumentsString);

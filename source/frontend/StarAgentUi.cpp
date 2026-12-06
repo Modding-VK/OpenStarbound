@@ -1,6 +1,8 @@
 #include "StarAgentUi.hpp"
+#include "StarConfiguration.hpp"
 #include "StarFile.hpp"
 #include "StarLogging.hpp"
+#include "StarRoot.hpp"
 #include "StarTime.hpp"
 
 namespace Star {
@@ -12,10 +14,20 @@ bool g_eventLogEnabled = false; // default OFF
 String g_eventLogBridge;
 void (*g_nativeHookRegistrar)(bool) = nullptr;
 
+bool g_inputEventLogEnabled = false; // OT-382 default OFF
+String g_inputEventLogBridge;
+InputOsdMode g_inputOsdMode = InputOsdMode::Off;
+
 String eventsPath() {
   if (g_eventLogBridge.empty())
     return {};
   return File::relativeTo(g_eventLogBridge, EventsFileName);
+}
+
+String inputEventsPath() {
+  if (g_inputEventLogBridge.empty())
+    return {};
+  return File::relativeTo(g_inputEventLogBridge, InputEventsFileName);
 }
 
 } // namespace
@@ -385,6 +397,156 @@ Json handleEventsRequest(Json const& params) {
   return JsonObject{{"ok", true},
       {"result",
           JsonObject{{"enabled", g_eventLogEnabled}, {"path", eventLogPath()}, {"count", count}, {"default", false}}}};
+}
+
+bool inputEventLogEnabled() {
+  return g_inputEventLogEnabled;
+}
+
+void setInputEventLogEnabled(bool enabled) {
+  g_inputEventLogEnabled = enabled;
+}
+
+void bindInputEventLogBridge(String const& bridgeDir) {
+  g_inputEventLogBridge = bridgeDir;
+}
+
+String inputEventLogPath() {
+  return inputEventsPath();
+}
+
+void clearInputEventLog() {
+  String path = inputEventsPath();
+  if (path.empty())
+    return;
+  try {
+    if (File::isFile(path))
+      File::remove(path);
+  } catch (std::exception const& e) {
+    Logger::warn("AgentUi: failed to clear input event log: {}", e.what());
+  }
+}
+
+void logInputEvent(String const& kind, Json const& fields) {
+  if (!g_inputEventLogEnabled || kind.empty())
+    return;
+  String path = inputEventsPath();
+  if (path.empty())
+    return;
+  try {
+    if (!File::isDirectory(g_inputEventLogBridge))
+      File::makeDirectoryRecursive(g_inputEventLogBridge);
+    JsonObject row{{"t", Time::millisecondsSinceEpoch()}, {"kind", kind}};
+    if (fields.type() == Json::Type::Object) {
+      for (auto const& p : fields.toObject())
+        row[p.first] = p.second;
+    }
+    String line = Json(row).printJson(0, true) + "\n";
+    auto file = File::open(path, IOMode::Write | IOMode::Append);
+    file->writeFull(line.utf8Ptr(), line.utf8Size());
+    file->close();
+  } catch (std::exception const& e) {
+    Logger::warn("AgentUi: failed to append input event log: {}", e.what());
+  }
+}
+
+Json handleInputEventsRequest(Json const& params) {
+  String action = params.getString("action", params.getString("op", "status"));
+  if (action.equalsIgnoreCase("enable") || action.equalsIgnoreCase("on")) {
+    setInputEventLogEnabled(true);
+    return JsonObject{{"ok", true},
+        {"result", JsonObject{{"enabled", true}, {"path", inputEventLogPath()}, {"default", false}}}};
+  }
+  if (action.equalsIgnoreCase("disable") || action.equalsIgnoreCase("off")) {
+    setInputEventLogEnabled(false);
+    return JsonObject{{"ok", true}, {"result", JsonObject{{"enabled", false}, {"path", inputEventLogPath()}}}};
+  }
+  if (action.equalsIgnoreCase("clear")) {
+    clearInputEventLog();
+    return JsonObject{{"ok", true},
+        {"result", JsonObject{{"enabled", g_inputEventLogEnabled}, {"cleared", true}, {"path", inputEventLogPath()}}}};
+  }
+  if (action.equalsIgnoreCase("tail") || action.equalsIgnoreCase("read")) {
+    size_t limit = (size_t)params.getUInt("limit", 50);
+    if (limit == 0)
+      limit = 50;
+    if (limit > 500)
+      limit = 500;
+    JsonArray events;
+    String path = inputEventsPath();
+    if (!path.empty() && File::isFile(path)) {
+      try {
+        String raw = File::readFileString(path);
+        auto lines = raw.split("\n");
+        List<String> nonempty;
+        for (auto const& line : lines) {
+          if (!line.trim().empty())
+            nonempty.append(line);
+        }
+        size_t start = nonempty.size() > limit ? nonempty.size() - limit : 0;
+        for (size_t i = start; i < nonempty.size(); ++i) {
+          try {
+            events.append(Json::parseJson(nonempty[i]));
+          } catch (...) {
+          }
+        }
+      } catch (std::exception const& e) {
+        return errorResult(Json(), "input_events_read_failed", String(e.what()));
+      }
+    }
+    return JsonObject{{"ok", true},
+        {"result",
+            JsonObject{{"enabled", g_inputEventLogEnabled}, {"path", inputEventLogPath()}, {"events", std::move(events)}}}};
+  }
+  size_t count = 0;
+  String path = inputEventsPath();
+  if (!path.empty() && File::isFile(path)) {
+    try {
+      String raw = File::readFileString(path);
+      for (auto const& line : raw.split("\n")) {
+        if (!line.trim().empty())
+          ++count;
+      }
+    } catch (...) {
+    }
+  }
+  return JsonObject{{"ok", true},
+      {"result",
+          JsonObject{{"enabled", g_inputEventLogEnabled}, {"path", inputEventLogPath()}, {"count", count},
+              {"default", false}, {"osd", String(inputOsdModeLabel(g_inputOsdMode))}}}};
+}
+
+char const* inputOsdModeLabel(InputOsdMode mode) {
+  switch (mode) {
+    case InputOsdMode::Off:
+      return "off";
+    case InputOsdMode::Compact:
+      return "compact";
+    case InputOsdMode::Debug:
+      return "debug";
+  }
+  return "off";
+}
+
+InputOsdMode parseInputOsdMode(String const& s) {
+  String v = s.toLower();
+  if (v == "compact" || v == "on" || v == "1" || v == "true")
+    return InputOsdMode::Compact;
+  if (v == "debug" || v == "full" || v == "2")
+    return InputOsdMode::Debug;
+  return InputOsdMode::Off;
+}
+
+InputOsdMode inputOsdMode() {
+  return g_inputOsdMode;
+}
+
+void setInputOsdMode(InputOsdMode mode) {
+  g_inputOsdMode = mode;
+  if (auto root = Root::singletonPtr()) {
+    if (auto configuration = root->configuration())
+      configuration->set("agentInputOsd", String(inputOsdModeLabel(mode)));
+  }
 }
 
 } // namespace AgentUi

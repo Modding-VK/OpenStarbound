@@ -41,6 +41,7 @@ ClientCommandProcessor::ClientCommandProcessor(UniverseClientPtr universeClient,
     {"gamepadsmart", bind(&ClientCommandProcessor::gamepadsmart, this)},
     {"gamepadaim", bind(&ClientCommandProcessor::gamepadaim, this, _1)},
     {"ui", bind(&ClientCommandProcessor::ui, this, _1)},
+    {"input", bind(&ClientCommandProcessor::input, this, _1)},
     {"fullbright", bind(&ClientCommandProcessor::fullbright, this)},
     {"asyncLighting", bind(&ClientCommandProcessor::asyncLighting, this)},
     {"setGravity", bind(&ClientCommandProcessor::setGravity, this, _1)},
@@ -192,7 +193,7 @@ StringList ClientCommandProcessor::allowedAutocompleteCommands() const {
   // Power-user + debug (`debug`, lighting, reload, …) arrive only via admin
   // builtins or help admin/debug tiers — not forced onto non-admin AC.
   static StringList const publicBuiltins = {
-    "whoami", "played", "deaths", "sectors", "gamepad", "gamepadsmart", "gamepadaim", "ui"
+    "whoami", "played", "deaths", "sectors", "gamepad", "gamepadsmart", "gamepadaim", "ui", "input"
   };
   StringList extras = publicBuiltins;
   if (isAdmin) {
@@ -389,6 +390,53 @@ String ClientCommandProcessor::gamepadaim(String const& argumentsString) {
   return strf("Aim control mode → {} (stick bolinha {})",
       GamepadExtra::aimControlModeLabel(GamepadExtra::aimControlMode()),
       GamepadExtra::stickBolinhaAimActive() ? "active" : "gated");
+}
+
+String ClientCommandProcessor::input(String const& argumentsString) {
+  // OT-382: /input events|osd — mirror MCP input.events / input.osd (Game Bar sync).
+  auto arguments = m_parser.tokenizeToStringList(argumentsString);
+  if (arguments.empty() || arguments.at(0).equalsIgnoreCase("help")) {
+    return "Usage: /input events <enable|disable|status|clear|tail> [limit] | /input osd <off|compact|debug>";
+  }
+  if (arguments.at(0).equalsIgnoreCase("events")) {
+    AgentUi::bindInputEventLogBridge(Root::singleton().toStoragePath(AgentUi::BridgeDirName));
+    JsonObject params{{"action", "status"}};
+    if (arguments.size() > 1) {
+      String a = arguments.at(1);
+      if (a.equalsIgnoreCase("on"))
+        a = "enable";
+      else if (a.equalsIgnoreCase("off"))
+        a = "disable";
+      else if (a.equalsIgnoreCase("read"))
+        a = "tail";
+      params["action"] = a;
+    }
+    if (arguments.size() > 2) {
+      try {
+        params["limit"] = lexicalCast<int>(arguments.at(2));
+      } catch (...) {
+      }
+    }
+    auto res = AgentUi::handleInputEventsRequest(params);
+    if (!res.getBool("ok", false))
+      return strf("input.events error: {}", res.getString("error", "unknown"));
+    auto r = res.get("result");
+    // JsonObject has no getString — wrap as Json (Sector FAIL @b0a1a8de L400).
+    String action = Json(params).getString("action", "status");
+    if (action == "tail")
+      return strf("input.events tail enabled={} count={}", r.getBool("enabled"), r.getArray("events").size());
+    return strf("input.events enabled={} path={} default=off", r.getBool("enabled"), r.getString("path", ""));
+  }
+  if (arguments.at(0).equalsIgnoreCase("osd")) {
+    if (arguments.size() > 1) {
+      auto osd = AgentUi::parseInputOsdMode(arguments.at(1));
+      AgentUi::setInputOsdMode(osd);
+      // Persist outside StarAgentUi (agent_ui_tests protocol-only ¬Root).
+      Root::singleton().configuration()->set("agentInputOsd", String(AgentUi::inputOsdModeLabel(osd)));
+    }
+    return strf("input OSD → {} (config agentInputOsd)", AgentUi::inputOsdModeLabel(AgentUi::inputOsdMode()));
+  }
+  return "Usage: /input events <enable|disable|status|clear|tail> [limit] | /input osd <off|compact|debug>";
 }
 
 void ClientCommandProcessor::setAgentUiHandlers(
