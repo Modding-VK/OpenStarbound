@@ -300,6 +300,23 @@ function dryProtocol() {
         dryRun: true,
       },
     },
+    // P4b: agent path + follow dry — host accepts path[] / follow wire (LIVE: Dir arm + WP index)
+    {
+      id: "ng145",
+      method: "play.goto",
+      params: {
+        to: { x: 8.5, y: 4.5 },
+        planner: "deep",
+        follow: true,
+        dryRun: true,
+        budget: 32,
+        path: [
+          { x: 1.5, y: 4.5 },
+          { x: 2.5, y: 4.5 },
+          { x: 8.5, y: 4.5 },
+        ],
+      },
+    },
     {
       id: "p6e",
       method: "play.aim",
@@ -1107,6 +1124,7 @@ function dryProtocol() {
     ["ng142", "NG-PATH ng142 path[]"],
     ["ng143", "NG-PATH ng143 id"],
     ["ng144", "OT-378 sticky resume ng144"],
+    ["ng145", "P4b sticky path[] follow ng145"],
     ['"resume":true', "OT-378 play.goto resume"],
     ["play.target", "play.target"],
     ['"preferHostile":true', "play.aim preferHostile"],
@@ -1254,7 +1272,7 @@ function dryProtocol() {
         mode: "dry-protocol",
         denseUint32: "OFF",
         coverage:
-"G7-G13+play-P0+…+base-deepen+base-residual+merchant+craft+mods+mods-live+mods-pack+c3-itemslot+c3b-bareslot+merchant-live+container-live+craft-live+path-a-assist+inv-bag-live+mods-assist+qc-assist+pickup-equip+gamepad-query+ng-tileset+stick-inject+ng-qsm+ng-path+ng-path-sticky",
+"G7-G13+play-P0+…+base-deepen+base-residual+merchant+craft+mods+mods-live+mods-pack+c3-itemslot+c3b-bareslot+merchant-live+container-live+craft-live+path-a-assist+inv-bag-live+mods-assist+qc-assist+pickup-equip+gamepad-query+ng-tileset+stick-inject+ng-qsm+ng-path+ng-path-sticky+ng-path-sticky-p4b",
         tools,
         samples: samples.length,
         exitCode: process.exitCode || 0,

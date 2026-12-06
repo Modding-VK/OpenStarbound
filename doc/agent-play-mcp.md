@@ -218,7 +218,7 @@ Smoke: `npm run smoke:dry` · coverage `…+gamepad-query+ng-tileset` · samples
 | `play.pathfind` | NG.0–NG.1 | Agent-side A* on `tile.scan` collision · tool `play_pathfind` · `dryRun` fixture · returns `{path[],reached,blocked,planner:"deep",side:"agent"}` |
 | `play.goto` `planner:deep` | NG.2 | Host bounded A* **or** consume agent `path[]` · sticky `follow`/`resume` · budget ≤512 · DenseUint32 OFF |
 | `play.goto` + `path[]` | NG.3 | Walk agent waypoints (¬replan greedy) · `side:"agent"` |
-| sticky OT-378 | NG.4 | `reached`/`playerReached` = player vs `to` · `pathReached` = path-cursor vs `to` · arm follow while `!playerReached` (even if `pathReached`) · `resume` sem sessão → `no_follow_session` |
+| sticky OT-378 / P4b | NG.4 | `reached`/`playerReached` = player vs `to` · `pathReached` = path-cursor vs `to` · arm follow while `!playerReached` · `resume` sem sessão → `no_follow_session` · **F1** ¬clear agent `setMoveVector` · **F2** goto/sticky prefer `Dir` left/right · **F3** `pathIndex` = WP atual (avançar só perto do WP) |
 
 ¬quest SM (NG-QSM) · ¬PlatformerA* / NPC path · ¬mouse · stick Extra5 untouched.
 
