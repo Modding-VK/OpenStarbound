@@ -24,6 +24,7 @@ String const ResponseFileName = "response.json";
 String const InboxDirName = "inbox"; // F8 queue: inbox/<id>.json
 String const OutboxDirName = "outbox"; // F8: outbox/<id>.json (+ legacy response.json)
 String const EventsFileName = "events.jsonl"; // focus/click/value log (toggle default OFF)
+String const InputEventsFileName = "input-events.jsonl"; // OT-382 physical/agent input log (default OFF)
 
 struct WidgetInfo {
   String id;
@@ -65,6 +66,23 @@ String eventLogPath();
 void clearEventLog();
 void logUiEvent(String const& kind, String const& id, Json const& fields = JsonObject{});
 Json handleEventsRequest(Json const& params);
+
+// OT-382: input event log on bridge (input-events.jsonl). Mirror ui.events; default OFF.
+// ¬double-log UI focus/click (those stay in events.jsonl).
+bool inputEventLogEnabled();
+void setInputEventLogEnabled(bool enabled);
+void bindInputEventLogBridge(String const& bridgeDir);
+String inputEventLogPath();
+void clearInputEventLog();
+void logInputEvent(String const& kind, Json const& fields = JsonObject{});
+Json handleInputEventsRequest(Json const& params);
+
+// OT-382 OSD (Game Bar soft): Off | Compact | Debug. Default Off.
+enum class InputOsdMode : uint8_t { Off = 0, Compact = 1, Debug = 2 };
+InputOsdMode inputOsdMode();
+void setInputOsdMode(InputOsdMode mode);
+char const* inputOsdModeLabel(InputOsdMode mode);
+InputOsdMode parseInputOsdMode(String const& s);
 
 struct ParsedId {
   String context;

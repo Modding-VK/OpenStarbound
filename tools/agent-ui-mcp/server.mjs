@@ -198,6 +198,50 @@ const TOOLS = [
     },
   },
   {
+    name: "input_query",
+    description:
+      "OT-382: snapshot keyboard/pad/sticks/arms/inject/camera/mode/aimControlMode (mouse pos opt-in via include). DenseUint32 OFF · Game Bar sync.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        include: {
+          type: "array",
+          items: { type: "string" },
+          description:
+            "keyboard|mouse|pad|sticks|arms|inject|camera|mode|active|windowSize|osd|aimControlMode",
+        },
+      },
+    },
+  },
+  {
+    name: "input_events",
+    description:
+      "OT-382: toggle input-events.jsonl (enable|disable|status|clear|tail). Default OFF. ¬double-log ui.events.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        action: {
+          type: "string",
+          description: "enable | disable | status | clear | tail",
+        },
+        limit: { type: "number", description: "tail limit (default 50, max 500)" },
+      },
+      required: ["action"],
+    },
+  },
+  {
+    name: "input_osd",
+    description:
+      "OT-382: Game Bar OSD overlay mode off|compact|debug (default off). Soft visual; ¬ACEITA_MIN gate.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        mode: { type: "string", description: "off|compact|debug" },
+        osd: { type: "string", description: "alias of mode" },
+      },
+    },
+  },
+  {
     name: "input_stick",
     description:
       "Extra5 #42: inject stick axes for N ticks (SDL overwrite). HybridDeck ON · works without physical pad via latch. x,y|dx,dy|dir · stick R|L|BOTH · clear. DenseUint32 OFF.",
@@ -1280,6 +1324,9 @@ async function handleToolCall(name, args) {
   const playMap = {
     world_query: "world.query",
     gamepad_query: "gamepad.query",
+    input_query: "input.query",
+    input_events: "input.events",
+    input_osd: "input.osd",
     input_stick: "input.stick",
     play_stickAim: "play.stickAim",
     input_aimMode: "input.aimMode",

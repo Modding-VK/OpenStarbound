@@ -194,6 +194,9 @@ Toggle via `ui.events` (`enable` / `disable` / `status` / `clear` / `tail`). **D
 | `ui.invoke` | `method=ui.invoke` · params `id`, `action`, `args` |
 | `screenshot` | `method=screenshot` (game may return `screenshot_unavailable`; Desktop stub can OS-capture) |
 | `ui.events` | `method=ui.events` · params `action`=`enable\|disable\|status\|clear\|tail` (+ `limit`) · **default OFF** |
+| `input.query` | OT-382 · snapshot keyboard/pad/sticks/arms/inject/camera/mode · mouse **opt-in** via `include` |
+| `input.events` | OT-382 · `input-events.jsonl` · same actions as `ui.events` · **default OFF** · ¬double-log UI |
+| `input.osd` | OT-382 · Game Bar OSD `off\|compact\|debug` (default **off**; soft visual) |
 
 Stub + smoke: `tools/agent-ui-mcp/` (`npm run smoke:dry` — G14 covers G7–G13 request shapes).
 
@@ -204,6 +207,8 @@ Stub + smoke: `tools/agent-ui-mcp/` (`npm run smoke:dry` — G14 covers G7–G13
 - `/ui list [context|filter] [filter]` — contexts: `title|world|options|widgets|error|all|cinematic` (G7/G9)
 - `/ui invoke <id> [action] [key=value...]`
 - `/ui events <enable|disable|status|clear|tail> [limit]` — G4 · mirrors bridge `ui.events` (**default OFF**)
+- `/input events <enable|disable|status|clear|tail> [limit]` — OT-382 · mirrors `input.events` (**default OFF**)
+- `/input osd <off|compact|debug>` — OT-382 Game Bar overlay
 - `/ui sectors <grid|heatmap|open|close|dock left|dock right|cpu|queue>`
 - Documented in `/help` (`openSbCommands.ui`) + Extra 3 autocomplete (`ui` public builtin)
 

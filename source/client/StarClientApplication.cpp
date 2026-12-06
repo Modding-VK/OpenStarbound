@@ -1496,6 +1496,9 @@ Json ClientApplication::handleAgentPlayMethod(String const& method, Json const& 
     inj.ticksRemaining = ticks;
     m_agentStickInject = inj;
     GamepadExtra::setAgentStickInjectLatch(true);
+    AgentUi::logInputEvent("stick",
+        JsonObject{{"stick", stickName.empty() ? String("R") : stickName}, {"x", (*value)[0]}, {"y", (*value)[1]},
+            {"ticks", ticks}, {"source", String("inject")}});
 
     JsonObject result{{"injected", true}, {"ticks", ticks}, {"stick", stickName.empty() ? String("R") : stickName},
         {"value", vec2fJson(*value)}, {"mode", String("HybridDeck")}, {"method", method},
@@ -1627,6 +1630,177 @@ Json ClientApplication::handleAgentPlayMethod(String const& method, Json const& 
                 {"stickBolinhaAimActive", GamepadExtra::stickBolinhaAimActive()},
                 {"hybrid", GamepadExtra::mode() == GamepadExtraMode::HybridDeck},
                 {"method", method}}}};
+  }
+
+  // OT-382: unified input snapshot (KBM + pad + agent arms) for Game Bar sync.
+  if (method == "input.query") {
+    JsonArray include = params.getArray("include",
+        JsonArray{"keyboard", "pad", "sticks", "arms", "inject", "camera", "mode", "active", "windowSize",
+            "aimControlMode"});
+    HashSet<String> want;
+    for (auto const& v : include)
+      want.add(v.toString());
+    if (want.empty()) {
+      want.add("keyboard");
+      want.add("pad");
+      want.add("sticks");
+      want.add("arms");
+      want.add("inject");
+      want.add("camera");
+      want.add("mode");
+      want.add("active");
+      want.add("windowSize");
+      want.add("aimControlMode");
+    }
+
+    JsonObject result;
+    if (want.contains("keyboard")) {
+      JsonObject kb;
+      JsonArray held;
+      auto pushIf = [&](bool on, String const& name) {
+        if (on)
+          held.append(name);
+      };
+      pushIf(isActionTaken(InterfaceAction::CameraShift), "CameraShift");
+      pushIf(isActionTaken(InterfaceAction::PlayerLeft), "PlayerLeft");
+      pushIf(isActionTaken(InterfaceAction::PlayerRight), "PlayerRight");
+      pushIf(isActionTaken(InterfaceAction::PlayerUp), "PlayerUp");
+      pushIf(isActionTaken(InterfaceAction::PlayerDown), "PlayerDown");
+      pushIf(isActionTaken(InterfaceAction::PlayerJump), "PlayerJump");
+      kb["actionsHeld"] = held;
+      result["keyboard"] = kb;
+    }
+    if (want.contains("mouse")) {
+      // Privacy: mouse pos only when explicitly included.
+      JsonObject mouse;
+      if (m_input) {
+        JsonArray buttons;
+        if (m_input->mouseHeld(MouseButton::Left))
+          buttons.append("Left");
+        if (m_input->mouseHeld(MouseButton::Right))
+          buttons.append("Right");
+        if (m_input->mouseHeld(MouseButton::Middle))
+          buttons.append("Middle");
+        mouse["buttons"] = buttons;
+        auto pos = m_input->mousePosition();
+        mouse["pos"] = JsonObject{{"x", pos[0]}, {"y", pos[1]}};
+      } else {
+        mouse["buttons"] = JsonArray{};
+        mouse["pos"] = Json();
+      }
+      result["mouse"] = mouse;
+    }
+    if (want.contains("pad") || want.contains("sticks")) {
+      float dz = GamepadExtra::deadzone();
+      Vec2F stickR = m_controllerRightStick;
+      Vec2F stickL = m_controllerLeftStick;
+      bool rOut = GamepadExtra::applyDeadzone(stickR, dz).magnitudeSquared() > 0.0f;
+      bool lOut = GamepadExtra::applyDeadzone(stickL, dz).magnitudeSquared() > 0.0f;
+      if (want.contains("sticks")) {
+        result["sticks"] = JsonObject{{"stickR", vec2fJson(stickR)}, {"stickL", vec2fJson(stickL)},
+            {"outDz", rOut || (GamepadExtra::moveStickAim() && lOut)}, {"rOutDz", rOut}, {"lOutDz", lOut}};
+      }
+      if (want.contains("pad")) {
+        JsonArray buttons;
+        if (m_input && m_controllerInput) {
+          auto pushBind = [&](String const& name) {
+            if (m_input->bindHeld("gamepad", name))
+              buttons.append(name);
+          };
+          pushBind("cameraClick");
+          pushBind("jump");
+          pushBind("primaryFire");
+          pushBind("altFire");
+          pushBind("hotbarPrev");
+          pushBind("hotbarNext");
+        }
+        result["pad"] = JsonObject{{"buttonsHeld", buttons}, {"triggerL", m_controllerTriggerLeft},
+            {"triggerR", m_controllerTriggerRight}, {"connected", GamepadExtra::deviceConnected()}};
+      }
+    }
+    if (want.contains("arms")) {
+      JsonObject arms;
+      if (m_agentPlayMoveArm) {
+        arms["move"] = JsonObject{{"kind", m_agentPlayMoveArm->kind == AgentPlayMoveArm::Kind::Dir ? String("Dir") : String("Vector")},
+            {"dir", m_agentPlayMoveArm->dir}, {"ticksRemaining", m_agentPlayMoveArm->ticksRemaining},
+            {"shift", m_agentPlayMoveArm->shift}};
+      } else {
+        arms["move"] = Json();
+      }
+      if (m_agentPlayGotoFollow && m_agentPlayGotoFollow->active) {
+        arms["gotoFollow"] = JsonObject{{"following", true}, {"pathIndex", m_agentPlayGotoFollow->pathIndex},
+            {"budget", m_agentPlayGotoFollow->budget}, {"mode", m_agentPlayGotoFollow->mode}};
+      } else {
+        arms["gotoFollow"] = JsonObject{{"following", false}};
+      }
+      if (m_agentPlayFireHoldTicks > 0 && m_agentPlayFireHand) {
+        arms["fire"] = JsonObject{{"hand", *m_agentPlayFireHand}, {"ticksRemaining", m_agentPlayFireHoldTicks}};
+      } else {
+        arms["fire"] = Json();
+      }
+      result["arms"] = arms;
+    }
+    if (want.contains("inject")) {
+      if (m_agentStickInject) {
+        result["inject"] = JsonObject{{"armed", true}, {"ticksRemaining", m_agentStickInject->ticksRemaining},
+            {"writeLeft", m_agentStickInject->writeLeft}, {"writeRight", m_agentStickInject->writeRight},
+            {"latch", GamepadExtra::agentStickInjectLatch()}};
+      } else {
+        result["inject"] = JsonObject{{"armed", false}, {"latch", GamepadExtra::agentStickInjectLatch()}};
+      }
+    }
+    if (want.contains("camera")) {
+      bool l1Held = m_controllerInput && (m_gamepadShoulderPrevHeld
+          || (m_input && m_input->bindHeld("gamepad", "hotbarPrev")));
+      bool kbmCamera = isActionTaken(InterfaceAction::CameraShift) && !l1Held;
+      bool gamepadCamera = m_controllerInput && m_input && GamepadExtra::usesStickAim()
+          && m_input->bindHeld("gamepad", "cameraClick");
+      result["camera"] = JsonObject{{"kbmCamera", kbmCamera}, {"gamepadCamera", gamepadCamera},
+          {"r3Held", gamepadCamera}, {"l1SuppressCtrl", l1Held}};
+    }
+    if (want.contains("mode"))
+      result["mode"] = GamepadExtra::mode() == GamepadExtraMode::HybridDeck ? String("HybridDeck") : String("Off");
+    if (want.contains("active"))
+      result["active"] = GamepadExtra::active();
+    if (want.contains("windowSize")) {
+      if (m_guiContext) {
+        auto ws = m_guiContext->windowSize();
+        result["windowSize"] = JsonObject{{"w", (int64_t)ws[0]}, {"h", (int64_t)ws[1]}};
+      } else {
+        result["windowSize"] = Json();
+      }
+    }
+    if (want.contains("osd"))
+      result["osd"] = String(AgentUi::inputOsdModeLabel(AgentUi::inputOsdMode()));
+    // Soft OT-383 field now that #250 is on INT.
+    if (want.contains("aimControlMode") || want.contains("aimMode")) {
+      result["aimControlMode"] = String(GamepadExtra::aimControlModeLabel(GamepadExtra::aimControlMode()));
+      result["stickBolinhaAimActive"] = GamepadExtra::stickBolinhaAimActive();
+    }
+    result["eventsEnabled"] = AgentUi::inputEventLogEnabled();
+    return JsonObject{{"ok", true}, {"result", result}};
+  }
+
+  if (method == "input.events") {
+    if (m_root)
+      AgentUi::bindInputEventLogBridge(m_root->toStoragePath(AgentUi::BridgeDirName));
+    return AgentUi::handleInputEventsRequest(params);
+  }
+
+  if (method == "input.osd") {
+    if (params.contains("mode") || params.contains("osd")) {
+      String mode = params.getString("mode", params.getString("osd", "off"));
+      auto osd = AgentUi::parseInputOsdMode(mode);
+      AgentUi::setInputOsdMode(osd);
+      // Persist outside StarAgentUi (NoAssets agent_ui_tests ¬link Root).
+      if (m_root)
+        if (auto configuration = m_root->configuration())
+          configuration->set("agentInputOsd", String(AgentUi::inputOsdModeLabel(osd)));
+    }
+    return JsonObject{{"ok", true},
+        {"result",
+            JsonObject{{"osd", String(AgentUi::inputOsdModeLabel(AgentUi::inputOsdMode()))},
+                {"default", String("off")}}}};
   }
 
   if (method == "sectors.list") {
@@ -2547,6 +2721,11 @@ Json ClientApplication::handleAgentPlayMethod(String const& method, Json const& 
       }
 
       m_agentPlayMoveArm = arm;
+      AgentUi::logInputEvent("arm",
+          JsonObject{{"arm", String("move")},
+              {"mode", arm.kind == AgentPlayMoveArm::Kind::Dir ? String("Dir") : String("Vector")},
+              {"dir", arm.kind == AgentPlayMoveArm::Kind::Dir ? arm.dir : String("vector")},
+              {"ticks", arm.ticksRemaining}, {"source", String("agent")}});
       Vec2F pos = player->position();
       bool reached = false;
       if (targetPos) {
@@ -4076,6 +4255,12 @@ void ClientApplication::pollAgentUiBridge() {
 
   String bridgeDir = m_root->toStoragePath(AgentUi::BridgeDirName);
   AgentUi::bindEventLogBridge(bridgeDir);
+  AgentUi::bindInputEventLogBridge(bridgeDir);
+  if (!m_inputOsdConfigLoaded) {
+    if (auto v = m_root->configuration()->get("agentInputOsd"))
+      AgentUi::setInputOsdMode(AgentUi::parseInputOsdMode(v.toString()));
+    m_inputOsdConfigLoaded = true;
+  }
   // F8: process one queued request per tick (inbox then legacy request.json).
   auto request = AgentUi::takeRequest(bridgeDir);
   if (!request)
@@ -4434,6 +4619,10 @@ void ClientApplication::updateRunning(float dt) {
       GamepadExtra::tickPrimaryIdle();
     if (wasControllerInput && !m_controllerInput && m_mainInterface)
       m_mainInterface->gamepadClearHudFocus();
+
+    // OT-382: sample after Hybrid active latch so pad edges see current m_controllerInput.
+    sampleNativeInputEvents();
+    updateInputOsdOverlay();
 
     if (!m_mainInterface->inputFocus() && !m_cinematicOverlay->suppressInput()) {
       // Extra4 agent-play: apply armed move/fire intents (bridge = 1 req/poll).
@@ -5081,6 +5270,85 @@ void ClientApplication::updateCamera(float dt) {
   m_cameraSmoothDelta = smoothDelta;
 
   m_universeClient->worldClient()->setClientWindow(camera.worldTileRect());
+}
+
+void ClientApplication::sampleNativeInputEvents() {
+  if (!AgentUi::inputEventLogEnabled() || !m_input)
+    return;
+
+  auto edge = [&](bool now, bool& prev, String const& kind, JsonObject fields) {
+    if (now == prev)
+      return;
+    fields["down"] = now;
+    fields["source"] = String("native");
+    AgentUi::logInputEvent(kind, fields);
+    prev = now;
+  };
+
+  edge(isActionTaken(InterfaceAction::CameraShift), m_inputLogPrevCameraShift, "key",
+      JsonObject{{"action", String("CameraShift")}});
+  edge(isActionTaken(InterfaceAction::PlayerLeft), m_inputLogPrevMoveLeft, "key",
+      JsonObject{{"action", String("PlayerLeft")}});
+  edge(isActionTaken(InterfaceAction::PlayerRight), m_inputLogPrevMoveRight, "key",
+      JsonObject{{"action", String("PlayerRight")}});
+  edge(isActionTaken(InterfaceAction::PlayerUp), m_inputLogPrevMoveUp, "key",
+      JsonObject{{"action", String("PlayerUp")}});
+  edge(isActionTaken(InterfaceAction::PlayerDown), m_inputLogPrevMoveDown, "key",
+      JsonObject{{"action", String("PlayerDown")}});
+  edge(isActionTaken(InterfaceAction::PlayerJump), m_inputLogPrevJump, "key",
+      JsonObject{{"action", String("PlayerJump")}});
+
+  bool cameraClick = m_controllerInput && m_input->bindHeld("gamepad", "cameraClick");
+  edge(cameraClick, m_inputLogPrevCameraClick, "pad", JsonObject{{"button", String("cameraClick")}});
+  bool primaryFire = m_controllerInput && (m_input->bindHeld("gamepad", "primaryFire")
+      || m_controllerTriggerRight >= GamepadExtra::triggerThreshold());
+  edge(primaryFire, m_inputLogPrevPrimaryFire, "pad", JsonObject{{"button", String("primaryFire")}});
+
+  float dz = GamepadExtra::deadzone();
+  bool stickOut = GamepadExtra::applyDeadzone(m_controllerRightStick, dz).magnitudeSquared() > 0.0f;
+  if (stickOut != m_inputLogPrevStickOut) {
+    AgentUi::logInputEvent("stick",
+        JsonObject{{"stick", String("R")}, {"x", m_controllerRightStick[0]}, {"y", m_controllerRightStick[1]},
+            {"outDz", stickOut}, {"source", m_agentStickInject ? String("inject") : String("native")}});
+    m_inputLogPrevStickOut = stickOut;
+  }
+}
+
+void ClientApplication::updateInputOsdOverlay() {
+  if (!m_mainInterface)
+    return;
+  auto mode = AgentUi::inputOsdMode();
+  if (mode == AgentUi::InputOsdMode::Off) {
+    m_mainInterface->setInputOsdLines({});
+    return;
+  }
+
+  StringList lines;
+  String hybrid = GamepadExtra::mode() == GamepadExtraMode::HybridDeck ? "Hybrid" : "Off";
+  bool r3 = m_controllerInput && m_input && m_input->bindHeld("gamepad", "cameraClick");
+  bool ctrl = isActionTaken(InterfaceAction::CameraShift);
+  String arm = "arms:idle";
+  if (m_agentPlayMoveArm) {
+    arm = strf("arm:{} t={}",
+        m_agentPlayMoveArm->kind == AgentPlayMoveArm::Kind::Dir ? m_agentPlayMoveArm->dir : String("vector"),
+        m_agentPlayMoveArm->ticksRemaining);
+  } else if (m_agentPlayGotoFollow && m_agentPlayGotoFollow->active) {
+    arm = strf("goto:follow i={}", m_agentPlayGotoFollow->pathIndex);
+  }
+  String inj = m_agentStickInject ? strf("inj:{}", m_agentStickInject->ticksRemaining) : "inj:off";
+  lines.append(strf("IN {} R3:{} Ctrl:{} {}", hybrid, r3 ? "1" : "0", ctrl ? "1" : "0", arm));
+  lines.append(inj);
+  if (mode == AgentUi::InputOsdMode::Debug) {
+    float dz = GamepadExtra::deadzone();
+    float rMag = GamepadExtra::applyDeadzone(m_controllerRightStick, dz).magnitude();
+    float lMag = GamepadExtra::applyDeadzone(m_controllerLeftStick, dz).magnitude();
+    int steps = 0;
+    bool following = m_agentPlayGotoFollow && m_agentPlayGotoFollow->active;
+    if (m_agentPlayMoveArm)
+      steps = m_agentPlayMoveArm->ticksRemaining;
+    lines.append(strf("R:{:.2f} L:{:.2f} follow:{} steps:{}", rMag, lMag, following ? "1" : "0", steps));
+  }
+  m_mainInterface->setInputOsdLines(std::move(lines));
 }
 
 }

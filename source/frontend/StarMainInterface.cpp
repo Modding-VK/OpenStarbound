@@ -1285,6 +1285,17 @@ void MainInterface::render() {
         {Vec2F(8, 12), HorizontalAnchor::LeftAnchor, VerticalAnchor::BottomAnchor});
   }
 
+  // OT-382: compact/debug input OSD (Game Bar soft) — top-left, ¬blocks ACEITA_MIN.
+  if (!m_inputOsdLines.empty()) {
+    m_guiContext->setFontSize(8, interfaceScale());
+    m_guiContext->setFontColor(Vec4B(180, 255, 200, 230));
+    float y = (float)m_guiContext->windowSize()[1] / interfaceScale() - 14.0f;
+    for (auto const& line : m_inputOsdLines) {
+      m_guiContext->renderInterfaceText(line, {Vec2F(8, y), HorizontalAnchor::LeftAnchor, VerticalAnchor::TopAnchor});
+      y -= 12.0f;
+    }
+  }
+
   RectI screenRect = RectI::withSize(Vec2I(), Vec2I(m_guiContext->windowSize()));
   for (auto& pair : m_canvases)
     pair.second->render(screenRect);
@@ -1319,6 +1330,10 @@ void MainInterface::setStickBolinhaScreenPos(Maybe<Vec2F> screenPos) {
 
 Maybe<Vec2F> MainInterface::stickBolinhaScreenPos() const {
   return m_stickBolinhaScreenPos;
+}
+
+void MainInterface::setInputOsdLines(StringList lines) {
+  m_inputOsdLines = std::move(lines);
 }
 
 void MainInterface::setControllerLookActive(bool active) {
