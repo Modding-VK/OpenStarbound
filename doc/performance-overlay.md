@@ -82,6 +82,11 @@ O limite de tick usa `ServerGlobalTimestep` vigente, usualmente próximo de
 tempo da parte não ociosa de um ciclo. Contagens de `NPCs` e `objetos`
 "lentos" registram callbacks individuais mais longos que esse mesmo limite
 somente quando `/debug perf` está ativo; não são jobs aguardando numa fila.
+Com `/debug perf`, o painel também mostra o **top object** lento da janela
+(nome) e o snapshot MCP `perf.snapshot` (include `overlay`) expõe
+`slowObjects[]` com `entityId`, `name`, `maxMilliseconds`, `totalMilliseconds`
+e `hits` (até 8). Ver
+[WT P0 instrumentação](sector-runtime/wt-reestrutura-p0-w0-w1-instrumentation.md).
 `Setores na fila` conta pedidos visíveis,
 `>100 ms` conta pedidos cuja idade passou desse limiar, e a maior idade
 mostra a espera atual. O pico da fila, a maior espera e as conclusões após

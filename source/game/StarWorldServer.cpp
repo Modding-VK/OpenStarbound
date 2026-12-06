@@ -1323,8 +1323,10 @@ void WorldServer::update(float dt) {
           if (elapsed > ServerGlobalTimestep)
             ++m_performanceWindow.slowNpcUpdates;
         } else if (category == WorldPerformanceCategory::Object) {
-          if (elapsed > ServerGlobalTimestep)
+          if (elapsed > ServerGlobalTimestep) {
             ++m_performanceWindow.slowObjectUpdates;
+            worldPerformanceNoteSlowObject(m_performanceWindow, entity->entityId(), entity->name(), elapsed);
+          }
         }
       }
     }, [](EntityPtr const& a, EntityPtr const& b) {

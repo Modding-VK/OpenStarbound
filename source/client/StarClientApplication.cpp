@@ -3287,6 +3287,14 @@ Json ClientApplication::handleAgentPlayMethod(String const& method, Json const& 
               "storage", "other", "idle"};
           for (size_t i = 0; i < WorldPerformanceCategoryCount && i < sizeof(catNames) / sizeof(catNames[0]); ++i)
             cats[catNames[i]] = sample->seconds[i];
+          JsonArray slowObjects;
+          for (auto const& entry : sample->slowObjects) {
+            if (entry.entityId == NullEntityId)
+              continue;
+            slowObjects.append(JsonObject{{"entityId", entry.entityId}, {"name", entry.name},
+                {"maxMilliseconds", entry.maxMilliseconds}, {"totalMilliseconds", entry.totalMilliseconds},
+                {"hits", (int64_t)entry.hits}});
+          }
           overlayJson = JsonObject{{"windowSeconds", sample->windowSeconds}, {"busySeconds", sample->busySeconds},
               {"idleSeconds", sample->idleSeconds}, {"ticks", (int64_t)sample->ticks},
               {"overBudgetTicks", (int64_t)sample->overBudgetTicks},
@@ -3296,7 +3304,10 @@ Json ClientApplication::handleAgentPlayMethod(String const& method, Json const& 
               {"overdueSectors", (int64_t)sample->overdueSectors},
               {"peakQueuedSectors", (int64_t)sample->peakQueuedSectors},
               {"lateCompletedSectors", (int64_t)sample->lateCompletedSectors}, {"categories", cats},
-              {"detailed", sample->detailed}};
+              {"detailed", sample->detailed},
+              {"slowNpcUpdates", (int64_t)sample->slowNpcUpdates},
+              {"slowObjectUpdates", (int64_t)sample->slowObjectUpdates},
+              {"slowObjects", slowObjects}};
         }
       }
     }

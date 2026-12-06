@@ -1,4 +1,5 @@
 #include "StarWorldPerformance.hpp"
+#include "StarMathCommon.hpp"
 #include "StarTime.hpp"
 
 #include <atomic>
@@ -14,6 +15,50 @@ std::atomic<bool> overlayDetailed{false};
 std::atomic<uint64_t> overlayGeneration{0};
 std::mutex snapshotMutex;
 std::map<String, WorldPerformanceSnapshot> snapshots;
+}
+
+void worldPerformanceNoteSlowObject(WorldPerformanceSnapshot& snapshot,
+    EntityId entityId, String name, double elapsedSeconds) {
+  if (entityId == NullEntityId || elapsedSeconds <= 0.0)
+    return;
+
+  double milliseconds = elapsedSeconds * 1000.0;
+  for (auto& entry : snapshot.slowObjects) {
+    if (entry.entityId == entityId) {
+      entry.hits += 1;
+      entry.totalMilliseconds += milliseconds;
+      entry.maxMilliseconds = max(entry.maxMilliseconds, milliseconds);
+      if (!name.empty())
+        entry.name = std::move(name);
+      return;
+    }
+  }
+
+  for (auto& entry : snapshot.slowObjects) {
+    if (entry.entityId == NullEntityId) {
+      entry.entityId = entityId;
+      entry.name = std::move(name);
+      entry.maxMilliseconds = milliseconds;
+      entry.totalMilliseconds = milliseconds;
+      entry.hits = 1;
+      return;
+    }
+  }
+
+  size_t weakest = 0;
+  for (size_t i = 1; i < snapshot.slowObjects.size(); ++i) {
+    if (snapshot.slowObjects[i].totalMilliseconds < snapshot.slowObjects[weakest].totalMilliseconds)
+      weakest = i;
+  }
+  if (milliseconds <= snapshot.slowObjects[weakest].totalMilliseconds)
+    return;
+
+  auto& entry = snapshot.slowObjects[weakest];
+  entry.entityId = entityId;
+  entry.name = std::move(name);
+  entry.maxMilliseconds = milliseconds;
+  entry.totalMilliseconds = milliseconds;
+  entry.hits = 1;
 }
 
 bool WorldPerformanceOverlay::enabled() {
