@@ -1,8 +1,6 @@
 #include "StarAgentUi.hpp"
-#include "StarConfiguration.hpp"
 #include "StarFile.hpp"
 #include "StarLogging.hpp"
-#include "StarRoot.hpp"
 #include "StarTime.hpp"
 
 namespace Star {
@@ -542,11 +540,9 @@ InputOsdMode inputOsdMode() {
 }
 
 void setInputOsdMode(InputOsdMode mode) {
+  // Runtime only — ¬Root here (agent_ui_tests is protocol-only NoAssets).
+  // Persist agentInputOsd from ClientApplication / /input osd call sites.
   g_inputOsdMode = mode;
-  if (auto root = Root::singletonPtr()) {
-    if (auto configuration = root->configuration())
-      configuration->set("agentInputOsd", String(inputOsdModeLabel(mode)));
-  }
 }
 
 } // namespace AgentUi
