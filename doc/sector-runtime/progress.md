@@ -4,10 +4,11 @@ Atualizado em **06/12/2026**. Branch de integração:
 `cursor/integration-sector-runtime-7342` (H0+H1+H2+H3+H4+H5+R1+R2; não `main`).
 Tip INT: `@d11e3aeb` (P0 top-N slow Objects absorvido). Programa painel **100%**
 (196/196) inalterado. H0–H5/R1/R2 claim100; tip-final m75+m100 HOLD.
-**WT reestrutura (fora-painel):** W0/W1=P0 LIVE PASS_NAMED; **P3b Local World API**
-em tip `cursor/wt-p3b-local-world-api-bbcc` — contrato Allow/Deny/IntentHop +
-NoAssets `LocalWorldApiTest` · [doc](wt-p3b-local-world-api.md) · ¬P4 neste tip ·
-DenseUint32 OFF · ¬tipFIRE.
+**WT reestrutura (fora-painel):** W0/W1=P0 LIVE PASS_NAMED; P3b absorvido INT
+`@2762d749`; **P4 kickoff** tip `cursor/wt-p4-sim-owners-allowlist-bbcc` —
+`regionalSim` + allowlist (¬M7) + ≥2 owners LocalWorldApi ·
+[doc](wt-p4-sim-owners-allowlist.md) · live Lua offload residual · DenseUint32 OFF ·
+¬tipFIRE. Painel 196% inalterado.
 Última H4: CLAIM 100% + CI-fix M75CloudChecklist `b5714cc3`.
 H4 residual L5 ServerTile→LiveInstall: tip material `e7be5b5b`
 (`cursor/h4-l5-servertile-liveinstall-026a`, fora-painel; denominador 196

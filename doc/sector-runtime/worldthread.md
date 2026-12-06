@@ -1,7 +1,8 @@
 # WorldThread, coordenação e publicação
 
 [Índice](README.md) · [Agendador](dependency-scheduler.md) · [Regiões](regional-threads.md) ·
-[P3b Local World API](wt-p3b-local-world-api.md)
+[P3b Local World API](wt-p3b-local-world-api.md) ·
+[P4 sim-owners allowlist](wt-p4-sim-owners-allowlist.md)
 
 ## Propósito e melhoria esperada
 
