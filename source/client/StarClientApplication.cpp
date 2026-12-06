@@ -1958,6 +1958,10 @@ Json ClientApplication::handleAgentPlayMethod(String const& method, Json const& 
       dest = Vec2F(toObj.get("x").toFloat(), toObj.get("y").toFloat());
     } else if ((resume || follow) && m_agentPlayGotoFollow) {
       dest = m_agentPlayGotoFollow->dest;
+    } else if (resume) {
+      // OT-378: P5 ACEITA — tipado (≠ missing_param genérico).
+      return AgentUi::errorResult(Json(), "no_follow_session",
+          String("resume requires active follow session (follow while !playerReached)"));
     } else {
       return missingParam("to:{x,y} required (or resume/follow with session)");
     }
@@ -1999,12 +2003,14 @@ Json ClientApplication::handleAgentPlayMethod(String const& method, Json const& 
       return dx * dx + dy * dy;
     };
     float tol2 = tolerance * tolerance;
+    // OT-378: reached wire = playerReached (ACEITA); pathReached is path-cursor vs to.
     if (dist2(from, dest) <= tol2) {
       m_agentPlayGotoFollow.reset();
       return JsonObject{{"ok", true},
           {"result",
               JsonObject{{"from", vec2fJson(from)}, {"to", vec2fJson(dest)}, {"path", JsonArray{}},
-                  {"stepsArmed", 0}, {"reached", true}, {"blocked", false}, {"mode", mode},
+                  {"stepsArmed", 0}, {"reached", true}, {"playerReached", true},
+                  {"pathReached", true}, {"blocked", false}, {"mode", mode},
                   {"pos", vec2fJson(from)}, {"dryRun", dryRun}, {"following", false},
                   {"pathIndex", 0}, {"planner", planner}, {"side", "host"}}}};
     }
@@ -2166,9 +2172,18 @@ Json ClientApplication::handleAgentPlayMethod(String const& method, Json const& 
       }
     }
 
-    bool reached = dist2(cursor, dest) <= tol2;
+    // OT-378 sticky: pathReached = path-cursor vs to; playerReached = player vs to (ACEITA `reached`).
+    bool pathReached = dist2(cursor, dest) <= tol2;
+    bool playerReached = dist2(from, dest) <= tol2;
     int stepsArmed = 0;
     int pathIndex = m_agentPlayGotoFollow ? m_agentPlayGotoFollow->pathIndex : 0;
+    int nextPathIndex = pathIndex;
+    if (haveAgentPath) {
+      // After consuming waypoints into `path`, next index is pathIndex + path.size().
+      nextPathIndex = pathIndex + (int)path.size();
+    } else if (!path.empty()) {
+      nextPathIndex = pathIndex + (int)path.size();
+    }
     if (!dryRun && !path.empty()) {
       AgentPlayMoveArm arm;
       arm.shift = shift;
@@ -2183,7 +2198,11 @@ Json ClientApplication::handleAgentPlayMethod(String const& method, Json const& 
       arm.ticksRemaining = clamp(stepsArmed * stepTicks, 1, 120);
       m_agentPlayMoveArm = arm;
     }
-    if (!dryRun && follow && !reached && !blocked) {
+    // Arm sticky while player still short of dest — even if pathReached (last WP ≈ to).
+    // Also arm when stepsArmed>0 + follow + !playerReached (LIVE P4/P5).
+    bool armFollow = !dryRun && follow && !blocked && !playerReached
+        && (stepsArmed > 0 || !path.empty() || haveAgentPath || m_agentPlayGotoFollow.isValid());
+    if (armFollow) {
       AgentPlayGotoFollow fol;
       fol.dest = dest;
       fol.mode = mode;
@@ -2191,7 +2210,7 @@ Json ClientApplication::handleAgentPlayMethod(String const& method, Json const& 
       fol.budget = budget;
       fol.stepTicks = stepTicks;
       fol.tolerance = tolerance;
-      fol.pathIndex = pathIndex + (path.empty() ? 0 : max(1, (int)path.size()));
+      fol.pathIndex = max(nextPathIndex, 0);
       fol.active = true;
       fol.planner = planner;
       if (haveAgentPath) {
@@ -2203,14 +2222,16 @@ Json ClientApplication::handleAgentPlayMethod(String const& method, Json const& 
         }
       }
       m_agentPlayGotoFollow = fol;
-    } else if (reached || blocked) {
+    } else if (playerReached || blocked) {
       m_agentPlayGotoFollow.reset();
     }
 
     return JsonObject{{"ok", true},
         {"result",
             JsonObject{{"from", vec2fJson(from)}, {"to", vec2fJson(dest)}, {"path", move(path)},
-                {"stepsArmed", stepsArmed}, {"reached", reached}, {"blocked", blocked}, {"mode", mode},
+                {"stepsArmed", stepsArmed}, {"reached", playerReached},
+                {"playerReached", playerReached}, {"pathReached", pathReached},
+                {"blocked", blocked}, {"mode", mode},
                 {"pos", vec2fJson(player->position())}, {"dryRun", dryRun},
                 {"budget", budget}, {"stepTicks", stepTicks},
                 {"following", follow && m_agentPlayGotoFollow.isValid()},
