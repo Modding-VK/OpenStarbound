@@ -1,10 +1,13 @@
 #include "StarSectorHeatMapExtra.hpp"
+#include "StarMathCommon.hpp"
 #include "StarTime.hpp"
 
+#include <algorithm>
 #include <atomic>
 #include <map>
 #include <mutex>
 #include <utility>
+#include <vector>
 
 namespace Star {
 
@@ -202,6 +205,33 @@ Maybe<SectorHeatMapSnapshot> SectorHeatMapExtra::latest() {
     return {};
   std::lock_guard<std::mutex> lock(snapshotMutex);
   return publishedSnapshot;
+}
+
+SectorHeatMapExtra::PaintSpan SectorHeatMapExtra::paintPercentileSpan(
+    float const* values, size_t count, float lowPercentile, float highPercentile) {
+  PaintSpan span;
+  if (!values || count == 0)
+    return span;
+
+  std::vector<float> sorted(values, values + count);
+  std::sort(sorted.begin(), sorted.end());
+
+  auto atPercentile = [&](float pct) -> float {
+    float t = clamp(pct, 0.0f, 100.0f) / 100.0f;
+    if (sorted.size() == 1)
+      return sorted[0];
+    size_t i = (size_t)floor(t * (float)(sorted.size() - 1));
+    if (i >= sorted.size())
+      i = sorted.size() - 1;
+    return sorted[i];
+  };
+
+  span.lo = atPercentile(lowPercentile);
+  span.hi = atPercentile(highPercentile);
+  if (span.hi < span.lo)
+    std::swap(span.lo, span.hi);
+  span.have = true;
+  return span;
 }
 
 }

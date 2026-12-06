@@ -79,6 +79,20 @@ public:
 
   static Maybe<SectorHeatMapSnapshot> latest();
 
+  // Extra1 P3: paint scale from percentiles (anti-outlier). Pure / NoAssets-testable.
+  // Defaults p5–p95 over the usable metric sample for the current viewport.
+  struct PaintSpan {
+    float lo = 0.0f;
+    float hi = 0.0f;
+    bool have = false;
+  };
+  static constexpr float PaintLowPercentile = 5.0f;
+  static constexpr float PaintHighPercentile = 95.0f;
+  // `values` unsorted sample of usable cell metrics (cpuTick or queueLoad).
+  // Empty → have=false. Single sample → lo=hi=value.
+  static PaintSpan paintPercentileSpan(float const* values, size_t count,
+      float lowPercentile = PaintLowPercentile, float highPercentile = PaintHighPercentile);
+
   // StubGridN = default N (historical 8×8). MaxGridN raises capacity for P1.
   static constexpr size_t StubGridN = 8;
   static constexpr size_t MinGridN = 1;
