@@ -2055,9 +2055,22 @@ void MainInterface::renderPerformance() {
     }
     cache.tickText = strf("Ticks: {} / {} over {:.1f} ms; peak {:.1f} ms",
         sample.overBudgetTicks, sample.ticks, ServerGlobalTimestep * 1000.0, sample.maximumTickMilliseconds);
-    cache.slowText = sample.detailed
-        ? strf("Slow updates: {} NPCs, {} objects", sample.slowNpcUpdates, sample.slowObjectUpdates)
-        : String("Slow updates: use /debug perf to measure");
+    if (sample.detailed) {
+      String topName;
+      double topTotal = 0;
+      for (auto const& entry : sample.slowObjects) {
+        if (entry.entityId != NullEntityId && entry.totalMilliseconds > topTotal) {
+          topTotal = entry.totalMilliseconds;
+          topName = entry.name.empty() ? strf("#{}", entry.entityId) : entry.name;
+        }
+      }
+      cache.slowText = topName.empty()
+          ? strf("Slow updates: {} NPCs, {} objects", sample.slowNpcUpdates, sample.slowObjectUpdates)
+          : strf("Slow updates: {} NPCs, {} objects; top {}",
+                sample.slowNpcUpdates, sample.slowObjectUpdates, topName);
+    } else {
+      cache.slowText = String("Slow updates: use /debug perf to measure");
+    }
     // Queue depth is gen/prefetch backlog — not entity count / "loading".
     cache.queueText = strf("Gen queue: {}  |  overdue>100ms: {}  |  oldest {:.0f} ms",
         sample.queuedSectors, sample.overdueSectors, sample.oldestQueuedMilliseconds);
