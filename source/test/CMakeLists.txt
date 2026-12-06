@@ -334,7 +334,8 @@ ADD_EXECUTABLE(world_generation_contract_tests
   world_generation_json_storage_test.cpp
   block_allocator_exception_test.cpp
   world_region_coordinator_test.cpp
-  local_world_api_test.cpp)
+  local_world_api_test.cpp
+  regional_sim_p4_test.cpp)
 IF(STAR_ENABLE_TRACY)
   TARGET_LINK_LIBRARIES(world_generation_contract_tests PRIVATE ${STAR_EXT_LIBS} Tracy::TracyClient)
   TARGET_COMPILE_DEFINITIONS(world_generation_contract_tests PRIVATE STAR_ENABLE_TRACY)
@@ -473,7 +474,8 @@ FOREACH(world_region_test_suite
     WorldRegionOpsM100Test
     WorldRegionBr05VivoTest
     WorldRegionObservationTest
-    LocalWorldApiTest)
+    LocalWorldApiTest
+    RegionalSimP4Test)
   ADD_TEST(NAME world_generation_contract_${world_region_test_suite}
     COMMAND $<TARGET_FILE:world_generation_contract_tests>
       --gtest_filter=${world_region_test_suite}.*)
