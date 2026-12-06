@@ -1,9 +1,13 @@
 # Progressão do projeto — percentuais e ordem das tarefas
 
-Atualizado em **29/11/2026**. Branch de integração:
+Atualizado em **06/12/2026**. Branch de integração:
 `cursor/integration-sector-runtime-7342` (H0+H1+H2+H3+H4+H5+R1+R2; não `main`).
-Tip INT: H5 VAL/MOD m100 `0aa45b03` absorvido; tip-final m50 `46199484228` @`77f97c80` intacto.
-programa **100%** (196/196). H0–H5/R1/R2 claim100; tip-final m75+m100 HOLD.
+Tip INT: `@d11e3aeb` (P0 top-N slow Objects absorvido). Programa painel **100%**
+(196/196) inalterado. H0–H5/R1/R2 claim100; tip-final m75+m100 HOLD.
+**WT reestrutura (fora-painel):** W0/W1=P0 LIVE PASS_NAMED; **P3b Local World API**
+em tip `cursor/wt-p3b-local-world-api-bbcc` — contrato Allow/Deny/IntentHop +
+NoAssets `LocalWorldApiTest` · [doc](wt-p3b-local-world-api.md) · ¬P4 neste tip ·
+DenseUint32 OFF · ¬tipFIRE.
 Última H4: CLAIM 100% + CI-fix M75CloudChecklist `b5714cc3`.
 H4 residual L5 ServerTile→LiveInstall: tip material `e7be5b5b`
 (`cursor/h4-l5-servertile-liveinstall-026a`, fora-painel; denominador 196

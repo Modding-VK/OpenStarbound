@@ -1,6 +1,7 @@
 # WorldThread, coordenação e publicação
 
-[Índice](README.md) · [Agendador](dependency-scheduler.md) · [Regiões](regional-threads.md)
+[Índice](README.md) · [Agendador](dependency-scheduler.md) · [Regiões](regional-threads.md) ·
+[P3b Local World API](wt-p3b-local-world-api.md)
 
 ## Propósito e melhoria esperada
 
