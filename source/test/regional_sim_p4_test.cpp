@@ -69,7 +69,9 @@ TEST(RegionalSimP4Test, ParallelOwnersTickAllowlistedAcrossTwoRegions) {
   EXPECT_EQ(m.parallelOwnersUsed, 2u);
   EXPECT_EQ(m.hardDenied, 1u);
   EXPECT_EQ(m.worldThreadResidual, 1u);
-  EXPECT_EQ(m.intentsAccepted, 2u); // material Allow → accepted, no queue growth
+  // material is Allow: enqueueFromBinding returns accepted without growing the intent queue.
+  EXPECT_EQ(m.intentsAccepted, 2u);
+  EXPECT_EQ(m.intentsRejected, 0u);
 }
 
 TEST(RegionalSimP4Test, OffModeNeverAdmitsEvenIfAllowlisted) {

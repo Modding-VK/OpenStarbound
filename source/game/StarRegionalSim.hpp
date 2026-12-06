@@ -159,7 +159,8 @@ public:
 
   void setView(LocalWorldView const* view) { m_view = view; }
 
-  // Pure local tick: sample tile under entity; optional IntentHop probe by binding name.
+  // Pure local tick: sample tile under entity; optional binding probe via LocalWorldApi.
+  // Allow → accepted without queue growth; IntentHop → enqueue; Deny/cap → rejected.
   void tickDescriptor(SimOwnerObjectDescriptor const& obj, String const& probeBinding, uint64_t step) {
     ++m_ticked;
     if (m_view)
@@ -167,7 +168,7 @@ public:
     if (probeBinding.empty())
       return;
     auto r = m_intents.enqueueFromBinding(probeBinding, obj.entityId, obj.position, obj.name, step);
-    if (r.accepted && localWorldBindingIntentHop(probeBinding))
+    if (r.accepted)
       ++m_intentsAccepted;
     else if (r.rejectedOverCap || r.rejectedDenyClass)
       ++m_intentsRejected;
