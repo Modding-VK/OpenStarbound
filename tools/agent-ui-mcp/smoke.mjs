@@ -317,6 +317,33 @@ function dryProtocol() {
         ],
       },
     },
+    // NG.5 N1: explicit follow:false clears sticky wire (LIVE: then resume → no_follow_session)
+    {
+      id: "ng146",
+      method: "play.goto",
+      params: {
+        to: { x: 8.5, y: 4.5 },
+        planner: "deep",
+        follow: false,
+        dryRun: true,
+        path: [
+          { x: 1.5, y: 4.5 },
+          { x: 8.5, y: 4.5 },
+        ],
+      },
+    },
+    // NG.5 D1r dry: host-only deep follow ¬path[] (LIVE: assert Δ>0 · stepsArmed≥1)
+    {
+      id: "ng147",
+      method: "play.goto",
+      params: {
+        to: { x: 16.5, y: 4.5 },
+        planner: "deep",
+        follow: true,
+        dryRun: true,
+        budget: 64,
+      },
+    },
     {
       id: "p6e",
       method: "play.aim",
@@ -1125,7 +1152,10 @@ function dryProtocol() {
     ["ng143", "NG-PATH ng143 id"],
     ["ng144", "OT-378 sticky resume ng144"],
     ["ng145", "P4b sticky path[] follow ng145"],
+    ["ng146", "NG.5 N1 follow:false ng146"],
+    ["ng147", "NG.5 D1r host-only deep ng147"],
     ['"resume":true', "OT-378 play.goto resume"],
+    ['"follow":false', "NG.5 N1 follow false"],
     ["play.target", "play.target"],
     ['"preferHostile":true', "play.aim preferHostile"],
     ["play.pickup", "play.pickup"],
@@ -1272,7 +1302,7 @@ function dryProtocol() {
         mode: "dry-protocol",
         denseUint32: "OFF",
         coverage:
-"G7-G13+play-P0+…+base-deepen+base-residual+merchant+craft+mods+mods-live+mods-pack+c3-itemslot+c3b-bareslot+merchant-live+container-live+craft-live+path-a-assist+inv-bag-live+mods-assist+qc-assist+pickup-equip+gamepad-query+ng-tileset+stick-inject+ng-qsm+ng-path+ng-path-sticky+ng-path-sticky-p4b",
+"G7-G13+play-P0+…+base-deepen+base-residual+merchant+craft+mods+mods-live+mods-pack+c3-itemslot+c3b-bareslot+merchant-live+container-live+craft-live+path-a-assist+inv-bag-live+mods-assist+qc-assist+pickup-equip+gamepad-query+ng-tileset+stick-inject+ng-qsm+ng-path+ng-path-sticky+ng-path-sticky-p4b+ng-path-deepen",
         tools,
         samples: samples.length,
         exitCode: process.exitCode || 0,
