@@ -219,10 +219,11 @@ Smoke: `npm run smoke:dry` · coverage `…+gamepad-query+ng-tileset` · samples
 | `play.goto` `planner:deep` | NG.2 | Host bounded A* **or** consume agent `path[]` · sticky `follow`/`resume` · budget ≤512 · DenseUint32 OFF |
 | `play.goto` + `path[]` | NG.3 | Walk agent waypoints (¬replan greedy) · `side:"agent"` |
 | sticky OT-378 / P4b | NG.4 | `reached`/`playerReached` = player vs `to` · `pathReached` = path-cursor vs `to` · arm follow while `!playerReached` · `resume` sem sessão → `no_follow_session` · **F1** ¬clear agent `setMoveVector` · **F2** goto/sticky prefer `Dir` left/right · **F3** `pathIndex` = WP atual (avançar só perto do WP) |
+| sticky deepen resume | NG.5 | `resume:true` com sessão ⇒ continua sticky (`follow` efetivo · `following:true`) · `follow:false` explícito limpa sessão (N1) · soft LIVE: D1r host-only Δ>0 · D3 interrupt+resume · DenseUint32 OFF |
 
 ¬quest SM (NG-QSM) · ¬PlatformerA* / NPC path · ¬mouse · stick Extra5 untouched.
 
-Smoke: `npm run smoke:dry` · coverage `…+gamepad-query+ng-tileset+ng-path` · samples ng140–ng143
+Smoke: `npm run smoke:dry` · coverage `…+ng-path+ng-path-sticky+ng-path-sticky-p4b+ng-path-deepen` · samples ng140–ng147
 
 ## Out / later
 

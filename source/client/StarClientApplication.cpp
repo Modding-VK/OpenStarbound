@@ -2178,10 +2178,14 @@ Json ClientApplication::handleAgentPlayMethod(String const& method, Json const& 
     bool dryRun = params.getBool("dryRun", false);
     bool follow = params.getBool("follow", false);
     bool resume = params.getBool("resume", false);
+    // N1: explicit follow:false clears sticky (wins over resume on same call).
     if (params.contains("follow") && !follow) {
       m_agentPlayGotoFollow.reset();
       m_agentPlayMoveArm.reset();
     }
+    // D-C / NG.5: resume with live session continues sticky (ACEITA P5 · following:true).
+    if (resume && m_agentPlayGotoFollow)
+      follow = true;
     if (!dryRun && inputBlocked())
       return AgentUi::errorResult(Json(), "input_blocked");
 
