@@ -14,6 +14,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import readline from "node:readline";
+import { pathfindGrid, drySolidFixture } from "./pathfind.mjs";
 
 const STORAGE = process.env.OSB_STORAGE_DIR || "";
 const TIMEOUT_MS = Number(process.env.OSB_AGENT_UI_TIMEOUT_MS || 8000);
@@ -367,7 +368,7 @@ const TOOLS = [
   {
     name: "play_goto",
     description:
-      "G-W4c/G-W4d play: thin goto + sticky follow/resume (¬full A*). dryRun plans only. DenseUint32 OFF.",
+      "G-W4c/G-W4d/NG-PATH play.goto: thin|deep planner + optional agent path[] + sticky follow/resume. DenseUint32 OFF · ¬tile.set · ¬PlatformerA*.",
     inputSchema: {
       type: "object",
       properties: {
@@ -376,13 +377,46 @@ const TOOLS = [
           properties: { x: { type: "number" }, y: { type: "number" } },
         },
         mode: { type: "string", description: "walk|run|jump" },
-        budget: { type: "number", description: "max steps ≤120" },
+        planner: { type: "string", description: "thin|deep (NG-PATH)" },
+        path: {
+          type: "array",
+          description: "agent-side waypoints from play_pathfind",
+          items: {
+            type: "object",
+            properties: { x: { type: "number" }, y: { type: "number" } },
+          },
+        },
+        budget: { type: "number", description: "max steps ≤120 thin · ≤512 deep" },
         stepTicks: { type: "number" },
         tolerance: { type: "number" },
         dryRun: { type: "boolean" },
         follow: { type: "boolean", description: "sticky re-arm across ticks (G-W4d)" },
         resume: { type: "boolean", description: "continue session dest without to" },
       },
+    },
+  },
+  {
+    name: "play_pathfind",
+    description:
+      "NG-PATH agent-side A* on tile.scan collision (¬tile.set · ¬QSM · DenseUint32 OFF). Returns path[] for play.goto.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        from: {
+          type: "object",
+          properties: { x: { type: "number" }, y: { type: "number" } },
+        },
+        to: {
+          type: "object",
+          properties: { x: { type: "number" }, y: { type: "number" } },
+          required: ["x", "y"],
+        },
+        budget: { type: "number", description: "explore cap ≤2048" },
+        margin: { type: "number", description: "tile.scan pad around from/to (default 8)" },
+        dryRun: { type: "boolean", description: "plan on fixture solids (no bridge)" },
+        allowDiagonal: { type: "boolean" },
+      },
+      required: ["to"],
     },
   },
   {
@@ -1156,6 +1190,66 @@ async function handleToolCall(name, args) {
       action: args?.action || "status",
       limit: args?.limit,
     });
+  }
+  // NG-PATH — agent-side pathfind (compose tile.scan → A* → path[] for play.goto).
+  if (name === "play_pathfind") {
+    const to = args?.to;
+    if (!to || typeof to.x !== "number" || typeof to.y !== "number") {
+      return { ok: false, error: "missing_param", hint: "to:{x,y} required" };
+    }
+    const budget = args?.budget;
+    const allowDiagonal = args?.allowDiagonal;
+    if (args?.dryRun === true) {
+      const from = args?.from || { x: 0.5, y: 0.5 };
+      const plan = pathfindGrid(from, to, drySolidFixture(), { budget, allowDiagonal });
+      return { ok: true, result: { ...plan, dryRun: true } };
+    }
+    let from = args?.from;
+    if (!from || typeof from.x !== "number" || typeof from.y !== "number") {
+      const wq = await callGame("world.query", { include: ["player"] });
+      const pos = wq?.result?.player?.pos || wq?.result?.player?.position;
+      if (!pos || typeof pos.x !== "number" || typeof pos.y !== "number") {
+        return {
+          ok: false,
+          error: "not_in_world",
+          hint: "from:{x,y} or world.query player pos required",
+        };
+      }
+      from = { x: pos.x, y: pos.y };
+    }
+    const margin = Math.max(1, Math.min(32, Number(args?.margin ?? 8)));
+    const x0 = Math.floor(Math.min(from.x, to.x) - margin);
+    const y0 = Math.floor(Math.min(from.y, to.y) - margin);
+    const x1 = Math.ceil(Math.max(from.x, to.x) + margin);
+    const y1 = Math.ceil(Math.max(from.y, to.y) + margin);
+    const cells = [];
+    let cursor = 0;
+    for (let page = 0; page < 8; page++) {
+      const scan = await callGame("tile.scan", {
+        x0,
+        y0,
+        x1,
+        y1,
+        cursor,
+        limit: 256,
+        include: ["collision"],
+      });
+      if (scan?.ok === false) return scan;
+      const batch = scan?.result?.cells || [];
+      for (const c of batch) cells.push(c);
+      if (!scan?.result?.truncated) break;
+      cursor = scan.result.nextCursor ?? cursor + batch.length;
+    }
+    const plan = pathfindGrid(from, to, cells, { budget, allowDiagonal });
+    return {
+      ok: true,
+      result: {
+        ...plan,
+        dryRun: false,
+        scanCells: cells.length,
+        bbox: { x0, y0, x1, y1 },
+      },
+    };
   }
   const playMap = {
     world_query: "world.query",

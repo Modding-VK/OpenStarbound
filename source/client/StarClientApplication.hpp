@@ -202,7 +202,7 @@ private:
   Maybe<String> m_agentPlayFireHand; // "primary" | "alt"
   int m_agentPlayFireHoldTicks = 0;
 
-  // Extra5 MCP stick inject — overrides SDL axes for N ticks (input.stick / play.stickAim).
+// Extra5 MCP stick inject — overrides SDL axes for N ticks (input.stick / play.stickAim).
   struct AgentStickInject {
     Vec2F left;
     Vec2F right;
@@ -213,7 +213,7 @@ private:
   Maybe<AgentStickInject> m_agentStickInject;
   void applyAgentStickInject();
 
-  // G-W4d — sticky play.goto follow session (in-process, ¬disk).
+  // G-W4d / NG-PATH — sticky play.goto follow session (in-process, ¬disk).
   struct AgentPlayGotoFollow {
     Vec2F dest;
     String mode = "run";
@@ -223,6 +223,8 @@ private:
     float tolerance = 1.5f;
     int pathIndex = 0;
     bool active = false;
+    String planner = "thin"; // thin|deep
+    List<Vec2F> waypoints; // agent-side / deep path remainder
   };
   Maybe<AgentPlayGotoFollow> m_agentPlayGotoFollow;
 
