@@ -52,12 +52,12 @@ on:
         type: string
 
 env:
-  TRACY_REV: b8c2e25c3d02009059e09f623072921677dd6bb4
-  TRACY_TARBALL_SHA256: f425f5006cf83159fb0b05e1540e865593e340460e295459a23790785d4a7410
+  TRACY_REV: f2a4f2529e7e71844c9e434b877770a21ecf7587
+  TRACY_TARBALL_SHA256: 12e847c3a50e4dba3f7d05d3b0abce4c8d635fec979b6ba9395ce8e863d96dec
 
 jobs:
   build_csvexport:
-    name: Build tracy-csvexport @ b8c2e25
+    name: Build tracy-csvexport @ f2a4f252
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -88,7 +88,7 @@ jobs:
       - name: Upload tracy-csvexport binary
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: tracy-csvexport-linux-b8c2e25
+          name: tracy-csvexport-linux-f2a4f252
           path: tracy-csvexport
           if-no-files-found: error
 
@@ -106,7 +106,7 @@ jobs:
       - name: Download tracy-csvexport binary
         uses: actions/download-artifact@95815c38cf2ff2164869cbab79da8d1f422bc89e # v4
         with:
-          name: tracy-csvexport-linux-b8c2e25
+          name: tracy-csvexport-linux-f2a4f252
           path: tools
 
       - name: Obtain controlled .tracy (URL or cross-run artifact)
