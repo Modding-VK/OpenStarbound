@@ -361,6 +361,11 @@ float GamepadExtra::cameraPanFactor() {
   return clamp(configFloat("controllerCameraPanFactor", 2.5f), 0.5f, 8.0f);
 }
 
+float GamepadExtra::cameraPanSensitivity() {
+  // OT-377 Fix B: mid-tilt pan closer to mouse CameraShift saturation (~100 px).
+  return clamp(configFloat("controllerCameraPanSensitivity", 2.0f), 0.25f, 8.0f);
+}
+
 Maybe<Vec2F> GamepadExtra::aimOffset(Vec2F rightStick, float deadzoneRadius, float range) {
   if (auto dir = cameraPanDirection(rightStick, deadzoneRadius))
     return *dir * range;

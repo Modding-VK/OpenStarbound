@@ -168,6 +168,14 @@ TEST_F(GamepadExtraTest, CameraPanFactorDefault) {
   EXPECT_NEAR(GamepadExtra::cameraPanFactor(), 2.5f, 1e-4f);
 }
 
+TEST_F(GamepadExtraTest, CameraPanSensitivityDefaultBoostsMidTilt) {
+  // OT-377 Fix B: default >1 so mid-stick pan is stronger than linear.
+  EXPECT_NEAR(GamepadExtra::cameraPanSensitivity(), 2.0f, 1e-4f);
+  float midLinear = GamepadExtra::applyAimSensitivity(0.5f, 1.0f);
+  float midCurved = GamepadExtra::applyAimSensitivity(0.5f, GamepadExtra::cameraPanSensitivity());
+  EXPECT_GT(midCurved, midLinear);
+}
+
 TEST_F(GamepadExtraTest, PickNeighborButtonPrefersForward) {
   List<Vec2F> centers = {Vec2F(0, 0), Vec2F(10, 0), Vec2F(0, 10), Vec2F(-5, 0)};
   auto right = GamepadExtra::pickNeighborButton(centers, 0, Vec2F(1, 0));

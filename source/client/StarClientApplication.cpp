@@ -4875,13 +4875,18 @@ void ClientApplication::updateCamera(float dt) {
 
   auto playerCameraPosition = m_player->cameraPosition();
 
-  // Extra 5 G-T0 B1: R3/`cameraClick` gates stick pan. While Extra+pad active,
-  // ignore KBM CameraShift (LCtrl) so L1→Ctrl OS leaks cannot pan — L1 stays
-  // hotbarPrev. KBM Ctrl pan only when Extra inactive. Aim continues above.
+  // Extra 5 G-T0 B1 + OT-377 Fix A/B:
+  // - Stick pan still gated by R3/`cameraClick` (tilt alone ¬pan).
+  // - Fix A: allow KBM CameraShift (Ctrl) while Hybrid+pad active, but suppress
+  //   when L1/`hotbarPrev` is held so L1→Ctrl OS leaks cannot pan (L1 stays hotbar).
+  // - Fix B: stick pan magnitude uses cameraPanSensitivity (>1 saturates mid-tilt).
+  // Aim continues while R3 held. DenseUint32 OFF.
   bool gamepadCamera = m_controllerInput && m_input
       && GamepadExtra::usesStickAim()
       && m_input->bindHeld("gamepad", "cameraClick");
-  bool kbmCamera = isActionTaken(InterfaceAction::CameraShift) && !m_controllerInput;
+  bool l1Held = m_controllerInput && (m_gamepadShoulderPrevHeld
+      || (m_input && m_input->bindHeld("gamepad", "hotbarPrev")));
+  bool kbmCamera = isActionTaken(InterfaceAction::CameraShift) && !l1Held;
   Maybe<Vec2F> gamepadPan = gamepadCamera
       ? GamepadExtra::cameraPanDirection(m_controllerRightStick, GamepadExtra::deadzone())
       : Maybe<Vec2F>();
@@ -4894,6 +4899,12 @@ void ClientApplication::updateCamera(float dt) {
     if (gamepadPan) {
       aim = *gamepadPan;
       effectivePanFactor = panFactor * GamepadExtra::cameraPanFactor();
+      // Fix B: remap deadzoned stick magnitude with pan sensitivity curve.
+      float stickMag = aim.magnitude();
+      if (stickMag > 0.0f) {
+        float curved = GamepadExtra::applyAimSensitivity(stickMag, GamepadExtra::cameraPanSensitivity());
+        aim *= curved / stickMag;
+      }
     } else if (kbmCamera) {
       aim = m_universeClient->worldClient()->geometry().diff(
           m_mainInterface->cursorWorldPosition(), playerCameraPosition);
