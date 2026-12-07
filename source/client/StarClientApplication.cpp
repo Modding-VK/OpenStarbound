@@ -2668,6 +2668,8 @@ Json ClientApplication::handleAgentPlayMethod(String const& method, Json const& 
 
     if (method == "play.move") {
       // G-W4b — mode / to:{x,y} deepen; keep P0 dir|dx,dy.
+      // NG.5 D3: interrupt mid sticky — overwrite move arm only; ¬reset m_agentPlayGotoFollow.
+      bool dryRun = params.getBool("dryRun", false);
       int budget = (int)clamp(params.getInt("budget", params.getInt("ticks", 1)), (int64_t)1, (int64_t)60);
       int ticks = (int)clamp(params.getInt("ticks", budget), (int64_t)1, (int64_t)budget);
       bool shift = params.getBool("shift", false);
@@ -2724,12 +2726,14 @@ Json ClientApplication::handleAgentPlayMethod(String const& method, Json const& 
         // Prefer: first tick jump by setting dir=jump if no lateral; else keep dir (agent can jump separately).
       }
 
-      m_agentPlayMoveArm = arm;
-      AgentUi::logInputEvent("arm",
-          JsonObject{{"arm", String("move")},
-              {"mode", arm.kind == AgentPlayMoveArm::Kind::Dir ? String("Dir") : String("Vector")},
-              {"dir", arm.kind == AgentPlayMoveArm::Kind::Dir ? arm.dir : String("vector")},
-              {"ticks", arm.ticksRemaining}, {"source", String("agent")}});
+      if (!dryRun) {
+        m_agentPlayMoveArm = arm;
+        AgentUi::logInputEvent("arm",
+            JsonObject{{"arm", String("move")},
+                {"mode", arm.kind == AgentPlayMoveArm::Kind::Dir ? String("Dir") : String("Vector")},
+                {"dir", arm.kind == AgentPlayMoveArm::Kind::Dir ? arm.dir : String("vector")},
+                {"ticks", arm.ticksRemaining}, {"source", String("agent")}});
+      }
       Vec2F pos = player->position();
       bool reached = false;
       if (targetPos) {
@@ -2737,9 +2741,12 @@ Json ClientApplication::handleAgentPlayMethod(String const& method, Json const& 
         float dy = pos[1] - (*targetPos)[1];
         reached = dx * dx + dy * dy < 0.75f * 0.75f;
       }
-      JsonObject result{{"armedTicks", ticks}, {"pos", vec2fJson(pos)},
+      JsonObject result{{"armedTicks", dryRun ? 0 : ticks}, {"pos", vec2fJson(pos)},
           {"dir", arm.kind == AgentPlayMoveArm::Kind::Dir ? arm.dir : String("vector")},
-          {"reached", reached}};
+          {"reached", reached}, {"dryRun", dryRun},
+          {"stickyHeld", m_agentPlayGotoFollow.isValid()}};
+      if (m_agentPlayGotoFollow)
+        result["pathIndex"] = m_agentPlayGotoFollow->pathIndex;
       if (!mode.empty())
         result["mode"] = mode;
       if (targetPos)

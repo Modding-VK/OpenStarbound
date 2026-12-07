@@ -344,6 +344,13 @@ function dryProtocol() {
         budget: 64,
       },
     },
+    // NG.5b D3: play.move interrupt dry — host returns stickyHeld (LIVE: mid-follow → resume)
+    {
+      id: "ng148",
+      method: "play.move",
+      params: { dir: "left", ticks: 4, mode: "run", dryRun: true },
+      // stickyHeld asserted live / host wire
+    },
     {
       id: "p6e",
       method: "play.aim",
@@ -1154,6 +1161,7 @@ function dryProtocol() {
     ["ng145", "P4b sticky path[] follow ng145"],
     ["ng146", "NG.5 N1 follow:false ng146"],
     ["ng147", "NG.5 D1r host-only deep ng147"],
+    ["ng148", "NG.5b D3 play.move stickyHeld ng148"],
     ['"resume":true', "OT-378 play.goto resume"],
     ['"follow":false', "NG.5 N1 follow false"],
     ["play.target", "play.target"],
@@ -1302,7 +1310,7 @@ function dryProtocol() {
         mode: "dry-protocol",
         denseUint32: "OFF",
         coverage:
-"G7-G13+play-P0+…+base-deepen+base-residual+merchant+craft+mods+mods-live+mods-pack+c3-itemslot+c3b-bareslot+merchant-live+container-live+craft-live+path-a-assist+inv-bag-live+mods-assist+qc-assist+pickup-equip+gamepad-query+ng-tileset+stick-inject+ng-qsm+ng-path+ng-path-sticky+ng-path-sticky-p4b+ng-path-deepen",
+"G7-G13+play-P0+…+base-deepen+base-residual+merchant+craft+mods+mods-live+mods-pack+c3-itemslot+c3b-bareslot+merchant-live+container-live+craft-live+path-a-assist+inv-bag-live+mods-assist+qc-assist+pickup-equip+gamepad-query+ng-tileset+stick-inject+ng-qsm+ng-path+ng-path-sticky+ng-path-sticky-p4b+ng-path-deepen+ng-path-d3",
         tools,
         samples: samples.length,
         exitCode: process.exitCode || 0,
