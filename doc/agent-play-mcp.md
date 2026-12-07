@@ -157,7 +157,7 @@ Smoke: `npm run smoke:dry` · coverage `…+inv-bag-live+mods-assist` · samples
 | `vehicle.query` | QC.3 | `skipIfAbsent` |
 | `quest.objectives` | — | schema+wrap · cover via QC_ASSIST |
 
-`quest.list` · `quest.status` · `quest.objectives` · `combat.tail` · `vehicle.query` · `skipIfAbsent` (default false) · true → SKIP_CLEAN absent=`Quest`/`Combat`/`Vehicle` · Batch1 **QC_ASSIST** soft-wrap (after MODS_ASSIST) · DenseUint32 OFF · ¬re-ship mp/ib
+`quest.list` · `quest.status` · `quest.objectives` · `combat.tail` · `vehicle.query` · `skipIfAbsent` (default false) · true → SKIP_CLEAN absent=`Quest`/`Combat`/`Vehicle` · Batch1 **QC_ASSIST** soft-wrap (after MODS_ASSIST) · DenseUint32 OFF · ¬re-ship mp/ib · host `hasQuest` before `getQuest` so absent → typed `not_found` (not `host_exception`/MapException)
 
 Smoke: `npm run smoke:dry` · coverage `…+mods-assist+qc-assist` · samples qc110–qc114
 
@@ -172,7 +172,7 @@ Smoke: `npm run smoke:dry` · coverage `…+mods-assist+qc-assist` · samples qc
 | `quest.markRead` | QS.4 | `markAsRead` · dryRun · skipIfAbsent |
 | `quest.dialogAck` | QS.5 | Complete\|Failed `setDialogShown` · dryRun · skipIfAbsent |
 
-Player-facing SM only · **¬admin** `complete`/`fail` cheats · DenseUint32 **OFF** · FILESET `quest.*` only (¬`tile.set` · ¬pathfind) · soft-wrap QSM after PE_ASSIST · wrong-state → `denied`
+Player-facing SM only · **¬admin** `complete`/`fail` cheats · DenseUint32 **OFF** · FILESET `quest.*` only (¬`tile.set` · ¬pathfind) · soft-wrap QSM after PE_ASSIST · wrong-state → `denied` · host `hasQuest` → typed `not_found` so `skipIfAbsent` → SKIP_CLEAN (Map::get throw was `host_exception`)
 
 Smoke: `npm run smoke:dry` · coverage `…+gamepad-query+ng-qsm` · samples qs140–qs147
 
