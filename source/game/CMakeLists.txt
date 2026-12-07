@@ -29,6 +29,7 @@ SET (star_game_HEADERS
     StarChatTypes.hpp
     StarCloudStorageConfig.hpp
     StarGamepadExtra.hpp
+    StarControllerMapExtra.hpp
     StarClientContext.hpp
     StarCodex.hpp
     StarCodexDatabase.hpp
@@ -472,6 +473,7 @@ SET (star_game_SOURCES
     StarChatTypes.cpp
     StarCloudStorageConfig.cpp
     StarGamepadExtra.cpp
+    StarControllerMapExtra.cpp
     StarClientContext.cpp
     StarCodex.cpp
     StarCodexDatabase.cpp
