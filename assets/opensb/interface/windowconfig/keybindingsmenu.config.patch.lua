@@ -1,6 +1,7 @@
--- Extra7 E7-K: wrap Game Binds with topTabs Keyboard | Controller.
--- Preserves packed player/toolbar/game sub-tabs under Keyboard.
--- Controller hosts a compact BindingsMenu (see StarKeybindingsMenu).
+-- Extra7 E7-K + Extra5 DualSense map (opt A):
+-- topTabs Keyboard | Controller; Controller nests padTabs Map | Binds.
+-- Map = Halo-style DualSense canvas · Binds = BindingsMenu gamepad host.
+-- DenseUint32 OFF · DualSense-only first tip.
 
 function patch(config)
   local layout = config.paneLayout
@@ -18,6 +19,9 @@ function patch(config)
   -- Reserve vertical space for the new top tab bar inside the same chrome.
   local topBar = 18
   local innerH = math.max(h - topBar, 80)
+  -- Nested Map|Binds bar under Controller.
+  local padBar = 16
+  local padInnerH = math.max(innerH - padBar, 64)
 
   categories.rect = {0, 0, w, innerH}
 
@@ -45,9 +49,39 @@ function patch(config)
         tabName = "controller",
         tabTitle = "Controller",
         children = {
-          controllerHost = {
-            type = "widget",
-            rect = {0, 0, w, innerH}
+          padTabs = {
+            type = "tabSet",
+            tabButtonBaseImage = categories.tabButtonBaseImage,
+            tabButtonHoverImage = categories.tabButtonHoverImage,
+            tabButtonBaseImageSelected = categories.tabButtonBaseImageSelected,
+            tabButtonHoverImageSelected = categories.tabButtonHoverImageSelected,
+            tabButtonPressedOffset = categories.tabButtonPressedOffset or {0, 0},
+            tabButtonTextOffset = categories.tabButtonTextOffset or {0, -1},
+            tabButtonSpacing = categories.tabButtonSpacing or {-1, 0},
+            rect = {0, 0, w, innerH},
+            tabs = {
+              {
+                tabName = "map",
+                tabTitle = "Map",
+                children = {
+                  mapCanvas = {
+                    type = "canvas",
+                    rect = {0, 0, w, padInnerH},
+                    captureMouseEvents = false
+                  }
+                }
+              },
+              {
+                tabName = "binds",
+                tabTitle = "Binds",
+                children = {
+                  controllerHost = {
+                    type = "widget",
+                    rect = {0, 0, w, padInnerH}
+                  }
+                }
+              }
+            }
           }
         }
       }

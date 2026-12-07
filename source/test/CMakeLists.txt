@@ -519,6 +519,24 @@ ADD_TEST(NAME gamepad_extra
     --gtest_filter=GamepadExtraTest.*)
 SET_TESTS_PROPERTIES(gamepad_extra PROPERTIES LABELS "NoAssets" TIMEOUT 60)
 
+# Extra5 — DualSense Options map catalog (NoAssets; Halo-style label set).
+ADD_EXECUTABLE(controller_map_extra_tests
+  $<TARGET_OBJECTS:star_extern> $<TARGET_OBJECTS:star_core> $<TARGET_OBJECTS:star_base>
+  ../game/StarControllerMapExtra.cpp
+  gtest/gtest-all.cc
+  core_tests_main.cpp
+  controller_map_extra_test.cpp)
+TARGET_INCLUDE_DIRECTORIES(controller_map_extra_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../game)
+IF(STAR_ENABLE_TRACY)
+  TARGET_LINK_LIBRARIES(controller_map_extra_tests PRIVATE ${STAR_EXT_LIBS} Tracy::TracyClient)
+ELSE()
+  TARGET_LINK_LIBRARIES(controller_map_extra_tests PRIVATE ${STAR_EXT_LIBS})
+ENDIF()
+ADD_TEST(NAME controller_map_extra
+  COMMAND $<TARGET_FILE:controller_map_extra_tests>
+    --gtest_filter=ControllerMapExtraTest.*)
+SET_TESTS_PROPERTIES(controller_map_extra PROPERTIES LABELS "NoAssets" TIMEOUT 60)
+
 # Extra 3 — Chat command autocomplete privilege filter (NoAssets).
 ADD_EXECUTABLE(chat_command_autocomplete_tests
   $<TARGET_OBJECTS:star_extern> $<TARGET_OBJECTS:star_core> $<TARGET_OBJECTS:star_base>

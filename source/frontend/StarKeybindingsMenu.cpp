@@ -11,8 +11,55 @@
 #include "StarJsonExtra.hpp"
 #include "StarTabSet.hpp"
 #include "StarInput.hpp"
+#include "StarCanvasWidget.hpp"
+#include "StarControllerMapExtra.hpp"
+#include "StarTextPainter.hpp"
 
 namespace Star {
+
+namespace {
+Vec4B const kOutlineColor(245, 248, 255, 230);
+Vec4B const kCyanColor(90, 210, 255, 255);
+Vec4B const kDimCyan(60, 140, 180, 200);
+
+void drawRoundedBody(CanvasWidgetPtr const& canvas, Vec2F c, float bw, float bh) {
+  // DualSense-ish body: main plate + lower grips (line art).
+  float left = c[0] - bw * 0.5f;
+  float right = c[0] + bw * 0.5f;
+  float top = c[1] + bh * 0.42f;
+  float bottom = c[1] - bh * 0.22f;
+  canvas->drawLine(Vec2F(left + 10, top), Vec2F(right - 10, top), kOutlineColor, 1.2f);
+  canvas->drawLine(Vec2F(left + 10, top), Vec2F(left, bottom), kOutlineColor, 1.2f);
+  canvas->drawLine(Vec2F(right - 10, top), Vec2F(right, bottom), kOutlineColor, 1.2f);
+  canvas->drawLine(Vec2F(left, bottom), Vec2F(left + bw * 0.22f, bottom - bh * 0.28f), kOutlineColor, 1.2f);
+  canvas->drawLine(Vec2F(right, bottom), Vec2F(right - bw * 0.22f, bottom - bh * 0.28f), kOutlineColor, 1.2f);
+  canvas->drawLine(Vec2F(left + bw * 0.22f, bottom - bh * 0.28f), Vec2F(c[0] - 12, bottom - bh * 0.18f), kOutlineColor, 1.2f);
+  canvas->drawLine(Vec2F(right - bw * 0.22f, bottom - bh * 0.28f), Vec2F(c[0] + 12, bottom - bh * 0.18f), kOutlineColor, 1.2f);
+  canvas->drawLine(Vec2F(c[0] - 12, bottom - bh * 0.18f), Vec2F(c[0] + 12, bottom - bh * 0.18f), kOutlineColor, 1.2f);
+
+  // Touchpad rectangle
+  float tpW = bw * 0.34f;
+  float tpH = bh * 0.18f;
+  Vec2F tp0(c[0] - tpW * 0.5f, c[1] + bh * 0.08f);
+  Vec2F tp1(c[0] + tpW * 0.5f, c[1] + bh * 0.08f + tpH);
+  canvas->drawLine(Vec2F(tp0[0], tp0[1]), Vec2F(tp1[0], tp0[1]), kOutlineColor, 1.0f);
+  canvas->drawLine(Vec2F(tp0[0], tp1[1]), Vec2F(tp1[0], tp1[1]), kOutlineColor, 1.0f);
+  canvas->drawLine(Vec2F(tp0[0], tp0[1]), Vec2F(tp0[0], tp1[1]), kOutlineColor, 1.0f);
+  canvas->drawLine(Vec2F(tp1[0], tp0[1]), Vec2F(tp1[0], tp1[1]), kOutlineColor, 1.0f);
+
+  // D-pad (left) + face diamond (right) — schematic marks
+  float d = 5.0f;
+  Vec2F dp(c[0] - bw * 0.22f, c[1] - bh * 0.02f);
+  canvas->drawLine(Vec2F(dp[0] - d, dp[1]), Vec2F(dp[0] + d, dp[1]), kOutlineColor, 1.0f);
+  canvas->drawLine(Vec2F(dp[0], dp[1] - d), Vec2F(dp[0], dp[1] + d), kOutlineColor, 1.0f);
+
+  Vec2F fb(c[0] + bw * 0.24f, c[1] - bh * 0.02f);
+  canvas->drawLine(Vec2F(fb[0], fb[1] + d), Vec2F(fb[0] + d, fb[1]), kOutlineColor, 1.0f);
+  canvas->drawLine(Vec2F(fb[0] + d, fb[1]), Vec2F(fb[0], fb[1] - d), kOutlineColor, 1.0f);
+  canvas->drawLine(Vec2F(fb[0], fb[1] - d), Vec2F(fb[0] - d, fb[1]), kOutlineColor, 1.0f);
+  canvas->drawLine(Vec2F(fb[0] - d, fb[1]), Vec2F(fb[0], fb[1] + d), kOutlineColor, 1.0f);
+}
+}
 
 KeybindingsMenu::KeybindingsMenu()
   : m_activeKeybinding(nullptr), m_gamepadSnapshotValid(false) {
@@ -31,7 +78,14 @@ KeybindingsMenu::KeybindingsMenu()
   m_topTabSet = fetchChild<TabSetWidget>("topTabs");
   if (m_topTabSet) {
     m_topTabSet->setCallback([this](Widget*) { onTopTabChanged(); });
-    m_controllerHost = fetchChild<Widget>("topTabs.tabs.controller.controllerHost");
+    m_padTabSet = fetchChild<TabSetWidget>("topTabs.tabs.controller.padTabs");
+    if (m_padTabSet)
+      m_padTabSet->setCallback([this](Widget*) { onPadTabChanged(); });
+    m_controllerHost = fetchChild<Widget>("topTabs.tabs.controller.padTabs.tabs.binds.controllerHost");
+    m_controllerMapCanvas = fetchChild<CanvasWidget>("topTabs.tabs.controller.padTabs.tabs.map.mapCanvas");
+    // Legacy E7-K path (Controller without nested padTabs) — keep host discovery alive.
+    if (!m_controllerHost)
+      m_controllerHost = fetchChild<Widget>("topTabs.tabs.controller.controllerHost");
   }
 
   auto filterCfg = assets->json("/interface/opensb/bindings/bindings-gamepad.config");
@@ -42,6 +96,7 @@ KeybindingsMenu::KeybindingsMenu()
   }
 
   buildListsFromConfig();
+  redrawDualSenseMap();
 
   m_currentMods = KeyMod::NoMod;
 }
@@ -112,6 +167,8 @@ void KeybindingsMenu::show() {
     ensureControllerPane();
     snapshotGamepadBinds();
   }
+  if (controllerMapTabSelected())
+    redrawDualSenseMap();
 }
 
 void KeybindingsMenu::dismissed() {
@@ -126,6 +183,8 @@ void KeybindingsMenu::tick(float dt) {
   Pane::tick(dt);
   if (m_controllerBindings && controllerTabSelected() && m_controllerBindings->isDisplayed())
     m_controllerBindings->tick(dt);
+  if (controllerMapTabSelected())
+    redrawDualSenseMap();
 }
 
 void KeybindingsMenu::buildListsFromConfig() {
@@ -296,12 +355,27 @@ bool KeybindingsMenu::controllerTabSelected() const {
   return m_topTabSet && m_topTabSet->selectedTab() == 1;
 }
 
+bool KeybindingsMenu::controllerMapTabSelected() const {
+  // Map is padTabs index 0 when nested DualSense map is present; else no map page.
+  return controllerTabSelected() && m_padTabSet && m_padTabSet->selectedTab() == 0 && m_controllerMapCanvas;
+}
+
 void KeybindingsMenu::onTopTabChanged() {
   exitActiveMode();
   if (controllerTabSelected()) {
     ensureControllerPane();
     snapshotGamepadBinds();
   }
+  if (controllerMapTabSelected())
+    redrawDualSenseMap();
+}
+
+void KeybindingsMenu::onPadTabChanged() {
+  exitActiveMode();
+  if (controllerMapTabSelected())
+    redrawDualSenseMap();
+  else if (controllerTabSelected())
+    ensureControllerPane();
 }
 
 void KeybindingsMenu::ensureControllerPane() {
@@ -309,6 +383,42 @@ void KeybindingsMenu::ensureControllerPane() {
     return;
   if (!m_controllerBindings->isDisplayed())
     m_controllerBindings->displayed();
+}
+
+void KeybindingsMenu::redrawDualSenseMap() {
+  if (!m_controllerMapCanvas)
+    return;
+
+  auto sz = m_controllerMapCanvas->size();
+  if (sz[0] < 8 || sz[1] < 8)
+    return;
+
+  m_controllerMapCanvas->clear();
+  Vec2F dim(sz);
+  Vec2F center(dim[0] * 0.50f, dim[1] * 0.46f);
+  float bodyW = dim[0] * 0.42f;
+  float bodyH = dim[1] * 0.62f;
+  drawRoundedBody(m_controllerMapCanvas, center, bodyW, bodyH);
+
+  m_controllerMapCanvas->drawText("DualSense",
+      TextPositioning(Vec2F(dim[0] * 0.5f, dim[1] - 10.f), HorizontalAnchor::HMidAnchor, VerticalAnchor::TopAnchor),
+      7, kCyanColor);
+
+  for (auto const& e : ControllerMapExtra::dualSenseEntries()) {
+    Vec2F anchor(e.anchor[0] * dim[0], e.anchor[1] * dim[1]);
+    Vec2F label(e.label[0] * dim[0], e.label[1] * dim[1]);
+    // Elbow connector (Halo-style)
+    float midX = e.leftColumn ? (label[0] + (anchor[0] - label[0]) * 0.55f) : (label[0] - (label[0] - anchor[0]) * 0.55f);
+    m_controllerMapCanvas->drawLine(anchor, Vec2F(midX, anchor[1]), kDimCyan, 1.0f);
+    m_controllerMapCanvas->drawLine(Vec2F(midX, anchor[1]), Vec2F(midX, label[1]), kDimCyan, 1.0f);
+    m_controllerMapCanvas->drawLine(Vec2F(midX, label[1]), label, kDimCyan, 1.0f);
+
+    String text = strf("{}  {}", e.face, e.action);
+    auto hAnchor = e.leftColumn ? HorizontalAnchor::LeftAnchor : HorizontalAnchor::RightAnchor;
+    m_controllerMapCanvas->drawText(text,
+        TextPositioning(label, hAnchor, VerticalAnchor::VMidAnchor),
+        6, kCyanColor);
+  }
 }
 
 void KeybindingsMenu::snapshotGamepadBinds() {

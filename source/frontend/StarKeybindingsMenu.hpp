@@ -8,6 +8,7 @@ namespace Star {
 STAR_CLASS(TabSetWidget);
 STAR_CLASS(ListWidget);
 STAR_CLASS(BindingsMenu);
+STAR_CLASS(CanvasWidget);
 STAR_CLASS(KeybindingsMenu);
 
 class KeybindingsMenu : public Pane {
@@ -33,8 +34,11 @@ private:
   void resetDefaults();
 
   bool controllerTabSelected() const;
+  bool controllerMapTabSelected() const;
   void onTopTabChanged();
+  void onPadTabChanged();
   void ensureControllerPane();
+  void redrawDualSenseMap();
   void snapshotGamepadBinds();
   void restoreGamepadSnapshot();
   void resetGamepadDefaults();
@@ -46,6 +50,7 @@ private:
 
   Map<Widget*, InterfaceAction> m_childToAction;
   TabSetWidgetPtr m_topTabSet;
+  TabSetWidgetPtr m_padTabSet;
   TabSetWidgetPtr m_tabSet;
   ListWidgetPtr m_playerList;
   ListWidgetPtr m_toolBarList;
@@ -53,6 +58,7 @@ private:
 
   BindingsMenuPtr m_controllerBindings;
   WidgetPtr m_controllerHost;
+  CanvasWidgetPtr m_controllerMapCanvas;
   Map<String, Json> m_gamepadBindSnapshot;
   bool m_gamepadSnapshotValid;
 
