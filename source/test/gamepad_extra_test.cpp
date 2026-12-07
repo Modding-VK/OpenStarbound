@@ -507,6 +507,30 @@ TEST_F(GamepadExtraTest, SoftPointerHardwareOnIdle) {
   EXPECT_FALSE(GamepadExtra::softPointerActive(true));
 }
 
+TEST_F(GamepadExtraTest, RightStickRoleCursorLatch) {
+  GamepadExtra::setEnabled(true);
+  GamepadExtra::setAimControlMode(GamepadExtra::AimControlMode::Bolinha);
+  EXPECT_EQ(GamepadExtra::rightStickRole(), GamepadExtra::RightStickRole::AimCamera);
+  EXPECT_FALSE(GamepadExtra::rightStickCursorActive());
+  EXPECT_TRUE(GamepadExtra::stickBolinhaAimActive());
+
+  GamepadExtra::toggleRightStickRole();
+  EXPECT_EQ(GamepadExtra::rightStickRole(), GamepadExtra::RightStickRole::Cursor);
+  EXPECT_TRUE(GamepadExtra::rightStickCursorActive());
+  EXPECT_FALSE(GamepadExtra::stickBolinhaAimActive()); // Cursor supersedes bolinha
+  EXPECT_TRUE(GamepadExtra::usesStickForUiCursor());
+  EXPECT_GT(GamepadExtra::rightStickCursorSpeed(), 0.f);
+
+  GamepadExtra::toggleRightStickRole();
+  EXPECT_EQ(GamepadExtra::rightStickRole(), GamepadExtra::RightStickRole::AimCamera);
+  EXPECT_TRUE(GamepadExtra::stickBolinhaAimActive());
+
+  GamepadExtra::setRightStickRole(GamepadExtra::RightStickRole::Cursor);
+  GamepadExtra::setEnabled(false);
+  EXPECT_EQ(GamepadExtra::rightStickRole(), GamepadExtra::RightStickRole::AimCamera);
+  EXPECT_FALSE(GamepadExtra::rightStickCursorActive());
+}
+
 // OT-332 tip A — G3/G4 unit gates E1–E10 (ACEITA-dry).
 TEST_F(GamepadExtraTest, IdentityE1_ViGEmXbox360Name) {
   EXPECT_EQ(GamepadExtra::classifyFromName("Xbox 360 Controller"), GamepadConsoleFamily::Xbox);
