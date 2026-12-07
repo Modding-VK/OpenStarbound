@@ -4454,9 +4454,17 @@ void ClientApplication::updateTitle(float dt) {
     float dz = GamepadExtra::deadzone();
     Vec2F left = GamepadExtra::applyDeadzone(m_controllerLeftStick, dz);
 
+    // OT-405: Select+R3 toggles R-stick Cursor role on title too.
+    if (m_input->bindHeld("gamepad", "close") && m_input->bindDown("gamepad", "cameraClick"))
+      GamepadExtra::toggleRightStickRole();
+
     // OT-397: Circle/B (menuCancel) + Back (close) → TitleBack / Esc leave path.
     // Cross/A (jump) confirm stays below. Title is always menu chrome (¬play shift).
-    if (m_input->bindDown("gamepad", "close") || m_input->bindDown("gamepad", "menuCancel"))
+    // OT-405: chord Select+R3 ¬TitleBack this pump.
+    bool titleSelectR3 = m_input->bindHeld("gamepad", "close")
+        && (m_input->bindDown("gamepad", "cameraClick") || m_input->bindHeld("gamepad", "cameraClick"));
+    if ((m_input->bindDown("gamepad", "close") && !titleSelectR3)
+        || m_input->bindDown("gamepad", "menuCancel"))
       m_titleScreen->gamepadBack();
 
     Vec2F navDir;
@@ -4485,6 +4493,20 @@ void ClientApplication::updateTitle(float dt) {
 
     if (navDir != Vec2F())
       m_titleScreen->gamepadNavigateButtons(navDir);
+    // OT-405: Cursor role — R stick moves title pointer + soft.
+    if (GamepadExtra::rightStickCursorActive()) {
+      Vec2F stick = GamepadExtra::applyDeadzone(m_controllerRightStick, dz);
+      if (stick.magnitudeSquared() > 0.0f) {
+        float speed = GamepadExtra::rightStickCursorSpeed();
+        Vec2F delta(stick[0] * speed * dt, -stick[1] * speed * dt);
+        Vec2F pos = m_input->mousePosition() + delta;
+        if (m_guiContext) {
+          auto clamped = pos.piecewiseClamp(Vec2F(), Vec2F(m_guiContext->windowSize()) - Vec2F(1, 1));
+          m_guiContext->applicationController()->setCursorPosition(Vec2I::round(clamped));
+        }
+        GamepadExtra::noteSoftPointerActivity();
+      }
+    }
     // OT-400+: A/Cross confirm = LMB at pointer first; focus-center fallback.
     if (m_input->bindDown("gamepad", "jump")) {
       Vec2F pos = m_input->mousePosition();
@@ -4691,6 +4713,15 @@ void ClientApplication::updateRunning(float dt) {
           m_mainInterface->setStickBolinhaScreenPos({});
       }
 
+      // OT-405: Select(Back)+R3 toggles R-stick Aim/Cam ↔ Cursor (mouse/soft pointer).
+      // Chord works play + menus; release Select ¬clears latch. ¬Glyphs/Steam.
+      if (m_controllerInput && m_input->bindHeld("gamepad", "close")
+          && m_input->bindDown("gamepad", "cameraClick")) {
+        GamepadExtra::toggleRightStickRole();
+        if (GamepadExtra::rightStickCursorActive())
+          m_mainInterface->setStickBolinhaScreenPos({});
+      }
+
       if (isActionTaken(InterfaceAction::PlayerRight))
         m_player->moveRight();
       if (isActionTaken(InterfaceAction::PlayerLeft))
@@ -4755,7 +4786,10 @@ void ClientApplication::updateRunning(float dt) {
 
         // OT-397: Back always closes/Esc; Circle/B (menuCancel) only while menus open
         // so world B keeps shift/crouch (¬regress). Cross/A confirm untouched.
-        if (m_input->bindDown("gamepad", "close")
+        // OT-405: Select+R3 chord consumes Back this pump (¬Esc while toggling stick role).
+        bool selectR3Chord = m_input->bindHeld("gamepad", "close")
+            && (m_input->bindDown("gamepad", "cameraClick") || m_input->bindHeld("gamepad", "cameraClick"));
+        if ((m_input->bindDown("gamepad", "close") && !selectR3Chord)
             || (menusOpen && m_input->bindDown("gamepad", "menuCancel")))
           m_mainInterface->gamepadCloseOrEscape();
         if (m_input->bindDown("gamepad", "inventory"))
@@ -4919,7 +4953,7 @@ void ClientApplication::updateRunning(float dt) {
           || m_cinematicOverlay->suppressInput() || m_mainInterface->gamepadMenusOpen()
           || GamepadExtra::aimControlMode() == GamepadExtra::AimControlMode::Mouse
           || GamepadExtra::usesStickForUiCursor();
-      if (forceShowCursor) {
+      if (forceShowCursor || GamepadExtra::rightStickCursorActive()) {
         if (GamepadExtra::aimCursorHidden() && m_guiContext)
           m_guiContext->applicationController()->setCursorVisible(true);
         GamepadExtra::setAimCursorHidden(false);
@@ -4942,6 +4976,18 @@ void ClientApplication::updateRunning(float dt) {
           m_gamepadHideCursorMousePosValid = true;
         }
         m_gamepadRightStickWasOut = rOutHide;
+      }
+    }
+
+    // OT-405: R-stick Cursor role → relative mouse / soft pointer (#262 latch).
+    if (m_controllerInput && GamepadExtra::rightStickCursorActive() && m_mainInterface) {
+      float dzCur = GamepadExtra::deadzone();
+      Vec2F stick = GamepadExtra::applyDeadzone(m_controllerRightStick, dzCur);
+      if (stick.magnitudeSquared() > 0.0f) {
+        float speed = GamepadExtra::rightStickCursorSpeed();
+        Vec2F delta(stick[0] * speed * dt, -stick[1] * speed * dt);
+        m_mainInterface->setCursorScreenPosition(m_mainInterface->cursorScreenPosition() + delta, true);
+        GamepadExtra::noteSoftPointerActivity();
       }
     }
 
@@ -5232,6 +5278,7 @@ void ClientApplication::updateCamera(float dt) {
   // Aim continues while R3 held. DenseUint32 OFF.
   bool gamepadCamera = m_controllerInput && m_input
       && GamepadExtra::usesStickAim()
+      && !GamepadExtra::rightStickCursorActive()
       && m_input->bindHeld("gamepad", "cameraClick");
   bool l1Held = m_controllerInput && (m_gamepadShoulderPrevHeld
       || (m_input && m_input->bindHeld("gamepad", "hotbarPrev")));

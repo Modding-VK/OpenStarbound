@@ -18,6 +18,7 @@ unsigned s_framesSincePrimaryInput = 0;
 bool s_agentStickInjectLatch = false;
 // OT-383 default Bolinha = OT-351 regress; Mouse via D-pad/L bind or MCP.
 GamepadExtra::AimControlMode s_aimControlMode = GamepadExtra::AimControlMode::Bolinha;
+GamepadExtra::RightStickRole s_rightStickRole = GamepadExtra::RightStickRole::AimCamera;
 
 // Mirror SDL3 SDL_GamepadType values used by StarMainApplication_sdl.
 enum : int {
@@ -115,6 +116,7 @@ void GamepadExtra::setMode(GamepadExtraMode mode) {
     resetAimAssistState();
     s_aimCursorHidden = false;
     s_softPointerFrames = 0;
+    s_rightStickRole = RightStickRole::AimCamera;
   }
 }
 
@@ -155,6 +157,7 @@ void GamepadExtra::notifyDeviceRemoved(ControllerId id) {
     resetAimAssistState();
     s_aimCursorHidden = false;
     s_softPointerFrames = 0;
+    s_rightStickRole = RightStickRole::AimCamera;
   }
 }
 
@@ -166,6 +169,7 @@ void GamepadExtra::clearConnectedDevices() {
   resetAimAssistState();
   s_aimCursorHidden = false;
   s_softPointerFrames = 0;
+  s_rightStickRole = RightStickRole::AimCamera;
 }
 
 GamepadConsoleFamily GamepadExtra::classifyFromSdlType(int sdlGamepadType) {
@@ -271,7 +275,8 @@ bool GamepadExtra::usesStickAim() {
 bool GamepadExtra::usesStickForUiCursor() {
   // OT-351: HybridDeck drives bolinha/UI cursor via screen-edge stick mapping.
   // OT-383: only while Bolinha mode (Mouse mode leaves cursor to KBM/trackpad-as-mouse).
-  return stickBolinhaAimActive();
+  // OT-405: Cursor role also owns the UI pointer via relative R-stick mouse.
+  return stickBolinhaAimActive() || rightStickCursorActive();
 }
 
 char const* GamepadExtra::aimControlModeLabel(AimControlMode mode) {
@@ -314,7 +319,42 @@ void GamepadExtra::toggleAimControlMode() {
 }
 
 bool GamepadExtra::stickBolinhaAimActive() {
-  return s_mode == GamepadExtraMode::HybridDeck && aimControlMode() == AimControlMode::Bolinha;
+  return s_mode == GamepadExtraMode::HybridDeck && aimControlMode() == AimControlMode::Bolinha
+      && !rightStickCursorActive();
+}
+
+char const* GamepadExtra::rightStickRoleLabel(RightStickRole role) {
+  switch (role) {
+    case RightStickRole::AimCamera:
+      return "AimCamera";
+    case RightStickRole::Cursor:
+      return "Cursor";
+  }
+  return "AimCamera";
+}
+
+GamepadExtra::RightStickRole GamepadExtra::rightStickRole() {
+  return s_rightStickRole;
+}
+
+void GamepadExtra::setRightStickRole(RightStickRole role) {
+  s_rightStickRole = role;
+  if (role == RightStickRole::Cursor)
+    setAimCursorHidden(false);
+}
+
+void GamepadExtra::toggleRightStickRole() {
+  setRightStickRole(s_rightStickRole == RightStickRole::AimCamera ? RightStickRole::Cursor
+                                                                  : RightStickRole::AimCamera);
+}
+
+bool GamepadExtra::rightStickCursorActive() {
+  return s_mode == GamepadExtraMode::HybridDeck && s_rightStickRole == RightStickRole::Cursor;
+}
+
+float GamepadExtra::rightStickCursorSpeed() {
+  // px/s at full deflection — relative mouse feel for menus + soft pointer.
+  return 520.f;
 }
 
 Maybe<ControllerId> GamepadExtra::primaryDevice() {

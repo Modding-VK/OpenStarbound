@@ -70,6 +70,7 @@ public:
   static bool usesStickAim();
   // OT-351: HybridDeck drives the UI/bolinha cursor via screen-edge mapping while
   // stick is outside deadzone. Mouse/trackpad reclaim on move when stick idle.
+  // OT-405: also true while RightStickRole::Cursor (Select+R3 latch).
   static bool usesStickForUiCursor();
 
   // OT-383: aim resource toggle Mouse ↔ Bolinha/Joystick (same aim pipeline).
@@ -85,6 +86,20 @@ public:
   static char const* aimControlModeLabel(AimControlMode mode);
   // HybridDeck ∧ Bolinha — ClientApplication gates screen-edge stick aim on this.
   static bool stickBolinhaAimActive();
+
+  // OT-405: Select+R3 switches right-stick role (session latch · ¬persist).
+  // AimCamera = tip @1f82f21b aim/pan · Cursor = R stick moves soft/OS pointer (#262 path).
+  enum class RightStickRole : uint8_t {
+    AimCamera = 0,
+    Cursor = 1
+  };
+  static RightStickRole rightStickRole();
+  static void setRightStickRole(RightStickRole role);
+  static void toggleRightStickRole();
+  static char const* rightStickRoleLabel(RightStickRole role);
+  static bool rightStickCursorActive(); // HybridDeck ∧ role Cursor
+  // px/s at full stick deflection while Cursor role (relative mouse).
+  static float rightStickCursorSpeed();
 
   // Primary device lock (Steam Deck Neptune + Steam Virtual Gamepad).
   static Maybe<ControllerId> primaryDevice();
