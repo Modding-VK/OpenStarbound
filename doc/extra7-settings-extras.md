@@ -21,6 +21,10 @@ still lists category `gamepad` (dual-path, Q7).
 - OT-327: Options volume rows realigned (Tunes/Music/Sound above Graphics /
   Binds); Extras Sync Cloud widgets stay Extra8 IDs/callbacks but occupy one
   vertical band so Diagnostics / Reset defaults / Back do not clip.
+- OT-406: Sync Cloud / Diagnostics / Reset action buttons use
+  `nineSliceBorder` + explicit `size` so PT/EN captions are not scissored;
+  `ButtonWidget` 9-slice draw honors widget `size()` (config), not only the
+  native `/interface/button.png` texel bounds.
 
 Cite layout Extra7 #173: Extras pane + TOOLS patch; this tip only relocates
 the Options TOOLS buttons and nests Diagnostics under Extras.

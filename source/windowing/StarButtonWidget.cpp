@@ -323,6 +323,10 @@ void ButtonWidget::setOverlayImage(String const& overlayImage) {
 
 void ButtonWidget::setNineSliceBorder(Vec4I const& border) {
   m_nineSliceBorder = border;
+  // Config `size` is applied in WidgetParser::common before nineSlice — bind draw size to it.
+  Vec2I cur = size();
+  if (cur[0] > 0 && cur[1] > 0)
+    m_buttonBoundSize = Vec2U(cur);
 }
 
 void ButtonWidget::clearNineSliceBorder() {
@@ -406,7 +410,8 @@ RectI ButtonWidget::getScissorRect() const {
 void ButtonWidget::drawButtonPart(String const& image, Vec2F const& position) {
   auto& guiContext = GuiContext::singleton();
   if (m_nineSliceBorder) {
-    guiContext.drawInterfaceNineSliceQuad(image, RectF::withSize(position, Vec2F(m_buttonBoundSize)), *m_nineSliceBorder);
+    // Stretch to widget size (config `size`) so widened Extras/Options captions fit.
+    guiContext.drawInterfaceNineSliceQuad(image, RectF::withSize(position, Vec2F(size())), *m_nineSliceBorder);
   } else {
     auto imageSize = guiContext.textureSize(image);
     guiContext.drawInterfaceQuad(image, position + Vec2F(m_buttonBoundSize - imageSize) / 2);
@@ -430,6 +435,15 @@ void ButtonWidget::updateSize() {
     m_buttonBoundSize = m_buttonBoundSize.piecewiseMax(guiContext.textureSize(m_pressedImageChecked));
   if (!m_disabledImageChecked.empty())
     m_buttonBoundSize = m_buttonBoundSize.piecewiseMax(guiContext.textureSize(m_disabledImageChecked));
+
+  // With 9-slice, keep any already-wider layout size from config `size`.
+  if (m_nineSliceBorder) {
+    Vec2I cur = size();
+    if (cur[0] > (int)m_buttonBoundSize[0])
+      m_buttonBoundSize[0] = (unsigned)cur[0];
+    if (cur[1] > (int)m_buttonBoundSize[1])
+      m_buttonBoundSize[1] = (unsigned)cur[1];
+  }
 
   setSize(Vec2I(m_buttonBoundSize));
 }
