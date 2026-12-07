@@ -146,6 +146,16 @@ public:
   static Maybe<Vec2F> screenEdgeAimScreenPos(Vec2F rightStick, Vec2U screenSize);
   static Maybe<Vec2F> screenEdgeAimScreenPos(Vec2F rightStick, Vec2U screenSize, float deadzoneRadius);
 
+  // OT-406: invisible secondary edge-ball — always pins to viewport extremity along
+  // stick ray (ignores mid-stick magSens). Camera R3 uses this when mouse hidden +
+  // bolinha aim active. ¬drawable · ¬soft pointer.
+  static Maybe<Vec2F> cameraEdgeBallScreenPos(Vec2F rightStick, Vec2U screenSize);
+  static Maybe<Vec2F> cameraEdgeBallScreenPos(Vec2F rightStick, Vec2U screenSize, float deadzoneRadius);
+  static void setCameraEdgeBallScreenPos(Maybe<Vec2F> screenPos);
+  static Maybe<Vec2F> cameraEdgeBallScreenPosLatch();
+  // aimCursorHidden ∧ stickBolinhaAimActive — ClientApplication R3 pan gate.
+  static bool cameraTracksEdgeBall();
+
   // G-T2 optional tile snap (default OFF). Quantize world aim to floor tile.
   static bool aimGridSnap(); // controllerAimGridSnap
   static Vec2F snapAimToTile(Vec2F worldAim);
