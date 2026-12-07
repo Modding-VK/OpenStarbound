@@ -93,6 +93,8 @@ unsigned s_retainFramesLeft = 0;
 bool s_aimCursorHidden = false;
 // OT-400: remaining frames to keep soft pointer while hardwareCursor ON.
 unsigned s_softPointerFrames = 0;
+// OT-406: last invisible camera edge-ball screen pos (session latch · ¬draw).
+Maybe<Vec2F> s_cameraEdgeBallScreenPos;
 
 void persistEnabledFlag() {
   if (auto root = Root::singletonPtr()) {
@@ -117,6 +119,7 @@ void GamepadExtra::setMode(GamepadExtraMode mode) {
     s_aimCursorHidden = false;
     s_softPointerFrames = 0;
     s_rightStickRole = RightStickRole::AimCamera;
+    s_cameraEdgeBallScreenPos = {};
   }
 }
 
@@ -158,6 +161,7 @@ void GamepadExtra::notifyDeviceRemoved(ControllerId id) {
     s_aimCursorHidden = false;
     s_softPointerFrames = 0;
     s_rightStickRole = RightStickRole::AimCamera;
+    s_cameraEdgeBallScreenPos = {};
   }
 }
 
@@ -170,6 +174,7 @@ void GamepadExtra::clearConnectedDevices() {
   s_aimCursorHidden = false;
   s_softPointerFrames = 0;
   s_rightStickRole = RightStickRole::AimCamera;
+  s_cameraEdgeBallScreenPos = {};
 }
 
 GamepadConsoleFamily GamepadExtra::classifyFromSdlType(int sdlGamepadType) {
@@ -547,6 +552,50 @@ Maybe<Vec2F> GamepadExtra::screenEdgeAimScreenPos(Vec2F rightStick, Vec2U screen
   Vec2F screenPos = half + dir * (magSens * *tEdge);
   screenPos = screenPos.piecewiseClamp(Vec2F(), Vec2F(screenSize) - Vec2F(1, 1));
   return screenPos;
+}
+
+Maybe<Vec2F> GamepadExtra::cameraEdgeBallScreenPos(Vec2F rightStick, Vec2U screenSize) {
+  return cameraEdgeBallScreenPos(rightStick, screenSize, deadzone());
+}
+
+Maybe<Vec2F> GamepadExtra::cameraEdgeBallScreenPos(Vec2F rightStick, Vec2U screenSize, float deadzoneRadius) {
+  // Always pin to the rectangle extremity along the stick ray (magSens = 1).
+  if (screenSize[0] < 2 || screenSize[1] < 2)
+    return {};
+
+  Vec2F filtered = applyDeadzone(rightStick, deadzoneRadius);
+  float mag = filtered.magnitude();
+  if (mag <= 0.0f)
+    return {};
+
+  Vec2F dir = Vec2F(filtered[0] / mag, -filtered[1] / mag);
+  Vec2F half = Vec2F(screenSize) * 0.5f;
+
+  Maybe<float> tEdge;
+  if (fabs(dir[0]) > 1e-6f)
+    tEdge = half[0] / fabs(dir[0]);
+  if (fabs(dir[1]) > 1e-6f) {
+    float ty = half[1] / fabs(dir[1]);
+    tEdge = tEdge ? min(*tEdge, ty) : ty;
+  }
+  if (!tEdge || *tEdge <= 0.0f)
+    return {};
+
+  Vec2F screenPos = half + dir * (*tEdge);
+  screenPos = screenPos.piecewiseClamp(Vec2F(), Vec2F(screenSize) - Vec2F(1, 1));
+  return screenPos;
+}
+
+void GamepadExtra::setCameraEdgeBallScreenPos(Maybe<Vec2F> screenPos) {
+  s_cameraEdgeBallScreenPos = screenPos;
+}
+
+Maybe<Vec2F> GamepadExtra::cameraEdgeBallScreenPosLatch() {
+  return s_cameraEdgeBallScreenPos;
+}
+
+bool GamepadExtra::cameraTracksEdgeBall() {
+  return aimCursorHidden() && stickBolinhaAimActive();
 }
 
 bool GamepadExtra::aimGridSnap() {

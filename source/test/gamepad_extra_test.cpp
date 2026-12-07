@@ -252,6 +252,34 @@ TEST_F(GamepadExtraTest, ScreenEdgeAimHalfTiltIsHalfRay) {
   EXPECT_NEAR((*mid)[1], 300.0f, 1.0f);
 }
 
+// OT-406: camera edge-ball always pins to extremity (even mid-stick); gate H-HIDE+Bolinha.
+TEST_F(GamepadExtraTest, CameraEdgeBallPinsExtremityAndTracksGate) {
+  Vec2U screen(800, 600);
+  auto midEdge = GamepadExtra::cameraEdgeBallScreenPos(Vec2F(0.5f, 0.0f), screen, 0.0f);
+  ASSERT_TRUE(midEdge);
+  EXPECT_NEAR((*midEdge)[0], 799.0f, 1.0f); // full right edge · ¬half-ray
+  EXPECT_NEAR((*midEdge)[1], 300.0f, 1.0f);
+
+  auto full = GamepadExtra::cameraEdgeBallScreenPos(Vec2F(1.0f, 0.0f), screen, 0.0f);
+  ASSERT_TRUE(full);
+  EXPECT_NEAR((*full)[0], 799.0f, 1.0f);
+
+  EXPECT_FALSE(GamepadExtra::cameraTracksEdgeBall());
+  GamepadExtra::setEnabled(true);
+  GamepadExtra::setAimControlMode(GamepadExtra::AimControlMode::Bolinha);
+  EXPECT_FALSE(GamepadExtra::cameraTracksEdgeBall()); // ¬H-HIDE yet
+  GamepadExtra::setAimCursorHidden(true);
+  EXPECT_TRUE(GamepadExtra::cameraTracksEdgeBall());
+  GamepadExtra::setAimControlMode(GamepadExtra::AimControlMode::Mouse);
+  EXPECT_FALSE(GamepadExtra::cameraTracksEdgeBall());
+
+  GamepadExtra::setCameraEdgeBallScreenPos(Vec2F(10.f, 20.f));
+  ASSERT_TRUE(GamepadExtra::cameraEdgeBallScreenPosLatch());
+  EXPECT_NEAR((*GamepadExtra::cameraEdgeBallScreenPosLatch())[0], 10.f, 1e-4f);
+  GamepadExtra::setEnabled(false);
+  EXPECT_FALSE(GamepadExtra::cameraEdgeBallScreenPosLatch());
+}
+
 TEST_F(GamepadExtraTest, ScreenEdgeAimDiagonalHitsBoxEdgeNotCornerRadius) {
   // 45° on a wide screen hits top/bottom before the corner — ray-to-edge (Focus),
   // not fixed-radius disc (Terraria).

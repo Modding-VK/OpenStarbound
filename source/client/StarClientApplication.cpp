@@ -5287,12 +5287,35 @@ void ClientApplication::updateCamera(float dt) {
       ? GamepadExtra::cameraPanDirection(m_controllerRightStick, GamepadExtra::deadzone())
       : Maybe<Vec2F>();
 
+  // OT-406: when H-HIDE + Bolinha, R3 tracks invisible edge-ball (screen extremity)
+  // like Ctrl+mouse tracks cursor — stick-dir pan alone ignored the bolinha/cursor pos.
+  Maybe<Vec2F> edgeBallScreen;
+  bool edgeBallCam = false;
+  if (gamepadCamera && GamepadExtra::cameraTracksEdgeBall() && m_guiContext) {
+    edgeBallScreen = GamepadExtra::cameraEdgeBallScreenPos(
+        m_controllerRightStick, m_guiContext->windowSize());
+    if (edgeBallScreen) {
+      GamepadExtra::setCameraEdgeBallScreenPos(edgeBallScreen);
+      edgeBallCam = true;
+    } else {
+      GamepadExtra::setCameraEdgeBallScreenPos({});
+    }
+  } else if (!gamepadCamera) {
+    GamepadExtra::setCameraEdgeBallScreenPos({});
+  }
+
   if (gamepadCamera || kbmCamera) {
     m_snapBackCameraOffset = false;
     m_cameraOffsetDownTime += dt;
     Vec2F aim;
     float effectivePanFactor = panFactor;
-    if (gamepadPan) {
+    bool useCursorStyleMagnitude = false;
+    if (edgeBallCam) {
+      aim = m_universeClient->worldClient()->geometry().diff(
+          camera.screenToWorld(*edgeBallScreen), playerCameraPosition);
+      effectivePanFactor = panFactor * GamepadExtra::cameraPanFactor();
+      useCursorStyleMagnitude = true;
+    } else if (gamepadPan) {
       aim = *gamepadPan;
       effectivePanFactor = panFactor * GamepadExtra::cameraPanFactor();
       // Fix B: remap deadzoned stick magnitude with pan sensitivity curve.
@@ -5304,9 +5327,10 @@ void ClientApplication::updateCamera(float dt) {
     } else if (kbmCamera) {
       aim = m_universeClient->worldClient()->geometry().diff(
           m_mainInterface->cursorWorldPosition(), playerCameraPosition);
+      useCursorStyleMagnitude = true;
     }
 
-    float magnitude = gamepadPan
+    float magnitude = (gamepadPan && !useCursorStyleMagnitude)
         ? aim.magnitude()
         : aim.magnitude() / (triggerRadius / camera.pixelRatio());
     if (magnitude > deadzone) {

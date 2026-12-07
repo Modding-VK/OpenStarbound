@@ -38,6 +38,7 @@ only; see project store Extra 5 docs):
 | **Primary lock** | First pad with significant axis locks; other pads’ axes ignored until idle timeout (`controllerPrimaryIdleFrames`, default 120) — Deck dual-pad |
 | Left stick | Deadzoned move + vertical threshold → `moveUp`/`moveDown` (play only) |
 | Right stick + **R3 held (B1)** | Stick pan while `cameraClick` (R3) held; tilt alone ¬pan. **OT-377 Fix A:** KBM `CameraShift` (Ctrl) pans even with Hybrid+pad **active**; L1/`hotbarPrev` held still suppresses Ctrl so L1→Ctrl OS leaks cannot pan (L1 stays hotbar). **OT-377 Fix B:** `controllerCameraPanSensitivity` (default **2.0**) power-curves stick pan magnitude (mid-tilt saturates earlier ≈ mouse ~100 px). `controllerCameraPanFactor` (default **2.5**) still boosts DualSense R3 travel. **Aim continues** while R3 held. |
+| **R3 + H-HIDE + Bolinha (OT-406)** | Invisible **edge-ball** (stick ray → viewport extremity · ¬drawable · ¬soft #262) becomes the camera reference — pan via `screenToWorld(edgeBall)` like Ctrl+mouse. Gate: `aimCursorHidden ∧ stickBolinhaAimActive`. Cursor visible / Mouse mode keep stick-dir pan. Coexists with #267 Cursor role (Cursor role skips R3 pan). |
 | Right stick (no R3) | **OT-351 bolinha:** stick → screen half-extents along ray → warp cursor → `screenToWorld` aim (≠ Terraria fixed-radius disc; ≠ old short `aimRange` leash). `hybridAimOffset` kept for tests only. |
 | A / X / B / L3 | Jump / interact / shift / tech1 via `gamepad.binds` |
 | tech2 | D-Pad Up |
