@@ -446,6 +446,9 @@ void ClientApplication::processInput(InputEvent const& event) {
     bool moved = mouseMove->mouseMove.magnitudeSquared() > 0.0f;
     m_gamepadHideCursorMousePos = mouseMove->mousePosition;
     m_gamepadHideCursorMousePosValid = true;
+    // OT-400: trackpad/mouse activity arms soft pointer while hardwareCursor ON.
+    if (moved)
+      GamepadExtra::noteSoftPointerActivity();
     if (GamepadExtra::aimCursorHidden() && moved) {
       GamepadExtra::setAimCursorHidden(false);
       if (m_guiContext)
@@ -453,6 +456,7 @@ void ClientApplication::processInput(InputEvent const& event) {
     }
   } else if (auto mouseDown = event.ptr<MouseButtonDownEvent>()) {
     // Desktop / trackpad click also counts as mouse resume after R-stick hide.
+    GamepadExtra::noteSoftPointerActivity();
     if (GamepadExtra::aimCursorHidden()) {
       GamepadExtra::setAimCursorHidden(false);
       if (m_guiContext)
@@ -508,6 +512,8 @@ void ClientApplication::processInput(InputEvent const& event) {
 void ClientApplication::update() {
   STAR_TRACE_ZONE("Client update");
   float dt = GlobalTimestep * GlobalTimescale;
+  // OT-400: decay soft trackpad pointer idle window once per frame.
+  GamepadExtra::tickSoftPointer();
   auto& app = appController();
   if (m_state >= MainAppState::Title) {
     if (auto p2pNetworkingService = app->p2pNetworkingService()) {

@@ -2492,8 +2492,15 @@ void MainInterface::renderCursor() {
 
   cursorPos[0] -= cursorOffset[0] * cursorScale;
   cursorPos[1] -= (cursorSize[1] - cursorOffset[1]) * cursorScale;
-  // After H-HIDE resume: hardware path must re-show OS cursor (FAIL @8378d53d C6).
-  if (!m_guiContext->trySetCursor(cursorDrawable, cursorOffset, cursorScale)) {
+  // OT-400: with hardwareCursor ON, soft-draw while recent trackpad/mouse use
+  // (OS cursor often invisible on Deck trackpad). Idle → soft off; ¬flip Settings.
+  bool hardwareCursorOn =
+      Root::singleton().configuration()->get("hardwareCursor").optBool().value(true);
+  if (GamepadExtra::softPointerActive(hardwareCursorOn)) {
+    m_guiContext->applicationController()->setCursorVisible(false);
+    m_guiContext->drawDrawable(cursorDrawable, Vec2F(cursorPos), cursorScale);
+  } else if (!m_guiContext->trySetCursor(cursorDrawable, cursorOffset, cursorScale)) {
+    // After H-HIDE resume: hardware path must re-show OS cursor (FAIL @8378d53d C6).
     m_guiContext->applicationController()->setCursorVisible(false);
     m_guiContext->drawDrawable(cursorDrawable, Vec2F(cursorPos), cursorScale);
   } else {

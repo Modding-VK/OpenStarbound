@@ -183,6 +183,15 @@ public:
   static void setAimCursorHidden(bool hidden);
   static bool aimCursorHidden();
 
+  // OT-400 — soft pointer overlay while hardwareCursor ON + recent mouse/trackpad use.
+  // Idle frames then hide soft; does not flip Settings hardwareCursor.
+  static constexpr unsigned SoftPointerIdleFrames = 45; // ~0.75s @60Hz
+  static void noteSoftPointerActivity();
+  static void clearSoftPointerActivity();
+  static void tickSoftPointer();
+  // hardwareCursorOn from Settings; false → never soft (existing drawable fallback owns OFF).
+  static bool softPointerActive(bool hardwareCursorOn);
+
   static Maybe<size_t> pickNeighborButton(List<Vec2F> const& centers, size_t current, Vec2F direction);
 };
 
