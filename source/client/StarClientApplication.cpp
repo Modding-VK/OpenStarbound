@@ -4448,7 +4448,9 @@ void ClientApplication::updateTitle(float dt) {
     float dz = GamepadExtra::deadzone();
     Vec2F left = GamepadExtra::applyDeadzone(m_controllerLeftStick, dz);
 
-    if (m_input->bindDown("gamepad", "close"))
+    // OT-397: Circle/B (menuCancel) + Back (close) → TitleBack / Esc leave path.
+    // Cross/A (jump) confirm stays below. Title is always menu chrome (¬play shift).
+    if (m_input->bindDown("gamepad", "close") || m_input->bindDown("gamepad", "menuCancel"))
       m_titleScreen->gamepadBack();
 
     Vec2F navDir;
@@ -4741,7 +4743,10 @@ void ClientApplication::updateRunning(float dt) {
         float dz = GamepadExtra::deadzone();
         Vec2F left = GamepadExtra::applyDeadzone(m_controllerLeftStick, dz);
 
-        if (m_input->bindDown("gamepad", "close"))
+        // OT-397: Back always closes/Esc; Circle/B (menuCancel) only while menus open
+        // so world B keeps shift/crouch (¬regress). Cross/A confirm untouched.
+        if (m_input->bindDown("gamepad", "close")
+            || (menusOpen && m_input->bindDown("gamepad", "menuCancel")))
           m_mainInterface->gamepadCloseOrEscape();
         if (m_input->bindDown("gamepad", "inventory"))
           m_mainInterface->paneManager()->toggleRegisteredPane(MainInterfacePanes::Inventory);

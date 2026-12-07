@@ -47,12 +47,13 @@ only; see project store Extra 5 docs):
 | **LT / RT (G-T3)** | Alt / primary fire via Extra axis threshold (`controllerTriggerThreshold`). Bind defaults for `primaryFire`/`altFire` are empty (triggers are axes, not `ControllerButton`); Mod Binds can still assign buttons |
 | Y / Start | Inventory / escape menu |
 | Back | Close top Window/Modal, else Escape |
+| **Circle / B (OT-397)** | **Menus / title:** same leave path as Esc (`menuCancel` → `gamepadCloseOrEscape` / `gamepadBack`). **Play (menus closed):** still **shift/crouch** via `shift` bind — ¬world Esc. Cross/A confirm untouched. |
 | D-Pad / left stick (menus) | Navigate ButtonWidgets + ItemSlotWidgets; A confirms |
 | Keyboard (menus) | Arrows / Tab / Enter / Esc (without pad OK) |
 | D-Pad L (play) | **OT-383** `aimModeToggle` — Mouse ↔ Bolinha (default bind); menus still use D-Pad Left for focus-nav |
 | D-Pad R (play) | Unbound for hotbar (shoulders own cycle); menus still use D-Pad |
 | D-Pad Down (play) | Chat toggle |
-| Title screen | D-pad/stick + A + Back when Extra active; keyboard always |
+| Title screen | D-pad/stick + A confirm + Back **or Circle/B** leave when Extra active; keyboard always |
 | Unplug | Clears Extra stick/trigger state, primary lock, **console family**, gamepad HUD focus |
 | **Console family (OT-332 tip A)** | On SDL `GAMEPAD_ADDED`: `SDL_GetGamepadType` + `SDL_GetGamepadName` → `GamepadConsoleFamily` (`Unknown` / `Generic` / `Xbox` / `PlayStation` / `Nintendo`). Stored in `GamepadExtra` (`deviceFamily` / `primaryDeviceFamily`). Type wins when known; else name heuristic (ViGEm `Xbox 360 Controller` → **Xbox**). Player-facing set: Xbox / PlayStation / genérico (`playerFacingFamily` coerces Unknown→Generic). **¬glyphs · ¬Steam Input · ¬Options one-liner** in tip A. HybridDeck binds/aim unchanged by family. |
 
@@ -134,7 +135,8 @@ Title Extra focus nav unions **all displayed title panes** via `PaneManager::get
 so Hud chrome (`backMenu` Back) shares the neighbor graph with content panes
 (CharSelect / Create / Options / Mods). Same class of “whole chrome reachable”
 as Terraria pad UI walking inventory+chest panels (**behavior topic only** · ¬copy).
-Dedicated close / Esc / `TitleBack` leave paths remain. Focus stays
+Dedicated close / Esc / `TitleBack` leave paths remain (`close`=Back,
+`menuCancel`=Circle/B — OT-397). Focus stays
 `ButtonWidget` \| `ItemSlotWidget` — ¬virtual UI cursor · TextBoxes off-graph.
 
 ## Compatibility
