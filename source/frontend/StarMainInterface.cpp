@@ -755,6 +755,12 @@ void MainInterface::gamepadSwapCustomBar() {
   inventory->setCustomBarGroup((uint8_t)((inventory->customBarGroup() + 1) % inventory->customBarGroups()));
 }
 
+void MainInterface::gamepadCycleActionBar(int delta) {
+  if (!m_actionBar || delta == 0)
+    return;
+  m_actionBar->agentCycle(delta);
+}
+
 
 bool MainInterface::textInputActive() const {
   return m_paneManager.keyboardCapturedForTextInput();
