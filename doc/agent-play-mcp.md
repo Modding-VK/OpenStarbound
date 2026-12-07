@@ -221,10 +221,11 @@ Smoke: `npm run smoke:dry` · coverage `…+gamepad-query+ng-tileset` · samples
 | sticky OT-378 / P4b | NG.4 | `reached`/`playerReached` = player vs `to` · `pathReached` = path-cursor vs `to` · arm follow while `!playerReached` · `resume` sem sessão → `no_follow_session` · **F1** ¬clear agent `setMoveVector` · **F2** goto/sticky prefer `Dir` left/right · **F3** `pathIndex` = WP atual (avançar só perto do WP) |
 | sticky deepen resume | NG.5 | `resume:true` com sessão ⇒ continua sticky (`follow` efetivo · `following:true`) · `follow:false` explícito limpa sessão (N1) · soft LIVE: D1r host-only Δ>0 · D3 interrupt+resume · DenseUint32 OFF |
 | sticky D3 interrupt | NG.5b | `play.move` mid-follow ¬clears `gotoFollow` · result `stickyHeld` (+`pathIndex`) · sticky re-arms when move arm expires · `resume:true` also continues |
+| terrain deepen | NG.6 | T1 vertical/jump path · T2 `blocked:true` honest · T3 poll to `playerReached` · dry fixtures `fixture=vertical\|blocked` on `play_pathfind` · DenseUint32 OFF · LIVE prove pós ADOPT |
 
 ¬quest SM (NG-QSM) · ¬PlatformerA* / NPC path · ¬mouse · stick Extra5 untouched.
 
-Smoke: `npm run smoke:dry` · coverage `…+ng-path+ng-path-sticky+ng-path-sticky-p4b+ng-path-deepen+ng-path-d3` · samples ng140–ng148
+Smoke: `npm run smoke:dry` · coverage `…+ng-path-d3+ng-path-ng6` · samples ng140–ng150
 
 ## Out / later
 

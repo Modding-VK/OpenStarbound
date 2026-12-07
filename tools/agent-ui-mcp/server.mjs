@@ -14,7 +14,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import readline from "node:readline";
-import { pathfindGrid, drySolidFixture } from "./pathfind.mjs";
+import { pathfindGrid, dryFixtureByName } from "./pathfind.mjs";
 
 const STORAGE = process.env.OSB_STORAGE_DIR || "";
 const TIMEOUT_MS = Number(process.env.OSB_AGENT_UI_TIMEOUT_MS || 8000);
@@ -484,6 +484,10 @@ const TOOLS = [
         budget: { type: "number", description: "explore cap ≤2048" },
         margin: { type: "number", description: "tile.scan pad around from/to (default 8)" },
         dryRun: { type: "boolean", description: "plan on fixture solids (no bridge)" },
+        fixture: {
+          type: "string",
+          description: "dryRun fixture: default|vertical|blocked (NG.6 T1/T2)",
+        },
         allowDiagonal: { type: "boolean" },
       },
       required: ["to"],
@@ -1271,8 +1275,9 @@ async function handleToolCall(name, args) {
     const allowDiagonal = args?.allowDiagonal;
     if (args?.dryRun === true) {
       const from = args?.from || { x: 0.5, y: 0.5 };
-      const plan = pathfindGrid(from, to, drySolidFixture(), { budget, allowDiagonal });
-      return { ok: true, result: { ...plan, dryRun: true } };
+      const fix = dryFixtureByName(args?.fixture);
+      const plan = pathfindGrid(from, to, fix.solid, { budget, allowDiagonal });
+      return { ok: true, result: { ...plan, dryRun: true, fixture: fix.name } };
     }
     let from = args?.from;
     if (!from || typeof from.x !== "number" || typeof from.y !== "number") {

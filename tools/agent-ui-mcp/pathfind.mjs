@@ -161,3 +161,26 @@ export function drySolidFixture() {
   for (let y = 0; y <= 3; y++) solid.add(key(5, y));
   return solid;
 }
+
+/** NG.6 T1 dry: open vertical shaft (no solids) for +ΔY path. */
+export function dryVerticalFixture() {
+  return new Set();
+}
+
+/** NG.6 T2 dry: sealed wall between from/to — expect blocked (budget or no_path). */
+export function dryBlockedFixture() {
+  const solid = new Set();
+  // tall seal at x=5 (no gap) — A* exhausts budget or fails before wrapping
+  for (let y = -64; y <= 64; y++) solid.add(key(5, y));
+  // also seal goal cell so reached cannot succeed
+  solid.add(key(10, 0));
+  return solid;
+}
+
+/** Resolve dry fixture by name (default|vertical|blocked). */
+export function dryFixtureByName(name) {
+  const n = String(name || "default").toLowerCase();
+  if (n === "vertical" || n === "t1") return { name: "vertical", solid: dryVerticalFixture() };
+  if (n === "blocked" || n === "t2") return { name: "blocked", solid: dryBlockedFixture() };
+  return { name: "default", solid: drySolidFixture() };
+}
