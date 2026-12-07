@@ -66,6 +66,11 @@
         "group": "play",
         "default": [{ "type": "controller", "value": "DPadLeft" }]
       },
+      "vehicleHorn": {
+        "name": "Vehicle Horn (while seated)",
+        "group": "play",
+        "default": [{ "type": "controller", "value": "DPadRight" }]
+      },
       "essentialCycle": {
         "name": "Cycle Essential Tools",
         "group": "play",
