@@ -891,20 +891,15 @@ ImagePtr OpenGlRenderer::captureScreenshot() const {
 
   glBindFramebuffer(GL_FRAMEBUFFER, 0);
   glPixelStorei(GL_PACK_ALIGNMENT, 1);
-  Image raw(size, PixelFormat::RGBA32);
-  glReadPixels(0, 0, (GLsizei)size[0], (GLsizei)size[1], GL_RGBA, GL_UNSIGNED_BYTE, raw.data());
+  // Star::Image is bottom-up (y=0 = lower-left), matching glReadPixels.
+  // Image::writePng / readPng already flip for PNG top-down — do NOT flip here
+  // or MCP/agent-ui screenshots end up upside-down (double flip).
+  auto image = make_shared<Image>(size, PixelFormat::RGBA32);
+  glReadPixels(0, 0, (GLsizei)size[0], (GLsizei)size[1], GL_RGBA, GL_UNSIGNED_BYTE, image->data());
   GLenum err = glGetError();
   if (err != GL_NO_ERROR)
     return {};
 
-  auto image = make_shared<Image>(size, PixelFormat::RGBA32);
-  // OpenGL is bottom-left origin — flip vertically into Image top-left layout.
-  size_t stride = (size_t)size[0] * 4;
-  for (unsigned y = 0; y < size[1]; ++y) {
-    auto const* src = raw.data() + (size_t)(size[1] - 1 - y) * stride;
-    auto* dst = image->data() + (size_t)y * stride;
-    std::memcpy(dst, src, stride);
-  }
   return image;
 }
 
