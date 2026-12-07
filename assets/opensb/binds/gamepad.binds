@@ -102,9 +102,14 @@
         "default": [{ "type": "controller", "value": "Start" }]
       },
       "close": {
-        "name": "Close / Esc",
+        "name": "Close / Esc (Back / Select)",
         "group": "menus",
         "default": [{ "type": "controller", "value": "Back" }]
+      },
+      "menuCancel": {
+        "name": "Menu Cancel / Esc (Circle / B)",
+        "group": "menus",
+        "default": [{ "type": "controller", "value": "B" }]
       }
     }
   }
