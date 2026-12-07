@@ -185,6 +185,8 @@ public:
   // Tab / Shift+Tab: cycle focus by focusable list order (delta +1 / -1).
   bool menuCycleFocus(int delta);
   bool gamepadConfirmFocusedButton();
+  // Extra5: synthesize real LMB Down+Up at window pointer (UI treats as mouse click).
+  bool gamepadPointerLeftClick(Vec2F windowPos);
   // Esc / GuiClose / Back: dismiss top Window/Modal, else toggle escape dialog.
   bool gamepadCloseOrEscape();
   // Clear Extra focus/highlight (pad unplug or preference OFF).

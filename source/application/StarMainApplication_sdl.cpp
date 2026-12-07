@@ -1270,15 +1270,19 @@ private:
       } else if (event.type == SDL_EVENT_TEXT_INPUT && !io.WantTextInput) {
         starEvent.set(TextInputEvent{String(event.text.text)});
       } else if (event.type == SDL_EVENT_MOUSE_MOTION) {
+        Vec2F pos{event.motion.x, (int)m_windowSize[1] - event.motion.y};
+        m_lastPointerPos = pos;
         starEvent.set(MouseMoveEvent{
           {event.motion.xrel, -event.motion.yrel},
-          {event.motion.x, (int)m_windowSize[1] - event.motion.y}});
+          pos});
       } else if (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN && !io.WantCaptureMouse) {
-        starEvent.set(MouseButtonDownEvent{mouseButtonFromSdlMouseButton(event.button.button),
-          {event.button.x, (int)m_windowSize[1] - event.button.y}});
+        Vec2F pos{event.button.x, (int)m_windowSize[1] - event.button.y};
+        m_lastPointerPos = pos;
+        starEvent.set(MouseButtonDownEvent{mouseButtonFromSdlMouseButton(event.button.button), pos});
       } else if (event.type == SDL_EVENT_MOUSE_BUTTON_UP && !io.WantCaptureMouse) {
-        starEvent.set(MouseButtonUpEvent{mouseButtonFromSdlMouseButton(event.button.button),
-          {event.button.x, (int)m_windowSize[1] - event.button.y}});
+        Vec2F pos{event.button.x, (int)m_windowSize[1] - event.button.y};
+        m_lastPointerPos = pos;
+        starEvent.set(MouseButtonUpEvent{mouseButtonFromSdlMouseButton(event.button.button), pos});
       } else if (event.type == SDL_EVENT_MOUSE_WHEEL && !io.WantCaptureMouse) {
         starEvent.set(MouseWheelEvent{event.wheel.y < 0 ? MouseWheel::Down : MouseWheel::Up,
           {event.wheel.mouse_x, (int)m_windowSize[1] - event.wheel.mouse_y}});
@@ -1289,13 +1293,27 @@ private:
           (float)event.gaxis.value / 32768.0f
         });
       } else if (event.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN) {
-        starEvent.set(ControllerButtonDownEvent{ (ControllerId)event.gbutton.which, controllerButtonFromSdlControllerButton(event.gbutton.button) });
+        auto cbtn = controllerButtonFromSdlControllerButton(event.gbutton.button);
+        // Extra5 OT-400+: DualSense trackpad click is SDL TOUCHPAD button, not a
+        // mouse button — synthesize LMB so UI/PrimaryFire work in Mouse mode.
+        // Soft-cursor idle latch still arms via MouseButtonDown (¬swallowed).
+        if (auto mouseBtn = mouseButtonFromControllerTouchpad(cbtn); mouseBtn && !io.WantCaptureMouse) {
+          starEvent.set(MouseButtonDownEvent{*mouseBtn, m_lastPointerPos});
+        } else {
+          starEvent.set(ControllerButtonDownEvent{(ControllerId)event.gbutton.which, cbtn});
+        }
       } else if (event.type == SDL_EVENT_GAMEPAD_BUTTON_UP) {
-        starEvent.set(ControllerButtonUpEvent{ (ControllerId)event.gbutton.which, controllerButtonFromSdlControllerButton(event.gbutton.button) });
+        auto cbtn = controllerButtonFromSdlControllerButton(event.gbutton.button);
+        if (auto mouseBtn = mouseButtonFromControllerTouchpad(cbtn); mouseBtn && !io.WantCaptureMouse) {
+          starEvent.set(MouseButtonUpEvent{*mouseBtn, m_lastPointerPos});
+        } else {
+          starEvent.set(ControllerButtonUpEvent{(ControllerId)event.gbutton.which, cbtn});
+        }
       } else if (event.type == SDL_EVENT_GAMEPAD_TOUCHPAD_MOTION) {
-        starEvent.set(MouseMoveEvent{
-          {0.0f, 0.0f},
-          {event.gtouchpad.x * (float)m_windowSize[0], (1.0f - event.gtouchpad.y) * (float)m_windowSize[1]}});
+        Vec2F pos{event.gtouchpad.x * (float)m_windowSize[0],
+            (1.0f - event.gtouchpad.y) * (float)m_windowSize[1]};
+        m_lastPointerPos = pos;
+        starEvent.set(MouseMoveEvent{{0.0f, 0.0f}, pos});
       } else if (event.type == SDL_EVENT_GAMEPAD_ADDED) {
         // OT-332 tip A: open → type+name → Client classifies family (G1). Failed open ¬emit (G1.6 ¬sticky).
         auto insertion = m_SdlControllers.insert_or_assign(event.gdevice.which, SDLGameControllerUPtr(SDL_OpenGamepad(event.gdevice.which), SDL_CloseGamepad));
@@ -1580,6 +1598,8 @@ private:
   unsigned m_maxFrameSkip = 5;
   bool m_cursorVisible = true;
   bool m_cursorHardware = true;
+  // Last mouse / DualSense touchpad pointer (Star coords) for trackpad-click → LMB.
+  Vec2F m_lastPointerPos;
   bool m_acceptingTextInput = false;
   bool m_audioEnabled = false;
   bool m_quitRequested = false;

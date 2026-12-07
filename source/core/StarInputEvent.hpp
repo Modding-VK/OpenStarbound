@@ -2,6 +2,7 @@
 
 #include "StarString.hpp"
 #include "StarBiMap.hpp"
+#include "StarMaybe.hpp"
 #include "StarVariant.hpp"
 #include "StarVector.hpp"
 
@@ -228,6 +229,10 @@ enum class ControllerButton : uint8_t {
   Invalid = 255
 };
 extern EnumMap<ControllerButton> const ControllerButtonNames;
+
+// Extra5 OT-400+: DualSense trackpad physical click → Left mouse (LMB / PrimaryFire path).
+// Other controller buttons → none (callers keep ControllerButton events).
+Maybe<MouseButton> mouseButtonFromControllerTouchpad(ControllerButton button);
 
 struct KeyDownEvent {
   Key key;

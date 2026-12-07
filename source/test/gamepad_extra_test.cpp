@@ -14,6 +14,7 @@ protected:
     GamepadExtra::setAimSmartAssist(false);
     GamepadExtra::setAimSmartPreferSolid(false);
     GamepadExtra::setAimCursorHidden(false);
+    GamepadExtra::clearSoftPointerActivity();
     GamepadExtra::setAimControlMode(GamepadExtra::AimControlMode::Bolinha);
   }
 
@@ -25,6 +26,7 @@ protected:
     GamepadExtra::setAimSmartAssist(false);
     GamepadExtra::setAimSmartPreferSolid(false);
     GamepadExtra::setAimCursorHidden(false);
+    GamepadExtra::clearSoftPointerActivity();
     GamepadExtra::setAimControlMode(GamepadExtra::AimControlMode::Bolinha);
   }
 };
@@ -477,6 +479,32 @@ TEST_F(GamepadExtraTest, AimCursorHiddenLatch) {
   GamepadExtra::setAimCursorHidden(true);
   GamepadExtra::clearConnectedDevices();
   EXPECT_FALSE(GamepadExtra::aimCursorHidden());
+}
+
+// OT-400+: DualSense trackpad press maps to LMB (PrimaryFire / UI click path).
+TEST_F(GamepadExtraTest, TouchpadPressMapsToLeftMouse) {
+  auto left = mouseButtonFromControllerTouchpad(ControllerButton::Touchpad);
+  ASSERT_TRUE(left);
+  EXPECT_EQ(*left, MouseButton::Left);
+  EXPECT_FALSE(mouseButtonFromControllerTouchpad(ControllerButton::A));
+  EXPECT_FALSE(mouseButtonFromControllerTouchpad(ControllerButton::B));
+  EXPECT_FALSE(mouseButtonFromControllerTouchpad(ControllerButton::Invalid));
+}
+
+// OT-400: soft pointer only while hardwareCursor ON + recent activity; idle clears.
+TEST_F(GamepadExtraTest, SoftPointerHardwareOnIdle) {
+  EXPECT_FALSE(GamepadExtra::softPointerActive(true));
+  EXPECT_FALSE(GamepadExtra::softPointerActive(false));
+  GamepadExtra::noteSoftPointerActivity();
+  EXPECT_TRUE(GamepadExtra::softPointerActive(true));
+  EXPECT_FALSE(GamepadExtra::softPointerActive(false)); // ¬force hardware OFF path
+  for (unsigned i = 0; i < GamepadExtra::SoftPointerIdleFrames; ++i)
+    GamepadExtra::tickSoftPointer();
+  EXPECT_FALSE(GamepadExtra::softPointerActive(true));
+  GamepadExtra::noteSoftPointerActivity();
+  EXPECT_TRUE(GamepadExtra::softPointerActive(true));
+  GamepadExtra::clearSoftPointerActivity();
+  EXPECT_FALSE(GamepadExtra::softPointerActive(true));
 }
 
 // OT-332 tip A — G3/G4 unit gates E1–E10 (ACEITA-dry).

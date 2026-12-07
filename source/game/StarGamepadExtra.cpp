@@ -90,6 +90,8 @@ unsigned s_retainFramesLeft = 0;
 
 // H-HIDE: stick aim yields OS/UI cursor until mouseΔ (ClientApplication + renderCursor).
 bool s_aimCursorHidden = false;
+// OT-400: remaining frames to keep soft pointer while hardwareCursor ON.
+unsigned s_softPointerFrames = 0;
 
 void persistEnabledFlag() {
   if (auto root = Root::singletonPtr()) {
@@ -112,6 +114,7 @@ void GamepadExtra::setMode(GamepadExtraMode mode) {
     clearAllDeviceFamilies();
     resetAimAssistState();
     s_aimCursorHidden = false;
+    s_softPointerFrames = 0;
   }
 }
 
@@ -151,6 +154,7 @@ void GamepadExtra::notifyDeviceRemoved(ControllerId id) {
   if (s_connected.empty()) {
     resetAimAssistState();
     s_aimCursorHidden = false;
+    s_softPointerFrames = 0;
   }
 }
 
@@ -161,6 +165,7 @@ void GamepadExtra::clearConnectedDevices() {
   s_framesSincePrimaryInput = 0;
   resetAimAssistState();
   s_aimCursorHidden = false;
+  s_softPointerFrames = 0;
 }
 
 GamepadConsoleFamily GamepadExtra::classifyFromSdlType(int sdlGamepadType) {
@@ -739,6 +744,23 @@ void GamepadExtra::setAimCursorHidden(bool hidden) {
 
 bool GamepadExtra::aimCursorHidden() {
   return s_aimCursorHidden;
+}
+
+void GamepadExtra::noteSoftPointerActivity() {
+  s_softPointerFrames = SoftPointerIdleFrames;
+}
+
+void GamepadExtra::clearSoftPointerActivity() {
+  s_softPointerFrames = 0;
+}
+
+void GamepadExtra::tickSoftPointer() {
+  if (s_softPointerFrames > 0)
+    --s_softPointerFrames;
+}
+
+bool GamepadExtra::softPointerActive(bool hardwareCursorOn) {
+  return hardwareCursorOn && s_softPointerFrames > 0;
 }
 
 }

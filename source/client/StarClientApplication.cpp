@@ -446,6 +446,9 @@ void ClientApplication::processInput(InputEvent const& event) {
     bool moved = mouseMove->mouseMove.magnitudeSquared() > 0.0f;
     m_gamepadHideCursorMousePos = mouseMove->mousePosition;
     m_gamepadHideCursorMousePosValid = true;
+    // OT-400: trackpad/mouse activity arms soft pointer while hardwareCursor ON.
+    if (moved)
+      GamepadExtra::noteSoftPointerActivity();
     if (GamepadExtra::aimCursorHidden() && moved) {
       GamepadExtra::setAimCursorHidden(false);
       if (m_guiContext)
@@ -453,6 +456,7 @@ void ClientApplication::processInput(InputEvent const& event) {
     }
   } else if (auto mouseDown = event.ptr<MouseButtonDownEvent>()) {
     // Desktop / trackpad click also counts as mouse resume after R-stick hide.
+    GamepadExtra::noteSoftPointerActivity();
     if (GamepadExtra::aimCursorHidden()) {
       GamepadExtra::setAimCursorHidden(false);
       if (m_guiContext)
@@ -508,6 +512,8 @@ void ClientApplication::processInput(InputEvent const& event) {
 void ClientApplication::update() {
   STAR_TRACE_ZONE("Client update");
   float dt = GlobalTimestep * GlobalTimescale;
+  // OT-400: decay soft trackpad pointer idle window once per frame.
+  GamepadExtra::tickSoftPointer();
   auto& app = appController();
   if (m_state >= MainAppState::Title) {
     if (auto p2pNetworkingService = app->p2pNetworkingService()) {
@@ -4479,8 +4485,12 @@ void ClientApplication::updateTitle(float dt) {
 
     if (navDir != Vec2F())
       m_titleScreen->gamepadNavigateButtons(navDir);
-    if (m_input->bindDown("gamepad", "jump"))
-      m_titleScreen->gamepadConfirmFocusedButton();
+    // OT-400+: A/Cross confirm = LMB at pointer first; focus-center fallback.
+    if (m_input->bindDown("gamepad", "jump")) {
+      Vec2F pos = m_input->mousePosition();
+      if (!m_titleScreen->gamepadPointerLeftClick(pos))
+        m_titleScreen->gamepadConfirmFocusedButton();
+    }
   } else {
     m_gamepadMenuStickActive = false;
   }
@@ -4785,8 +4795,12 @@ void ClientApplication::updateRunning(float dt) {
           if (navDir != Vec2F())
             m_mainInterface->gamepadNavigateButtons(navDir);
 
-          if (m_input->bindDown("gamepad", "jump"))
-            m_mainInterface->gamepadConfirmFocusedButton();
+          // OT-400+: A/Cross confirm = real LMB at soft/OS pointer; else focus widget.
+          if (m_input->bindDown("gamepad", "jump")) {
+            Vec2F pos = m_input->mousePosition();
+            if (!m_mainInterface->gamepadPointerLeftClick(pos))
+              m_mainInterface->gamepadConfirmFocusedButton();
+          }
         } else {
           m_gamepadMenuStickActive = false;
           // SDL Y+: down. Stick up → negative Y → moveUp.
