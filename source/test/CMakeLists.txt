@@ -575,6 +575,26 @@ ADD_TEST(NAME agent_ui
     --gtest_filter=AgentUiTest.*)
 SET_TESTS_PROPERTIES(agent_ui PROPERTIES LABELS "NoAssets" TIMEOUT 60)
 
+# Extra 5 / OT-404 — contiguous ActionBar custom index cycle (NoAssets header math).
+ADD_EXECUTABLE(actionbar_cycle_tests
+  $<TARGET_OBJECTS:star_extern> $<TARGET_OBJECTS:star_core> $<TARGET_OBJECTS:star_base>
+  ../game/StarInventoryTypes.cpp
+  gtest/gtest-all.cc
+  core_tests_main.cpp
+  actionbar_cycle_test.cpp)
+TARGET_INCLUDE_DIRECTORIES(actionbar_cycle_tests PRIVATE
+  ${CMAKE_CURRENT_SOURCE_DIR}/../frontend
+  ${CMAKE_CURRENT_SOURCE_DIR}/../game)
+IF(STAR_ENABLE_TRACY)
+  TARGET_LINK_LIBRARIES(actionbar_cycle_tests PRIVATE ${STAR_EXT_LIBS} Tracy::TracyClient)
+ELSE()
+  TARGET_LINK_LIBRARIES(actionbar_cycle_tests PRIVATE ${STAR_EXT_LIBS})
+ENDIF()
+ADD_TEST(NAME actionbar_cycle
+  COMMAND $<TARGET_FILE:actionbar_cycle_tests>
+    --gtest_filter=ActionBarCycleTest.*)
+SET_TESTS_PROPERTIES(actionbar_cycle PROPERTIES LABELS "NoAssets" TIMEOUT 60)
+
 # Full Root lifecycle, deliberately opt-in: uses real game methods plus minimal
 # first-party fixture files, not an installed Starbound asset package. Section
 # GC drops unrelated services; it does not substitute symbols or sanitizers.

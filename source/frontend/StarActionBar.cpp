@@ -1,4 +1,5 @@
 #include "StarActionBar.hpp"
+#include "StarActionBarCycle.hpp"
 #include "StarJsonExtra.hpp"
 #include "StarRoot.hpp"
 #include "StarGuiReader.hpp"
@@ -115,28 +116,6 @@ PanePtr ActionBar::createTooltip(Vec2I const& screenPosition) {
   return ItemTooltipBuilder::buildItemTooltip(item, m_player);
 }
 
-namespace {
-
-// OT-404: wheel/shoulder cycle custom halves contiguously (0..N/2 then N/2..N).
-// Essentials stay on number keys / essentialCycle — ¬interleave mid-bar.
-SelectedActionBarLocation cycleCustomBarHalves(SelectedActionBarLocation const& abl, int delta, int customCount) {
-  if (delta == 0 || customCount <= 0)
-    return abl;
-
-  int index = 0;
-  if (auto cbi = abl.ptr<CustomBarIndex>()) {
-    index = pmod((int)*cbi + delta, customCount);
-  } else if (abl.is<EssentialItem>()) {
-    int half = customCount / 2;
-    index = delta > 0 ? half : (half > 0 ? half - 1 : 0);
-  } else {
-    index = delta > 0 ? 0 : customCount - 1;
-  }
-  return SelectedActionBarLocation((CustomBarIndex)index);
-}
-
-}
-
 bool ActionBar::sendEvent(InputEvent const& event) {
   if (Pane::sendEvent(event))
     return true;
@@ -146,11 +125,7 @@ bool ActionBar::sendEvent(InputEvent const& event) {
   auto customBarIndexes = inventory->customBarIndexes();
   if (auto mouseWheel = event.ptr<MouseWheelEvent>()) {
     int delta = mouseWheel->mouseWheel == MouseWheel::Down ? 1 : -1;
-    auto abl = cycleCustomBarHalves(inventory->selectedActionBarLocation(), delta, customBarIndexes);
-
-    inventory->selectActionBarLocation(abl);
-    context()->playAudio(RandomSource().randFrom(m_switchSounds));
-
+    agentCycle(delta);
     return true;
   }
 
@@ -292,6 +267,9 @@ void ActionBar::update(float) {
 
   fetchChild<ButtonWidget>("pickupToActionBar")->setChecked(Root::singleton().configuration()->getPath("inventory.pickupToActionBar").toBool());
   fetchChild<ButtonWidget>("swapCustomBar")->setChecked(m_player->inventory()->customBarGroup() != 0);
+
+  // End of pane tick: allow one cycle again next frame (pad → MCP → update order).
+  m_cycleConsumedThisFrame = false;
 }
 
 Maybe<String> ActionBar::cursorOverride(Vec2I const&) {
@@ -371,9 +349,15 @@ void ActionBar::agentDeselect() {
 bool ActionBar::agentCycle(int delta) {
   if (delta == 0)
     return false;
+  // Pad LB/RB runs before MCP poll in the same world tick; without this guard a
+  // coincident hotbarNext edge + action.actionbar.next advances +2 (period-3 on N=6).
+  if (m_cycleConsumedThisFrame)
+    return true;
+  m_cycleConsumedThisFrame = true;
+
   auto inventory = m_player->inventory();
   auto customBarIndexes = inventory->customBarIndexes();
-  auto abl = cycleCustomBarHalves(inventory->selectedActionBarLocation(), delta, customBarIndexes);
+  auto abl = cycleCustomBarIndexes(inventory->selectedActionBarLocation(), delta, customBarIndexes);
 
   inventory->selectActionBarLocation(abl);
   context()->playAudio(RandomSource().randFrom(m_switchSounds));

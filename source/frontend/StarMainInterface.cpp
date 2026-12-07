@@ -3308,6 +3308,20 @@ Json MainInterface::agentUiInvoke(String const& id, Maybe<String> action, Json c
       return false;
     return true;
   };
+  // Acceptance = CustomBarIndex / essential id, never held-item name alone.
+  auto okActionBar = [&](String const& detail) {
+    Json selected = Json();
+    uint8_t group = 0;
+    if (m_client && m_client->mainPlayer()) {
+      auto inv = m_client->mainPlayer()->inventory();
+      selected = jsonFromSelectedActionBarLocation(inv->selectedActionBarLocation());
+      group = inv->customBarGroup();
+    }
+    return JsonObject{{"ok", true},
+        {"result",
+            JsonObject{{"id", t}, {"action", act}, {"detail", detail}, {"selected", selected},
+                {"customBarGroup", (int)group}}}};
+  };
   if (!m_actionBar && (t.beginsWith("action.actionbar.") || isActionBarPaneId()))
     return fail("actionbar_unavailable");
   if (t.equalsIgnoreCase("action.actionbar.swap") || t.equalsIgnoreCase("action.actionbar.swapGroup")
@@ -3315,7 +3329,7 @@ Json MainInterface::agentUiInvoke(String const& id, Maybe<String> action, Json c
           && (act.equalsIgnoreCase("swap") || act.equalsIgnoreCase("swapCustomBar")
               || act.equalsIgnoreCase("swapGroup")))) {
     m_actionBar->agentSwapGroup();
-    return ok("actionbar_swap");
+    return okActionBar("actionbar_swap");
   }
   if (t.equalsIgnoreCase("action.actionbar.select") || t.equalsIgnoreCase("action.actionbar.custom")
       || (isActionBarPaneId()
@@ -3323,27 +3337,27 @@ Json MainInterface::agentUiInvoke(String const& id, Maybe<String> action, Json c
     size_t index = (size_t)args.getUInt("index", args.getUInt("slot", args.getUInt("bar", 0)));
     if (!m_actionBar->agentSelectCustom((uint8_t)index))
       return fail("actionbar_bad_index");
-    return ok("actionbar_select");
+    return okActionBar("actionbar_select");
   }
   if (t.equalsIgnoreCase("action.actionbar.essential")
       || (isActionBarPaneId() && act.equalsIgnoreCase("essential"))) {
     size_t index = (size_t)args.getUInt("index", args.getUInt("slot", args.getUInt("essential", 0)));
     if (!m_actionBar->agentSelectEssential((uint8_t)index))
       return fail("actionbar_bad_essential");
-    return ok("actionbar_essential");
+    return okActionBar("actionbar_essential");
   }
   if (t.equalsIgnoreCase("action.actionbar.deselect") || t.equalsIgnoreCase("action.actionbar.empty")
       || (isActionBarPaneId()
           && (act.equalsIgnoreCase("deselect") || act.equalsIgnoreCase("empty")
               || act.equalsIgnoreCase("emptyHands")))) {
     m_actionBar->agentDeselect();
-    return ok("actionbar_deselect");
+    return okActionBar("actionbar_deselect");
   }
   if (t.equalsIgnoreCase("action.actionbar.next")
       || (isActionBarPaneId() && (act.equalsIgnoreCase("next") || act.equalsIgnoreCase("cycleNext")))) {
     if (!m_actionBar->agentCycle(1))
       return fail("actionbar_cycle_failed");
-    return ok("actionbar_next");
+    return okActionBar("actionbar_next");
   }
   if (t.equalsIgnoreCase("action.actionbar.prev") || t.equalsIgnoreCase("action.actionbar.previous")
       || (isActionBarPaneId()
@@ -3351,7 +3365,7 @@ Json MainInterface::agentUiInvoke(String const& id, Maybe<String> action, Json c
               || act.equalsIgnoreCase("cyclePrev")))) {
     if (!m_actionBar->agentCycle(-1))
       return fail("actionbar_cycle_failed");
-    return ok("actionbar_prev");
+    return okActionBar("actionbar_prev");
   }
   if (t.equalsIgnoreCase("action.actionbar.link")
       || (isActionBarPaneId()

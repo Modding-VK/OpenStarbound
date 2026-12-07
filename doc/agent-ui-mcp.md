@@ -128,7 +128,7 @@ Example: `ui.invoke` id=`world.pane.Inventory.widget.itemGrid` action=`click` ar
 | `action.actionbar.select` | — | `index` / `slot` / `bar` (custom) |
 | `action.actionbar.essential` | — | `index` / `slot` / `essential` (0..3) |
 | `action.actionbar.deselect` | — | empty hands toggle |
-| `action.actionbar.next` / `prev` | — | mouse-wheel cycle |
+| `action.actionbar.next` / `prev` | — | contiguous custom index ±1 · result.selected = CustomBarIndex\|essential\|null · result.customBarGroup |
 | `world.pane.ActionBar` | `swap` / `select` / `essential` / `deselect` / `next` / `prev` | same |
 
 **ActionBar link/clear (G20):** bind swap-slot item to custom bar / unlink without mouse.
