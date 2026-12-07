@@ -481,6 +481,16 @@ TEST_F(GamepadExtraTest, AimCursorHiddenLatch) {
   EXPECT_FALSE(GamepadExtra::aimCursorHidden());
 }
 
+// OT-400+: DualSense trackpad press maps to LMB (PrimaryFire / UI click path).
+TEST_F(GamepadExtraTest, TouchpadPressMapsToLeftMouse) {
+  auto left = mouseButtonFromControllerTouchpad(ControllerButton::Touchpad);
+  ASSERT_TRUE(left);
+  EXPECT_EQ(*left, MouseButton::Left);
+  EXPECT_FALSE(mouseButtonFromControllerTouchpad(ControllerButton::A));
+  EXPECT_FALSE(mouseButtonFromControllerTouchpad(ControllerButton::B));
+  EXPECT_FALSE(mouseButtonFromControllerTouchpad(ControllerButton::Invalid));
+}
+
 // OT-400: soft pointer only while hardwareCursor ON + recent activity; idle clears.
 TEST_F(GamepadExtraTest, SoftPointerHardwareOnIdle) {
   EXPECT_FALSE(GamepadExtra::softPointerActive(true));

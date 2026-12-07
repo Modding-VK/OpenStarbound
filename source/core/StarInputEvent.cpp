@@ -206,4 +206,10 @@ EnumMap<ControllerButton> const ControllerButtonNames{
   {ControllerButton::Invalid, "Invalid"}
 };
 
+Maybe<MouseButton> mouseButtonFromControllerTouchpad(ControllerButton button) {
+  if (button == ControllerButton::Touchpad)
+    return MouseButton::Left;
+  return {};
+}
+
 }

@@ -45,6 +45,7 @@ only; see project store Extra 5 docs):
 | **LB+RB chord (H-SWAP)** | Both shoulders → `ActionBar::swapCustomBar` / custom bar **group++** (≡ KBM **X** / `InterfaceChangeBarGroup`). Chord = **raw SDL Left/RightShoulder ∨** `hotbarPrev`/`hotbarNext` binds **∨ same-pump pulse** (ViGEm can Down+Up before `update`; Input always latches controller downs even if UI `gameProcessed`). Solo LB/RB still slot-cycle; exit-grace + peer-held suppress ghost Prev/Next. Play HUD only (¬inventoryLike). |
 | **R stick hide cursor (H-HIDE)** | R stick out of deadzone → hide OS/UI cursor while aiming/placing. Cursor returns on **mouse/trackpad move** (Δrel ∨ absolute pos), **mouse button**, or UI force-show (inventory/menus/chat/unplug/Extra Off). Hardware `trySetCursor` success path **re-shows** OS cursor after resume. R idle alone does **not** auto-show. |
 | **Trackpad soft pointer (OT-400)** | When Settings **hardwareCursor** is **ON**, recent mouse/trackpad Δ/click arms a **soft drawable** cursor (title + play) that hides after ~45 frames idle. Does **not** flip hardwareCursor OFF. Bolinha / H-HIDE / Circle Esc paths untouched. |
+| **Trackpad press = LMB (OT-400+)** | DualSense **TOUCHPAD button** (physical click) synthesizes **Left mouse** at last pointer pos → UI hit + `beginPrimaryFire` (Mouse mode). Soft-idle latch still arms via that MouseButtonDown. ¬toggle aim (OT-383). |
 | **LT / RT (G-T3)** | Alt / primary fire via Extra axis threshold (`controllerTriggerThreshold`). Bind defaults for `primaryFire`/`altFire` are empty (triggers are axes, not `ControllerButton`); Mod Binds can still assign buttons |
 | Y / Start | Inventory / escape menu |
 | Back | Close top Window/Modal, else Escape |
@@ -150,6 +151,6 @@ Dedicated close / Esc / `TitleBack` leave paths remain (`close`=Back,
 
 ## Validation
 
-- Unit: `gamepad_extra` (NoAssets) — mode, HybridDeck, primary lock, deadzone, aim/pan, sens/retain, floor snap, Smart surface path, PreferSolid N0–N8, neighbor pick, H-SWAP chord suppress, H-HIDE cursor latch, **OT-400 soft pointer idle**, **OT-332 identity E1–E10** (ViGEm X360→Xbox, replug clear, remove clear).
+- Unit: `gamepad_extra` (NoAssets) — mode, HybridDeck, primary lock, deadzone, aim/pan, sens/retain, floor snap, Smart surface path, PreferSolid N0–N8, neighbor pick, H-SWAP chord suppress, H-HIDE cursor latch, **OT-400 soft pointer idle**, **Touchpad→LMB**, **OT-332 identity E1–E10** (ViGEm X360→Xbox, replug clear, remove clear).
 - Manual: Desktop / Steam Deck — `/gamepad`, `/gamepadsmart`, PreferSolid under-fire (P1–P8) + Hybrid regress (H1–H8); Deck K* HOLD ok; dual-pad, stick aim + trackpad UI, R3 camera, LB/RB hotbar + **LB+RB group swap**, **R-stick hide cursor / mouse resume**, LT/RT fire (shoulders ¬fire), snap/smart ON/OFF place, menus, Esc, Off/KBM intact; **ViGEm soft-cite family==Xbox** (optional ACEITA soft).
 - DenseUint32: **OFF**. Glyphs / Steam Input: **parked**.
