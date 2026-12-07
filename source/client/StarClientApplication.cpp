@@ -4485,8 +4485,12 @@ void ClientApplication::updateTitle(float dt) {
 
     if (navDir != Vec2F())
       m_titleScreen->gamepadNavigateButtons(navDir);
-    if (m_input->bindDown("gamepad", "jump"))
-      m_titleScreen->gamepadConfirmFocusedButton();
+    // OT-400+: A/Cross confirm = LMB at pointer first; focus-center fallback.
+    if (m_input->bindDown("gamepad", "jump")) {
+      Vec2F pos = m_input->mousePosition();
+      if (!m_titleScreen->gamepadPointerLeftClick(pos))
+        m_titleScreen->gamepadConfirmFocusedButton();
+    }
   } else {
     m_gamepadMenuStickActive = false;
   }
@@ -4791,8 +4795,12 @@ void ClientApplication::updateRunning(float dt) {
           if (navDir != Vec2F())
             m_mainInterface->gamepadNavigateButtons(navDir);
 
-          if (m_input->bindDown("gamepad", "jump"))
-            m_mainInterface->gamepadConfirmFocusedButton();
+          // OT-400+: A/Cross confirm = real LMB at soft/OS pointer; else focus widget.
+          if (m_input->bindDown("gamepad", "jump")) {
+            Vec2F pos = m_input->mousePosition();
+            if (!m_mainInterface->gamepadPointerLeftClick(pos))
+              m_mainInterface->gamepadConfirmFocusedButton();
+          }
         } else {
           m_gamepadMenuStickActive = false;
           // SDL Y+: down. Stick up → negative Y → moveUp.

@@ -57,6 +57,8 @@ public:
   bool gamepadNavigateButtons(Vec2F direction);
   bool menuCycleFocus(int delta);
   bool gamepadConfirmFocusedButton();
+  // Extra5: synthesize real LMB Down+Up at window pointer.
+  bool gamepadPointerLeftClick(Vec2F windowPos);
   void gamepadClearHudFocus();
   // Back / Esc equivalent for pad (reuses private back()).
   void gamepadBack();

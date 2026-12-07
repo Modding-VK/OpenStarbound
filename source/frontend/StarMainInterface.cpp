@@ -376,18 +376,6 @@ void applyMenuFocus(Widget*& focusSlot, Widget* next) {
   }
 }
 
-bool activateFocusedWidget(Widget* widget, float interfaceScale) {
-  if (auto button = as<ButtonWidget>(widget)) {
-    button->activate();
-    return true;
-  }
-  if (auto slot = as<ItemSlotWidget>(widget)) {
-    // Synthesize a left-click at the slot center (window coords).
-    Vec2F windowPos = Vec2F(slot->screenBoundRect().center()) * interfaceScale;
-    return slot->sendEvent(MouseButtonDownEvent{MouseButton::Left, windowPos});
-  }
-  return false;
-}
 }
 
 bool MainInterface::gamepadNavigateButtons(Vec2F direction) {
@@ -439,6 +427,16 @@ bool MainInterface::menuCycleFocus(int delta) {
   return true;
 }
 
+bool MainInterface::gamepadPointerLeftClick(Vec2F windowPos) {
+  // OT-400+: pad confirm / virtual cursor click = real MouseButton Down+Up (≠ activate()/trigger bind).
+  GamepadExtra::noteSoftPointerActivity();
+  bool hit = m_paneManager.sendInputEvent(MouseButtonDownEvent{MouseButton::Left, windowPos});
+  m_paneManager.sendInputEvent(MouseButtonUpEvent{MouseButton::Left, windowPos});
+  if (hit)
+    return true;
+  return overlayClick(windowPos, MouseButton::Left);
+}
+
 bool MainInterface::gamepadConfirmFocusedButton() {
   if (!gamepadMenusOpen())
     return false;
@@ -457,7 +455,8 @@ bool MainInterface::gamepadConfirmFocusedButton() {
     m_gamepadFocusWidget = nullptr;
     return false;
   }
-  return activateFocusedWidget(m_gamepadFocusWidget, interfaceScale());
+  Vec2F center = Vec2F(m_gamepadFocusWidget->screenBoundRect().center()) * interfaceScale();
+  return gamepadPointerLeftClick(center);
 }
 
 bool MainInterface::gamepadCloseOrEscape() {

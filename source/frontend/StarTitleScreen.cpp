@@ -295,6 +295,14 @@ bool TitleScreen::menuCycleFocus(int delta) {
   return true;
 }
 
+bool TitleScreen::gamepadPointerLeftClick(Vec2F windowPos) {
+  // OT-400+: pad confirm = real MouseButton Down+Up (≠ ButtonWidget::activate).
+  GamepadExtra::noteSoftPointerActivity();
+  bool hit = m_paneManager.sendInputEvent(MouseButtonDownEvent{MouseButton::Left, windowPos});
+  m_paneManager.sendInputEvent(MouseButtonUpEvent{MouseButton::Left, windowPos});
+  return hit;
+}
+
 bool TitleScreen::gamepadConfirmFocusedButton() {
   if (!m_gamepadFocusWidget) {
     if (!gamepadNavigateButtons(Vec2F(0, -1)))
@@ -311,15 +319,8 @@ bool TitleScreen::gamepadConfirmFocusedButton() {
     return false;
   }
 
-  if (auto button = as<ButtonWidget>(m_gamepadFocusWidget)) {
-    button->activate();
-    return true;
-  }
-  if (auto slot = as<ItemSlotWidget>(m_gamepadFocusWidget)) {
-    Vec2F windowPos = Vec2F(slot->screenBoundRect().center()) * interfaceScale();
-    return slot->sendEvent(MouseButtonDownEvent{MouseButton::Left, windowPos});
-  }
-  return false;
+  Vec2F center = Vec2F(m_gamepadFocusWidget->screenBoundRect().center()) * interfaceScale();
+  return gamepadPointerLeftClick(center);
 }
 
 void TitleScreen::gamepadClearHudFocus() {
