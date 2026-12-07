@@ -4840,24 +4840,8 @@ void ClientApplication::updateRunning(float dt) {
           }
           m_gamepadShoulderPrevWasHeld = m_gamepadShoulderPrevHeld;
           m_gamepadShoulderNextWasHeld = m_gamepadShoulderNextHeld;
-          if (hotbarDelta != 0) {
-            auto inventory = m_player->inventory();
-            auto abl = inventory->selectedActionBarLocation();
-            int customCount = inventory->customBarIndexes();
-            int index = 0;
-            if (auto cbi = abl.ptr<CustomBarIndex>())
-              index = *cbi;
-            else if (abl.is<EssentialItem>())
-              index = customCount / 2 + (int)abl.get<EssentialItem>();
-            index = pmod(index + hotbarDelta, customCount + EssentialItemCount);
-            if (index < customCount / 2)
-              abl = (CustomBarIndex)index;
-            else if (index < customCount / 2 + EssentialItemCount)
-              abl = (EssentialItem)(index - customCount / 2);
-            else
-              abl = (CustomBarIndex)(index - EssentialItemCount);
-            inventory->selectActionBarLocation(abl);
-          }
+          if (hotbarDelta != 0)
+            m_mainInterface->gamepadCycleActionBar(hotbarDelta);
         }
       }
 

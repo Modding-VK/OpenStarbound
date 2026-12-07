@@ -195,6 +195,8 @@ public:
   bool gamepadToggleChat();
   // H-SWAP: LB+RB chord → custom bar group++ (≡ KBM X / InterfaceChangeBarGroup).
   void gamepadSwapCustomBar();
+  // OT-404: LB/RB solo → cycle custom bar halves contiguously (skip essentials).
+  void gamepadCycleActionBar(int delta);
 
   struct ScriptPaneInfo {
     ScriptPanePtr scriptPane;

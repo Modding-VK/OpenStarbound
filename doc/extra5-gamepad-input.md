@@ -41,7 +41,7 @@ only; see project store Extra 5 docs):
 | Right stick (no R3) | **OT-351 bolinha:** stick → screen half-extents along ray → warp cursor → `screenToWorld` aim (≠ Terraria fixed-radius disc; ≠ old short `aimRange` leash). `hybridAimOffset` kept for tests only. |
 | A / X / B / L3 | Jump / interact / shift / tech1 via `gamepad.binds` |
 | tech2 | D-Pad Up |
-| **LB / RB (G-T3)** | `hotbarPrev` / `hotbarNext` — cycle action bar without opening inventory |
+| **LB / RB (G-T3 / OT-404)** | `hotbarPrev` / `hotbarNext` — cycle **custom** ActionBar halves contiguously (`0..N/2` then `N/2..N`, 12-slot); essentials ¬interleaved (use keys / `essentialCycle`). Same semantics as mouse wheel. |
 | **LB+RB chord (H-SWAP)** | Both shoulders → `ActionBar::swapCustomBar` / custom bar **group++** (≡ KBM **X** / `InterfaceChangeBarGroup`). Chord = **raw SDL Left/RightShoulder ∨** `hotbarPrev`/`hotbarNext` binds **∨ same-pump pulse** (ViGEm can Down+Up before `update`; Input always latches controller downs even if UI `gameProcessed`). Solo LB/RB still slot-cycle; exit-grace + peer-held suppress ghost Prev/Next. Play HUD only (¬inventoryLike). |
 | **R stick hide cursor (H-HIDE)** | R stick out of deadzone → hide OS/UI cursor while aiming/placing. Cursor returns on **mouse/trackpad move** (Δrel ∨ absolute pos), **mouse button**, or UI force-show (inventory/menus/chat/unplug/Extra Off). Hardware `trySetCursor` success path **re-shows** OS cursor after resume. R idle alone does **not** auto-show. |
 | **Trackpad soft pointer (OT-400)** | When Settings **hardwareCursor** is **ON**, recent mouse/trackpad Δ/click arms a **soft drawable** cursor (title + play) that hides after ~45 frames idle. Does **not** flip hardwareCursor OFF. Bolinha / H-HIDE / Circle Esc paths untouched. |

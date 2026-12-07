@@ -115,6 +115,28 @@ PanePtr ActionBar::createTooltip(Vec2I const& screenPosition) {
   return ItemTooltipBuilder::buildItemTooltip(item, m_player);
 }
 
+namespace {
+
+// OT-404: wheel/shoulder cycle custom halves contiguously (0..N/2 then N/2..N).
+// Essentials stay on number keys / essentialCycle — ¬interleave mid-bar.
+SelectedActionBarLocation cycleCustomBarHalves(SelectedActionBarLocation const& abl, int delta, int customCount) {
+  if (delta == 0 || customCount <= 0)
+    return abl;
+
+  int index = 0;
+  if (auto cbi = abl.ptr<CustomBarIndex>()) {
+    index = pmod((int)*cbi + delta, customCount);
+  } else if (abl.is<EssentialItem>()) {
+    int half = customCount / 2;
+    index = delta > 0 ? half : (half > 0 ? half - 1 : 0);
+  } else {
+    index = delta > 0 ? 0 : customCount - 1;
+  }
+  return SelectedActionBarLocation((CustomBarIndex)index);
+}
+
+}
+
 bool ActionBar::sendEvent(InputEvent const& event) {
   if (Pane::sendEvent(event))
     return true;
@@ -123,36 +145,8 @@ bool ActionBar::sendEvent(InputEvent const& event) {
 
   auto customBarIndexes = inventory->customBarIndexes();
   if (auto mouseWheel = event.ptr<MouseWheelEvent>()) {
-    auto abl = inventory->selectedActionBarLocation();
-
-    int index = 0;
-    if (!abl) {
-      if (mouseWheel->mouseWheel == MouseWheel::Down)
-        index = 0;
-      else
-        index = customBarIndexes + EssentialItemCount - 1;
-    } else {
-      if (auto cbi = abl.ptr<CustomBarIndex>()) {
-        if (*cbi < customBarIndexes / 2)
-          index = *cbi;
-        else
-          index = *cbi + EssentialItemCount;
-      } else {
-        index = customBarIndexes / 2 + (int)abl.get<EssentialItem>();
-      }
-
-      if (mouseWheel->mouseWheel == MouseWheel::Down)
-        index = pmod(index + 1, customBarIndexes + EssentialItemCount);
-      else
-        index = pmod(index - 1, customBarIndexes + EssentialItemCount);
-    }
-
-    if (index < customBarIndexes / 2)
-      abl = (CustomBarIndex)index;
-    else if (index < customBarIndexes / 2 + EssentialItemCount)
-      abl = (EssentialItem)(index - customBarIndexes / 2);
-    else
-      abl = (CustomBarIndex)(index - EssentialItemCount);
+    int delta = mouseWheel->mouseWheel == MouseWheel::Down ? 1 : -1;
+    auto abl = cycleCustomBarHalves(inventory->selectedActionBarLocation(), delta, customBarIndexes);
 
     inventory->selectActionBarLocation(abl);
     context()->playAudio(RandomSource().randFrom(m_switchSounds));
@@ -379,29 +373,7 @@ bool ActionBar::agentCycle(int delta) {
     return false;
   auto inventory = m_player->inventory();
   auto customBarIndexes = inventory->customBarIndexes();
-  auto abl = inventory->selectedActionBarLocation();
-
-  int index = 0;
-  if (!abl) {
-    index = delta > 0 ? 0 : (int)customBarIndexes + EssentialItemCount - 1;
-  } else {
-    if (auto cbi = abl.ptr<CustomBarIndex>()) {
-      if (*cbi < customBarIndexes / 2)
-        index = *cbi;
-      else
-        index = *cbi + EssentialItemCount;
-    } else {
-      index = customBarIndexes / 2 + (int)abl.get<EssentialItem>();
-    }
-    index = pmod(index + delta, customBarIndexes + EssentialItemCount);
-  }
-
-  if (index < customBarIndexes / 2)
-    abl = (CustomBarIndex)index;
-  else if (index < customBarIndexes / 2 + EssentialItemCount)
-    abl = (EssentialItem)(index - customBarIndexes / 2);
-  else
-    abl = (CustomBarIndex)(index - EssentialItemCount);
+  auto abl = cycleCustomBarHalves(inventory->selectedActionBarLocation(), delta, customBarIndexes);
 
   inventory->selectActionBarLocation(abl);
   context()->playAudio(RandomSource().randFrom(m_switchSounds));
