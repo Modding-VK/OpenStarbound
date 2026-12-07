@@ -54,7 +54,7 @@ only; see project store Extra 5 docs):
 | D-Pad / left stick (menus) | Navigate focusables; A confirms via LMB synth |
 | Keyboard (menus) | Arrows / Tab / Enter / Esc (without pad OK) |
 | D-Pad L (play) | **OT-383** `aimModeToggle` — Mouse ↔ Bolinha (default bind); menus still use D-Pad Left for focus-nav |
-| D-Pad R (play) | Unbound for hotbar (shoulders own cycle); menus still use D-Pad |
+| **D-Pad R / vehicleHorn (OT-402)** | **While seated** (`loungingIn`): hold → **AltFire** lounge control (vanilla hoverbike **horn**). LT/`altFire` still horns. Menus still use D-Pad Right for focus-nav. |
 | D-Pad Down (play) | Chat toggle |
 | Title screen | D-pad/stick + A confirm + Back **or Circle/B** leave when Extra active; keyboard always |
 | Unplug | Clears Extra stick/trigger state, primary lock, **console family**, gamepad HUD focus |

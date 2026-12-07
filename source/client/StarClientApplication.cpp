@@ -5034,6 +5034,10 @@ void ClientApplication::updateRunning(float dt) {
           || (GamepadExtra::aimUseWhileAiming() && stickAiming);
       bool wantAlt = m_input->bindHeld("gamepad", "altFire")
           || m_controllerTriggerLeft >= trig;
+      // OT-402: dedicated Vehicle Horn bind (default DPadRight) → AltFire while lounging
+      // (vanilla hoverbike horn). LT/altFire still horns; this makes the control discoverable.
+      if (m_player->loungingIn() && m_input->bindHeld("gamepad", "vehicleHorn"))
+        wantAlt = true;
       if (wantPrimary && !m_gamepadPrimaryFireHeld)
         m_player->beginPrimaryFire();
       else if (!wantPrimary && m_gamepadPrimaryFireHeld)
