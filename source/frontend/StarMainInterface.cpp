@@ -2248,7 +2248,9 @@ void MainInterface::renderSectorHeatMap() {
     float b = 200.0f - t * 160.0f;
     return Vec4B{(uint8_t)r, (uint8_t)g, (uint8_t)b, 255};
   };
-  Vec4B const gray{90, 98, 110, 255};
+  // Extra1 P4: Missing vs Unloaded share "no heat" paint but distinct gray cues.
+  Vec4B const grayMissing{90, 98, 110, 255};
+  Vec4B const grayUnloaded{70, 78, 95, 255};
 
   // Sectors debug window: dock left/right (Extra 4 agent-stable; default right).
   float width = min(480.0f, max(1.0f, windowWidth() - 32.0f));
@@ -2354,10 +2356,12 @@ void MainInterface::renderSectorHeatMap() {
     for (size_t x = 0; x < n; ++x) {
       float cx = gridLeft + x * (cellW + cellGap);
       float cy = contentTop - cellH - y * (cellH + cellGap);
-      Vec4B color = gray;
+      Vec4B color = grayMissing;
       size_t idx = y * n + x;
       if (snap && idx < snap->cells.size()) {
         auto const& cell = snap->cells[idx];
+        if (cell.state == SectorHeatMapCellState::Unloaded)
+          color = grayUnloaded;
         if (cpuSelected) {
           if (cell.state == SectorHeatMapCellState::Loaded && haveMetric)
             color = heatToColor(clamp((cell.cpuTick - metricLo) / metricSpan, 0.0f, 1.0f));
@@ -2412,7 +2416,9 @@ void MainInterface::renderSectorHeatMap() {
   m_guiContext->setFontColor(Vec4B{200, 210, 220, 255});
   m_guiContext->renderText(hoverLine, TextPositioning{Vec2F(left + 10, top - height + 28)});
   m_guiContext->setFontColor(Vec4B{166, 177, 192, 255});
-  m_guiContext->renderText(strf("cinza=nao gerado  ·  {}x{}  ·  CPU/Fila  ·  p5–p95 viewport", n, n),
+  // Extra1 P4: legend names Missing vs Unloaded (hover still shows stateName).
+  m_guiContext->renderText(
+      strf("cinza=missing · cinza-escuro=unloaded  ·  {}x{}  ·  CPU/Fila  ·  p5–p95 viewport", n, n),
       TextPositioning{Vec2F(left + 10, top - height + 14)});
 }
 
