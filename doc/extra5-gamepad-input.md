@@ -46,11 +46,12 @@ only; see project store Extra 5 docs):
 | **R stick hide cursor (H-HIDE)** | R stick out of deadzone → hide OS/UI cursor while aiming/placing. Cursor returns on **mouse/trackpad move** (Δrel ∨ absolute pos), **mouse button**, or UI force-show (inventory/menus/chat/unplug/Extra Off). Hardware `trySetCursor` success path **re-shows** OS cursor after resume. R idle alone does **not** auto-show. |
 | **Trackpad soft pointer (OT-400)** | When Settings **hardwareCursor** is **ON**, recent mouse/trackpad Δ/click arms a **soft drawable** cursor (title + play) that hides after ~45 frames idle. Does **not** flip hardwareCursor OFF. Bolinha / H-HIDE / Circle Esc paths untouched. |
 | **Trackpad press = LMB (OT-400+)** | DualSense **TOUCHPAD button** (physical click) synthesizes **Left mouse** at last pointer pos → UI hit + `beginPrimaryFire` (Mouse mode). Soft-idle latch still arms via that MouseButtonDown. ¬toggle aim (OT-383). |
+| **Pad confirm = LMB (OT-400+)** | Title/menus **A/Cross (`jump`)** → real **MouseButton Down+Up** at pointer, else focus-center. ¬`ButtonWidget::activate()` / ¬trigger-as-click. Soft-idle arms. |
 | **LT / RT (G-T3)** | Alt / primary fire via Extra axis threshold (`controllerTriggerThreshold`). Bind defaults for `primaryFire`/`altFire` are empty (triggers are axes, not `ControllerButton`); Mod Binds can still assign buttons |
 | Y / Start | Inventory / escape menu |
 | Back | Close top Window/Modal, else Escape |
 | **Circle / B (OT-397)** | **Menus / title:** same leave path as Esc (`menuCancel` → `gamepadCloseOrEscape` / `gamepadBack`). **Play (menus closed):** still **shift/crouch** via `shift` bind — ¬world Esc. Cross/A confirm untouched. |
-| D-Pad / left stick (menus) | Navigate ButtonWidgets + ItemSlotWidgets; A confirms |
+| D-Pad / left stick (menus) | Navigate focusables; A confirms via LMB synth |
 | Keyboard (menus) | Arrows / Tab / Enter / Esc (without pad OK) |
 | D-Pad L (play) | **OT-383** `aimModeToggle` — Mouse ↔ Bolinha (default bind); menus still use D-Pad Left for focus-nav |
 | D-Pad R (play) | Unbound for hotbar (shoulders own cycle); menus still use D-Pad |
