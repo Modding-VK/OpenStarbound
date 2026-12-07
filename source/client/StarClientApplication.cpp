@@ -3551,6 +3551,10 @@ Json ClientApplication::handleAgentPlayMethod(String const& method, Json const& 
     auto qm = player->questManager();
     if (!qm)
       return AgentUi::errorResult(Json(), "not_in_world", String("no quest manager"));
+    // hasQuest before getQuest — Map::get throws MapException (→ host_exception),
+    // which bypasses MCP skipIfAbsent → SKIP_CLEAN soft-wrap (needs not_found).
+    if (!qm->hasQuest(qid))
+      return AgentUi::errorResult(Json(), "not_found", String(strf("quest {}", qid)));
     auto q = qm->getQuest(qid);
     if (!q)
       return AgentUi::errorResult(Json(), "not_found", String(strf("quest {}", qid)));
@@ -3713,9 +3717,13 @@ Json ClientApplication::handleAgentPlayMethod(String const& method, Json const& 
       return AgentUi::errorResult(Json(), "not_in_world", String("no quest manager"));
     QuestPtr q;
     if (params.contains("questId") && !params.get("questId").isNull()) {
-      q = qm->getQuest(params.getString("questId"));
+      String qidObj = params.getString("questId");
+      // hasQuest before getQuest — absent key must be typed not_found (SKIP_CLEAN path).
+      if (!qm->hasQuest(qidObj))
+        return AgentUi::errorResult(Json(), "not_found", String(strf("quest {}", qidObj)));
+      q = qm->getQuest(qidObj);
       if (!q)
-        return AgentUi::errorResult(Json(), "not_found", String(strf("quest {}", params.getString("questId"))));
+        return AgentUi::errorResult(Json(), "not_found", String(strf("quest {}", qidObj)));
     } else if (auto tracked = qm->trackedQuest()) {
       q = *tracked;
     } else if (auto current = qm->currentQuest()) {
@@ -3765,6 +3773,9 @@ Json ClientApplication::handleAgentPlayMethod(String const& method, Json const& 
         return JsonObject{{"ok", true},
             {"result", JsonObject{{"tracked", Json()}, {"cleared", true}, {"dryRun", dryRun}}}};
       }
+      // hasQuest before getQuest — Map::get throws → host_exception; soft-wrap needs not_found.
+      if (!qm->hasQuest(*qid))
+        return AgentUi::errorResult(Json(), "not_found", String(strf("quest {}", *qid)));
       auto q = qm->getQuest(*qid);
       if (!q)
         return AgentUi::errorResult(Json(), "not_found", String(strf("quest {}", *qid)));
@@ -3779,6 +3790,9 @@ Json ClientApplication::handleAgentPlayMethod(String const& method, Json const& 
     Maybe<String> qid = resolveQuestId();
     if (!qid)
       return missingParam("questId required");
+    // hasQuest before getQuest — absent quest → typed not_found for skipIfAbsent SKIP_CLEAN.
+    if (!qm->hasQuest(*qid))
+      return AgentUi::errorResult(Json(), "not_found", String(strf("quest {}", *qid)));
     auto q = qm->getQuest(*qid);
     if (!q)
       return AgentUi::errorResult(Json(), "not_found", String(strf("quest {}", *qid)));
