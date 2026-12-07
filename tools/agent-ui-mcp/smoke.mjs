@@ -16,7 +16,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { pathfindGrid, drySolidFixture } from "./pathfind.mjs";
+import { pathfindGrid, drySolidFixture, dryFixtureByName } from "./pathfind.mjs";
 
 const STORAGE = process.env.OSB_STORAGE_DIR || "";
 const TIMEOUT_MS = Number(process.env.OSB_AGENT_UI_TIMEOUT_MS || 5000);
@@ -350,6 +350,30 @@ function dryProtocol() {
       method: "play.move",
       params: { dir: "left", ticks: 4, mode: "run", dryRun: true },
       // stickyHeld asserted live / host wire
+    },
+    // NG.6 T1: vertical dry pathfind fixture
+    {
+      id: "ng149",
+      method: "play.pathfind",
+      params: {
+        from: { x: 0.5, y: 0.5 },
+        to: { x: 0.5, y: 8.5 },
+        dryRun: true,
+        fixture: "vertical",
+        budget: 256,
+      },
+    },
+    // NG.6 T2: blocked dry pathfind fixture
+    {
+      id: "ng150",
+      method: "play.pathfind",
+      params: {
+        from: { x: 0.5, y: 0.5 },
+        to: { x: 10.5, y: 0.5 },
+        dryRun: true,
+        fixture: "blocked",
+        budget: 128,
+      },
     },
     {
       id: "p6e",
@@ -1162,6 +1186,10 @@ function dryProtocol() {
     ["ng146", "NG.5 N1 follow:false ng146"],
     ["ng147", "NG.5 D1r host-only deep ng147"],
     ["ng148", "NG.5b D3 play.move stickyHeld ng148"],
+    ["ng149", "NG.6 T1 vertical fixture ng149"],
+    ["ng150", "NG.6 T2 blocked fixture ng150"],
+    ['"fixture":"vertical"', "NG.6 fixture vertical"],
+    ['"fixture":"blocked"', "NG.6 fixture blocked"],
     ['"resume":true', "OT-378 play.goto resume"],
     ['"follow":false', "NG.5 N1 follow false"],
     ["play.target", "play.target"],
@@ -1303,6 +1331,31 @@ function dryProtocol() {
       pass(`NG-PATH pathfind fixture pathLen=${plan.path.length} explored=${plan.explored}`);
     }
   }
+  // NG.6 T1 vertical + T2 blocked fixture self-checks
+  {
+    const vert = pathfindGrid(
+      { x: 0.5, y: 0.5 },
+      { x: 0.5, y: 8.5 },
+      dryFixtureByName("vertical").solid,
+      { budget: 256 }
+    );
+    if (!vert.ok || vert.blocked || !vert.reached || !Array.isArray(vert.path) || vert.path.length < 2) {
+      fail(`NG.6 T1 vertical fixture failed: ${JSON.stringify(vert)}`);
+    } else {
+      pass(`NG.6 T1 vertical pathLen=${vert.path.length}`);
+    }
+    const blocked = pathfindGrid(
+      { x: 0.5, y: 0.5 },
+      { x: 10.5, y: 0.5 },
+      dryFixtureByName("blocked").solid,
+      { budget: 128 }
+    );
+    if (!blocked.ok || !blocked.blocked || blocked.reached) {
+      fail(`NG.6 T2 blocked fixture failed: ${JSON.stringify(blocked)}`);
+    } else {
+      pass(`NG.6 T2 blocked reason=${blocked.reason || "no_path"}`);
+    }
+  }
 
   console.log(
     JSON.stringify(
@@ -1310,7 +1363,7 @@ function dryProtocol() {
         mode: "dry-protocol",
         denseUint32: "OFF",
         coverage:
-"G7-G13+play-P0+…+base-deepen+base-residual+merchant+craft+mods+mods-live+mods-pack+c3-itemslot+c3b-bareslot+merchant-live+container-live+craft-live+path-a-assist+inv-bag-live+mods-assist+qc-assist+pickup-equip+gamepad-query+ng-tileset+stick-inject+ng-qsm+ng-path+ng-path-sticky+ng-path-sticky-p4b+ng-path-deepen+ng-path-d3",
+"G7-G13+play-P0+…+base-deepen+base-residual+merchant+craft+mods+mods-live+mods-pack+c3-itemslot+c3b-bareslot+merchant-live+container-live+craft-live+path-a-assist+inv-bag-live+mods-assist+qc-assist+pickup-equip+gamepad-query+ng-tileset+stick-inject+ng-qsm+ng-path+ng-path-sticky+ng-path-sticky-p4b+ng-path-deepen+ng-path-d3+ng-path-ng6",
         tools,
         samples: samples.length,
         exitCode: process.exitCode || 0,
