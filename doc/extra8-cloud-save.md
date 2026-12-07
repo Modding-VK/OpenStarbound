@@ -72,8 +72,22 @@
 
 ## Live PKCE (P0-2b → P0-2c scopes)
 
-1. Place a **gitignored** public-client file next to boot (`opensb-oauth-clients.json`).
-   Example shape (placeholder IDs only — never commit real values):
+### App-owned Client ID (OT-408 / draw.io UX)
+
+Players must **not** hand-edit OAuth clients. Tip-final / installer embeds a
+**public** Desktop Client ID (PKCE; **no** client secret in the binary) via
+GitHub Actions secret `OPENSB_OAUTH_GOOGLE_CLIENT_ID` →
+`scripts/ci/windows/write-oauth-clients.ps1` writes gitignored
+`opensb-oauth-clients.json` into `dist/` (All-DevOnly) and `*/win/` (Client /
+Inno). After ADOPT, Sync Cloud ON → **Google Drive** → browser → Allow →
+**Link…** → Apply → relaunch.
+
+Optional OneDrive: `OPENSB_OAUTH_ONEDRIVE_CLIENT_ID` (+ optional
+`OPENSB_OAUTH_ONEDRIVE_TENANT`, default `consumers`). Missing secrets → skip
+file (Browse-only folder sync still works). Never log Client ID values in CI.
+
+Placeholder shape for local/docs only (`opensb-oauth-clients.example.json` —
+never commit real IDs):
 
 ```json
 {
@@ -81,6 +95,9 @@
   "oneDrive": { "clientId": "YOUR_MS_PUBLIC_CLIENT_ID", "tenant": "consumers" }
 }
 ```
+
+1. Place a **gitignored** public-client file next to boot (`opensb-oauth-clients.json`)
+   — tip/installer path above, or manual copy from the example for dev only.
 
 2. Register the loopback redirect `http://127.0.0.1:8765/opensb/oauth` on both
    public clients. Google: Desktop / loopback; Microsoft: public client + that URI.
