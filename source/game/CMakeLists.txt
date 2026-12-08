@@ -183,6 +183,8 @@ SET (star_game_HEADERS
     StarWiring.hpp
     StarSectorWirePublish.hpp
     StarSectorWirePhase.hpp
+    StarSectorComponentSchedule.hpp
+    StarSectorCrossRegionBatch.hpp
     StarWorldCamera.hpp
     StarWorldClient.hpp
     StarWorldClientThread.hpp
@@ -633,6 +635,8 @@ SET (star_game_SOURCES
     StarWireProcessor.cpp
     StarWiring.cpp
     StarSectorWirePhase.cpp
+    StarSectorComponentSchedule.cpp
+    StarSectorCrossRegionBatch.cpp
     StarWorldCamera.cpp
     StarWorldClient.cpp
     StarWorldClientThread.cpp
