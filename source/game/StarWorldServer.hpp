@@ -19,6 +19,8 @@
 #include "StarRpcPromise.hpp"
 #include "StarExplorationProfile.hpp"
 #include "StarWorldPerformance.hpp"
+#include "StarSectorSpawnIntent.hpp"
+#include "StarSectorWireMutate.hpp"
 
 namespace Star {
 
@@ -467,6 +469,9 @@ private:
   HashSet<Vec2I> m_damagedBlocks;
   DamageManagerPtr m_damageManager;
   WireProcessorPtr m_wireProcessor;
+  // W-ws-spawn — coordinator barrier queues (Cap KEEP: drained only when regionalSim ≠ off).
+  IntentQueue m_sectorSpawnIntentQueue;
+  WireMutateQueue m_wireMutateQueue;
   LuaRootPtr m_luaRoot;
 
   StringMap<ScriptComponentPtr> m_scriptContexts;
