@@ -588,6 +588,58 @@ ADD_TEST(NAME sector_admission
     --gtest_filter=SectorAdmissionTest.*)
 SET_TESTS_PROPERTIES(sector_admission PROPERTIES LABELS "NoAssets" TIMEOUT 60)
 
+# Etapa 13 — sector phase heat API (NoAssets; OFF by default; ¬WorldServer).
+ADD_EXECUTABLE(sector_heat_wire_tests
+  $<TARGET_OBJECTS:star_extern> $<TARGET_OBJECTS:star_core> $<TARGET_OBJECTS:star_base>
+  ../game/StarSectorHeatMapExtra.cpp
+  gtest/gtest-all.cc
+  core_tests_main.cpp
+  sector_heat_wire_test.cpp)
+IF(STAR_ENABLE_TRACY)
+  TARGET_LINK_LIBRARIES(sector_heat_wire_tests PRIVATE ${STAR_EXT_LIBS} Tracy::TracyClient)
+ELSE()
+  TARGET_LINK_LIBRARIES(sector_heat_wire_tests PRIVATE ${STAR_EXT_LIBS})
+ENDIF()
+ADD_TEST(NAME sector_heat_wire
+  COMMAND $<TARGET_FILE:sector_heat_wire_tests>
+    --gtest_filter=SectorHeatWireTest.*)
+SET_TESTS_PROPERTIES(sector_heat_wire PROPERTIES LABELS "NoAssets" TIMEOUT 60)
+
+# Etapa 3 — SectorWireBorder decide / interest TTL (NoAssets; pure; ¬W-st).
+ADD_EXECUTABLE(sector_wire_border_tests
+  $<TARGET_OBJECTS:star_extern> $<TARGET_OBJECTS:star_core> $<TARGET_OBJECTS:star_base>
+  ../game/StarSectorWireBorder.cpp
+  gtest/gtest-all.cc
+  core_tests_main.cpp
+  sector_wire_border_test.cpp)
+IF(STAR_ENABLE_TRACY)
+  TARGET_LINK_LIBRARIES(sector_wire_border_tests PRIVATE ${STAR_EXT_LIBS} Tracy::TracyClient)
+ELSE()
+  TARGET_LINK_LIBRARIES(sector_wire_border_tests PRIVATE ${STAR_EXT_LIBS})
+ENDIF()
+ADD_TEST(NAME sector_wire_border
+  COMMAND $<TARGET_FILE:sector_wire_border_tests>
+    --gtest_filter=SectorWireBorderTest.*)
+SET_TESTS_PROPERTIES(sector_wire_border PROPERTIES LABELS "NoAssets" TIMEOUT 60)
+
+# Etapa 3b — WirePeer index/fill (NoAssets; includes border; ¬Object/atTile).
+ADD_EXECUTABLE(sector_wire_peer_tests
+  $<TARGET_OBJECTS:star_extern> $<TARGET_OBJECTS:star_core> $<TARGET_OBJECTS:star_base>
+  ../game/StarSectorWireBorder.cpp
+  ../game/StarSectorWirePeer.cpp
+  gtest/gtest-all.cc
+  core_tests_main.cpp
+  sector_wire_peer_test.cpp)
+IF(STAR_ENABLE_TRACY)
+  TARGET_LINK_LIBRARIES(sector_wire_peer_tests PRIVATE ${STAR_EXT_LIBS} Tracy::TracyClient)
+ELSE()
+  TARGET_LINK_LIBRARIES(sector_wire_peer_tests PRIVATE ${STAR_EXT_LIBS})
+ENDIF()
+ADD_TEST(NAME sector_wire_peer
+  COMMAND $<TARGET_FILE:sector_wire_peer_tests>
+    --gtest_filter=SectorWirePeerTest.*)
+SET_TESTS_PROPERTIES(sector_wire_peer PROPERTIES LABELS "NoAssets" TIMEOUT 60)
+
 # Extra 5 — Gamepad deadzone/aim helpers (NoAssets; OFF by default).
 # Links Root::singletonPtr/configuration stubs — does not pull star_game/Root.
 ADD_EXECUTABLE(gamepad_extra_tests

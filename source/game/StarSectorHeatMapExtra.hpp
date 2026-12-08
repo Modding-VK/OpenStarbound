@@ -27,12 +27,25 @@ enum class SectorHeatMapCellState : uint8_t {
   Loaded = 2
 };
 
+// Etapa 13 — per-sector phase CPU kinds (lib only; ¬WorldServer call sites).
+enum class SectorPhaseKind : uint8_t {
+  ObjectTick = 0, // Object::update of admitted master on anchor sector
+  PhaseB = 1,     // OR + onInputNodeChange
+  SectorCall = 2, // handler on target sector
+  Census = 3,     // build sector slice / schedule share
+  Batch = 4       // apply batch targeting the sector
+};
+
+static constexpr size_t SectorPhaseKindCount = 5;
+
 struct SectorHeatMapCell {
   int32_t sx = 0;
   int32_t sy = 0;
   SectorHeatMapCellState state = SectorHeatMapCellState::Missing;
   float cpuTick = 0;   // seconds attributed this publish window
   float queueLoad = 0; // S2
+  // Phase layer (etapa 13). Independent of worldThreadLoad / cpuTick rateio.
+  std::array<float, SectorPhaseKindCount> phaseSeconds{};
 };
 
 // Capacity for P1 configurable viewport (MaxGridN^2). Keep in sync with MaxCells.
@@ -74,10 +87,17 @@ public:
   static void noteSectorCpuTick(int32_t sx, int32_t sy, float seconds);
   // queueLoad weight (generation/prefetch queue). No-op when OFF.
   static void noteSectorQueueLoad(int32_t sx, int32_t sy, float weight);
+  // Etapa 13 — attribute measured CPU seconds to (sx,sy,kind). No-op when OFF.
+  // seconds < 0 increments negativeIgnored and leaves the cell unchanged.
+  // Not thread-safe for the same cell; caller owns (sx,sy) affinity.
+  static void noteSectorPhase(int32_t sx, int32_t sy, SectorPhaseKind kind, double seconds);
+  static uint64_t negativeIgnoredCount();
   // Builds viewport snapshot around anchor using current gridN, publishes, clears window.
   static void publishViewport(int32_t anchorX, int32_t anchorY);
 
   static Maybe<SectorHeatMapSnapshot> latest();
+  // Reads phaseSeconds[kind] from the latest published cell (sx,sy). None if OFF / missing.
+  static Maybe<float> latestPhaseSeconds(int32_t sx, int32_t sy, SectorPhaseKind kind);
 
   // Extra1 P3: paint scale from percentiles (anti-outlier). Pure / NoAssets-testable.
   // Defaults p5–p95 over the usable metric sample for the current viewport.
