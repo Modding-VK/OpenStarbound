@@ -500,6 +500,76 @@ ADD_TEST(NAME sector_heat_map_extra
     --gtest_filter=SectorHeatMapExtraTest.*)
 SET_TESTS_PROPERTIES(sector_heat_map_extra PROPERTIES LABELS "NoAssets" TIMEOUT 60)
 
+# Wiring/Objects — etapa 4 Object M2 tick plan (NoAssets; ¬WorldServer).
+ADD_EXECUTABLE(sector_object_tick_tests
+  $<TARGET_OBJECTS:star_extern> $<TARGET_OBJECTS:star_core> $<TARGET_OBJECTS:star_base>
+  ../game/StarSectorObjectTick.cpp
+  gtest/gtest-all.cc
+  core_tests_main.cpp
+  sector_object_tick_test.cpp)
+IF(STAR_ENABLE_TRACY)
+  TARGET_LINK_LIBRARIES(sector_object_tick_tests PRIVATE ${STAR_EXT_LIBS} Tracy::TracyClient)
+ELSE()
+  TARGET_LINK_LIBRARIES(sector_object_tick_tests PRIVATE ${STAR_EXT_LIBS})
+ENDIF()
+ADD_TEST(NAME sector_object_tick
+  COMMAND $<TARGET_FILE:sector_object_tick_tests>
+    --gtest_filter=SectorObjectTickTest.*)
+SET_TESTS_PROPERTIES(sector_object_tick PROPERTIES LABELS "NoAssets" TIMEOUT 60)
+
+# Wiring/Objects — etapa 5 node level read (NoAssets).
+ADD_EXECUTABLE(sector_node_read_tests
+  $<TARGET_OBJECTS:star_extern> $<TARGET_OBJECTS:star_core> $<TARGET_OBJECTS:star_base>
+  ../game/StarSectorNodeRead.cpp
+  gtest/gtest-all.cc
+  core_tests_main.cpp
+  sector_node_read_test.cpp)
+IF(STAR_ENABLE_TRACY)
+  TARGET_LINK_LIBRARIES(sector_node_read_tests PRIVATE ${STAR_EXT_LIBS} Tracy::TracyClient)
+ELSE()
+  TARGET_LINK_LIBRARIES(sector_node_read_tests PRIVATE ${STAR_EXT_LIBS})
+ENDIF()
+ADD_TEST(NAME sector_node_read
+  COMMAND $<TARGET_FILE:sector_node_read_tests>
+    --gtest_filter=SectorNodeReadTest.*)
+SET_TESTS_PROPERTIES(sector_node_read PROPERTIES LABELS "NoAssets" TIMEOUT 60)
+
+# Wiring/Objects — etapa 5b spawn intent queue (NoAssets).
+ADD_EXECUTABLE(sector_spawn_intent_tests
+  $<TARGET_OBJECTS:star_extern> $<TARGET_OBJECTS:star_core> $<TARGET_OBJECTS:star_base>
+  ../game/StarSectorObjectTick.cpp
+  ../game/StarSectorSpawnIntent.cpp
+  gtest/gtest-all.cc
+  core_tests_main.cpp
+  sector_spawn_intent_test.cpp)
+IF(STAR_ENABLE_TRACY)
+  TARGET_LINK_LIBRARIES(sector_spawn_intent_tests PRIVATE ${STAR_EXT_LIBS} Tracy::TracyClient)
+ELSE()
+  TARGET_LINK_LIBRARIES(sector_spawn_intent_tests PRIVATE ${STAR_EXT_LIBS})
+ENDIF()
+ADD_TEST(NAME sector_spawn_intent
+  COMMAND $<TARGET_FILE:sector_spawn_intent_tests>
+    --gtest_filter=SectorSpawnIntentTest.*)
+SET_TESTS_PROPERTIES(sector_spawn_intent PROPERTIES LABELS "NoAssets" TIMEOUT 60)
+
+# Wiring/Objects — etapa 6 wire binding helpers (NoAssets).
+ADD_EXECUTABLE(sector_wire_binding_tests
+  $<TARGET_OBJECTS:star_extern> $<TARGET_OBJECTS:star_core> $<TARGET_OBJECTS:star_base>
+  ../game/StarSectorObjectTick.cpp
+  ../game/StarSectorWireMutate.cpp
+  gtest/gtest-all.cc
+  core_tests_main.cpp
+  sector_wire_binding_test.cpp)
+IF(STAR_ENABLE_TRACY)
+  TARGET_LINK_LIBRARIES(sector_wire_binding_tests PRIVATE ${STAR_EXT_LIBS} Tracy::TracyClient)
+ELSE()
+  TARGET_LINK_LIBRARIES(sector_wire_binding_tests PRIVATE ${STAR_EXT_LIBS})
+ENDIF()
+ADD_TEST(NAME sector_wire_binding
+  COMMAND $<TARGET_FILE:sector_wire_binding_tests>
+    --gtest_filter=SectorWireBindingTest.*)
+SET_TESTS_PROPERTIES(sector_wire_binding PROPERTIES LABELS "NoAssets" TIMEOUT 60)
+
 # Extra 5 — Gamepad deadzone/aim helpers (NoAssets; OFF by default).
 # Links Root::singletonPtr/configuration stubs — does not pull star_game/Root.
 ADD_EXECUTABLE(gamepad_extra_tests
