@@ -349,6 +349,7 @@ SET (star_game_HEADERS
     StarSectorCall.hpp
     StarSectorCensus.hpp
     StarSectorObjectTick.hpp
+    StarSectorNodeRead.hpp
     StarWorldRenderData.hpp
     StarWorldServer.hpp
     StarWorldServerThread.hpp
@@ -723,6 +724,7 @@ SET (star_game_SOURCES
     StarSectorCall.cpp
     StarSectorCensus.cpp
     StarSectorObjectTick.cpp
+    StarSectorNodeRead.cpp
     StarWorldServer.cpp
     StarWorldServerThread.cpp
     StarWorldStorage.cpp
