@@ -168,6 +168,17 @@ TEST_F(GamepadExtraTest, CameraPanDirectionInvertsY) {
   EXPECT_LT((*pan)[1], 0.0f);
 }
 
+// B497: L-stick Y↑ jump · Y↓ crouch (SDL Y+ down).
+TEST_F(GamepadExtraTest, LeftStickJumpCrouchThresholds) {
+  float thr = 0.55f;
+  EXPECT_TRUE(GamepadExtra::leftStickJumpHeld(Vec2F(0.0f, -0.6f), thr));
+  EXPECT_FALSE(GamepadExtra::leftStickJumpHeld(Vec2F(0.0f, -0.2f), thr));
+  EXPECT_FALSE(GamepadExtra::leftStickJumpHeld(Vec2F(0.0f, 0.6f), thr));
+  EXPECT_TRUE(GamepadExtra::leftStickCrouchHeld(Vec2F(0.0f, 0.6f), thr));
+  EXPECT_FALSE(GamepadExtra::leftStickCrouchHeld(Vec2F(0.0f, 0.2f), thr));
+  EXPECT_FALSE(GamepadExtra::leftStickCrouchHeld(Vec2F(0.0f, -0.6f), thr));
+}
+
 TEST_F(GamepadExtraTest, CameraPanFactorDefault) {
   EXPECT_NEAR(GamepadExtra::cameraPanFactor(), 2.5f, 1e-4f);
 }
@@ -491,6 +502,16 @@ TEST_F(GamepadExtraTest, HotbarChordPulseSurvivesReleasedHeld) {
   EXPECT_TRUE(GamepadExtra::hotbarChordActive(true, false, true));
   EXPECT_FALSE(GamepadExtra::hotbarChordActive(false, false, false));
   EXPECT_FALSE(GamepadExtra::hotbarChordActive(true, false, false));
+}
+
+// L1+R2: one cycle pulse while both held; ¬repeat until either released.
+TEST_F(GamepadExtraTest, HotbarL1R2SinglePulseLatch) {
+  EXPECT_TRUE(GamepadExtra::hotbarL1R2Held(true, true));
+  EXPECT_FALSE(GamepadExtra::hotbarL1R2Held(true, false));
+  EXPECT_FALSE(GamepadExtra::hotbarL1R2Held(false, true));
+  EXPECT_TRUE(GamepadExtra::hotbarL1R2Pulse(true, false));
+  EXPECT_FALSE(GamepadExtra::hotbarL1R2Pulse(true, true)); // already latched
+  EXPECT_FALSE(GamepadExtra::hotbarL1R2Pulse(false, false));
 }
 
 TEST_F(GamepadExtraTest, AimCursorHiddenLatch) {

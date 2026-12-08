@@ -168,6 +168,8 @@ private:
   bool m_gamepadShoulderNextWasHeld = false;
   // One-shot: both shoulders seen down in this event pump (survives same-pump Up).
   bool m_gamepadHotbarChordPulse = false;
+  // L1 + R2: one cycle pulse while both held; clear when either released.
+  bool m_gamepadL1R2CycleLatched = false;
   // Extra 5 H-HIDE: rising R-out-DZ edge hides cursor (mouse peek stays until next edge).
   bool m_gamepadRightStickWasOut = false;
   Vec2F m_gamepadHideCursorMousePos;
