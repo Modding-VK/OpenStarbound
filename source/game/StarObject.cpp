@@ -779,6 +779,11 @@ Json Object::writeStoredData() const {
 }
 
 void Object::breakObject(bool smash) {
+  // W-object-spawn: admitted+on → BreakObject intent; barrier applies later.
+  if (tryEnqueueSpawnBinding(SpawnIntentKind::BreakObject, tilePosition(), String(), 1,
+          JsonObject{{"smash", smash}, {"targetEntityId", entityId()}}))
+    return;
+
   m_broken = true;
   if (smash)
     m_health.set(0.0f);
@@ -890,6 +895,42 @@ void Object::setSectorNodeReadContext(SectorNodeRead const* read, bool active) {
 void Object::clearSectorNodeReadContext() {
   m_sectorNodeRead = nullptr;
   m_sectorNodeReadActive = false;
+}
+
+void Object::setSectorSpawnIntentContext(IntentQueue* queue, uint64_t step, SectorIndex sector, bool active) {
+  m_sectorSpawnIntentQueue = queue;
+  m_sectorSpawnIntentStep = step;
+  m_sectorSpawnIntentSector = sector;
+  m_sectorSpawnIntentActive = active && queue;
+}
+
+void Object::clearSectorSpawnIntentContext() {
+  m_sectorSpawnIntentQueue = nullptr;
+  m_sectorSpawnIntentStep = 0;
+  m_sectorSpawnIntentSector = {};
+  m_sectorSpawnIntentActive = false;
+}
+
+bool Object::sectorSpawnIntentActive() const {
+  return m_sectorSpawnIntentActive && m_sectorSpawnIntentQueue;
+}
+
+bool Object::tryEnqueueSpawnBinding(
+    SpawnIntentKind kind, Vec2I tile, String itemName, uint32_t count, Json options) {
+  if (!sectorSpawnIntentActive())
+    return false;
+
+  SectorSpawnIntent intent;
+  intent.step = m_sectorSpawnIntentStep;
+  intent.sourceEntityId = entityId();
+  intent.sourceSector = m_sectorSpawnIntentSector;
+  intent.kind = kind;
+  intent.tile = tile;
+  intent.itemName = std::move(itemName);
+  intent.count = count;
+  intent.options = std::move(options);
+  enqueueSpawnIntent(*m_sectorSpawnIntentQueue, std::move(intent));
+  return true;
 }
 
 void Object::setImageKey(String const& name, String const& value) {
