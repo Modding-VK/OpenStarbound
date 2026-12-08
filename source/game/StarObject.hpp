@@ -16,6 +16,7 @@
 #include "StarNetworkedAnimator.hpp"
 #include "StarDamageTypes.hpp"
 #include "StarEntityRendering.hpp"
+#include "StarSectorNodeRead.hpp"
 
 namespace Star {
 
@@ -135,6 +136,11 @@ public:
   virtual void removeNodeConnection(WireNode wireNode, WireConnection nodeConnection) override;
 
   virtual void evaluate(WireCoordinator* coordinator) override;
+
+  // W-object-5 — integrator sets previous Fase B snapshot + admitted/on flag.
+  // Default inactive → getInputNodeLevel stays legacy (Cap KEEP / mode off).
+  void setSectorNodeReadContext(SectorNodeRead const* read, bool active);
+  void clearSectorNodeReadContext();
 
   virtual List<QuestArcDescriptor> offeredQuests() const override;
   virtual StringSet turnInQuests() const override;
@@ -275,6 +281,10 @@ private:
 
   List<InputNode> m_inputNodes;
   List<OutputNode> m_outputNodes;
+
+  // W-object-5: non-owning; integrator/driver publishes the map between steps.
+  SectorNodeRead const* m_sectorNodeRead = nullptr;
+  bool m_sectorNodeReadActive = false;
 
   NetElementData<List<QuestArcDescriptor>> m_offeredQuests;
   NetElementData<StringSet> m_turnInQuests;
