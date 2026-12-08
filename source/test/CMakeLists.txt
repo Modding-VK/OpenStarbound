@@ -713,6 +713,29 @@ ADD_TEST(NAME sector_runtime_keep_oracle
     --gtest_filter=SectorRuntimeKeepOracleTest.*)
 SET_TESTS_PROPERTIES(sector_runtime_keep_oracle PROPERTIES LABELS "NoAssets" TIMEOUT 60)
 
+# Wiring Objects etapa 11 — fixture de carga (NoAssets; compõe 7+8 + doubles 2/9/10).
+ADD_EXECUTABLE(sector_mod_load_fixture_tests
+  $<TARGET_OBJECTS:star_extern> $<TARGET_OBJECTS:star_core> $<TARGET_OBJECTS:star_base>
+  ../game/StarSectorCall.cpp
+  ../game/StarSectorCensus.cpp
+  gtest/gtest-all.cc
+  core_tests_main.cpp
+  sector_mod_load_fixture_test.cpp)
+IF(STAR_ENABLE_TRACY)
+  TARGET_LINK_LIBRARIES(sector_mod_load_fixture_tests PRIVATE ${STAR_EXT_LIBS} Tracy::TracyClient)
+ELSE()
+  TARGET_LINK_LIBRARIES(sector_mod_load_fixture_tests PRIVATE ${STAR_EXT_LIBS})
+ENDIF()
+TARGET_INCLUDE_DIRECTORIES(sector_mod_load_fixture_tests PRIVATE
+  ${CMAKE_CURRENT_SOURCE_DIR}/../game
+  ${CMAKE_CURRENT_SOURCE_DIR}/../base)
+TARGET_COMPILE_DEFINITIONS(sector_mod_load_fixture_tests PRIVATE
+  SECTOR_MOD_LOAD_GRAPH="${CMAKE_CURRENT_SOURCE_DIR}/fixtures/sector_mod_load/graph.json")
+ADD_TEST(NAME sector_mod_load_fixture
+  COMMAND $<TARGET_FILE:sector_mod_load_fixture_tests>
+    --gtest_filter=SectorModLoadFixtureTest.*)
+SET_TESTS_PROPERTIES(sector_mod_load_fixture PROPERTIES LABELS "NoAssets" TIMEOUT 60)
+
 # Extra 5 — Gamepad deadzone/aim helpers (NoAssets; OFF by default).
 # Links Root::singletonPtr/configuration stubs — does not pull star_game/Root.
 ADD_EXECUTABLE(gamepad_extra_tests
