@@ -79,6 +79,50 @@ TEST_F(SectorAdmissionTest, HarnessFlagToggle) {
   EXPECT_FALSE(wiringAdmissionEnabled());
 }
 
+TEST_F(SectorAdmissionTest, NoteBindingUseDedupes) {
+  ScriptBindingUse use;
+  use.entityId = 7;
+  noteBindingUse(use, BindingId::GetInputLevel);
+  noteBindingUse(use, BindingId::GetInputLevel);
+  noteBindingUse(use, BindingId::ConnectWire);
+  ASSERT_EQ(use.used.size(), 2u);
+  EXPECT_EQ(use.used[0], BindingId::GetInputLevel);
+  EXPECT_EQ(use.used[1], BindingId::ConnectWire);
+}
+
+TEST_F(SectorAdmissionTest, ClassifyPartitionsAndResidualDenied) {
+  List<AdmissionClassifyInput> inputs;
+
+  AdmissionClassifyInput owned;
+  owned.use.entityId = 1;
+  owned.use.used = {BindingId::GetInputLevel, BindingId::ExportPublic};
+  inputs.append(owned);
+
+  AdmissionClassifyInput residual;
+  residual.use.entityId = 2;
+  // Harness maps liquidAlongLine → Unsupported (no name branch in admitOpen).
+  noteBindingUse(residual.use, BindingId::Unsupported);
+  inputs.append(residual);
+
+  AdmissionClassifyInput slave;
+  slave.master = false;
+  slave.use.entityId = 3;
+  slave.use.used = {BindingId::SpawnItem};
+  inputs.append(slave);
+
+  auto off = classifyOpenAdmissions(false, inputs);
+  EXPECT_EQ(off.sectorOwnedIds.size(), 0u);
+  EXPECT_EQ(off.residualIds.size(), 0u);
+  EXPECT_EQ(off.residualDenied, 0u);
+
+  auto on = classifyOpenAdmissions(true, inputs);
+  ASSERT_EQ(on.sectorOwnedIds.size(), 1u);
+  EXPECT_EQ(on.sectorOwnedIds[0], 1);
+  ASSERT_EQ(on.residualIds.size(), 1u);
+  EXPECT_EQ(on.residualIds[0], 2);
+  EXPECT_EQ(on.residualDenied, 1u);
+}
+
 // D1/D2/D5/D6 need etapa 11 graph.json + composition harness — blocked until #11 green.
 TEST_F(SectorAdmissionTest, BlockedOnEtapa11FixtureDocumented) {
   SUCCEED() << "D1/D2/D5/D6 deferred: source/test/fixtures/sector_mod_load/graph.json "

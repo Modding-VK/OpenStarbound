@@ -121,4 +121,29 @@ void setWiringAdmissionEnabled(bool enabled);
 // Unsupported present → residual. Off → both false. Does not call isHardDenied.
 AdmitDecision admitOpen(bool modeOn, bool master, EntityType type, ScriptBindingUse const& use);
 
+inline bool bindingIsUnsupported(BindingId id) {
+  return id == BindingId::Unsupported;
+}
+
+bool scriptUseHasUnsupported(ScriptBindingUse const& use);
+
+// Append BindingId once (integrator marks during update; next step reads prior set).
+void noteBindingUse(ScriptBindingUse& use, BindingId id);
+
+struct AdmissionClassifyInput {
+  bool master = true;
+  EntityType type = EntityType::Object;
+  ScriptBindingUse use;
+};
+
+struct AdmissionClassifyResult {
+  List<int64> sectorOwnedIds;
+  List<int64> residualIds;
+  uint32 residualDenied = 0; // +1 per residual object this step (not per mod name)
+};
+
+// Pure partition for W-ws-4 harness prep. No WorldServer / WireProcessor.
+AdmissionClassifyResult classifyOpenAdmissions(
+    bool modeOn, List<AdmissionClassifyInput> const& inputs);
+
 }

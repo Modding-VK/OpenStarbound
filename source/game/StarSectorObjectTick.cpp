@@ -14,24 +14,48 @@ void setWiringAdmissionEnabled(bool enabled) {
   s_wiringAdmissionEnabled = enabled;
 }
 
+bool scriptUseHasUnsupported(ScriptBindingUse const& use) {
+  for (auto id : use.used) {
+    if (bindingIsUnsupported(id))
+      return true;
+  }
+  return false;
+}
+
+void noteBindingUse(ScriptBindingUse& use, BindingId id) {
+  for (auto existing : use.used) {
+    if (existing == id)
+      return;
+  }
+  use.used.append(id);
+}
+
 AdmitDecision admitOpen(bool modeOn, bool master, EntityType type, ScriptBindingUse const& use) {
   AdmitDecision d;
   if (!modeOn || !master || type != EntityType::Object)
     return d;
-  bool unsupported = false;
-  for (auto id : use.used) {
-    if (id == BindingId::Unsupported) {
-      unsupported = true;
-      break;
-    }
-  }
   // Empty used (first step) counts as supported.
-  if (unsupported) {
+  if (scriptUseHasUnsupported(use)) {
     d.residual = true;
     return d;
   }
   d.sectorOwned = true;
   return d;
+}
+
+AdmissionClassifyResult classifyOpenAdmissions(
+    bool modeOn, List<AdmissionClassifyInput> const& inputs) {
+  AdmissionClassifyResult out;
+  for (auto const& in : inputs) {
+    auto d = admitOpen(modeOn, in.master, in.type, in.use);
+    if (d.sectorOwned)
+      out.sectorOwnedIds.append(in.use.entityId);
+    if (d.residual) {
+      out.residualIds.append(in.use.entityId);
+      ++out.residualDenied;
+    }
+  }
+  return out;
 }
 
 bool admitObjectTick(SectorObjectTickInput const& o, AllowlistView const& allow) {
