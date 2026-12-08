@@ -157,7 +157,9 @@ private:
   bool m_gamepadAltFireHeld = false;
   bool m_gamepadInteractHeld = false;
   bool m_gamepadMenuStickActive = false;
-  // Extra 5 H-SWAP: LB+RB chord latch (Prev∧Next → customBarGroup++).
+  // Extra 5 H-SWAP: LB+RB single-fire latch (Prev∧Next → customBarGroup++).
+  // Fires once on chord edge; lock until BOTH shoulders released (¬mid-hold spam).
+  bool m_gamepadHotbarSwapLatched = false;
   bool m_gamepadHotbarChordPrev = false;
   bool m_gamepadWasHotbarChord = false;
   unsigned m_gamepadHotbarExitGrace = 0;

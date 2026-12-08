@@ -473,6 +473,7 @@ void ClientApplication::processInput(InputEvent const& event) {
       m_controllerTriggerLeft = 0.0f;
       m_controllerTriggerRight = 0.0f;
       m_gamepadMenuStickActive = false;
+      m_gamepadHotbarSwapLatched = false;
       m_gamepadHotbarChordPrev = false;
       m_gamepadWasHotbarChord = false;
       m_gamepadHotbarExitGrace = 0;
@@ -4853,22 +4854,27 @@ void ClientApplication::updateRunning(float dt) {
           if (left[1] >= vertThresh)
             m_player->moveDown();
 
-          // Extra 5 H-SWAP: LB+RB chord → ActionBar group++ (≡ KBM X). Solos keep slot cycle.
-          // Raw ∨ bindHeld ∨ same-pump PULSE (ViGEm can Down+Up both shoulders before update).
+          // Extra 5 H-SWAP: LB+RB → one ActionBar group++ (≡ KBM X). Edge pulse + lock
+          // until BOTH shoulders released (¬level spam · ¬re-arm while peer held).
+          // Raw ∨ bindHeld ∨ same-pump PULSE (ViGEm can Down+Up both before update).
           bool prevHeld = m_gamepadShoulderPrevHeld || m_input->bindHeld("gamepad", "hotbarPrev");
           bool nextHeld = m_gamepadShoulderNextHeld || m_input->bindHeld("gamepad", "hotbarNext");
           bool chordNow = GamepadExtra::hotbarChordActive(prevHeld, nextHeld, m_gamepadHotbarChordPulse);
-          if (chordNow && !m_gamepadHotbarChordPrev) {
+          if (GamepadExtra::hotbarSwapPulse(chordNow, m_gamepadHotbarSwapLatched)) {
             m_mainInterface->gamepadSwapCustomBar();
+            m_gamepadHotbarSwapLatched = true;
             m_gamepadWasHotbarChord = true;
           }
+          if (GamepadExtra::hotbarSwapBothReleased(prevHeld, nextHeld))
+            m_gamepadHotbarSwapLatched = false;
           if (m_gamepadHotbarChordPrev && !chordNow)
             m_gamepadHotbarExitGrace = GamepadExtra::hotbarChordExitGraceFrames();
           m_gamepadHotbarChordPrev = chordNow;
           m_gamepadHotbarChordPulse = false;
 
           bool suppressSolo = GamepadExtra::hotbarSoloSuppressed(
-              chordNow, m_gamepadHotbarExitGrace, m_gamepadWasHotbarChord, prevHeld, nextHeld);
+              chordNow || m_gamepadHotbarSwapLatched, m_gamepadHotbarExitGrace, m_gamepadWasHotbarChord,
+              prevHeld, nextHeld);
           if (m_gamepadHotbarExitGrace > 0)
             --m_gamepadHotbarExitGrace;
           if (!prevHeld && !nextHeld && m_gamepadHotbarExitGrace == 0)

@@ -836,6 +836,14 @@ bool GamepadExtra::hotbarSoloSuppressed(
   return false;
 }
 
+bool GamepadExtra::hotbarSwapPulse(bool chordActive, bool latched) {
+  return chordActive && !latched;
+}
+
+bool GamepadExtra::hotbarSwapBothReleased(bool prevHeld, bool nextHeld) {
+  return !prevHeld && !nextHeld;
+}
+
 bool GamepadExtra::hotbarL1R2Held(bool l1Held, bool r2Held) {
   return l1Held && r2Held;
 }
