@@ -59,6 +59,8 @@ struct hash<SectorIndex> {
 };
 
 // Peer slot filled by etapa 3b. Until then entityId stays 0 and stale stays true.
+#ifndef STAR_WIRE_PEER_SLOT_DEFINED
+#define STAR_WIRE_PEER_SLOT_DEFINED
 struct WirePeerSlot {
   int64_t entityId = 0;
   uint16_t nodeIndex = 0;
@@ -66,6 +68,7 @@ struct WirePeerSlot {
   int32_t sectorY = 0;
   bool stale = true;
 };
+#endif
 
 struct OutputPin {
   bool level = false;

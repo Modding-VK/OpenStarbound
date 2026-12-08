@@ -3,6 +3,7 @@
 #include <cstdint>
 
 #include "StarSectorObjectTick.hpp"
+#include "StarSectorWirePublish.hpp" // WirePeerSlot (etapa 2) — do not redefine here
 #include "StarWiring.hpp"
 #include "StarJson.hpp"
 #include "StarList.hpp"
@@ -10,18 +11,7 @@
 namespace Star {
 
 // Etapa 6 — wire binding helpers (pure). W-api / W-object-6 are integrator windows.
-// WirePeerSlot: same shape as etapa 2 publish / 3b peer (guarded; tip may already define it).
-
-#ifndef STAR_WIRE_PEER_SLOT_DEFINED
-#define STAR_WIRE_PEER_SLOT_DEFINED
-struct WirePeerSlot {
-  int64_t entityId = 0;
-  uint16_t nodeIndex = 0;
-  int32_t sectorX = 0;
-  int32_t sectorY = 0;
-  bool stale = true;
-};
-#endif
+// WirePeerSlot comes from StarSectorWirePublish.hpp (canonical etapa 2).
 
 enum class WireMutateOp : uint8_t { Connect, Disconnect };
 
