@@ -448,16 +448,20 @@ TEST(SectorModLoadFixtureTest, Arrangement1EchoAndLaggedCensus) {
   ASSERT_FALSE(sim.steps[1].inputsAfterPhaseB[relay].empty());
   EXPECT_TRUE(sim.steps[1].inputsAfterPhaseB[relay][0]);
 
-  EXPECT_FALSE(fieldOf(sim.steps[0].censusVisibleDuring, source, "charge"));
+  auto chargeVisible0 = fieldOf(sim.steps[0].censusVisibleDuring, source, "charge");
+  EXPECT_FALSE((bool)chargeVisible0);
   auto chargeQ1 = fieldOf(sim.steps[1].censusVisibleDuring, source, "charge");
-  ASSERT_TRUE(chargeQ1);
+  ASSERT_TRUE((bool)chargeQ1);
   EXPECT_EQ(chargeQ1->toInt(), 1);
 
   // Arranjo 1: fora de lagged, igual ao oráculo.
   EXPECT_EQ(sim.steps[0].immediateReply, oracle.steps[0].immediateReply);
-  EXPECT_EQ(sim.steps[1].inputsAfterPhaseB[relay][0], oracle.steps[1].inputsAfterPhaseB[relay][0]);
-  EXPECT_EQ(fieldOf(sim.steps[1].censusVisibleDuring, source, "charge")->toInt(),
-      fieldOf(oracle.steps[1].censusVisibleDuring, source, "charge")->toInt());
+  bool relayInputSim = sim.steps[1].inputsAfterPhaseB[relay][0];
+  bool relayInputOracle = oracle.steps[1].inputsAfterPhaseB[relay][0];
+  EXPECT_EQ(relayInputSim, relayInputOracle);
+  auto chargeOracleQ1 = fieldOf(oracle.steps[1].censusVisibleDuring, source, "charge");
+  ASSERT_TRUE((bool)chargeOracleQ1);
+  EXPECT_EQ(chargeQ1->toInt(), chargeOracleQ1->toInt());
 }
 
 TEST(SectorModLoadFixtureTest, Arrangement2CrossRegionLag) {
@@ -471,18 +475,21 @@ TEST(SectorModLoadFixtureTest, Arrangement2CrossRegionLag) {
 
   // Aceite 3: reply imediato vazio; census query passo 0 sem charge; input sink true após Fase B.
   EXPECT_TRUE(sim.steps[0].immediateReply.isNull());
-  EXPECT_FALSE(fieldOf(sim.steps[0].censusVisibleDuring, sinkId, "charge"));
-  ASSERT_TRUE(sim.steps[0].inputsAfterPhaseB.count(sinkId));
+  auto chargeVisible0 = fieldOf(sim.steps[0].censusVisibleDuring, sinkId, "charge");
+  EXPECT_FALSE((bool)chargeVisible0);
+  ASSERT_TRUE(sim.steps[0].inputsAfterPhaseB.count(sinkId) != 0);
   ASSERT_FALSE(sim.steps[0].inputsAfterPhaseB[sinkId].empty());
   EXPECT_TRUE(sim.steps[0].inputsAfterPhaseB[sinkId][0]);
 
   // Aceite 4: query no passo 1 vê charge 1 no sink.
   auto chargeQ1 = fieldOf(sim.steps[1].censusVisibleDuring, sinkId, "charge");
-  ASSERT_TRUE(chargeQ1);
+  ASSERT_TRUE((bool)chargeQ1);
   EXPECT_EQ(chargeQ1->toInt(), 1);
 
   // lagged = {immediateReply, censusSameStep}; input after Fase B must match oracle.
-  EXPECT_EQ(sim.steps[0].inputsAfterPhaseB[sinkId][0], oracle.steps[0].inputsAfterPhaseB[sinkId][0]);
+  bool sinkInputSim = sim.steps[0].inputsAfterPhaseB[sinkId][0];
+  bool sinkInputOracle = oracle.steps[0].inputsAfterPhaseB[sinkId][0];
+  EXPECT_EQ(sinkInputSim, sinkInputOracle);
   // Oracle sync may see a non-null reply; sim must stay empty (lagged).
   EXPECT_TRUE(sim.steps[0].immediateReply.isNull());
 }

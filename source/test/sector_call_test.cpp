@@ -45,7 +45,8 @@ TEST(SectorCallTest, C1SameSectorDepth1Runs) {
 
   if (result.ran)
     writes[{call.targetSector.sx, call.targetSector.sy}] += 1;
-  EXPECT_EQ(writes[{0, 0}], 1);
+  int writesSame = writes[std::make_pair(0, 0)];
+  EXPECT_EQ(writesSame, 1);
 }
 
 TEST(SectorCallTest, C2SameRegionNeighborWritesTarget) {
@@ -61,8 +62,10 @@ TEST(SectorCallTest, C2SameRegionNeighborWritesTarget) {
 
   if (result.ran)
     writes[{call.targetSector.sx, call.targetSector.sy}] += 1;
-  EXPECT_EQ(writes[{1, 0}], 1);
-  EXPECT_EQ(writes[{0, 0}], 0);
+  int writesNeighbor = writes[std::make_pair(1, 0)];
+  int writesSource = writes[std::make_pair(0, 0)];
+  EXPECT_EQ(writesNeighbor, 1);
+  EXPECT_EQ(writesSource, 0);
 }
 
 TEST(SectorCallTest, C3Depth2QueuesLocalInbox) {
@@ -177,8 +180,10 @@ TEST(SectorCallTest, NoneAndIncompleteAlsoDrop) {
   CrossRegionOutbox outbox;
   auto call = makeCall({0, 0}, 0, 0, {0, 0}, 0, 0, 1);
 
-  EXPECT_TRUE(submit(call, SectorPresence::None, inbox, outbox, 0, 2).dropped);
-  EXPECT_TRUE(submit(call, SectorPresence::EntitiesIncomplete, inbox, outbox, 0, 2).dropped);
+  auto dropNone = submit(call, SectorPresence::None, inbox, outbox, 0, 2);
+  auto dropIncomplete = submit(call, SectorPresence::EntitiesIncomplete, inbox, outbox, 0, 2);
+  EXPECT_TRUE(dropNone.dropped);
+  EXPECT_TRUE(dropIncomplete.dropped);
   EXPECT_EQ(inbox.pending.size(), 0u);
   EXPECT_EQ(outbox.items.size(), 0u);
 }
