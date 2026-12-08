@@ -3,26 +3,14 @@
 #include "StarJson.hpp"
 #include "StarList.hpp"
 #include "StarString.hpp"
+#include "StarSectorWirePublish.hpp" // SectorIndex canonical (etapa 2 / tip)
 
 namespace Star {
 
-// Shared sector coordinate (canonical). Guarded so parallel P1 libs agree.
+// Tip owns SectorIndex in StarSectorWirePublish.hpp; mark guard for peers that still
+// wrap a local fallback (e.g. ObjectTick) so same-TU includes do not redefine.
 #ifndef STAR_SECTOR_INDEX_DEFINED
 #define STAR_SECTOR_INDEX_DEFINED
-struct SectorIndex {
-  int32_t sx = 0;
-  int32_t sy = 0;
-
-  bool operator==(SectorIndex const& o) const {
-    return sx == o.sx && sy == o.sy;
-  }
-  bool operator!=(SectorIndex const& o) const {
-    return !(*this == o);
-  }
-  bool operator<(SectorIndex const& o) const {
-    return sx < o.sx || (sx == o.sx && sy < o.sy);
-  }
-};
 #endif
 
 // Same presence ladder as etapa 3 (StarSectorWireBorder). Guarded for parallel P1.

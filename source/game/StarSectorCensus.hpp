@@ -4,25 +4,12 @@
 #include "StarList.hpp"
 #include "StarString.hpp"
 #include "StarWorldGeometry.hpp"
+#include "StarSectorWirePublish.hpp" // SectorIndex canonical (etapa 2 / tip)
 
 namespace Star {
 
 #ifndef STAR_SECTOR_INDEX_DEFINED
 #define STAR_SECTOR_INDEX_DEFINED
-struct SectorIndex {
-  int32_t sx = 0;
-  int32_t sy = 0;
-
-  bool operator==(SectorIndex const& o) const {
-    return sx == o.sx && sy == o.sy;
-  }
-  bool operator!=(SectorIndex const& o) const {
-    return !(*this == o);
-  }
-  bool operator<(SectorIndex const& o) const {
-    return sx < o.sx || (sx == o.sx && sy < o.sy);
-  }
-};
 #endif
 
 #ifndef STAR_SECTOR_PRESENCE_DEFINED
