@@ -11,6 +11,8 @@ namespace Star {
 
 // Canonical physical sector index (WorldSectorSize tiles). Owned surface for
 // etapa 2; later etapas include this header and must not redefine the type.
+#ifndef STAR_SECTOR_INDEX_DEFINED
+#define STAR_SECTOR_INDEX_DEFINED
 struct SectorIndex {
   int32_t sx = 0;
   int32_t sy = 0;
@@ -29,7 +31,10 @@ struct SectorIndex {
     return sy < o.sy;
   }
 };
+#endif
 
+#ifndef STAR_SECTOR_INDEX_FOR_TILE_DEFINED
+#define STAR_SECTOR_INDEX_FOR_TILE_DEFINED
 inline SectorIndex sectorIndexForTile(Vec2I const& tile) {
   // Floor-division toward -inf so negative tiles land in the correct sector.
   auto floorDiv = [](int32_t v, int32_t d) -> int32_t {
@@ -41,6 +46,7 @@ inline SectorIndex sectorIndexForTile(Vec2I const& tile) {
   };
   return SectorIndex{floorDiv(tile[0], (int32_t)WorldSectorSize), floorDiv(tile[1], (int32_t)WorldSectorSize)};
 }
+#endif
 
 template <>
 struct hash<SectorIndex> {
