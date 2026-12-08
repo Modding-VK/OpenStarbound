@@ -7,6 +7,8 @@
 #include "StarBiome.hpp"
 #include "StarWireProcessor.hpp"
 #include "StarWireEntity.hpp"
+#include "StarRegionalSim.hpp"
+#include "StarSectorObjectTick.hpp"
 #include "StarWorldImpl.hpp"
 #include "StarWorldGeneration.hpp"
 #include "StarWorldRegionCoordinator.hpp"
@@ -1241,7 +1243,68 @@ void WorldServer::update(float dt) {
         m_performanceWindow.seconds[static_cast<size_t>(entityGroup)] += elapsed;
       }
     };
+
+    // W-ws-3 — sector-owned Object masters (allowlist) update before updateAllEntities.
+    // Cap KEEP: regionalSim default off → never call planTicks / empty SkipSet.
+    SkipSet sectorObjectSkip;
+    auto regionalSim = RegionalSimConfig::fromWorldThreadingJson(
+        Root::singleton().configuration()->get("worldThreading", JsonObject()));
+    if (regionalSim.mode != RegionalSimMode::Off) {
+      ObjectSimAllowlist allowlist(regionalSim.allowlistNames);
+      AllowlistView allow;
+      allow.listed = [&allowlist](String const& n) { return allowlist.isAllowed(n); };
+      allow.denied = [](String const& n) { return ObjectSimAllowlist::isHardDenied(n); };
+
+      List<SectorObjectTickInput> objectInputs;
+      m_entityMap->forAllEntities([&](EntityPtr const& entity) {
+          if (entity->entityType() != EntityType::Object || !entity->isMaster())
+            return;
+          auto object = as<Object>(entity);
+          if (!object)
+            return;
+          SectorObjectTickInput in;
+          in.entityId = entity->entityId();
+          in.type = EntityType::Object;
+          in.master = true;
+          in.tile = object->tilePosition();
+          auto pos = entity->position();
+          in.tileFinite = std::isfinite(pos[0]) && std::isfinite(pos[1])
+              && std::abs(pos[0]) < 100000000 && std::abs(pos[1]) < 100000000;
+          in.name = object->name();
+          in.worldStep = m_currentStep;
+          objectInputs.append(std::move(in));
+        }, [](EntityPtr const& a, EntityPtr const& b) {
+          return a->entityType() < b->entityType();
+        });
+
+      auto plan = planTicks(objectInputs, allow);
+      sectorObjectSkip = std::move(plan.skip);
+
+      for (auto const& batch : plan.batches) {
+        for (auto id : batch.ids) {
+          auto entity = m_entityMap->entity(id);
+          if (!entity)
+            continue;
+          auto object = as<Object>(entity);
+          if (!object)
+            continue;
+          ExplorationProfile::EntityScope entityProfile(m_explorationProfile.get(), *entity);
+          object->update(dt, m_currentStep);
+          if (doBreakChecks
+              && regionActive(RectI::integral(object->metaBoundBox().translated(object->position())).padded(WorldSectorSize)))
+            object->checkBroken();
+          updateTileEntityTiles(object);
+          if (object->shouldDestroy() && object->entityMode() == EntityMode::Master)
+            toRemove.append(object->entityId());
+        }
+      }
+    }
+
     m_entityMap->updateAllEntities([&](EntityPtr const& entity) {
+      // Already ticked as sector-owned Object master this step.
+      if (sectorObjectSkip.admittedThisStep.contains(entity->entityId()))
+        return;
+
       Maybe<WorldStorage::Sector> previousSector;
       if (m_explorationProfile) {
         auto previousPosition = entity->position();
