@@ -13,12 +13,15 @@ inline SelectedActionBarLocation cycleCustomBarIndexes(
   if (delta == 0 || customCount <= 0)
     return abl;
 
+  // Empty selection: land on first/last *custom* edge (do not seed+delta —
+  // that skipped 0 / N-1 after essentials were re-interleaved mid-bar).
+  if (!abl)
+    return SelectedActionBarLocation((CustomBarIndex)(delta > 0 ? 0 : customCount - 1));
+
   int half = customCount / 2;
   int total = customCount + (int)EssentialItemCount;
   int index = 0;
-  if (!abl) {
-    index = delta > 0 ? 0 : total - 1;
-  } else if (auto cbi = abl.ptr<CustomBarIndex>()) {
+  if (auto cbi = abl.ptr<CustomBarIndex>()) {
     if (*cbi < half)
       index = *cbi;
     else
