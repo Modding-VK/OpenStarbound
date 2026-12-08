@@ -10,35 +10,31 @@ SelectedActionBarLocation custom(uint8_t index) {
   return SelectedActionBarLocation((CustomBarIndex)index);
 }
 
+SelectedActionBarLocation essential(EssentialItem item) {
+  return SelectedActionBarLocation(item);
 }
 
-TEST(ActionBarCycleTest, ContiguousSixIndexesForward) {
+}
+
+TEST(ActionBarCycleTest, InterleavedForwardIncludesEssentials) {
+  // 0,1,2 → E0..E3 → 3,4,5 → 0
   auto abl = custom(0);
-  for (int expected = 1; expected < 6; ++expected) {
-    abl = cycleCustomBarIndexes(abl, +1, 6);
-    ASSERT_TRUE(abl.is<CustomBarIndex>());
-    EXPECT_EQ(abl.get<CustomBarIndex>(), (CustomBarIndex)expected);
-  }
+  abl = cycleCustomBarIndexes(abl, +1, 6);
+  EXPECT_EQ(abl.get<CustomBarIndex>(), (CustomBarIndex)1);
+  abl = cycleCustomBarIndexes(abl, +1, 6);
+  EXPECT_EQ(abl.get<CustomBarIndex>(), (CustomBarIndex)2);
+  abl = cycleCustomBarIndexes(abl, +1, 6);
+  ASSERT_TRUE(abl.is<EssentialItem>());
+  EXPECT_EQ(abl.get<EssentialItem>(), EssentialItem::BeamAxe);
+  abl = cycleCustomBarIndexes(abl, +1, 6);
+  EXPECT_EQ(abl.get<EssentialItem>(), EssentialItem::WireTool);
+  abl = cycleCustomBarIndexes(abl, +1, 6);
+  EXPECT_EQ(abl.get<EssentialItem>(), EssentialItem::PaintTool);
+  abl = cycleCustomBarIndexes(abl, +1, 6);
+  EXPECT_EQ(abl.get<EssentialItem>(), EssentialItem::InspectionTool);
   abl = cycleCustomBarIndexes(abl, +1, 6);
   ASSERT_TRUE(abl.is<CustomBarIndex>());
-  EXPECT_EQ(abl.get<CustomBarIndex>(), (CustomBarIndex)0);
-}
-
-TEST(ActionBarCycleTest, ContiguousSixIndexesBackward) {
-  auto abl = custom(0);
-  abl = cycleCustomBarIndexes(abl, -1, 6);
-  ASSERT_TRUE(abl.is<CustomBarIndex>());
-  EXPECT_EQ(abl.get<CustomBarIndex>(), (CustomBarIndex)5);
-  for (int expected = 4; expected >= 0; --expected) {
-    abl = cycleCustomBarIndexes(abl, -1, 6);
-    ASSERT_TRUE(abl.is<CustomBarIndex>());
-    EXPECT_EQ(abl.get<CustomBarIndex>(), (CustomBarIndex)expected);
-  }
-}
-
-TEST(ActionBarCycleTest, RightHalfDoesNotWrapEarly) {
-  // LIVE FAIL pattern was period-3 on indexes 3,4,5 — contiguous path must leave 5→0.
-  auto abl = custom(3);
+  EXPECT_EQ(abl.get<CustomBarIndex>(), (CustomBarIndex)3);
   abl = cycleCustomBarIndexes(abl, +1, 6);
   EXPECT_EQ(abl.get<CustomBarIndex>(), (CustomBarIndex)4);
   abl = cycleCustomBarIndexes(abl, +1, 6);
@@ -47,15 +43,25 @@ TEST(ActionBarCycleTest, RightHalfDoesNotWrapEarly) {
   EXPECT_EQ(abl.get<CustomBarIndex>(), (CustomBarIndex)0);
 }
 
-TEST(ActionBarCycleTest, FromEssentialEntersCustomHalfEdge) {
-  auto abl = SelectedActionBarLocation(EssentialItem::BeamAxe);
+TEST(ActionBarCycleTest, InterleavedBackwardFromZero) {
+  auto abl = custom(0);
+  abl = cycleCustomBarIndexes(abl, -1, 6);
+  ASSERT_TRUE(abl.is<CustomBarIndex>());
+  EXPECT_EQ(abl.get<CustomBarIndex>(), (CustomBarIndex)5);
+}
+
+TEST(ActionBarCycleTest, LeftHalfNextEntersEssentials) {
+  auto abl = custom(2);
+  abl = cycleCustomBarIndexes(abl, +1, 6);
+  ASSERT_TRUE(abl.is<EssentialItem>());
+  EXPECT_EQ(abl.get<EssentialItem>(), EssentialItem::BeamAxe);
+}
+
+TEST(ActionBarCycleTest, LastEssentialNextEntersRightHalf) {
+  auto abl = essential(EssentialItem::InspectionTool);
   abl = cycleCustomBarIndexes(abl, +1, 6);
   ASSERT_TRUE(abl.is<CustomBarIndex>());
   EXPECT_EQ(abl.get<CustomBarIndex>(), (CustomBarIndex)3);
-  abl = SelectedActionBarLocation(EssentialItem::WireTool);
-  abl = cycleCustomBarIndexes(abl, -1, 6);
-  ASSERT_TRUE(abl.is<CustomBarIndex>());
-  EXPECT_EQ(abl.get<CustomBarIndex>(), (CustomBarIndex)2);
 }
 
 TEST(ActionBarCycleTest, EmptySelectionStartsAtEdge) {

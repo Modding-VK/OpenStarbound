@@ -436,6 +436,15 @@ float GamepadExtra::triggerThreshold() {
   return clamp(configFloat("controllerTriggerThreshold", 0.50f), 0.05f, 1.0f);
 }
 
+bool GamepadExtra::leftStickJumpHeld(Vec2F leftStick, float vertThresh) {
+  // SDL gamepad Y+ is down — stick up is negative Y.
+  return leftStick[1] <= -vertThresh;
+}
+
+bool GamepadExtra::leftStickCrouchHeld(Vec2F leftStick, float vertThresh) {
+  return leftStick[1] >= vertThresh;
+}
+
 Vec2F GamepadExtra::applyDeadzone(Vec2F stick, float deadzoneRadius) {
   float mag = stick.magnitude();
   if (mag <= deadzoneRadius || mag <= 0.0f)
@@ -825,6 +834,14 @@ bool GamepadExtra::hotbarSoloSuppressed(
   if (wasChordRecently && (prevHeld != nextHeld))
     return true;
   return false;
+}
+
+bool GamepadExtra::hotbarL1R2Held(bool l1Held, bool r2Held) {
+  return l1Held && r2Held;
+}
+
+bool GamepadExtra::hotbarL1R2Pulse(bool chordHeld, bool latched) {
+  return chordHeld && !latched;
 }
 
 void GamepadExtra::setAimCursorHidden(bool hidden) {

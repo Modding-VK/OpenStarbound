@@ -481,6 +481,7 @@ void ClientApplication::processInput(InputEvent const& event) {
       m_gamepadShoulderPrevWasHeld = false;
       m_gamepadShoulderNextWasHeld = false;
       m_gamepadHotbarChordPulse = false;
+      m_gamepadL1R2CycleLatched = false;
       m_gamepadRightStickWasOut = false;
       m_gamepadHideCursorMousePosValid = false;
       GamepadExtra::setAimCursorHidden(false);
@@ -4701,7 +4702,13 @@ void ClientApplication::updateRunning(float dt) {
       // When Window/Modal panes are open, Extra gamepad face/stick binds drive
       // menu nav/confirm instead of play actions.
       bool gamepadPlay = m_controllerInput && !m_mainInterface->gamepadMenusOpen();
-      bool gamepadShift = gamepadPlay && m_input->bindHeld("gamepad", "shift");
+      // B497: L-stick Y↑ jump · Y↓ crouch (SDL Y+ down; threshold = verticalThreshold).
+      float stickVertThresh = GamepadExtra::verticalThreshold();
+      bool stickJump = gamepadPlay
+          && GamepadExtra::leftStickJumpHeld(m_controllerLeftStick, stickVertThresh);
+      bool stickCrouch = gamepadPlay
+          && GamepadExtra::leftStickCrouchHeld(m_controllerLeftStick, stickVertThresh);
+      bool gamepadShift = gamepadPlay && (m_input->bindHeld("gamepad", "shift") || stickCrouch);
       m_player->setShifting(isActionTaken(InterfaceAction::PlayerShifting) || gamepadShift
           || (m_agentPlayMoveArm && m_agentPlayMoveArm->shift));
 
@@ -4730,7 +4737,9 @@ void ClientApplication::updateRunning(float dt) {
         m_player->moveUp();
       if (isActionTaken(InterfaceAction::PlayerDown))
         m_player->moveDown();
-      if (isActionTaken(InterfaceAction::PlayerJump) || (gamepadPlay && m_input->bindHeld("gamepad", "jump")))
+      if (isActionTaken(InterfaceAction::PlayerJump)
+          || (gamepadPlay && m_input->bindHeld("gamepad", "jump"))
+          || stickJump)
         m_player->jump();
 
       if (isActionTaken(InterfaceAction::PlayerTechAction1) || (gamepadPlay && m_input->bindHeld("gamepad", "tech1")))
@@ -4837,7 +4846,8 @@ void ClientApplication::updateRunning(float dt) {
           }
         } else {
           m_gamepadMenuStickActive = false;
-          // SDL Y+: down. Stick up → negative Y → moveUp.
+          // SDL Y+: down. Stick up/down also drive jump/crouch earlier (B497);
+          // keep moveUp/moveDown for ladders / fly / platforms.
           if (left[1] <= -vertThresh)
             m_player->moveUp();
           if (left[1] >= vertThresh)
@@ -4863,6 +4873,19 @@ void ClientApplication::updateRunning(float dt) {
             --m_gamepadHotbarExitGrace;
           if (!prevHeld && !nextHeld && m_gamepadHotbarExitGrace == 0)
             m_gamepadWasHotbarChord = false;
+
+          // L1 + R2: single cycle pulse (+1) while both held; latch until either released.
+          bool r2Held = m_controllerTriggerRight >= GamepadExtra::triggerThreshold();
+          bool l1R2 = GamepadExtra::hotbarL1R2Held(prevHeld, r2Held);
+          if (!chordNow && GamepadExtra::hotbarL1R2Pulse(l1R2, m_gamepadL1R2CycleLatched)) {
+            m_mainInterface->gamepadCycleActionBar(+1);
+            m_gamepadL1R2CycleLatched = true;
+            suppressSolo = true;
+          }
+          if (!l1R2)
+            m_gamepadL1R2CycleLatched = false;
+          else
+            suppressSolo = true;
 
           int hotbarDelta = 0;
           if (!suppressSolo) {
@@ -5287,18 +5310,22 @@ void ClientApplication::updateCamera(float dt) {
       ? GamepadExtra::cameraPanDirection(m_controllerRightStick, GamepadExtra::deadzone())
       : Maybe<Vec2F>();
 
-  // OT-406: when H-HIDE + Bolinha, R3 tracks invisible edge-ball (screen extremity)
-  // like Ctrl+mouse tracks cursor — stick-dir pan alone ignored the bolinha/cursor pos.
-  Maybe<Vec2F> edgeBallScreen;
-  bool edgeBallCam = false;
-  if (gamepadCamera && GamepadExtra::cameraTracksEdgeBall() && m_guiContext) {
-    edgeBallScreen = GamepadExtra::cameraEdgeBallScreenPos(
+  // B496 / OT-406+: R3 pan mirrors native Ctrl+CameraShift — world delta toward the
+  // bolinha (screenEdgeAim) with distance-proportional magnitude (triggerRadius),
+  // not stick-tilt unit pan. Previously only H-HIDE used edge-ball; visible bolinha
+  // fell through to stick-dir and felt weak vs Ctrl→mouse distance pull.
+  Maybe<Vec2F> camRefScreen;
+  bool cursorStylePadCam = false;
+  if (gamepadCamera && GamepadExtra::stickBolinhaAimActive() && m_guiContext) {
+    camRefScreen = GamepadExtra::screenEdgeAimScreenPos(
         m_controllerRightStick, m_guiContext->windowSize());
-    if (edgeBallScreen) {
-      GamepadExtra::setCameraEdgeBallScreenPos(edgeBallScreen);
-      edgeBallCam = true;
-    } else {
-      GamepadExtra::setCameraEdgeBallScreenPos({});
+    if (camRefScreen) {
+      GamepadExtra::setCameraEdgeBallScreenPos(camRefScreen);
+      cursorStylePadCam = true;
+    } else if (auto latched = GamepadExtra::cameraEdgeBallScreenPosLatch()) {
+      // Stick in DZ while R3 held: keep last bolinha ref (Ctrl keeps mouse pos).
+      camRefScreen = latched;
+      cursorStylePadCam = true;
     }
   } else if (!gamepadCamera) {
     GamepadExtra::setCameraEdgeBallScreenPos({});
@@ -5310,21 +5337,23 @@ void ClientApplication::updateCamera(float dt) {
     Vec2F aim;
     float effectivePanFactor = panFactor;
     bool useCursorStyleMagnitude = false;
-    if (edgeBallCam) {
+    if (cursorStylePadCam && camRefScreen) {
       aim = m_universeClient->worldClient()->geometry().diff(
-          camera.screenToWorld(*edgeBallScreen), playerCameraPosition);
+          camera.screenToWorld(*camRefScreen), playerCameraPosition);
+      // DualSense R3 travel compensation still applies; magnitude model = Ctrl.
       effectivePanFactor = panFactor * GamepadExtra::cameraPanFactor();
       useCursorStyleMagnitude = true;
     } else if (gamepadPan) {
+      // Mouse mode / Cursor-role: stick-dir fallback (no bolinha screen ref).
       aim = *gamepadPan;
       effectivePanFactor = panFactor * GamepadExtra::cameraPanFactor();
-      // Fix B: remap deadzoned stick magnitude with pan sensitivity curve.
       float stickMag = aim.magnitude();
       if (stickMag > 0.0f) {
         float curved = GamepadExtra::applyAimSensitivity(stickMag, GamepadExtra::cameraPanSensitivity());
         aim *= curved / stickMag;
       }
     } else if (kbmCamera) {
+      // Native: aim = world(player → mouse); magnitude ∝ pixel distance / triggerRadius.
       aim = m_universeClient->worldClient()->geometry().diff(
           m_mainInterface->cursorWorldPosition(), playerCameraPosition);
       useCursorStyleMagnitude = true;

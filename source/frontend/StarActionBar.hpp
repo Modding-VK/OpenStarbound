@@ -31,8 +31,8 @@ public:
   bool agentSelectCustom(uint8_t index);
   bool agentSelectEssential(uint8_t index);
   void agentDeselect();
-  // Advances CustomBarIndex by ±1 (pmod N). Same-frame coalesces so pad+MCP
-  // cannot double-step (LIVE period-3 / every-other-slot).
+  // Interleaved ActionBar ±1 (custom halves + essentials mid). Same-frame
+  // coalesce so pad+MCP cannot double-step.
   bool agentCycle(int delta);
   // G20: link swap-slot → custom bar / clear unlink (no Inventory pane gate).
   bool agentLink(uint8_t index, bool primary = true);

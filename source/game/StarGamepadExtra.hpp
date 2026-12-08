@@ -119,6 +119,10 @@ public:
   static float triggerThreshold();  // controllerTriggerThreshold, default 0.50
   static float primaryAcquireThreshold(); // significant axis to lock primary
 
+  // B497: L-stick Y (SDL Y+ down) → jump / crouch intents at verticalThreshold.
+  static bool leftStickJumpHeld(Vec2F leftStick, float vertThresh);
+  static bool leftStickCrouchHeld(Vec2F leftStick, float vertThresh);
+
   static Vec2F applyDeadzone(Vec2F stick, float deadzoneRadius);
   // Remap deadzoned magnitude 0..1 with sensitivity (1 = linear).
   static float applyAimSensitivity(float magnitude01, float sensitivity);
@@ -146,14 +150,14 @@ public:
   static Maybe<Vec2F> screenEdgeAimScreenPos(Vec2F rightStick, Vec2U screenSize);
   static Maybe<Vec2F> screenEdgeAimScreenPos(Vec2F rightStick, Vec2U screenSize, float deadzoneRadius);
 
-  // OT-406: invisible secondary edge-ball — always pins to viewport extremity along
-  // stick ray (ignores mid-stick magSens). Camera R3 uses this when mouse hidden +
-  // bolinha aim active. ¬drawable · ¬soft pointer.
+  // OT-406: invisible edge-ball extremity helper + latch for R3 cam ref / OSD.
+  // B496 R3 pan prefers screenEdgeAimScreenPos (bolinha) with Ctrl-style distance
+  // magnitude; latch holds last bolinha screen pos while stick returns to DZ.
   static Maybe<Vec2F> cameraEdgeBallScreenPos(Vec2F rightStick, Vec2U screenSize);
   static Maybe<Vec2F> cameraEdgeBallScreenPos(Vec2F rightStick, Vec2U screenSize, float deadzoneRadius);
   static void setCameraEdgeBallScreenPos(Maybe<Vec2F> screenPos);
   static Maybe<Vec2F> cameraEdgeBallScreenPosLatch();
-  // aimCursorHidden ∧ stickBolinhaAimActive — ClientApplication R3 pan gate.
+  // Legacy H-HIDE∧Bolinha gate (tests/OSD). Play R3 cam uses stickBolinhaAimActive.
   static bool cameraTracksEdgeBall();
 
   // G-T2 optional tile snap (default OFF). Quantize world aim to floor tile.
@@ -203,6 +207,11 @@ public:
   // Solo Prev/Next suppressed while chord held, exit grace, or peer-held after chord.
   static bool hotbarSoloSuppressed(
       bool chordNow, unsigned exitGrace, bool wasChordRecently, bool prevHeld, bool nextHeld);
+
+  // L1 + R2 (shoulderPrev ∧ right-trigger) — one cycle pulse while both held;
+  // latch until either released (¬repeat). Rising edge when !latched.
+  static bool hotbarL1R2Held(bool l1Held, bool r2Held);
+  static bool hotbarL1R2Pulse(bool chordHeld, bool latched);
 
   // H-HIDE — R-stick aim hides OS/UI cursor until mouse move (0940: R idle ¬auto-show).
   static void setAimCursorHidden(bool hidden);
