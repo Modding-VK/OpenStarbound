@@ -343,6 +343,7 @@ SET (star_game_HEADERS
     StarSectorHeatMapExtra.hpp
     StarSectorWireBorder.hpp
     StarSectorWirePeer.hpp
+    StarSectorWireLedger.hpp
     StarWorldRenderData.hpp
     StarWorldServer.hpp
     StarWorldServerThread.hpp
@@ -711,6 +712,7 @@ SET (star_game_SOURCES
     StarSectorHeatMapExtra.cpp
     StarSectorWireBorder.cpp
     StarSectorWirePeer.cpp
+    StarSectorWireLedger.cpp
     StarWorldServer.cpp
     StarWorldServerThread.cpp
     StarWorldStorage.cpp
