@@ -573,7 +573,7 @@ ADD_TEST(NAME sector_wire_binding
     --gtest_filter=SectorWireBindingTest.*)
 SET_TESTS_PROPERTIES(sector_wire_binding PROPERTIES LABELS "NoAssets" TIMEOUT 60)
 
-# Wiring/Objects — etapa 12 admission draft (NoAssets; ¬W-admit-2).
+# Wiring/Objects — etapa 12 admission + W-admit-2 harness (NoAssets).
 ADD_EXECUTABLE(sector_admission_tests
   $<TARGET_OBJECTS:star_extern> $<TARGET_OBJECTS:star_core> $<TARGET_OBJECTS:star_base>
   ../game/StarSectorObjectTick.cpp
@@ -585,6 +585,11 @@ IF(STAR_ENABLE_TRACY)
 ELSE()
   TARGET_LINK_LIBRARIES(sector_admission_tests PRIVATE ${STAR_EXT_LIBS})
 ENDIF()
+TARGET_INCLUDE_DIRECTORIES(sector_admission_tests PRIVATE
+  ${CMAKE_CURRENT_SOURCE_DIR}/../game
+  ${CMAKE_CURRENT_SOURCE_DIR}/../game/interfaces)
+TARGET_COMPILE_DEFINITIONS(sector_admission_tests PRIVATE
+  SECTOR_MOD_LOAD_GRAPH="${CMAKE_CURRENT_SOURCE_DIR}/fixtures/sector_mod_load/graph.json")
 ADD_TEST(NAME sector_admission
   COMMAND $<TARGET_FILE:sector_admission_tests>
     --gtest_filter=SectorAdmissionTest.*)

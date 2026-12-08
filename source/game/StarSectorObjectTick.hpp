@@ -85,7 +85,8 @@ struct SectorObjectTickPlan {
 bool admitObjectTick(SectorObjectTickInput const& o, AllowlistView const& allow);
 SectorObjectTickPlan planTicks(List<SectorObjectTickInput> const& objects, AllowlistView const& allow);
 
-// Etapa 12 draft — open admission by binding use (no name). ¬W-admit-2 until etapa 11 green.
+// Etapa 12 — open admission by binding use (no name). W-admit-2 routes via RegionalSim
+// when wiringAdmissionEnabled; W-ws-4 (WorldServer skip/process) is a separate window.
 // Default wiringAdmissionEnabled = false; packaged game keeps regionalSim off.
 
 enum class BindingId : uint16_t {
