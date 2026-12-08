@@ -440,8 +440,9 @@ TEST(SectorModLoadFixtureTest, Arrangement1EchoAndLaggedCensus) {
 
   // Aceite 1: reply imediato do echo é [1] no passo 0.
   ASSERT_TRUE(sim.steps[0].immediateReply.isType(Json::Type::Array));
-  ASSERT_EQ(sim.steps[0].immediateReply.getArray().size(), 1u);
-  EXPECT_EQ(sim.steps[0].immediateReply.getArray().get(0).toInt(), 1);
+  JsonArray echoReply = sim.steps[0].immediateReply.toArray();
+  ASSERT_EQ(echoReply.size(), 1u);
+  EXPECT_EQ(echoReply.get(0).toInt(), 1);
 
   // Aceite 2: passo 1 input do relay true; query do passo 1 vê charge 1 no source.
   ASSERT_TRUE(sim.steps[1].inputsAfterPhaseB.count(relay));
