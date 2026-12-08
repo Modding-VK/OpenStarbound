@@ -570,6 +570,23 @@ ADD_TEST(NAME sector_wire_binding
     --gtest_filter=SectorWireBindingTest.*)
 SET_TESTS_PROPERTIES(sector_wire_binding PROPERTIES LABELS "NoAssets" TIMEOUT 60)
 
+# Wiring/Objects — etapa 12 admission draft (NoAssets; ¬W-admit-2).
+ADD_EXECUTABLE(sector_admission_tests
+  $<TARGET_OBJECTS:star_extern> $<TARGET_OBJECTS:star_core> $<TARGET_OBJECTS:star_base>
+  ../game/StarSectorObjectTick.cpp
+  gtest/gtest-all.cc
+  core_tests_main.cpp
+  sector_admission_test.cpp)
+IF(STAR_ENABLE_TRACY)
+  TARGET_LINK_LIBRARIES(sector_admission_tests PRIVATE ${STAR_EXT_LIBS} Tracy::TracyClient)
+ELSE()
+  TARGET_LINK_LIBRARIES(sector_admission_tests PRIVATE ${STAR_EXT_LIBS})
+ENDIF()
+ADD_TEST(NAME sector_admission
+  COMMAND $<TARGET_FILE:sector_admission_tests>
+    --gtest_filter=SectorAdmissionTest.*)
+SET_TESTS_PROPERTIES(sector_admission PROPERTIES LABELS "NoAssets" TIMEOUT 60)
+
 # Extra 5 — Gamepad deadzone/aim helpers (NoAssets; OFF by default).
 # Links Root::singletonPtr/configuration stubs — does not pull star_game/Root.
 ADD_EXECUTABLE(gamepad_extra_tests

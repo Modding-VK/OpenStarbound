@@ -2,6 +2,38 @@
 
 namespace Star {
 
+namespace {
+bool s_wiringAdmissionEnabled = false;
+}
+
+bool wiringAdmissionEnabled() {
+  return s_wiringAdmissionEnabled;
+}
+
+void setWiringAdmissionEnabled(bool enabled) {
+  s_wiringAdmissionEnabled = enabled;
+}
+
+AdmitDecision admitOpen(bool modeOn, bool master, EntityType type, ScriptBindingUse const& use) {
+  AdmitDecision d;
+  if (!modeOn || !master || type != EntityType::Object)
+    return d;
+  bool unsupported = false;
+  for (auto id : use.used) {
+    if (id == BindingId::Unsupported) {
+      unsupported = true;
+      break;
+    }
+  }
+  // Empty used (first step) counts as supported.
+  if (unsupported) {
+    d.residual = true;
+    return d;
+  }
+  d.sectorOwned = true;
+  return d;
+}
+
 bool admitObjectTick(SectorObjectTickInput const& o, AllowlistView const& allow) {
   if (o.type != EntityType::Object)
     return false;

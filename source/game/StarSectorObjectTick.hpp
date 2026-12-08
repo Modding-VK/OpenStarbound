@@ -14,7 +14,10 @@ namespace Star {
 
 // Etapa 4 — Object master tick planning (pure). Integrator owns W-ws-3 / update.
 // Cap KEEP: default regionalSim off never calls planTicks.
-
+//
+// SectorIndex: same guarded canonical as etapa 7/8 (#278) for A1 restack.
+#ifndef STAR_SECTOR_INDEX_DEFINED
+#define STAR_SECTOR_INDEX_DEFINED
 struct SectorIndex {
   int32 sx = 0;
   int32 sy = 0;
@@ -22,13 +25,19 @@ struct SectorIndex {
   bool operator==(SectorIndex const& o) const {
     return sx == o.sx && sy == o.sy;
   }
+  bool operator!=(SectorIndex const& o) const {
+    return !(*this == o);
+  }
   bool operator<(SectorIndex const& o) const {
     if (sx != o.sx)
       return sx < o.sx;
     return sy < o.sy;
   }
 };
+#endif
 
+#ifndef STAR_SECTOR_INDEX_FOR_TILE_DEFINED
+#define STAR_SECTOR_INDEX_FOR_TILE_DEFINED
 inline SectorIndex sectorIndexForTile(Vec2I tile) {
   // Truncate toward -inf for negatives (same as floor-division for WorldSectorSize).
   auto div = [](int v) -> int32 {
@@ -38,6 +47,7 @@ inline SectorIndex sectorIndexForTile(Vec2I tile) {
   };
   return SectorIndex{div(tile[0]), div(tile[1])};
 }
+#endif
 
 struct SectorObjectTickInput {
   int64 entityId = 0;
@@ -72,5 +82,43 @@ struct SectorObjectTickPlan {
 
 bool admitObjectTick(SectorObjectTickInput const& o, AllowlistView const& allow);
 SectorObjectTickPlan planTicks(List<SectorObjectTickInput> const& objects, AllowlistView const& allow);
+
+// Etapa 12 draft — open admission by binding use (no name). ¬W-admit-2 until etapa 11 green.
+// Default wiringAdmissionEnabled = false; packaged game keeps regionalSim off.
+
+enum class BindingId : uint16_t {
+  GetInputLevel = 0,
+  GetOutputLevel,
+  GetInputIds,
+  GetOutputIds,
+  ConnectWire,
+  DisconnectWire,
+  SendMessage,
+  CallScript,
+  Query,
+  ExportPublic,
+  SpawnItem,
+  PlaceObject,
+  BreakObject,
+  Unsupported
+};
+
+struct ScriptBindingUse {
+  int64 entityId = 0;
+  List<BindingId> used;
+};
+
+struct AdmitDecision {
+  bool sectorOwned = false;
+  bool residual = false;
+};
+
+// Harness-only gate; default false. Not the packaged regionalSim JSON key.
+bool wiringAdmissionEnabled();
+void setWiringAdmissionEnabled(bool enabled);
+
+// modeOn && master && Object && no Unsupported → sectorOwned.
+// Unsupported present → residual. Off → both false. Does not call isHardDenied.
+AdmitDecision admitOpen(bool modeOn, bool master, EntityType type, ScriptBindingUse const& use);
 
 }
