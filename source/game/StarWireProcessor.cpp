@@ -4,6 +4,8 @@
 #include "StarWireEntity.hpp"
 #include "StarLogging.hpp"
 #include "StarExplorationProfile.hpp"
+#include "StarSectorWireLedger.hpp"
+#include "StarWorldGeometry.hpp"
 
 namespace Star {
 
@@ -45,6 +47,38 @@ void WireProcessor::process() {
     ExplorationProfile::Scope evaluation(profile, "wiring.evaluate");
     for (auto const& p : m_workingWireEntities)
       p.second.wireEntity->evaluate(this);
+  }
+
+  // W-wp-1: ledger sombra — observe the stable working set after evaluate.
+  // Pure build; discard the result. Off-path bools unchanged (no mutate).
+  {
+    WorldGeometry geometry(m_worldStorage->tileArray()->size());
+    List<LedgerNodeView> nodes;
+    for (auto const& p : m_workingWireEntities) {
+      auto* we = p.second.wireEntity;
+      if (!we)
+        continue;
+      LedgerNodeView view;
+      view.entityId = (int64_t)we->entityId();
+      view.tile = p.first;
+      size_t inputCount = we->nodeCount(WireDirection::Input);
+      for (size_t i = 0; i < inputCount; ++i) {
+        for (auto const& c : we->connectionsForNode({WireDirection::Input, i}))
+          view.inputs.append(c);
+      }
+      size_t outputCount = we->nodeCount(WireDirection::Output);
+      for (size_t i = 0; i < outputCount; ++i) {
+        for (auto const& c : we->connectionsForNode({WireDirection::Output, i}))
+          view.outputs.append(c);
+      }
+      nodes.append(std::move(view));
+    }
+
+    auto ledger = buildSectorWireLedger(geometry, nodes, 0);
+    if (profile) {
+      profile->count("wiring.borderEdges", ledger.borderEdges);
+      profile->count("wiring.borderPairs", ledger.borderPairs);
+    }
   }
 
   m_workingWireEntities.clear();
