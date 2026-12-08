@@ -1,10 +1,10 @@
 #pragma once
 
 #include "StarGameTypes.hpp"
-#include "StarHash.hpp"
 #include "StarList.hpp"
 #include "StarMap.hpp"
 #include "StarMaybe.hpp"
+#include "StarSectorWirePublish.hpp"
 #include "StarWiring.hpp"
 #include "StarWorldGeometry.hpp"
 
@@ -12,28 +12,7 @@ namespace Star {
 
 // Etapa 1 — ledger sombra. Função pura: observa nós/arestas por setor 32×32.
 // Não chama loadSector, não muta conexões, não publica bools (isso é etapa 2).
-
-struct SectorIndex {
-  int32_t sx = 0;
-  int32_t sy = 0;
-
-  bool operator==(SectorIndex const& o) const {
-    return sx == o.sx && sy == o.sy;
-  }
-  bool operator!=(SectorIndex const& o) const {
-    return !(*this == o);
-  }
-};
-
-template <>
-struct hash<SectorIndex> {
-  size_t operator()(SectorIndex const& s) const {
-    size_t h = 0;
-    hashCombine(h, hash<int32_t>()(s.sx));
-    hashCombine(h, hash<int32_t>()(s.sy));
-    return h;
-  }
-};
+// SectorIndex canônico: StarSectorWirePublish.hpp (etapa 2). Não redefinir.
 
 struct LedgerEdge {
   SectorIndex local;
@@ -67,7 +46,7 @@ struct LedgerNodeView {
   List<WireConnection> outputs;
 };
 
-// Índice de setor a partir de geometria + WorldSectorSize (sem WorldStorage*).
+// Overload com geometria (wrap/bounds). Distinto de sectorIndexForTile(Vec2I) do Publish.
 Maybe<SectorIndex> sectorIndexForTile(WorldGeometry const& geometry, Vec2I tile);
 
 // Função pura. geometry por valor. Não recebe WorldStorage* / World*.
