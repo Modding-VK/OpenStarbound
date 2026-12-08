@@ -3,7 +3,7 @@
 namespace Star {
 
 bool enqueueSpawnIntent(IntentQueue& q, SectorSpawnIntent intent) {
-  uint32 countForSource = 0;
+  uint32_t countForSource = 0;
   for (auto const& it : q.items) {
     if (it.sourceEntityId == intent.sourceEntityId)
       ++countForSource;

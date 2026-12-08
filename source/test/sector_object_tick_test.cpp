@@ -16,7 +16,7 @@ AllowlistView makeAllow(List<String> listed) {
 }
 
 SectorObjectTickInput mk(
-    int64 id, String name, Vec2I tile, bool master = true, EntityType type = EntityType::Object, bool finite = true) {
+    int64_t id, String name, Vec2I tile, bool master = true, EntityType type = EntityType::Object, bool finite = true) {
   SectorObjectTickInput o;
   o.entityId = id;
   o.name = std::move(name);

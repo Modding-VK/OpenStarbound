@@ -74,7 +74,7 @@ bool admitObjectTick(SectorObjectTickInput const& o, AllowlistView const& allow)
 
 SectorObjectTickPlan planTicks(List<SectorObjectTickInput> const& objects, AllowlistView const& allow) {
   SectorObjectTickPlan plan;
-  Map<SectorIndex, List<int64>> bySector;
+  Map<SectorIndex, List<int64_t>> bySector;
 
   for (auto const& o : objects) {
     if (!o.tileFinite) {

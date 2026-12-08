@@ -1,5 +1,7 @@
 #pragma once
 
+#include <cstdint>
+
 #include "StarGameTypes.hpp"
 #include "StarEntity.hpp" // EntityType
 #include "StarString.hpp"
@@ -19,8 +21,8 @@ namespace Star {
 #ifndef STAR_SECTOR_INDEX_DEFINED
 #define STAR_SECTOR_INDEX_DEFINED
 struct SectorIndex {
-  int32 sx = 0;
-  int32 sy = 0;
+  int32_t sx = 0;
+  int32_t sy = 0;
 
   bool operator==(SectorIndex const& o) const {
     return sx == o.sx && sy == o.sy;
@@ -40,33 +42,33 @@ struct SectorIndex {
 #define STAR_SECTOR_INDEX_FOR_TILE_DEFINED
 inline SectorIndex sectorIndexForTile(Vec2I tile) {
   // Truncate toward -inf for negatives (same as floor-division for WorldSectorSize).
-  auto div = [](int v) -> int32 {
+  auto div = [](int v) -> int32_t {
     if (v >= 0)
-      return (int32)(v / (int)WorldSectorSize);
-    return (int32)((v - (int)WorldSectorSize + 1) / (int)WorldSectorSize);
+      return (int32_t)(v / (int)WorldSectorSize);
+    return (int32_t)((v - (int)WorldSectorSize + 1) / (int)WorldSectorSize);
   };
   return SectorIndex{div(tile[0]), div(tile[1])};
 }
 #endif
 
 struct SectorObjectTickInput {
-  int64 entityId = 0;
+  int64_t entityId = 0;
   EntityType type = EntityType::Object;
   bool master = true;
   Vec2I tile;
   bool tileFinite = true; // false → skipped (O5)
   SectorIndex anchor; // ignored when tileFinite; filled by planTicks from tile
   String name;
-  uint64 worldStep = 0;
+  uint64_t worldStep = 0;
 };
 
 struct SectorTickBatch {
   SectorIndex sector;
-  List<int64> ids; // caller EntityMap order; planTicks does not reorder
+  List<int64_t> ids; // caller EntityMap order; planTicks does not reorder
 };
 
 struct SkipSet {
-  HashSet<int64> admittedThisStep;
+  HashSet<int64_t> admittedThisStep;
 };
 
 struct AllowlistView {
@@ -77,7 +79,7 @@ struct AllowlistView {
 struct SectorObjectTickPlan {
   List<SectorTickBatch> batches; // sorted by (sx, sy)
   SkipSet skip;
-  uint32 skipped = 0; // non-finite tiles
+  uint32_t skipped = 0; // non-finite tiles
 };
 
 bool admitObjectTick(SectorObjectTickInput const& o, AllowlistView const& allow);
@@ -104,7 +106,7 @@ enum class BindingId : uint16_t {
 };
 
 struct ScriptBindingUse {
-  int64 entityId = 0;
+  int64_t entityId = 0;
   List<BindingId> used;
 };
 
@@ -137,9 +139,9 @@ struct AdmissionClassifyInput {
 };
 
 struct AdmissionClassifyResult {
-  List<int64> sectorOwnedIds;
-  List<int64> residualIds;
-  uint32 residualDenied = 0; // +1 per residual object this step (not per mod name)
+  List<int64_t> sectorOwnedIds;
+  List<int64_t> residualIds;
+  uint32_t residualDenied = 0; // +1 per residual object this step (not per mod name)
 };
 
 // Pure partition for W-ws-4 harness prep. No WorldServer / WireProcessor.

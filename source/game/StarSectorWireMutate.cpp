@@ -15,7 +15,7 @@ IdTable idsForLua(List<WirePeerSlot> const& slots) {
 }
 
 bool enqueueWire(WireMutateQueue& q, WireMutateIntent intent) {
-  uint32 countForSource = 0;
+  uint32_t countForSource = 0;
   for (auto const& it : q.items) {
     if (it.sourceEntityId == intent.sourceEntityId)
       ++countForSource;

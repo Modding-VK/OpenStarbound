@@ -5,7 +5,7 @@
 using namespace Star;
 
 namespace {
-SectorSpawnIntent mk(int64 source, uint64 step, String item = "dirt") {
+SectorSpawnIntent mk(int64_t source, uint64_t step, String item = "dirt") {
   SectorSpawnIntent i;
   i.sourceEntityId = source;
   i.step = step;

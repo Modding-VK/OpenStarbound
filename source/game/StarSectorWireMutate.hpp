@@ -1,5 +1,7 @@
 #pragma once
 
+#include <cstdint>
+
 #include "StarSectorObjectTick.hpp"
 #include "StarWiring.hpp"
 #include "StarJson.hpp"
@@ -11,18 +13,18 @@ namespace Star {
 // WirePeerSlot mirrors etapa 2 publish header fields (entityId, node, sector, stale).
 
 struct WirePeerSlot {
-  int64 entityId = 0;
+  int64_t entityId = 0;
   uint16_t nodeIndex = 0;
-  int32 sectorX = 0;
-  int32 sectorY = 0;
+  int32_t sectorX = 0;
+  int32_t sectorY = 0;
   bool stale = true;
 };
 
 enum class WireMutateOp : uint8_t { Connect, Disconnect };
 
 struct WireMutateIntent {
-  uint64 step = 0;
-  int64 sourceEntityId = 0;
+  uint64_t step = 0;
+  int64_t sourceEntityId = 0;
   SectorIndex sourceSector;
   WireMutateOp op = WireMutateOp::Connect;
   Vec2I localTile;
@@ -34,13 +36,13 @@ struct WireMutateIntent {
 
 struct IdTable {
   JsonArray ids;
-  uint32 omitted = 0;
+  uint32_t omitted = 0;
 };
 
 struct WireMutateQueue {
   List<WireMutateIntent> items;
-  uint32 rejected = 0;
-  uint32 capPerSource = 64;
+  uint32_t rejected = 0;
+  uint32_t capPerSource = 64;
 };
 
 IdTable idsForLua(List<WirePeerSlot> const& slots);

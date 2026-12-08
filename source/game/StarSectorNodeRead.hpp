@@ -1,5 +1,7 @@
 #pragma once
 
+#include <cstdint>
+
 #include "StarVector.hpp"
 #include "StarMap.hpp"
 #include "StarList.hpp"
