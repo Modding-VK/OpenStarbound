@@ -640,6 +640,42 @@ ADD_TEST(NAME sector_wire_peer
     --gtest_filter=SectorWirePeerTest.*)
 SET_TESTS_PROPERTIES(sector_wire_peer PROPERTIES LABELS "NoAssets" TIMEOUT 60)
 
+# Wiring Objects Etapa 1 — SectorWireLedger pure observation (NoAssets).
+ADD_EXECUTABLE(sector_wire_ledger_tests
+  $<TARGET_OBJECTS:star_extern> $<TARGET_OBJECTS:star_core> $<TARGET_OBJECTS:star_base>
+  ../game/StarSectorWireLedger.cpp
+  ../game/StarWiring.cpp
+  gtest/gtest-all.cc
+  core_tests_main.cpp
+  sector_wire_ledger_test.cpp)
+IF(STAR_ENABLE_TRACY)
+  TARGET_LINK_LIBRARIES(sector_wire_ledger_tests PRIVATE ${STAR_EXT_LIBS} Tracy::TracyClient)
+ELSE()
+  TARGET_LINK_LIBRARIES(sector_wire_ledger_tests PRIVATE ${STAR_EXT_LIBS})
+ENDIF()
+ADD_TEST(NAME sector_wire_ledger
+  COMMAND $<TARGET_FILE:sector_wire_ledger_tests>
+    --gtest_filter=SectorWireLedgerTest.*)
+SET_TESTS_PROPERTIES(sector_wire_ledger PROPERTIES LABELS "NoAssets" TIMEOUT 60)
+
+# Wiring Objects Etapa 14 — Cap KEEP / modo off oracle (NoAssets; exclusive path).
+ADD_EXECUTABLE(sector_runtime_keep_oracle_tests
+  $<TARGET_OBJECTS:star_extern> $<TARGET_OBJECTS:star_core> $<TARGET_OBJECTS:star_base>
+  ../game/StarSectorWireLedger.cpp
+  ../game/StarWiring.cpp
+  gtest/gtest-all.cc
+  core_tests_main.cpp
+  sector_runtime_keep_oracle_test.cpp)
+IF(STAR_ENABLE_TRACY)
+  TARGET_LINK_LIBRARIES(sector_runtime_keep_oracle_tests PRIVATE ${STAR_EXT_LIBS} Tracy::TracyClient)
+ELSE()
+  TARGET_LINK_LIBRARIES(sector_runtime_keep_oracle_tests PRIVATE ${STAR_EXT_LIBS})
+ENDIF()
+ADD_TEST(NAME sector_runtime_keep_oracle
+  COMMAND $<TARGET_FILE:sector_runtime_keep_oracle_tests>
+    --gtest_filter=SectorRuntimeKeepOracleTest.*)
+SET_TESTS_PROPERTIES(sector_runtime_keep_oracle PROPERTIES LABELS "NoAssets" TIMEOUT 60)
+
 # Extra 5 — Gamepad deadzone/aim helpers (NoAssets; OFF by default).
 # Links Root::singletonPtr/configuration stubs — does not pull star_game/Root.
 ADD_EXECUTABLE(gamepad_extra_tests
