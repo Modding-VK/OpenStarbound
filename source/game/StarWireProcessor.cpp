@@ -129,7 +129,7 @@ void WireProcessor::process() {
     }
 
     SectorWirePublish previous;
-    BorderFn border = [&](SectorIndex s) { return batchSectors.contains(s); };
+    PhaseBorderFn border = [&](SectorIndex s) { return batchSectors.contains(s); };
     auto phase = runPhase(std::move(phaseNodes), previous, border, nullptr);
     if (profile) {
       profile->count("wiring.phaseShadow.changes", phase.changes.size());

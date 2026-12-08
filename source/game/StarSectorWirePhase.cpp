@@ -27,7 +27,7 @@ namespace {
 PhaseResult runPhase(
     List<PhaseInput> nodes,
     SectorWirePublish const& previous,
-    BorderFn border,
+    PhaseBorderFn border,
     WirePeerFill* peerFill) {
   PhaseResult result;
   result.publish.step = previous.step;

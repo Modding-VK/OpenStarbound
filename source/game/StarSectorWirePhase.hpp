@@ -13,12 +13,13 @@ public:
   virtual void fill(SectorWirePublish& publish, List<PhaseInput> const& nodes) = 0;
 };
 
-using BorderFn = std::function<bool(SectorIndex)>;
+// Distinct from StarSectorWireBorder.hpp::BorderFn (BorderDecision).
+using PhaseBorderFn = std::function<bool(SectorIndex)>;
 
 PhaseResult runPhase(
     List<PhaseInput> nodes,
     SectorWirePublish const& previous,
-    BorderFn border,
+    PhaseBorderFn border,
     WirePeerFill* peerFill = nullptr);
 
 }
