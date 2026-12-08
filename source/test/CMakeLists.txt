@@ -587,6 +587,43 @@ ADD_TEST(NAME sector_admission
   COMMAND $<TARGET_FILE:sector_admission_tests>
     --gtest_filter=SectorAdmissionTest.*)
 SET_TESTS_PROPERTIES(sector_admission PROPERTIES LABELS "NoAssets" TIMEOUT 60)
+# Wiring Objects etapa 7 — SectorCall pure routing (NoAssets).
+ADD_EXECUTABLE(sector_call_tests
+  $<TARGET_OBJECTS:star_extern> $<TARGET_OBJECTS:star_core> $<TARGET_OBJECTS:star_base>
+  ../game/StarSectorCall.cpp
+  gtest/gtest-all.cc
+  core_tests_main.cpp
+  sector_call_test.cpp)
+IF(STAR_ENABLE_TRACY)
+  TARGET_LINK_LIBRARIES(sector_call_tests PRIVATE ${STAR_EXT_LIBS} Tracy::TracyClient)
+ELSE()
+  TARGET_LINK_LIBRARIES(sector_call_tests PRIVATE ${STAR_EXT_LIBS})
+ENDIF()
+TARGET_INCLUDE_DIRECTORIES(sector_call_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../game)
+ADD_TEST(NAME sector_call
+  COMMAND $<TARGET_FILE:sector_call_tests>
+    --gtest_filter=SectorCallTest.*)
+SET_TESTS_PROPERTIES(sector_call PROPERTIES LABELS "NoAssets" TIMEOUT 60)
+
+# Wiring Objects etapa 8 — SectorCensus publish/query (NoAssets).
+ADD_EXECUTABLE(sector_census_tests
+  $<TARGET_OBJECTS:star_extern> $<TARGET_OBJECTS:star_core> $<TARGET_OBJECTS:star_base>
+  ../game/StarSectorCensus.cpp
+  gtest/gtest-all.cc
+  core_tests_main.cpp
+  sector_census_test.cpp)
+IF(STAR_ENABLE_TRACY)
+  TARGET_LINK_LIBRARIES(sector_census_tests PRIVATE ${STAR_EXT_LIBS} Tracy::TracyClient)
+ELSE()
+  TARGET_LINK_LIBRARIES(sector_census_tests PRIVATE ${STAR_EXT_LIBS})
+ENDIF()
+TARGET_INCLUDE_DIRECTORIES(sector_census_tests PRIVATE
+  ${CMAKE_CURRENT_SOURCE_DIR}/../game
+  ${CMAKE_CURRENT_SOURCE_DIR}/../base)
+ADD_TEST(NAME sector_census
+  COMMAND $<TARGET_FILE:sector_census_tests>
+    --gtest_filter=SectorCensusTest.*)
+SET_TESTS_PROPERTIES(sector_census PROPERTIES LABELS "NoAssets" TIMEOUT 60)
 
 # Etapa 13 — sector phase heat API (NoAssets; OFF by default; ¬WorldServer).
 ADD_EXECUTABLE(sector_heat_wire_tests
