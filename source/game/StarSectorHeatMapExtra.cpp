@@ -18,6 +18,7 @@ std::atomic<uint8_t> heatMapView{static_cast<uint8_t>(SectorHeatMapView::CpuTick
 std::atomic<uint8_t> heatMapDock{static_cast<uint8_t>(SectorHeatMapDock::Right)};
 std::atomic<size_t> heatMapGridN{SectorHeatMapExtra::StubGridN};
 std::atomic<uint64_t> heatMapSampleCount{0};
+std::atomic<uint64_t> heatNegativeIgnored{0};
 
 // World-thread accumulators (single writer). Published under snapshotMutex.
 float accumWorldLoad = 0;
@@ -25,6 +26,8 @@ uint32_t accumWorldSamples = 0;
 std::map<std::pair<int32_t, int32_t>, float> accumCpu;
 std::map<std::pair<int32_t, int32_t>, float> accumQueue;
 std::map<std::pair<int32_t, int32_t>, SectorHeatMapCellState> accumState;
+using PhaseAccum = std::array<float, SectorPhaseKindCount>;
+std::map<std::pair<int32_t, int32_t>, PhaseAccum> accumPhase;
 
 std::mutex snapshotMutex;
 Maybe<SectorHeatMapSnapshot> publishedSnapshot;
@@ -35,6 +38,7 @@ void clearAccumulators() {
   accumCpu.clear();
   accumQueue.clear();
   accumState.clear();
+  accumPhase.clear();
 }
 
 } // namespace
@@ -86,6 +90,7 @@ void SectorHeatMapExtra::clear() {
   heatMapDock.store(static_cast<uint8_t>(SectorHeatMapDock::Right), std::memory_order_relaxed);
   heatMapGridN.store(StubGridN, std::memory_order_relaxed);
   heatMapSampleCount.store(0, std::memory_order_relaxed);
+  heatNegativeIgnored.store(0, std::memory_order_relaxed);
   clearAccumulators();
   std::lock_guard<std::mutex> lock(snapshotMutex);
   publishedSnapshot.reset();
@@ -147,6 +152,25 @@ void SectorHeatMapExtra::noteSectorQueueLoad(int32_t sx, int32_t sy, float weigh
   heatMapSampleCount.fetch_add(1, std::memory_order_relaxed);
 }
 
+void SectorHeatMapExtra::noteSectorPhase(int32_t sx, int32_t sy, SectorPhaseKind kind, double seconds) {
+  if (!enabled())
+    return;
+  if (seconds < 0) {
+    heatNegativeIgnored.fetch_add(1, std::memory_order_relaxed);
+    return;
+  }
+  size_t ki = static_cast<size_t>(kind);
+  if (ki >= SectorPhaseKindCount)
+    return;
+  auto key = std::make_pair(sx, sy);
+  accumPhase[key][ki] += static_cast<float>(seconds);
+  heatMapSampleCount.fetch_add(1, std::memory_order_relaxed);
+}
+
+uint64_t SectorHeatMapExtra::negativeIgnoredCount() {
+  return heatNegativeIgnored.load(std::memory_order_relaxed);
+}
+
 void SectorHeatMapExtra::publishViewport(int32_t anchorX, int32_t anchorY) {
   if (!enabled())
     return;
@@ -184,8 +208,13 @@ void SectorHeatMapExtra::publishViewport(int32_t anchorX, int32_t anchorY) {
       auto stateIt = accumState.find(key);
       auto cpuIt = accumCpu.find(key);
       auto queueIt = accumQueue.find(key);
+      auto phaseIt = accumPhase.find(key);
       cell.cpuTick = cpuIt == accumCpu.end() ? 0.f : cpuIt->second;
       cell.queueLoad = queueIt == accumQueue.end() ? 0.f : queueIt->second;
+      if (phaseIt != accumPhase.end())
+        cell.phaseSeconds = phaseIt->second;
+      else
+        cell.phaseSeconds.fill(0.f);
       if (stateIt == accumState.end())
         cell.state = SectorHeatMapCellState::Missing;
       else
@@ -205,6 +234,24 @@ Maybe<SectorHeatMapSnapshot> SectorHeatMapExtra::latest() {
     return {};
   std::lock_guard<std::mutex> lock(snapshotMutex);
   return publishedSnapshot;
+}
+
+Maybe<float> SectorHeatMapExtra::latestPhaseSeconds(int32_t sx, int32_t sy, SectorPhaseKind kind) {
+  if (!enabled())
+    return {};
+  size_t ki = static_cast<size_t>(kind);
+  if (ki >= SectorPhaseKindCount)
+    return {};
+  std::lock_guard<std::mutex> lock(snapshotMutex);
+  if (!publishedSnapshot)
+    return {};
+  auto const& snap = *publishedSnapshot;
+  for (size_t i = 0; i < snap.gridN * snap.gridN; ++i) {
+    auto const& cell = snap.cells[i];
+    if (cell.sx == sx && cell.sy == sy)
+      return cell.phaseSeconds[ki];
+  }
+  return {};
 }
 
 SectorHeatMapExtra::PaintSpan SectorHeatMapExtra::paintPercentileSpan(
