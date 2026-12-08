@@ -207,6 +207,10 @@ public:
   // Solo Prev/Next suppressed while chord held, exit grace, or peer-held after chord.
   static bool hotbarSoloSuppressed(
       bool chordNow, unsigned exitGrace, bool wasChordRecently, bool prevHeld, bool nextHeld);
+  // H-SWAP single-fire: rising edge when !latched; lock until BOTH shoulders released
+  // (¬level spam · ¬re-arm while peer still held).
+  static bool hotbarSwapPulse(bool chordActive, bool latched);
+  static bool hotbarSwapBothReleased(bool prevHeld, bool nextHeld);
 
   // L1 + R2 (shoulderPrev ∧ right-trigger) — one cycle pulse while both held;
   // latch until either released (¬repeat). Rising edge when !latched.

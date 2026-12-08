@@ -514,6 +514,19 @@ TEST_F(GamepadExtraTest, HotbarL1R2SinglePulseLatch) {
   EXPECT_FALSE(GamepadExtra::hotbarL1R2Pulse(false, false));
 }
 
+// H-SWAP L1+R1: one swap on chord edge; lock until BOTH shoulders released
+// (peer still held ¬re-arm even if chord rises again).
+TEST_F(GamepadExtraTest, HotbarSwapSinglePulseUntilBothReleased) {
+  EXPECT_TRUE(GamepadExtra::hotbarSwapPulse(true, false));
+  EXPECT_FALSE(GamepadExtra::hotbarSwapPulse(true, true)); // mid-hold latched
+  EXPECT_FALSE(GamepadExtra::hotbarSwapPulse(false, true));
+  EXPECT_FALSE(GamepadExtra::hotbarSwapBothReleased(true, false)); // peer held
+  EXPECT_FALSE(GamepadExtra::hotbarSwapBothReleased(false, true));
+  EXPECT_TRUE(GamepadExtra::hotbarSwapBothReleased(false, false));
+  // After both released, next chord edge fires again.
+  EXPECT_TRUE(GamepadExtra::hotbarSwapPulse(true, false));
+}
+
 TEST_F(GamepadExtraTest, AimCursorHiddenLatch) {
   EXPECT_FALSE(GamepadExtra::aimCursorHidden());
   GamepadExtra::setAimCursorHidden(true);
