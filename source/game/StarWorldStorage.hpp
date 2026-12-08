@@ -12,6 +12,7 @@
 #include "StarExplorationProfile.hpp"
 #include "StarWorldRegionCoordinator.hpp"
 #include "StarWorkerPool.hpp"
+#include "StarSectorWireBorder.hpp"
 
 namespace Star {
 
@@ -253,6 +254,12 @@ public:
   // Set the given sector's time to live, if it is loaded at all.  Returns
   // false if the sector was not loaded so no action was taken.
   bool setSectorTimeToLive(Sector sector, float newTimeToLive);
+
+  // W-st (etapa 3): apply a border WireInterest ticket. Does not create a
+  // sector entry and never raises loadLevel / calls loadSectorToLevel.
+  // ttl = max(current, min(desired, randomizedSectorTTL())). No-op when the
+  // sector is absent from m_sectorMetadata. Default callers: none (flag off).
+  void noteWireInterest(WireInterest const& interest);
 
   // Returns the position for a given unique entity if it exists in this world,
   // loaded or not.
