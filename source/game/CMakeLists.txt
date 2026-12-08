@@ -181,6 +181,8 @@ SET (star_game_HEADERS
     StarWeatherTypes.hpp
     StarWireProcessor.hpp
     StarWiring.hpp
+    StarSectorWirePublish.hpp
+    StarSectorWirePhase.hpp
     StarWorldCamera.hpp
     StarWorldClient.hpp
     StarWorldClientThread.hpp
@@ -625,6 +627,7 @@ SET (star_game_SOURCES
     StarWeatherTypes.cpp
     StarWireProcessor.cpp
     StarWiring.cpp
+    StarSectorWirePhase.cpp
     StarWorldCamera.cpp
     StarWorldClient.cpp
     StarWorldClientThread.cpp

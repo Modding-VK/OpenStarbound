@@ -85,6 +85,7 @@ SET (star_game_tests_SOURCES
       weather_domain_test.cpp
       weather_test.cpp
       world_performance_slow_object_test.cpp
+      sector_wire_phase_test.cpp
     )
 ADD_EXECUTABLE (game_tests
   $<TARGET_OBJECTS:star_extern> $<TARGET_OBJECTS:star_core> $<TARGET_OBJECTS:star_base> $<TARGET_OBJECTS:star_game>
