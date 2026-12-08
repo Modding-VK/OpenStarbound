@@ -1421,12 +1421,16 @@ void WorldServer::update(float dt) {
   recordProfileStage(UpdateProfileStage::Damage);
 
   // W-ws-spawn — coordinator barrier after entity updates / before wiringUpdate.
-  // Cap KEEP: regionalSim off → never drain or apply (queues stay unused; off path identical).
+  // Cap KEEP: regionalSim off → never allocate/drain/apply (off path identical).
   // Locked order: WireMutate first (new wires enter this step's Fase A), then SpawnIntent
-  // (new entities do not enter this step's wiring). Context activation for enqueue is
-  // W-object-spawn (#287); this window only applies drained intents.
+  // (new entities do not enter this step's wiring). Queues are step-locals until
+  // W-object-spawn (#287) wires Object context to durable WorldServer-owned queues.
+  // Headers stay out of StarWorldServer.hpp to avoid WirePeerSlot redefinition vs WirePublish.
   if (regionalSim.mode != RegionalSimMode::Off) {
-    auto wireIntents = drainWire(m_wireMutateQueue);
+    WireMutateQueue wireMutateQueue;
+    IntentQueue spawnIntentQueue;
+
+    auto wireIntents = drainWire(wireMutateQueue);
     for (auto const& intent : wireIntents) {
       WireNode localNode{intent.direction, intent.localNode};
       WireConnection remoteConnection{intent.remoteTile, intent.remoteNode};
@@ -1446,7 +1450,7 @@ void WorldServer::update(float dt) {
       }
     }
 
-    auto spawnIntents = drainSpawnIntent(m_sectorSpawnIntentQueue);
+    auto spawnIntents = drainSpawnIntent(spawnIntentQueue);
     auto objectDatabase = Root::singleton().objectDatabase();
     for (auto const& intent : spawnIntents) {
       try {
