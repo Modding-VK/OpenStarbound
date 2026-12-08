@@ -1,9 +1,59 @@
 #include "gtest/gtest.h"
 
+#include "StarFile.hpp"
+#include "StarJson.hpp"
 #include "StarSectorObjectTick.hpp"
 #include "StarRegionalSim.hpp"
 
 using namespace Star;
+
+namespace {
+
+Json loadAdmissionGraph() {
+#ifdef SECTOR_MOD_LOAD_GRAPH
+  return Json::parseJson(File::readFileString(SECTOR_MOD_LOAD_GRAPH));
+#else
+  return Json::parseJson(File::readFileString("fixtures/sector_mod_load/graph.json"));
+#endif
+}
+
+// Fixture script ops → protocol BindingId (harness table). Unknown → Unsupported.
+BindingId bindingForScriptOp(String const& op) {
+  if (op == "setOutput")
+    return BindingId::GetOutputLevel;
+  if (op == "export")
+    return BindingId::ExportPublic;
+  if (op == "call" || op == "onCall")
+    return BindingId::CallScript;
+  if (op == "liquidAlongLine")
+    return BindingId::Unsupported;
+  return BindingId::Unsupported;
+}
+
+ScriptBindingUse useFromObjectJson(Json const& obj) {
+  ScriptBindingUse use;
+  use.entityId = obj.getInt("id");
+  for (auto const& step : obj.getArray("script")) {
+    if (!step.isType(Json::Type::Object))
+      continue;
+    noteBindingUse(use, bindingForScriptOp(step.getString("op")));
+  }
+  return use;
+}
+
+List<AdmissionClassifyInput> classifyInputsFromGraph(Json const& graph) {
+  List<AdmissionClassifyInput> inputs;
+  for (auto const& obj : graph.getArray("objects")) {
+    AdmissionClassifyInput in;
+    in.master = true;
+    in.type = EntityType::Object;
+    in.use = useFromObjectJson(obj);
+    inputs.append(std::move(in));
+  }
+  return inputs;
+}
+
+} // namespace
 
 class SectorAdmissionTest : public ::testing::Test {
 protected:
@@ -26,7 +76,6 @@ TEST_F(SectorAdmissionTest, D3UnsupportedResidual) {
 }
 
 // D4 — protocol-only use → sectorOwned. admitOpen never consults isHardDenied.
-// Direct isHardDenied probe uses the same name constant as regional_sim_p4_test / O2.
 TEST_F(SectorAdmissionTest, D4ProtocolOwnedIgnoresHardDeniedName) {
   static char const* const kDeniedName = "network_router";
   EXPECT_TRUE(ObjectSimAllowlist::isHardDenied(kDeniedName));
@@ -100,7 +149,6 @@ TEST_F(SectorAdmissionTest, ClassifyPartitionsAndResidualDenied) {
 
   AdmissionClassifyInput residual;
   residual.use.entityId = 2;
-  // Harness maps liquidAlongLine → Unsupported (no name branch in admitOpen).
   noteBindingUse(residual.use, BindingId::Unsupported);
   inputs.append(residual);
 
@@ -123,8 +171,93 @@ TEST_F(SectorAdmissionTest, ClassifyPartitionsAndResidualDenied) {
   EXPECT_EQ(on.residualDenied, 1u);
 }
 
-// D1/D2/D5/D6 need etapa 11 graph.json + composition harness — blocked until #11 green.
-TEST_F(SectorAdmissionTest, BlockedOnEtapa11FixtureDocumented) {
-  SUCCEED() << "D1/D2/D5/D6 deferred: source/test/fixtures/sector_mod_load/graph.json "
-                "not in tip; ¬W-admit-2 / ¬W-ws-4 until etapa 11 accept";
+// D1 — graph.json masters with protocol scripts are sectorOwned; residualDenied 0;
+// simulated updateAllEntities set ∩ fixture ids is empty.
+TEST_F(SectorAdmissionTest, D1GraphOnSectorOwnedNoResidual) {
+  auto graph = loadAdmissionGraph();
+  auto inputs = classifyInputsFromGraph(graph);
+  ASSERT_EQ(inputs.size(), 3u);
+
+  setWiringAdmissionEnabled(true);
+  auto part = classifyOpenAdmissions(true, inputs);
+  EXPECT_EQ(part.sectorOwnedIds.size(), 3u);
+  EXPECT_EQ(part.residualIds.size(), 0u);
+  EXPECT_EQ(part.residualDenied, 0u);
+
+  HashSet<int64_t> owned;
+  for (auto id : part.sectorOwnedIds)
+    owned.add(id);
+  // updateAllEntities sees only non-sectorOwned.
+  List<int64_t> globalLoop;
+  for (auto const& in : inputs) {
+    if (!owned.contains(in.use.entityId))
+      globalLoop.append(in.use.entityId);
+  }
+  EXPECT_EQ(globalLoop.size(), 0u);
+}
+
+// D2 — flag/mode off: all three stay on global loop; process would run (oracle KEEP owns legacy).
+TEST_F(SectorAdmissionTest, D2GraphOffGlobalLoop) {
+  auto graph = loadAdmissionGraph();
+  auto inputs = classifyInputsFromGraph(graph);
+  auto part = classifyOpenAdmissions(false, inputs);
+  EXPECT_EQ(part.sectorOwnedIds.size(), 0u);
+  EXPECT_EQ(part.residualIds.size(), 0u);
+  EXPECT_EQ(inputs.size(), 3u);
+}
+
+// D6 — empty residual ⇒ process working-set empty (0 process calls in harness).
+TEST_F(SectorAdmissionTest, D6EmptyResidualSkipsProcess) {
+  auto graph = loadAdmissionGraph();
+  auto inputs = classifyInputsFromGraph(graph);
+  auto part = classifyOpenAdmissions(true, inputs);
+  EXPECT_EQ(part.residualIds.size(), 0u);
+  uint32_t processCalls = part.residualIds.empty() ? 0u : 1u;
+  EXPECT_EQ(processCalls, 0u);
+}
+
+// W-admit-2 — RegionalSim bridge: flag on routes by BindingId; name path untouched when flag off.
+TEST_F(SectorAdmissionTest, WAdmit2RouteByBindingNotName) {
+  ScriptBindingUse use;
+  use.entityId = 1;
+  use.used = {BindingId::GetInputLevel, BindingId::ExportPublic};
+
+  setWiringAdmissionEnabled(false);
+  auto off = wiringAdmitDecision(RegionalSimMode::On, true, EntityType::Object, use);
+  EXPECT_FALSE(off.sectorOwned);
+  EXPECT_FALSE(off.residual);
+  EXPECT_EQ(routeObjectForWiringAdmission(RegionalSimMode::On, true, EntityType::Object, use),
+      SimOwnerRoute::WorldThread);
+
+  setWiringAdmissionEnabled(true);
+  auto on = wiringAdmitDecision(RegionalSimMode::On, true, EntityType::Object, use);
+  EXPECT_TRUE(on.sectorOwned);
+  EXPECT_FALSE(on.residual);
+  EXPECT_EQ(routeObjectForWiringAdmission(RegionalSimMode::On, true, EntityType::Object, use),
+      SimOwnerRoute::SimOwner);
+
+  ScriptBindingUse bad;
+  bad.entityId = 2;
+  noteBindingUse(bad, BindingId::Unsupported);
+  auto residual = wiringAdmitDecision(RegionalSimMode::On, true, EntityType::Object, bad);
+  EXPECT_TRUE(residual.residual);
+  EXPECT_FALSE(residual.sectorOwned);
+  EXPECT_EQ(routeObjectForWiringAdmission(RegionalSimMode::On, true, EntityType::Object, bad),
+      SimOwnerRoute::WorldThread);
+
+  // etapa 4 allowlist route still exists for flag-off / p4.
+  EXPECT_EQ(routeObjectForRegionalSim(RegionalSimMode::Off, ObjectSimAllowlist({"x"}), "x"),
+      SimOwnerRoute::WorldThread);
+}
+
+// D5 lag remains owned by sector_mod_load_fixture Arrangement2; admission must not invent same-step RPC.
+TEST_F(SectorAdmissionTest, D5Arrangement2AdmissionDoesNotForceSameStepReply) {
+  // Cross-region call under admitOpen still partitions as sectorOwned when protocol-only;
+  // immediateReply emptiness is asserted in SectorModLoadFixtureTest.Arrangement2CrossRegionLag.
+  ScriptBindingUse use;
+  use.entityId = 1;
+  use.used = {BindingId::CallScript, BindingId::ExportPublic};
+  auto d = admitOpen(true, true, EntityType::Object, use);
+  EXPECT_TRUE(d.sectorOwned);
+  EXPECT_FALSE(d.residual);
 }

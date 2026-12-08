@@ -6,6 +6,7 @@
 #include "StarLocalWorldApi.hpp"
 #include "StarMap.hpp"
 #include "StarMaybe.hpp"
+#include "StarSectorObjectTick.hpp" // W-admit-2: admitOpen / wiringAdmissionEnabled
 #include "StarString.hpp"
 #include "StarThread.hpp"
 #include "StarVector.hpp"
@@ -128,6 +129,23 @@ inline SimOwnerRoute routeObjectForRegionalSim(
   return SimOwnerRoute::SimOwner;
 }
 
+// W-admit-2 — mode on + wiringAdmissionEnabled uses BindingId protocol (no name).
+// Allowlist routeObjectForRegionalSim remains for etapa 4 / flag-off paths.
+// Does not call isHardDenied.
+inline AdmitDecision wiringAdmitDecision(
+    RegionalSimMode mode, bool master, EntityType type, ScriptBindingUse const& use) {
+  bool modeOn = (mode != RegionalSimMode::Off) && wiringAdmissionEnabled();
+  return admitOpen(modeOn, master, type, use);
+}
+
+inline SimOwnerRoute routeObjectForWiringAdmission(
+    RegionalSimMode mode, bool master, EntityType type, ScriptBindingUse const& use) {
+  auto d = wiringAdmitDecision(mode, master, type, use);
+  if (d.sectorOwned)
+    return SimOwnerRoute::SimOwner;
+  return SimOwnerRoute::WorldThread;
+}
+
 struct SimOwnerObjectDescriptor {
   LocalWorldEntityId entityId = 0;
   String name;
@@ -143,6 +161,7 @@ struct SimOwnerTickMetrics {
   uint64_t hardDenied = 0;
   uint64_t worldThreadResidual = 0;
   uint64_t parallelOwnersUsed = 0;
+  uint64_t residualDenied = 0; // W-admit-2: +1 per Unsupported object/step
 };
 
 // One logical 2×2 region owner step: allowlisted descriptors only, LocalWorldView reads,
@@ -208,6 +227,8 @@ public:
   }
 
   // Returns false if mode Off or not allowlisted / hard-denied / unknown region.
+  // Flag-off / etapa 4 path — name allowlist. Server with wiringAdmissionEnabled
+  // must call admitOpenMaster instead (W-admit-2).
   bool admit(SimOwnerObjectDescriptor desc) {
     auto route = classify(desc.name);
     if (route == SimOwnerRoute::HardDenied) {
@@ -215,6 +236,27 @@ public:
       return false;
     }
     if (route == SimOwnerRoute::WorldThread) {
+      ++m_metrics.worldThreadResidual;
+      return false;
+    }
+    auto region = m_partition.regionForPosition(Vec2I(desc.position.floor()));
+    if (!region) {
+      ++m_metrics.worldThreadResidual;
+      return false;
+    }
+    desc.region = *region;
+    m_pending[*region].append(std::move(desc));
+    return true;
+  }
+
+  // W-admit-2: BindingId admission. When wiringAdmissionEnabled, never consults
+  // the name allowlist / isHardDenied. Flag off → WorldThread (no allowlist fallback).
+  bool admitOpenMaster(
+      SimOwnerObjectDescriptor desc, bool master, EntityType type, ScriptBindingUse use) {
+    auto d = wiringAdmitDecision(m_config.mode, master, type, use);
+    if (d.residual)
+      ++m_metrics.residualDenied;
+    if (!d.sectorOwned) {
       ++m_metrics.worldThreadResidual;
       return false;
     }
