@@ -916,10 +916,12 @@ ADD_TEST(NAME sector_runtime_keep_oracle
 SET_TESTS_PROPERTIES(sector_runtime_keep_oracle PROPERTIES LABELS "NoAssets" TIMEOUT 60)
 
 # Wiring Objects etapa 11 — fixture de carga (NoAssets; compõe 7+8 + doubles 2/9/10).
+# F5g dual Cap KEEP: also links StarSectorObjectTick for packaged admission/handoff defaults.
 ADD_EXECUTABLE(sector_mod_load_fixture_tests
   $<TARGET_OBJECTS:star_extern> $<TARGET_OBJECTS:star_core> $<TARGET_OBJECTS:star_base>
   ../game/StarSectorCall.cpp
   ../game/StarSectorCensus.cpp
+  ../game/StarSectorObjectTick.cpp
   gtest/gtest-all.cc
   core_tests_main.cpp
   sector_mod_load_fixture_test.cpp)
