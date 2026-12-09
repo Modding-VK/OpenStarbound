@@ -971,6 +971,18 @@ bool Object::tryEnqueueWireMutate(WireMutateIntent intent) {
   return true;
 }
 
+void Object::exportPublicFields(JsonObject fields) {
+  m_exportedPublicFields = std::move(fields);
+}
+
+void Object::clearExportedPublicFields() {
+  m_exportedPublicFields = JsonObject{};
+}
+
+JsonObject const& Object::exportedPublicFields() const {
+  return m_exportedPublicFields;
+}
+
 void Object::setImageKey(String const& name, String const& value) {
   if (!isSlave())
     m_netImageKeys.set(name, value);
@@ -1219,6 +1231,14 @@ LuaCallbacks Object::makeObjectCallbacks() {
   callbacks.registerCallback("setAllOutputNodes", [this](bool l) {
       for (auto& out : m_outputNodes)
         out.state.set(l);
+    });
+
+  // W-object-export: opaque string→Json map for census; no LocalWorldApi kind.
+  callbacks.registerCallback("exportPublicFields", [this](Json const& fields) {
+      if (fields.isType(Json::Type::Object))
+        exportPublicFields(fields.toObject());
+      else
+        clearExportedPublicFields();
     });
 
   callbacks.registerCallback("setOfferedQuests", [this](Maybe<JsonArray> const& offeredQuests) {
