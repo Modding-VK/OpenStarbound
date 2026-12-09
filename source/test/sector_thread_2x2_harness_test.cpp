@@ -1682,3 +1682,154 @@ TEST_F(SectorThread2x2HarnessTest, F5fAgendaLoteOwnerDualKeep) {
   EXPECT_EQ(runtime.beginAuthoritativeLocalShadowJoin({0, 0}), WorldRegionLocalShadowStopResult::Joining);
   EXPECT_EQ(runtime.completeAuthoritativeLocalShadowJoin({0, 0}), WorldRegionLocalShadowStopResult::Stopped);
 }
+
+// ≥9 W-driver — closed-order step spine on LocalShadow owner (AND · dual Cap KEEP).
+// Cap KEEP: packaged admission+handoff defaults off · ¬WS · ¬StarObject · ¬etapa12.
+// Evidence: sector_thread ≥ 9/14 ⇔ A1 softcite pós AG+Desktop absorb.
+TEST_F(SectorThread2x2HarnessTest, F9WDriverOwnerDualKeep) {
+  // --- D5 dual · OFF KEEP first ---
+  EXPECT_FALSE(wiringAdmissionEnabled());
+  EXPECT_FALSE(wiringRegionStepHandoffEnabled());
+  EXPECT_FALSE((bool)wiringRegionStepHandoff());
+
+  SectorStepHooks offHooks;
+  offHooks.censusVisible = [] {};
+  offHooks.scripts = [] {};
+  offHooks.inboxLocal = [] {};
+  offHooks.applyWireMutate = [] {};
+  offHooks.applySpawn = [] {};
+  offHooks.applyBatch = [] {};
+  offHooks.batchEnqueuedWireMutate = [] { return false; };
+  offHooks.schedule = [] {};
+  offHooks.phaseA = [] {};
+  offHooks.phaseB = [] {};
+  offHooks.censusPublish = [] {};
+  offHooks.heat = [] {};
+  SectorStepInput offIn;
+  offIn.wiringUpdateThisStep = true;
+  auto offFirst = runStepIfOn(/*regionalSimOff=*/true, offIn, offHooks);
+  EXPECT_TRUE(offFirst.phases.empty());
+
+  setWiringAdmissionEnabled(true);
+  WorldRegionRuntimeCoordinator runtime(19, harnessPartition());
+  ASSERT_EQ(runtime.noteInterest({0, 0}, WorldRegionMemberLevel::Entities),
+      WorldRegionRuntimeInterestResult::Noted);
+  ASSERT_EQ(runtime.promoteAuthoritative({0, 0}), WorldRegionAuthorityPromoteResult::Promoted);
+  ASSERT_EQ(runtime.startAuthoritativeLocalShadow({0, 0}), WorldRegionLocalShadowStartResult::Started);
+
+  auto wtId = std::this_thread::get_id();
+  bool scriptsOffWt = false;
+  bool publishOffWt = false;
+  uint32_t wireMutateCalls = 0;
+  uint32_t scheduleCalls = 0;
+
+  auto makeLoggingHooks = [&](bool redrain) {
+    SectorStepHooks hooks;
+    hooks.censusVisible = [] {};
+    hooks.scripts = [&] { scriptsOffWt = (std::this_thread::get_id() != wtId); };
+    hooks.inboxLocal = [] {};
+    hooks.applyWireMutate = [&] { ++wireMutateCalls; };
+    hooks.applySpawn = [] {};
+    hooks.applyBatch = [] {};
+    hooks.batchEnqueuedWireMutate = [redrain] { return redrain; };
+    hooks.schedule = [&] { ++scheduleCalls; };
+    hooks.phaseA = [] {};
+    hooks.phaseB = [] {};
+    hooks.censusPublish = [&] { publishOffWt = (std::this_thread::get_id() != wtId); };
+    hooks.heat = [] {};
+    return hooks;
+  };
+
+  auto phaseBefore = [](SectorStepResult const& r, SectorStepPhase a, SectorStepPhase b) {
+    auto ia = r.phases.indexOf(a);
+    auto ib = r.phases.indexOf(b);
+    return ia != NPos && ib != NPos && ia < ib;
+  };
+
+  setWiringRegionStepHandoffEnabled(true);
+  setWiringRegionStepHandoff([&](Vec2U const& region, std::function<void()> step) {
+    return runtime.runAuthoritativeSectorStep(region, std::move(step))
+        == WorldRegionSectorStepResult::Applied;
+  });
+
+  // D2+D4: wiringUpdate + redrain → full closed order including WireMutateAfterBatch.
+  SectorStepResult fullResult;
+  wireMutateCalls = 0;
+  scheduleCalls = 0;
+  scriptsOffWt = false;
+  publishOffWt = false;
+  EXPECT_TRUE(wiringRegionStepHandoff()(Vec2U(0, 0), [&] {
+    SectorStepInput in;
+    in.wiringUpdateThisStep = true;
+    fullResult = runStepIfOn(/*regionalSimOff=*/false, in, makeLoggingHooks(/*redrain=*/true));
+  }));
+
+  EXPECT_TRUE(scriptsOffWt); // D1 mid
+  EXPECT_TRUE(publishOffWt); // D1 late
+  EXPECT_EQ(wireMutateCalls, 2u); // barrier + redrain
+  EXPECT_EQ(scheduleCalls, 1u);
+  EXPECT_TRUE(fullResult.phases.contains(SectorStepPhase::WireMutateAfterBatch));
+
+  EXPECT_TRUE(phaseBefore(fullResult, SectorStepPhase::CensusVisible, SectorStepPhase::Scripts));
+  EXPECT_TRUE(phaseBefore(fullResult, SectorStepPhase::Scripts, SectorStepPhase::InboxLocal));
+  EXPECT_TRUE(phaseBefore(fullResult, SectorStepPhase::InboxLocal, SectorStepPhase::WireMutate));
+  EXPECT_TRUE(phaseBefore(fullResult, SectorStepPhase::WireMutate, SectorStepPhase::SpawnIntent));
+  EXPECT_TRUE(phaseBefore(fullResult, SectorStepPhase::SpawnIntent, SectorStepPhase::Batch));
+  EXPECT_TRUE(phaseBefore(fullResult, SectorStepPhase::Batch, SectorStepPhase::WireMutateAfterBatch));
+  EXPECT_TRUE(phaseBefore(fullResult, SectorStepPhase::WireMutateAfterBatch, SectorStepPhase::Schedule));
+  EXPECT_TRUE(phaseBefore(fullResult, SectorStepPhase::Schedule, SectorStepPhase::PhaseA));
+  EXPECT_TRUE(phaseBefore(fullResult, SectorStepPhase::PhaseA, SectorStepPhase::PhaseB));
+  EXPECT_TRUE(phaseBefore(fullResult, SectorStepPhase::PhaseB, SectorStepPhase::CensusPublish));
+  EXPECT_TRUE(phaseBefore(fullResult, SectorStepPhase::CensusPublish, SectorStepPhase::Heat));
+
+  // D3: wiringUpdateThisStep=false ⇒ ¬Schedule/¬PhaseA/¬PhaseB · resto corre.
+  SectorStepResult noWiringResult;
+  wireMutateCalls = 0;
+  scheduleCalls = 0;
+  EXPECT_TRUE(wiringRegionStepHandoff()(Vec2U(0, 0), [&] {
+    SectorStepInput in;
+    in.wiringUpdateThisStep = false;
+    noWiringResult = runStepIfOn(/*regionalSimOff=*/false, in, makeLoggingHooks(/*redrain=*/false));
+  }));
+  EXPECT_TRUE(noWiringResult.phases.contains(SectorStepPhase::Scripts));
+  EXPECT_TRUE(noWiringResult.phases.contains(SectorStepPhase::Batch));
+  EXPECT_TRUE(noWiringResult.phases.contains(SectorStepPhase::CensusPublish));
+  EXPECT_FALSE(noWiringResult.phases.contains(SectorStepPhase::Schedule));
+  EXPECT_FALSE(noWiringResult.phases.contains(SectorStepPhase::PhaseA));
+  EXPECT_FALSE(noWiringResult.phases.contains(SectorStepPhase::PhaseB));
+  EXPECT_FALSE(noWiringResult.phases.contains(SectorStepPhase::WireMutateAfterBatch));
+  EXPECT_EQ(wireMutateCalls, 1u);
+  EXPECT_EQ(scheduleCalls, 0u);
+
+  auto shadow = runtime.localShadow({0, 0});
+  ASSERT_TRUE(shadow);
+  EXPECT_GE(shadow->appliedCommands, 2u);
+
+  // --- D5 dual · OFF KEEP again ---
+  setWiringRegionStepHandoffEnabled(false);
+  setWiringRegionStepHandoff({});
+  setWiringAdmissionEnabled(false);
+  EXPECT_FALSE(wiringAdmissionEnabled());
+  EXPECT_FALSE(wiringRegionStepHandoffEnabled());
+  EXPECT_FALSE((bool)wiringRegionStepHandoff());
+
+  uint32_t scriptsOffPath = 0;
+  SectorStepHooks offHooks2;
+  offHooks2.censusVisible = [] {};
+  offHooks2.scripts = [&] { ++scriptsOffPath; };
+  offHooks2.inboxLocal = [] {};
+  offHooks2.applyWireMutate = [] {};
+  offHooks2.applySpawn = [] {};
+  offHooks2.applyBatch = [] {};
+  offHooks2.schedule = [] {};
+  offHooks2.phaseA = [] {};
+  offHooks2.phaseB = [] {};
+  offHooks2.censusPublish = [] {};
+  offHooks2.heat = [] {};
+  auto offSecond = runStepIfOn(/*regionalSimOff=*/true, offIn, offHooks2);
+  EXPECT_TRUE(offSecond.phases.empty());
+  EXPECT_EQ(scriptsOffPath, 0u);
+
+  EXPECT_EQ(runtime.beginAuthoritativeLocalShadowJoin({0, 0}), WorldRegionLocalShadowStopResult::Joining);
+  EXPECT_EQ(runtime.completeAuthoritativeLocalShadowJoin({0, 0}), WorldRegionLocalShadowStopResult::Stopped);
+}
