@@ -2,8 +2,12 @@
 
 #include "StarSectorAgendaBinder.hpp"
 #include "StarSectorBatchBinder.hpp"
+#include "StarSectorCensusBinder.hpp"
 #include "StarSectorObjectTick.hpp"
+#include "StarSectorSpawnIntent.hpp"
 #include "StarSectorStepDriver.hpp"
+#include "StarSectorWireMutate.hpp"
+#include "StarSectorWirePhase.hpp"
 #include "StarThread.hpp"
 #include "StarWorldRegionPartition.hpp"
 #include "StarWorldRegionRuntime.hpp"
@@ -690,6 +694,225 @@ TEST_F(SectorThread2x2HarnessTest, F4DualAndProductG1ThroughG6) {
   auto offSecond = runStepIfOn(/*regionalSimOff=*/true, offIn, offHooks2);
   EXPECT_TRUE(offSecond.phases.empty());
   EXPECT_FALSE(offAgain.ran);
+
+  EXPECT_EQ(runtime.beginAuthoritativeLocalShadowJoin({0, 0}), WorldRegionLocalShadowStopResult::Joining);
+  EXPECT_EQ(runtime.completeAuthoritativeLocalShadowJoin({0, 0}), WorldRegionLocalShadowStopResult::Stopped);
+}
+
+// F5 — product hooks on LocalShadow owner step (≠ empty λ).
+// scripts / applyWireMutate / applySpawn / phaseB / censusPublish use binders+queues.
+// Cap KEEP: dual off/on · packaged admission+handoff defaults off · ¬WS · ¬DenseUint32.
+// Evidence: sector_thread ≥ 2/14 ⇔ A1 softcite pós AG+Desktop absorb.
+TEST_F(SectorThread2x2HarnessTest, F5ProductHooksOnOwnerDualKeep) {
+  // --- dual OFF KEEP first ---
+  EXPECT_FALSE(wiringAdmissionEnabled());
+  EXPECT_FALSE(wiringRegionStepHandoffEnabled());
+  EXPECT_FALSE((bool)wiringRegionStepHandoff());
+
+  SectorCensusBinder offCensus;
+  WireMutateQueue offWireQ;
+  IntentQueue offSpawnQ;
+  SectorStepHooks offHooks;
+  offHooks.censusVisible = [&] { (void)censusVisibleSnap(offCensus); };
+  offHooks.scripts = [&] {};
+  offHooks.inboxLocal = [] {};
+  offHooks.applyWireMutate = [&] { (void)drainWire(offWireQ); };
+  offHooks.applySpawn = [&] { (void)drainSpawnIntent(offSpawnQ); };
+  offHooks.applyBatch = [] {};
+  offHooks.schedule = [] {};
+  offHooks.phaseA = [] {};
+  offHooks.phaseB = [] {};
+  offHooks.censusPublish = [&] { censusPublishSwap(offCensus, 0, {}); };
+  offHooks.heat = [] {};
+  SectorStepInput offIn;
+  offIn.wiringUpdateThisStep = true;
+  auto offFirst = runStepIfOn(/*regionalSimOff=*/true, offIn, offHooks);
+  EXPECT_TRUE(offFirst.phases.empty());
+  EXPECT_TRUE(censusVisibleSnap(offCensus).entries.empty());
+
+  // Mode-on admit · fixtures genéricos {source,relay,sink}
+  setWiringAdmissionEnabled(true);
+  List<AdmissionClassifyInput> inputs;
+  inputs.append(protocolOwned(10)); // source
+  inputs.append(protocolOwned(20)); // relay
+  inputs.append(protocolOwned(30)); // sink
+  auto admit = classifyOpenAdmissions(true, inputs);
+  ASSERT_EQ(admit.sectorOwnedIds.size(), 3u);
+  EXPECT_EQ(admit.residualDenied, 0u);
+
+  WorldRegionRuntimeCoordinator runtime(15, harnessPartition());
+  ASSERT_EQ(runtime.noteInterest({0, 0}, WorldRegionMemberLevel::Entities),
+      WorldRegionRuntimeInterestResult::Noted);
+  ASSERT_EQ(runtime.promoteAuthoritative({0, 0}), WorldRegionAuthorityPromoteResult::Promoted);
+  ASSERT_EQ(runtime.startAuthoritativeLocalShadow({0, 0}), WorldRegionLocalShadowStartResult::Started);
+
+  auto wtId = std::this_thread::get_id();
+
+  // Product queues + binders (NoAssets · ¬Object live · ¬WS).
+  WireMutateQueue wireQ;
+  IntentQueue spawnQ;
+  WireMutateIntent wireIntent;
+  wireIntent.step = 1;
+  wireIntent.sourceEntityId = 10;
+  wireIntent.sourceSector = SectorIndex{0, 0};
+  wireIntent.op = WireMutateOp::Connect;
+  wireIntent.localTile = Vec2I(0, 0);
+  wireIntent.localNode = 0;
+  wireIntent.remoteTile = Vec2I(1, 0);
+  wireIntent.remoteNode = 0;
+  wireIntent.direction = WireDirection::Output;
+  ASSERT_TRUE(enqueueWire(wireQ, wireIntent));
+
+  SectorSpawnIntent spawnIntent;
+  spawnIntent.step = 1;
+  spawnIntent.sourceEntityId = 10;
+  spawnIntent.sourceSector = SectorIndex{0, 0};
+  spawnIntent.kind = SpawnIntentKind::SpawnItem;
+  spawnIntent.tile = Vec2I(2, 0);
+  spawnIntent.itemName = "ping";
+  spawnIntent.count = 1;
+  ASSERT_TRUE(enqueueSpawnIntent(spawnQ, spawnIntent));
+
+  SectorCensusBinder census;
+  List<int64_t> scriptTicks;
+  List<WireMutateIntent> appliedWires;
+  List<SectorSpawnIntent> appliedSpawns;
+  Maybe<PhaseResult> phaseBResult;
+  bool scriptsOffWt = false;
+  bool wireOffWt = false;
+  bool spawnOffWt = false;
+  bool phaseBOffWt = false;
+  bool censusOffWt = false;
+  bool stepRan = false;
+
+  auto runWiringStep = [&] {
+    SectorStepHooks hooks;
+    hooks.censusVisible = [&] { (void)censusVisibleSnap(census); };
+    hooks.scripts = [&] {
+      scriptsOffWt = (std::this_thread::get_id() != wtId);
+      // Product stand-in for tickSectorObject on sectorOwned ids (¬Object/¬WS).
+      for (auto id : admit.sectorOwnedIds)
+        scriptTicks.append(id);
+    };
+    hooks.inboxLocal = [] {};
+    hooks.applyWireMutate = [&] {
+      wireOffWt = (std::this_thread::get_id() != wtId);
+      auto drained = drainWire(wireQ);
+      for (auto& intent : drained)
+        appliedWires.append(std::move(intent));
+    };
+    hooks.applySpawn = [&] {
+      spawnOffWt = (std::this_thread::get_id() != wtId);
+      auto drained = drainSpawnIntent(spawnQ);
+      for (auto& intent : drained)
+        appliedSpawns.append(std::move(intent));
+    };
+    hooks.applyBatch = [] {};
+    hooks.batchEnqueuedWireMutate = [] { return false; };
+    hooks.schedule = [] {};
+    hooks.phaseA = [] {};
+    hooks.phaseB = [&] {
+      phaseBOffWt = (std::this_thread::get_id() != wtId);
+      SectorIndex s{0, 0};
+      PhaseInput source;
+      source.entityId = 10;
+      source.tile = Vec2I(0, 0);
+      source.sector = s;
+      source.currentOutputs = {true};
+      List<List<WireConnection>> sinkIn;
+      sinkIn.append(List<WireConnection>{WireConnection{Vec2I(0, 0), 0}});
+      PhaseInput sink;
+      sink.entityId = 30;
+      sink.tile = Vec2I(1, 0);
+      sink.sector = s;
+      sink.previousInputs = {false};
+      sink.inputsByNode = sinkIn;
+      SectorWirePublish prev;
+      phaseBResult = runPhase({source, sink}, prev, [](SectorIndex) { return true; });
+    };
+    hooks.censusPublish = [&] {
+      censusOffWt = (std::this_thread::get_id() != wtId);
+      List<CensusEntry> raw;
+      raw.append(entryFromObjectExport(10, SectorIndex{0, 0}, Vec2I(0, 0), "source", {}));
+      raw.append(entryFromObjectExport(20, SectorIndex{0, 0}, Vec2I(1, 0), "relay", {}));
+      raw.append(entryFromObjectExport(30, SectorIndex{0, 0}, Vec2I(2, 0), "sink", {}));
+      censusPublishSwap(census, 1, std::move(raw));
+    };
+    hooks.heat = [] {};
+
+    SectorStepInput in;
+    in.wiringUpdateThisStep = true;
+    auto r = runStepIfOn(/*regionalSimOff=*/false, in, hooks);
+    stepRan = !r.phases.empty();
+    EXPECT_TRUE(r.phases.contains(SectorStepPhase::Scripts));
+    EXPECT_TRUE(r.phases.contains(SectorStepPhase::WireMutate));
+    EXPECT_TRUE(r.phases.contains(SectorStepPhase::SpawnIntent));
+    EXPECT_TRUE(r.phases.contains(SectorStepPhase::PhaseB));
+    EXPECT_TRUE(r.phases.contains(SectorStepPhase::CensusPublish));
+  };
+
+  setWiringRegionStepHandoffEnabled(true);
+  setWiringRegionStepHandoff([&](Vec2U const& region, std::function<void()> step) {
+    return runtime.runAuthoritativeSectorStep(region, std::move(step))
+        == WorldRegionSectorStepResult::Applied;
+  });
+
+  EXPECT_TRUE(wiringRegionStepHandoff()(Vec2U(0, 0), runWiringStep));
+  EXPECT_TRUE(stepRan);
+
+  // Product hooks ran off-WT on LocalShadow owner.
+  EXPECT_TRUE(scriptsOffWt);
+  EXPECT_TRUE(wireOffWt);
+  EXPECT_TRUE(spawnOffWt);
+  EXPECT_TRUE(phaseBOffWt);
+  EXPECT_TRUE(censusOffWt);
+
+  EXPECT_EQ(scriptTicks, (List<int64_t>{10, 20, 30}));
+  ASSERT_EQ(appliedWires.size(), 1u);
+  EXPECT_EQ(appliedWires[0].sourceEntityId, 10);
+  EXPECT_EQ(appliedWires[0].op, WireMutateOp::Connect);
+  ASSERT_EQ(appliedSpawns.size(), 1u);
+  EXPECT_EQ(appliedSpawns[0].itemName, String("ping"));
+  ASSERT_TRUE(phaseBResult);
+  ASSERT_EQ(phaseBResult->changes.size(), 1u);
+  EXPECT_EQ(phaseBResult->changes[0].entityId, 30);
+  EXPECT_TRUE(phaseBResult->changes[0].level);
+
+  auto const& vis = censusVisibleSnap(census);
+  EXPECT_EQ(vis.step, 1u);
+  ASSERT_EQ(vis.entries.size(), 3u);
+  EXPECT_EQ(vis.entries[0].objectName, String("source"));
+  EXPECT_EQ(vis.entries[1].objectName, String("relay"));
+  EXPECT_EQ(vis.entries[2].objectName, String("sink"));
+
+  auto shadow = runtime.localShadow({0, 0});
+  ASSERT_TRUE(shadow);
+  EXPECT_GE(shadow->appliedCommands, 1u);
+
+  // --- dual OFF KEEP again (same binary) ---
+  setWiringRegionStepHandoffEnabled(false);
+  setWiringRegionStepHandoff({});
+  setWiringAdmissionEnabled(false);
+  EXPECT_FALSE(wiringAdmissionEnabled());
+  EXPECT_FALSE(wiringRegionStepHandoffEnabled());
+
+  SectorCensusBinder offAgain;
+  SectorStepHooks offHooks2;
+  offHooks2.censusVisible = [&] { (void)censusVisibleSnap(offAgain); };
+  offHooks2.scripts = [&] { scriptTicks.append(999); };
+  offHooks2.inboxLocal = [] {};
+  offHooks2.applyWireMutate = [] {};
+  offHooks2.applySpawn = [] {};
+  offHooks2.applyBatch = [] {};
+  offHooks2.schedule = [] {};
+  offHooks2.phaseA = [] {};
+  offHooks2.phaseB = [] {};
+  offHooks2.censusPublish = [&] { censusPublishSwap(offAgain, 2, {}); };
+  offHooks2.heat = [] {};
+  auto offSecond = runStepIfOn(/*regionalSimOff=*/true, offIn, offHooks2);
+  EXPECT_TRUE(offSecond.phases.empty());
+  EXPECT_EQ(scriptTicks, (List<int64_t>{10, 20, 30})); // off path never ticked 999
+  EXPECT_TRUE(censusVisibleSnap(offAgain).entries.empty());
 
   EXPECT_EQ(runtime.beginAuthoritativeLocalShadowJoin({0, 0}), WorldRegionLocalShadowStopResult::Joining);
   EXPECT_EQ(runtime.completeAuthoritativeLocalShadowJoin({0, 0}), WorldRegionLocalShadowStopResult::Stopped);
