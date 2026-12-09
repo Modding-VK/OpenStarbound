@@ -6,7 +6,9 @@
 #include "StarSectorObjectTick.hpp"
 #include "StarSectorSpawnIntent.hpp"
 #include "StarSectorStepDriver.hpp"
+#include "StarSectorWireBorder.hpp"
 #include "StarSectorWireMutate.hpp"
+#include "StarSectorWirePeer.hpp"
 #include "StarSectorWirePhase.hpp"
 #include "StarThread.hpp"
 #include "StarWorldRegionPartition.hpp"
@@ -57,6 +59,76 @@ size_t indexOf(List<String> const& log, String const& name) {
   EXPECT_NE(i, NPos) << name;
   return i;
 }
+
+// F5b — Fixture WirePeerFill (lib pura · ¬WireProcessor). Collapses per-node
+// PeerFillOutput into the publish List<WirePeerSlot> shape used by Phase A.
+class FixtureWirePeerFill : public WirePeerFill {
+public:
+  FixtureWirePeerFill(std::thread::id wtId, HashMap<Vec2I, List<List<WireConnection>>> outputsByTile)
+    : m_wtId(wtId), m_outputsByTile(std::move(outputsByTile)) {}
+
+  void fill(SectorWirePublish& publish, List<PhaseInput> const& nodes) override {
+    fillOffWt = (std::this_thread::get_id() != m_wtId);
+    ++fillCount;
+
+    List<PeerEntityRef> refs;
+    for (auto const& n : nodes) {
+      PeerEntityRef r;
+      r.entityId = n.entityId;
+      r.tile = n.tile;
+      r.sector = n.sector;
+      refs.append(r);
+    }
+    PeerIndex index = indexEntities(refs);
+
+    BorderFn border = [](SectorIndex s) {
+      SectorPresenceView view;
+      view.sector = s;
+      view.presence = SectorPresence::Active;
+      view.timeToLive = 0;
+      return decide(view, false);
+    };
+
+    for (auto const& n : nodes) {
+      PeerFillInput in;
+      in.localTile = n.tile;
+      in.localSector = n.sector;
+      in.inputsByNode = n.inputsByNode;
+      if (auto const* outs = m_outputsByTile.ptr(n.tile))
+        in.outputsByNode = *outs;
+
+      PeerFillOutput filled = Star::fill(in, index, border);
+      publish.inputPeers[n.tile] = collapseByNode(filled.inputPeers);
+      publish.outputPeers[n.tile] = collapseByNode(filled.outputPeers);
+    }
+  }
+
+  bool fillOffWt = false;
+  uint32_t fillCount = 0;
+
+private:
+  static List<WirePeerSlot> collapseByNode(List<List<WirePeerSlot>> const& byNode) {
+    List<WirePeerSlot> flat;
+    for (auto const& row : byNode) {
+      if (row.empty()) {
+        flat.append(WirePeerSlot{});
+        continue;
+      }
+      WirePeerSlot chosen = row[0];
+      for (auto const& s : row) {
+        if (!s.stale && s.entityId != 0) {
+          chosen = s;
+          break;
+        }
+      }
+      flat.append(chosen);
+    }
+    return flat;
+  }
+
+  std::thread::id m_wtId;
+  HashMap<Vec2I, List<List<WireConnection>>> m_outputsByTile;
+};
 
 } // namespace
 
@@ -913,6 +985,206 @@ TEST_F(SectorThread2x2HarnessTest, F5ProductHooksOnOwnerDualKeep) {
   EXPECT_TRUE(offSecond.phases.empty());
   EXPECT_EQ(scriptTicks, (List<int64_t>{10, 20, 30})); // off path never ticked 999
   EXPECT_TRUE(censusVisibleSnap(offAgain).entries.empty());
+
+  EXPECT_EQ(runtime.beginAuthoritativeLocalShadowJoin({0, 0}), WorldRegionLocalShadowStopResult::Joining);
+  EXPECT_EQ(runtime.completeAuthoritativeLocalShadowJoin({0, 0}), WorldRegionLocalShadowStopResult::Stopped);
+}
+
+// F5b — Fase A/B + WirePeerFill on LocalShadow owner step (≠ empty λ / ≠ shadow WP).
+// phaseA: runPhase(+FixtureWirePeerFill) · phaseB: consume InputChange / peer slots.
+// Cap KEEP: dual off/on · ¬WS · ¬WireProcessor · ¬DenseUint32.
+// Evidence: sector_thread ≥ 3/14 ⇔ A1 softcite pós AG+Desktop absorb.
+TEST_F(SectorThread2x2HarnessTest, F5bDualAndPhasePeerOwner) {
+  // --- dual OFF KEEP first ---
+  EXPECT_FALSE(wiringAdmissionEnabled());
+  EXPECT_FALSE(wiringRegionStepHandoffEnabled());
+  EXPECT_FALSE((bool)wiringRegionStepHandoff());
+
+  SectorStepHooks offHooks;
+  offHooks.censusVisible = [] {};
+  offHooks.scripts = [] {};
+  offHooks.inboxLocal = [] {};
+  offHooks.applyWireMutate = [] {};
+  offHooks.applySpawn = [] {};
+  offHooks.applyBatch = [] {};
+  offHooks.schedule = [] {};
+  offHooks.phaseA = [] {};
+  offHooks.phaseB = [] {};
+  offHooks.censusPublish = [] {};
+  offHooks.heat = [] {};
+  SectorStepInput offIn;
+  offIn.wiringUpdateThisStep = true;
+  auto offFirst = runStepIfOn(/*regionalSimOff=*/true, offIn, offHooks);
+  EXPECT_TRUE(offFirst.phases.empty());
+
+  // Mode-on admit · fixtures genéricos {source,relay,sink}
+  setWiringAdmissionEnabled(true);
+  List<AdmissionClassifyInput> inputs;
+  inputs.append(protocolOwned(10)); // source
+  inputs.append(protocolOwned(20)); // relay
+  inputs.append(protocolOwned(30)); // sink
+  auto admit = classifyOpenAdmissions(true, inputs);
+  ASSERT_EQ(admit.sectorOwnedIds.size(), 3u);
+  EXPECT_EQ(admit.residualDenied, 0u);
+
+  WorldRegionRuntimeCoordinator runtime(16, harnessPartition());
+  ASSERT_EQ(runtime.noteInterest({0, 0}, WorldRegionMemberLevel::Entities),
+      WorldRegionRuntimeInterestResult::Noted);
+  ASSERT_EQ(runtime.promoteAuthoritative({0, 0}), WorldRegionAuthorityPromoteResult::Promoted);
+  ASSERT_EQ(runtime.startAuthoritativeLocalShadow({0, 0}), WorldRegionLocalShadowStartResult::Started);
+
+  auto wtId = std::this_thread::get_id();
+
+  // source (0,0) → sink (1,0) · same sector · relay present for census shape only
+  HashMap<Vec2I, List<List<WireConnection>>> outputsByTile;
+  List<List<WireConnection>> sourceOuts;
+  sourceOuts.append(List<WireConnection>{WireConnection{Vec2I(1, 0), 0}});
+  outputsByTile.set(Vec2I(0, 0), sourceOuts);
+
+  FixtureWirePeerFill peerFill(wtId, std::move(outputsByTile));
+  Maybe<PhaseResult> phaseResult;
+  List<String> orderLog;
+  bool phaseAOffWt = false;
+  bool phaseBOffWt = false;
+  bool stepRan = false;
+
+  auto runWiringStep = [&] {
+    SectorStepHooks hooks;
+    hooks.censusVisible = [] {};
+    hooks.scripts = [] {};
+    hooks.inboxLocal = [] {};
+    hooks.applyWireMutate = [&] { orderLog.append("wireMutate"); };
+    hooks.applySpawn = [] {};
+    hooks.applyBatch = [&] { orderLog.append("batch"); };
+    hooks.batchEnqueuedWireMutate = [] { return false; };
+    hooks.schedule = [&] { orderLog.append("schedule"); };
+    hooks.phaseA = [&] {
+      phaseAOffWt = (std::this_thread::get_id() != wtId);
+      orderLog.append("phaseA");
+
+      SectorIndex s{0, 0};
+      PhaseInput source;
+      source.entityId = 10;
+      source.tile = Vec2I(0, 0);
+      source.sector = s;
+      source.currentOutputs = {true};
+
+      PhaseInput relay;
+      relay.entityId = 20;
+      relay.tile = Vec2I(2, 0);
+      relay.sector = s;
+      relay.currentOutputs = {false};
+
+      List<List<WireConnection>> sinkIn;
+      sinkIn.append(List<WireConnection>{WireConnection{Vec2I(0, 0), 0}});
+      PhaseInput sink;
+      sink.entityId = 30;
+      sink.tile = Vec2I(1, 0);
+      sink.sector = s;
+      sink.previousInputs = {false};
+      sink.inputsByNode = sinkIn;
+
+      SectorWirePublish prev;
+      phaseResult = runPhase({source, relay, sink}, prev, [](SectorIndex) { return true; }, &peerFill);
+    };
+    hooks.phaseB = [&] {
+      phaseBOffWt = (std::this_thread::get_id() != wtId);
+      orderLog.append("phaseB");
+      // Consume phaseA publish / changes (InputChange + peer slots).
+      ASSERT_TRUE(phaseResult);
+    };
+    hooks.censusPublish = [] {};
+    hooks.heat = [] {};
+
+    SectorStepInput in;
+    in.wiringUpdateThisStep = true;
+    auto r = runStepIfOn(/*regionalSimOff=*/false, in, hooks);
+    stepRan = !r.phases.empty();
+    EXPECT_TRUE(r.phases.contains(SectorStepPhase::WireMutate));
+    EXPECT_TRUE(r.phases.contains(SectorStepPhase::Batch));
+    EXPECT_TRUE(r.phases.contains(SectorStepPhase::Schedule));
+    EXPECT_TRUE(r.phases.contains(SectorStepPhase::PhaseA));
+    EXPECT_TRUE(r.phases.contains(SectorStepPhase::PhaseB));
+  };
+
+  setWiringRegionStepHandoffEnabled(true);
+  setWiringRegionStepHandoff([&](Vec2U const& region, std::function<void()> step) {
+    return runtime.runAuthoritativeSectorStep(region, std::move(step))
+        == WorldRegionSectorStepResult::Applied;
+  });
+
+  EXPECT_TRUE(wiringRegionStepHandoff()(Vec2U(0, 0), runWiringStep));
+  EXPECT_TRUE(stepRan);
+
+  EXPECT_TRUE(phaseAOffWt);
+  EXPECT_TRUE(phaseBOffWt);
+  EXPECT_TRUE(peerFill.fillOffWt);
+  EXPECT_EQ(peerFill.fillCount, 1u);
+
+  auto wi = indexOf(orderLog, "wireMutate");
+  auto bi = indexOf(orderLog, "batch");
+  auto si = indexOf(orderLog, "schedule");
+  auto pai = indexOf(orderLog, "phaseA");
+  auto pbi = indexOf(orderLog, "phaseB");
+  EXPECT_LT(wi, bi);
+  EXPECT_LT(bi, si);
+  EXPECT_LT(si, pai);
+  EXPECT_LT(pai, pbi);
+
+  ASSERT_TRUE(phaseResult);
+  // Phase A — outputs first-writer · source tile published
+  auto const* sourceOut = phaseResult->publish.outputs.ptr(Vec2I(0, 0));
+  ASSERT_TRUE(sourceOut);
+  ASSERT_EQ(sourceOut->size(), 1u);
+  EXPECT_TRUE((*sourceOut)[0].level);
+
+  // Peer 3b — sink inputPeers → source · source outputPeers → sink · non-stale
+  auto const* sinkInPeers = phaseResult->publish.inputPeers.ptr(Vec2I(1, 0));
+  ASSERT_TRUE(sinkInPeers);
+  ASSERT_EQ(sinkInPeers->size(), 1u);
+  EXPECT_EQ((*sinkInPeers)[0].entityId, 10);
+  EXPECT_FALSE((*sinkInPeers)[0].stale);
+
+  auto const* sourceOutPeers = phaseResult->publish.outputPeers.ptr(Vec2I(0, 0));
+  ASSERT_TRUE(sourceOutPeers);
+  ASSERT_EQ(sourceOutPeers->size(), 1u);
+  EXPECT_EQ((*sourceOutPeers)[0].entityId, 30);
+  EXPECT_FALSE((*sourceOutPeers)[0].stale);
+
+  // Phase B — InputChange on sink from source true tip
+  ASSERT_EQ(phaseResult->changes.size(), 1u);
+  EXPECT_EQ(phaseResult->changes[0].entityId, 30);
+  EXPECT_TRUE(phaseResult->changes[0].level);
+  EXPECT_FALSE(phaseResult->changes[0].stale);
+
+  auto shadow = runtime.localShadow({0, 0});
+  ASSERT_TRUE(shadow);
+  EXPECT_GE(shadow->appliedCommands, 1u);
+
+  // --- dual OFF KEEP again (same binary) ---
+  setWiringRegionStepHandoffEnabled(false);
+  setWiringRegionStepHandoff({});
+  setWiringAdmissionEnabled(false);
+  EXPECT_FALSE(wiringAdmissionEnabled());
+  EXPECT_FALSE(wiringRegionStepHandoffEnabled());
+
+  uint32_t phaseAOffPath = 0;
+  SectorStepHooks offHooks2;
+  offHooks2.censusVisible = [] {};
+  offHooks2.scripts = [] {};
+  offHooks2.inboxLocal = [] {};
+  offHooks2.applyWireMutate = [] {};
+  offHooks2.applySpawn = [] {};
+  offHooks2.applyBatch = [] {};
+  offHooks2.schedule = [] {};
+  offHooks2.phaseA = [&] { ++phaseAOffPath; };
+  offHooks2.phaseB = [] {};
+  offHooks2.censusPublish = [] {};
+  offHooks2.heat = [] {};
+  auto offSecond = runStepIfOn(/*regionalSimOff=*/true, offIn, offHooks2);
+  EXPECT_TRUE(offSecond.phases.empty());
+  EXPECT_EQ(phaseAOffPath, 0u);
+  EXPECT_EQ(peerFill.fillCount, 1u); // off path never re-filled
 
   EXPECT_EQ(runtime.beginAuthoritativeLocalShadowJoin({0, 0}), WorldRegionLocalShadowStopResult::Joining);
   EXPECT_EQ(runtime.completeAuthoritativeLocalShadowJoin({0, 0}), WorldRegionLocalShadowStopResult::Stopped);
