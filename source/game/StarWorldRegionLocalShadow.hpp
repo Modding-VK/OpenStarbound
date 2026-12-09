@@ -11,14 +11,16 @@
 #include "StarWorldRegionLocalState.hpp"
 
 #include <atomic>
+#include <functional>
 #include <memory>
 
 namespace Star {
 
 // REG-01/02 owner OS thread beyond the CPU-burn stub: exclusive local-shadow
-// mailbox. Applies kind inventory, opaque payloads, border snapshots and
-// checkpoint notes on the owner thread only. No WorldServerThread,
-// WorldStorage, Lua, or live tiles.
+// mailbox. Applies kind inventory, opaque payloads, border snapshots,
+// checkpoint notes, and (F3/OT-457) opt-in RunSectorStep callbacks on the
+// owner thread only. Cap KEEP: packaged callers never enqueue RunSectorStep.
+// No WorldServerThread / WorldStorage / Lua / live tiles inside the ledger.
 enum class WorldRegionLocalShadowPhase : uint8_t {
   Absent = 0,
   Running = 1,
@@ -54,6 +56,16 @@ enum class WorldRegionLocalShadowPayloadResult {
   OwnerMismatch,
   OwnerThreadAbsent,
   RegionDraining
+};
+
+// F3 product G4 — enqueue a sector/wiring step to run on the owner OS thread.
+enum class WorldRegionSectorStepResult {
+  Applied,
+  EmptyStep,
+  OwnerMismatch,
+  OwnerThreadAbsent,
+  RegionDraining,
+  StepFailed
 };
 
 struct WorldRegionLocalShadowPayload {
@@ -109,6 +121,8 @@ public:
   WorldRegionBorderCaptureResult submitPublishBorder(WorldRegionOwnerIdentity const& owner, uint64_t captureStep,
       uint64_t logicalAge, List<WorldRegionBorderCell> cells);
   WorldRegionCheckpointNoteResult submitConfirmCheckpoint(WorldRegionOwnerIdentity const& owner, uint64_t step);
+  // Runs stepFn on the owner OS thread (1 thread / região). Empty fn → EmptyStep.
+  WorldRegionSectorStepResult submitRunSectorStep(WorldRegionOwnerIdentity const& owner, std::function<void()> stepFn);
 
   WorldRegionLocalShadowPhase phase(Vec2U const& region) const;
   Maybe<WorldRegionLocalShadowSnapshot> snapshot(Vec2U const& region) const;
@@ -123,7 +137,8 @@ private:
     DeclareKinds = 1,
     PublishBorder = 2,
     ConfirmCheckpoint = 3,
-    PutPayload = 4
+    PutPayload = 4,
+    RunSectorStep = 5
   };
 
   struct Command {
@@ -136,10 +151,12 @@ private:
     uint64_t logicalAge = 0;
     List<WorldRegionBorderCell> cells;
     uint64_t checkpointStep = 0;
+    std::function<void()> stepFn;
     WorldRegionLocalDeclareResult declareResult = WorldRegionLocalDeclareResult::RegionAbsent;
     WorldRegionBorderCaptureResult borderResult = WorldRegionBorderCaptureResult::RegionAbsent;
     WorldRegionCheckpointNoteResult checkpointResult = WorldRegionCheckpointNoteResult::RegionAbsent;
     WorldRegionLocalShadowPayloadResult payloadResult = WorldRegionLocalShadowPayloadResult::OwnerThreadAbsent;
+    WorldRegionSectorStepResult stepResult = WorldRegionSectorStepResult::OwnerThreadAbsent;
     std::shared_ptr<std::atomic<bool>> done = std::make_shared<std::atomic<bool>>(false);
   };
 

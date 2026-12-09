@@ -1383,7 +1383,30 @@ void WorldServer::update(float dt) {
       SectorStepInput stepIn;
       // MSVC: Maybe<unsigned> has explicit operator bool — do not assign to bool raw.
       stepIn.wiringUpdateThisStep = (bool)shouldRunThisStep("wiringUpdate");
-      runStepIfOn(/*regionalSimOff=*/false, stepIn, hooks);
+
+      // F3/OT-457 Cap KEEP: default handoff off → identical WT path. When enabled +
+      // handoff set, enqueue the whole wiring step onto the region owner mailbox.
+      auto runWiringStep = [&]() { runStepIfOn(/*regionalSimOff=*/false, stepIn, hooks); };
+      bool handedOff = false;
+      if (wiringRegionStepHandoffEnabled()) {
+        if (auto const& handoff = wiringRegionStepHandoff()) {
+          Vec2U region{0, 0};
+          WorldRegionPartition partition(m_geometry);
+          for (auto id : part.sectorOwnedIds) {
+            auto entity = m_entityMap->entity((EntityId)id);
+            if (!entity)
+              continue;
+            auto tile = Vec2I(entity->position().floor());
+            if (auto r = partition.regionForPosition(tile)) {
+              region = *r;
+              break;
+            }
+          }
+          handedOff = handoff(region, runWiringStep);
+        }
+      }
+      if (!handedOff)
+        runWiringStep();
       spawnAppliedInDriver = true;
     } else if (regionalSim.mode != RegionalSimMode::Off) {
       // W-ws-3 — sector-owned Object masters (allowlist) update before updateAllEntities.

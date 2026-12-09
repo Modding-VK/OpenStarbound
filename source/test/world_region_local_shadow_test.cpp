@@ -3,6 +3,8 @@
 
 #include "gtest/gtest.h"
 
+#include <thread>
+
 using namespace Star;
 
 namespace {
@@ -119,4 +121,50 @@ TEST(WorldRegionLocalShadowTest, OpaqueThreadIdIsNotOwnerIdentity) {
   EXPECT_NE(0u, snap->stubThreadId);
   EXPECT_EQ(shadows.beginJoin({0, 0}), WorldRegionLocalShadowStopResult::Joining);
   EXPECT_EQ(shadows.completeJoin({0, 0}), WorldRegionLocalShadowStopResult::Stopped);
+}
+
+// F3/OT-457 — product G4: RunSectorStep on LocalShadow owner OS thread (≠ WT).
+TEST(WorldRegionLocalShadowTest, F3RunSectorStepOnOwnerThread) {
+  EXPECT_EQ(WorldRegionPartition::SectorsPerRegion, 2u);
+  WorldRegionRuntimeCoordinator runtime(7, partition());
+  ASSERT_EQ(runtime.noteInterest({0, 0}, WorldRegionMemberLevel::Tiles), WorldRegionRuntimeInterestResult::Noted);
+  ASSERT_EQ(runtime.promoteAuthoritative({0, 0}), WorldRegionAuthorityPromoteResult::Promoted);
+  ASSERT_EQ(runtime.startAuthoritativeLocalShadow({0, 0}), WorldRegionLocalShadowStartResult::Started);
+
+  auto wtId = std::this_thread::get_id();
+  bool offWt = false;
+  uint32_t ticks = 0;
+  auto result = runtime.runAuthoritativeSectorStep({0, 0}, [&] {
+    offWt = (std::this_thread::get_id() != wtId);
+    ++ticks;
+  });
+  EXPECT_EQ(result, WorldRegionSectorStepResult::Applied);
+  EXPECT_TRUE(offWt);
+  EXPECT_EQ(ticks, 1u);
+
+  auto shadow = runtime.localShadow({0, 0});
+  ASSERT_TRUE(shadow);
+  EXPECT_GE(shadow->appliedCommands, 1u);
+
+  EXPECT_EQ(runtime.runAuthoritativeSectorStep({0, 0}, {}), WorldRegionSectorStepResult::EmptyStep);
+  EXPECT_EQ(runtime.beginAuthoritativeLocalShadowJoin({0, 0}), WorldRegionLocalShadowStopResult::Joining);
+  EXPECT_EQ(runtime.completeAuthoritativeLocalShadowJoin({0, 0}), WorldRegionLocalShadowStopResult::Stopped);
+}
+
+TEST(WorldRegionLocalShadowTest, F3RunSectorStepRequiresOwnerThread) {
+  WorldRegionRuntimeCoordinator runtime(7, partition());
+  ASSERT_EQ(runtime.noteInterest({0, 0}, WorldRegionMemberLevel::Entities), WorldRegionRuntimeInterestResult::Noted);
+  ASSERT_EQ(runtime.promoteAuthoritative({0, 0}), WorldRegionAuthorityPromoteResult::Promoted);
+  // No startAuthoritativeLocalShadow — ensureLocalShadow will start on demand.
+  uint32_t ticks = 0;
+  EXPECT_EQ(runtime.runAuthoritativeSectorStep({0, 0}, [&] { ++ticks; }), WorldRegionSectorStepResult::Applied);
+  EXPECT_EQ(ticks, 1u);
+  EXPECT_EQ(runtime.localShadowPhase({0, 0}), WorldRegionLocalShadowPhase::Running);
+
+  runtime.setLocalShadowCreationAllowed(false);
+  WorldRegionRuntimeCoordinator blocked(8, partition());
+  ASSERT_EQ(blocked.noteInterest({0, 0}, WorldRegionMemberLevel::Tiles), WorldRegionRuntimeInterestResult::Noted);
+  ASSERT_EQ(blocked.promoteAuthoritative({0, 0}), WorldRegionAuthorityPromoteResult::Promoted);
+  blocked.setLocalShadowCreationAllowed(false);
+  EXPECT_EQ(blocked.runAuthoritativeSectorStep({0, 0}, [&] {}), WorldRegionSectorStepResult::OwnerThreadAbsent);
 }

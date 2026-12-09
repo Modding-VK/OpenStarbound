@@ -57,8 +57,16 @@ List<AdmissionClassifyInput> classifyInputsFromGraph(Json const& graph) {
 
 class SectorAdmissionTest : public ::testing::Test {
 protected:
-  void SetUp() override { setWiringAdmissionEnabled(false); }
-  void TearDown() override { setWiringAdmissionEnabled(false); }
+  void SetUp() override {
+    setWiringAdmissionEnabled(false);
+    setWiringRegionStepHandoffEnabled(false);
+    setWiringRegionStepHandoff({});
+  }
+  void TearDown() override {
+    setWiringAdmissionEnabled(false);
+    setWiringRegionStepHandoffEnabled(false);
+    setWiringRegionStepHandoff({});
+  }
 };
 
 TEST_F(SectorAdmissionTest, DefaultFlagOff) {
@@ -265,4 +273,29 @@ TEST_F(SectorAdmissionTest, D5Arrangement2AdmissionDoesNotForceSameStepReply) {
   auto d = admitOpen(true, true, EntityType::Object, use);
   EXPECT_TRUE(d.sectorOwned);
   EXPECT_FALSE(d.residual);
+}
+
+// F3/OT-457 Cap KEEP — WS enqueue gate defaults off; inject handoff for owner mailbox path.
+TEST_F(SectorAdmissionTest, F3RegionStepHandoffDefaultsOffKeep) {
+  EXPECT_FALSE(wiringRegionStepHandoffEnabled());
+  EXPECT_FALSE((bool)wiringRegionStepHandoff());
+}
+
+TEST_F(SectorAdmissionTest, F3RegionStepHandoffInjectEnqueues) {
+  uint32_t calls = 0;
+  Vec2U seenRegion{};
+  setWiringRegionStepHandoffEnabled(true);
+  setWiringRegionStepHandoff([&](Vec2U const& region, std::function<void()> step) {
+    seenRegion = region;
+    if (step)
+      step();
+    ++calls;
+    return true;
+  });
+  EXPECT_TRUE(wiringRegionStepHandoffEnabled());
+  ASSERT_TRUE((bool)wiringRegionStepHandoff());
+  bool ran = wiringRegionStepHandoff()(Vec2U(1, 0), [&] { calls += 10; });
+  EXPECT_TRUE(ran);
+  EXPECT_EQ(seenRegion, Vec2U(1, 0));
+  EXPECT_EQ(calls, 11u);
 }
