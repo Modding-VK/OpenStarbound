@@ -612,6 +612,25 @@ ADD_TEST(NAME sector_call
     --gtest_filter=SectorCallTest.*)
 SET_TESTS_PROPERTIES(sector_call PROPERTIES LABELS "NoAssets" TIMEOUT 60)
 
+# Wiring Objects W-msg — SectorMsgBinding route gate (NoAssets; Cap KEEP off).
+ADD_EXECUTABLE(sector_msg_binding_tests
+  $<TARGET_OBJECTS:star_extern> $<TARGET_OBJECTS:star_core> $<TARGET_OBJECTS:star_base>
+  ../game/StarSectorCall.cpp
+  ../game/StarSectorMsgBinding.cpp
+  gtest/gtest-all.cc
+  core_tests_main.cpp
+  sector_msg_binding_test.cpp)
+IF(STAR_ENABLE_TRACY)
+  TARGET_LINK_LIBRARIES(sector_msg_binding_tests PRIVATE ${STAR_EXT_LIBS} Tracy::TracyClient)
+ELSE()
+  TARGET_LINK_LIBRARIES(sector_msg_binding_tests PRIVATE ${STAR_EXT_LIBS})
+ENDIF()
+TARGET_INCLUDE_DIRECTORIES(sector_msg_binding_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../game)
+ADD_TEST(NAME sector_msg_binding
+  COMMAND $<TARGET_FILE:sector_msg_binding_tests>
+    --gtest_filter=SectorMsgBindingTest.*)
+SET_TESTS_PROPERTIES(sector_msg_binding PROPERTIES LABELS "NoAssets" TIMEOUT 60)
+
 # Wiring Objects etapa 8 — SectorCensus publish/query (NoAssets).
 ADD_EXECUTABLE(sector_census_tests
   $<TARGET_OBJECTS:star_extern> $<TARGET_OBJECTS:star_core> $<TARGET_OBJECTS:star_base>

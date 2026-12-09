@@ -347,6 +347,7 @@ SET (star_game_HEADERS
     StarSectorWirePeer.hpp
     StarSectorWireLedger.hpp
     StarSectorCall.hpp
+    StarSectorMsgBinding.hpp
     StarSectorCensus.hpp
     StarSectorStepDriver.hpp
     StarSectorObjectTick.hpp
@@ -726,6 +727,7 @@ SET (star_game_SOURCES
     StarSectorWirePeer.cpp
     StarSectorWireLedger.cpp
     StarSectorCall.cpp
+    StarSectorMsgBinding.cpp
     StarSectorCensus.cpp
     StarSectorStepDriver.cpp
     StarSectorObjectTick.cpp
