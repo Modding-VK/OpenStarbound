@@ -115,13 +115,23 @@ WireProcessor::WireProcessor(WorldStoragePtr worldStorage) {
 }
 
 void WireProcessor::process() {
+  processExcluding(HashSet<EntityId>{});
+}
+
+void WireProcessor::processExcluding(HashSet<EntityId> const& excludeIds) {
   auto profile = m_worldStorage->explorationProfile();
   ExplorationProfile::Scope timing(profile, "wiring.process");
   // First, populate all the working entities that are already live
   m_worldStorage->entityMap()->forAllEntities([&](EntityPtr const& entity) {
-    if (auto wireEntity = as<WireEntity>(entity.get()))
+    if (auto wireEntity = as<WireEntity>(entity.get())) {
+      if (!excludeIds.empty() && excludeIds.contains(wireEntity->entityId()))
+        return;
       populateWorking(wireEntity);
+    }
   });
+  // W-ws-4: residual empty after excluding sectorOwned → no evaluate / loadNetwork.
+  if (m_workingWireEntities.empty())
+    return;
 
   // W-wp-3: wiringPhaseApply (default false) skips loadNetwork and consults
   // border decide() instead. Off path = legacy loadNetwork (Cap KEEP).

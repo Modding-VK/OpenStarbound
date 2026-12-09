@@ -171,6 +171,11 @@ TEST_F(SectorAdmissionTest, ClassifyPartitionsAndResidualDenied) {
   EXPECT_EQ(on.residualDenied, 1u);
 }
 
+// W-ws-4 (WorldServer): when wiringAdmissionEnabled && regionalSim on, sectorOwned
+// skips updateAllEntities and WireProcessor::processExcluding; runStepIfOn caller
+// ticks owned scripts. Off / flag-off path unchanged (Cap KEEP). This file stays
+// NoAssets partition — live G1–G6 harness is a separate prove step.
+
 // D1 — graph.json masters with protocol scripts are sectorOwned; residualDenied 0;
 // simulated updateAllEntities set ∩ fixture ids is empty.
 TEST_F(SectorAdmissionTest, D1GraphOnSectorOwnedNoResidual) {

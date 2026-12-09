@@ -19,6 +19,7 @@
 #include "StarRpcPromise.hpp"
 #include "StarExplorationProfile.hpp"
 #include "StarWorldPerformance.hpp"
+#include "StarSectorObjectTick.hpp" // W-ws-4 ScriptBindingUse prior-step map
 
 namespace Star {
 
@@ -467,6 +468,8 @@ private:
   HashSet<Vec2I> m_damagedBlocks;
   DamageManagerPtr m_damageManager;
   WireProcessorPtr m_wireProcessor;
+  // W-ws-4: prior-step BindingId uses for admitOpen (empty ⇒ first step supported).
+  HashMap<EntityId, ScriptBindingUse> m_wiringBindingUsePrior;
   LuaRootPtr m_luaRoot;
 
   StringMap<ScriptComponentPtr> m_scriptContexts;
