@@ -163,6 +163,12 @@ public:
   bool sectorWireMutateActive() const;
   bool tryEnqueueWireMutate(WireMutateIntent intent);
 
+  // W-object-export — script copies opaque JsonObject into object buffer for census.
+  // Default empty → off/snapshot collectors see no public fields (Cap KEEP). ¬LocalWorldApi.
+  void exportPublicFields(JsonObject fields);
+  void clearExportedPublicFields();
+  JsonObject const& exportedPublicFields() const;
+
   virtual List<QuestArcDescriptor> offeredQuests() const override;
   virtual StringSet turnInQuests() const override;
   virtual Vec2F questIndicatorPosition() const override;
@@ -320,6 +326,9 @@ private:
   uint64_t m_sectorWireMutateStep = 0;
   SectorIndex m_sectorWireMutateSector;
   bool m_sectorWireMutateActive = false;
+
+  // W-object-export: sticky until next exportPublicFields / clear; census copies at barrier.
+  JsonObject m_exportedPublicFields;
 
   NetElementData<List<QuestArcDescriptor>> m_offeredQuests;
   NetElementData<StringSet> m_turnInQuests;
