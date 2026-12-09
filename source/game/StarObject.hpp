@@ -18,6 +18,8 @@
 #include "StarEntityRendering.hpp"
 #include "StarSectorNodeRead.hpp"
 #include "StarSectorSpawnIntent.hpp"
+#include "StarSectorWireMutate.hpp"
+#include "StarSectorWirePublish.hpp"
 
 namespace Star {
 
@@ -151,6 +153,15 @@ public:
   // true → binding handled via queue (even if cap-rejected); false → caller runs legacy worldFn.
   bool tryEnqueueSpawnBinding(
       SpawnIntentKind kind, Vec2I tile, String itemName, uint32_t count, Json options);
+
+  // W-object-6 — previous Fase A publish for peer ids; WireMutateQueue for world.wire.
+  // Default inactive → get*NodeIds stays atTile; wire stays direct (Cap KEEP / mode off).
+  void setSectorWirePeerContext(SectorWirePublish const* publish, bool active);
+  void clearSectorWirePeerContext();
+  void setSectorWireMutateContext(WireMutateQueue* queue, uint64_t step, SectorIndex sector, bool active);
+  void clearSectorWireMutateContext();
+  bool sectorWireMutateActive() const;
+  bool tryEnqueueWireMutate(WireMutateIntent intent);
 
   virtual List<QuestArcDescriptor> offeredQuests() const override;
   virtual StringSet turnInQuests() const override;
@@ -301,6 +312,14 @@ private:
   uint64_t m_sectorSpawnIntentStep = 0;
   SectorIndex m_sectorSpawnIntentSector;
   bool m_sectorSpawnIntentActive = false;
+
+  // W-object-6: non-owning publish + WireMutate queue.
+  SectorWirePublish const* m_sectorWirePublish = nullptr;
+  bool m_sectorWirePeerActive = false;
+  WireMutateQueue* m_sectorWireMutateQueue = nullptr;
+  uint64_t m_sectorWireMutateStep = 0;
+  SectorIndex m_sectorWireMutateSector;
+  bool m_sectorWireMutateActive = false;
 
   NetElementData<List<QuestArcDescriptor>> m_offeredQuests;
   NetElementData<StringSet> m_turnInQuests;

@@ -489,8 +489,25 @@ namespace LuaBindings {
       });
 
       callbacks.registerCallback("wire", [serverWorld,caller](Vec2I outputPosition, size_t outputIndex, Vec2I inputPosition, size_t inputIndex) {
-        if (serverWorld->connectionHasPermission(callerConnection(caller), WorldPermissionType::Build))
-          serverWorld->wire(outputPosition, outputIndex, inputPosition, inputIndex);
+        if (!serverWorld->connectionHasPermission(callerConnection(caller), WorldPermissionType::Build))
+          return;
+        // W-object-6: admitted Object caller → WireMutate Connect intent; barrier applies.
+        if (caller) {
+          if (auto objectCaller = as<Object>(*caller)) {
+            if (objectCaller->sectorWireMutateActive()) {
+              WireMutateIntent intent;
+              intent.op = WireMutateOp::Connect;
+              intent.localTile = outputPosition;
+              intent.localNode = (uint16_t)outputIndex;
+              intent.remoteTile = inputPosition;
+              intent.remoteNode = (uint16_t)inputIndex;
+              intent.direction = WireDirection::Output;
+              objectCaller->tryEnqueueWireMutate(std::move(intent));
+              return;
+            }
+          }
+        }
+        serverWorld->wire(outputPosition, outputIndex, inputPosition, inputIndex);
       });
 
       callbacks.registerCallback("flyingType", [serverWorld]() -> String { return FlyingTypeNames.getRight(serverWorld->sky()->flyingType()); });

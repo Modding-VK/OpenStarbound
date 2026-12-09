@@ -36,7 +36,7 @@ TEST(LocalWorldApiTest, ClassifyKnownBindingsAndFailClosedUnknown) {
   EXPECT_TRUE(localWorldBindingAllowed("world.liquidAt"));
   EXPECT_TRUE(localWorldBindingIntentHop("spawnItem"));
   EXPECT_TRUE(localWorldBindingIntentHop("world.entityQuery"));
-  EXPECT_TRUE(localWorldBindingDenied("wire"));
+  EXPECT_TRUE(localWorldBindingIntentHop("wire"));
   EXPECT_TRUE(localWorldBindingDenied("world.findPlatformerPath"));
 
   EXPECT_FALSE(localWorldClassifyBinding("totallyUnknownBinding"));
@@ -84,7 +84,7 @@ TEST(LocalWorldApiTest, IntentQueueCapsAndRejectsDeny) {
   EXPECT_FALSE(over.accepted);
   EXPECT_TRUE(over.rejectedOverCap);
 
-  auto deny = queue.enqueueFromBinding("wire", 11, {0, 0}, "", 7);
+  auto deny = queue.enqueueFromBinding("findPlatformerPath", 11, {0, 0}, "", 7);
   EXPECT_FALSE(deny.accepted);
   EXPECT_TRUE(deny.rejectedDenyClass);
 
@@ -93,6 +93,11 @@ TEST(LocalWorldApiTest, IntentQueueCapsAndRejectsDeny) {
   auto allow = queue.enqueueFromBinding("material", 11, {0, 0}, "", 7);
   EXPECT_TRUE(allow.accepted);
   EXPECT_EQ(queue.size(), before);
+
+  queue.clear();
+  auto wireHop = queue.enqueueFromBinding("wire", 11, {0, 0}, "", 7);
+  EXPECT_TRUE(wireHop.accepted);
+  EXPECT_EQ(queue.intents()[0].kind, LocalWorldIntentKind::WireMutate);
 }
 
 TEST(LocalWorldApiTest, ZeroWorldPointerOnSimOwnerPathContract) {
@@ -100,12 +105,12 @@ TEST(LocalWorldApiTest, ZeroWorldPointerOnSimOwnerPathContract) {
   EXPECT_FALSE(LocalWorldView::HoldsLiveWorldPointer);
   EXPECT_FALSE(FakeLocalWorldView::HoldsLiveWorldPointer);
 
-  // Deny list must keep raw wire / path-on-World* / liquid engine off the owner.
-  for (auto const& name : {"wire", "findPlatformerPath", "liquidAlongLine", "loadRegion"}) {
+  // Deny list must keep path-on-World* / liquid engine off the owner.
+  for (auto const& name : {"findPlatformerPath", "liquidAlongLine", "loadRegion"}) {
     EXPECT_EQ(localWorldClassifyOrDeny(name), LocalWorldBindingClass::Deny) << name;
   }
-  // Spawns are hops, never silent Allow.
-  for (auto const& name : {"spawnItem", "spawnNpc", "spawnLiquid", "placeObject"}) {
+  // Spawns + wire are hops, never silent Allow. Off-mode still skips enqueue via Object context.
+  for (auto const& name : {"spawnItem", "spawnNpc", "spawnLiquid", "placeObject", "wire"}) {
     EXPECT_EQ(localWorldClassifyOrDeny(name), LocalWorldBindingClass::IntentHop) << name;
   }
 }

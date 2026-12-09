@@ -91,7 +91,7 @@ inline List<LocalWorldBindingEntry> const& localWorldBindingCatalog() {
       {"damageTileArea", LocalWorldBindingClass::IntentHop, "tile damage → intent"},
 
       // --- Deny: raw global / wire / liquid engine / net / story ---
-      {"wire", LocalWorldBindingClass::Deny, "I7 WireProcessor stays WT until M8"},
+      {"wire", LocalWorldBindingClass::IntentHop, "wire mutate → WireMutate intent (etapa 6)"},
       {"liquidAlongLine", LocalWorldBindingClass::Deny, "live liquid engine footprint; use liquidAt snapshot"},
       {"findPlatformerPath", LocalWorldBindingClass::Deny, "use PathReadSource / assist pool; not live World*"},
       {"platformerPathStart", LocalWorldBindingClass::Deny, "use PathReadSource / assist pool"},
@@ -198,6 +198,8 @@ public:
       key = key.substr(6);
     if (key.equalsIgnoreCase("placeObject"))
       return LocalWorldIntentKind::PlaceObject;
+    if (key.equalsIgnoreCase("wire"))
+      return LocalWorldIntentKind::WireMutate;
     if (key.beginsWith("spawn") || key.equalsIgnoreCase("spawnLiquid")) {
       if (key.equalsIgnoreCase("spawnLiquid"))
         return LocalWorldIntentKind::LiquidMutate;
