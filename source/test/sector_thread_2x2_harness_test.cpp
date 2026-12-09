@@ -6,6 +6,7 @@
 #include "StarSectorStepDriver.hpp"
 #include "StarThread.hpp"
 #include "StarWorldRegionPartition.hpp"
+#include "StarWorldRegionRuntime.hpp"
 
 #include <thread>
 
@@ -57,8 +58,16 @@ size_t indexOf(List<String> const& log, String const& name) {
 
 class SectorThread2x2HarnessTest : public ::testing::Test {
 protected:
-  void SetUp() override { setWiringAdmissionEnabled(false); }
-  void TearDown() override { setWiringAdmissionEnabled(false); }
+  void SetUp() override {
+    setWiringAdmissionEnabled(false);
+    setWiringRegionStepHandoffEnabled(false);
+    setWiringRegionStepHandoff({});
+  }
+  void TearDown() override {
+    setWiringAdmissionEnabled(false);
+    setWiringRegionStepHandoffEnabled(false);
+    setWiringRegionStepHandoff({});
+  }
 };
 
 // G1 — Partition 2×2: (sx,sy)→(rx,ry) stable · sectors of a region in coord order.
@@ -499,4 +508,189 @@ TEST_F(SectorThread2x2HarnessTest, G1ThroughG6AndRegionOwner) {
   auto off = runStepIfOn(true, in, offHooks);
   EXPECT_TRUE(off.phases.empty());
   EXPECT_FALSE(offAgenda.ran);
+}
+
+// F4 — dual assert off/on + AND G1…G6 with product G4 (LocalShadow RunSectorStep).
+// Cap KEEP: packaged handoff/admission defaults stay off; mode-on inject is test-only.
+// Evidence stamp: sector_thread ≥ 1/14 ⇔ this AND holds (A1 softcite pós AG+absorb).
+TEST_F(SectorThread2x2HarnessTest, F4DualAndProductG1ThroughG6) {
+  // --- G6 dual · OFF KEEP first (same binary) ---
+  EXPECT_FALSE(wiringAdmissionEnabled());
+  EXPECT_FALSE(wiringRegionStepHandoffEnabled());
+  EXPECT_FALSE((bool)wiringRegionStepHandoff());
+
+  SectorAgendaBinder offAgenda;
+  offAgenda.input.nodes.append(agendaFixtureNode(99, 0, 0, 0, 0));
+  SectorStepHooks offHooks;
+  agendaBindStepHooks(offHooks, offAgenda);
+  offHooks.censusVisible = [] {};
+  offHooks.scripts = [] {};
+  offHooks.inboxLocal = [] {};
+  offHooks.applyWireMutate = [] {};
+  offHooks.applySpawn = [] {};
+  offHooks.applyBatch = [] {};
+  offHooks.phaseB = [] {};
+  offHooks.censusPublish = [] {};
+  offHooks.heat = [] {};
+  SectorStepInput offIn;
+  offIn.wiringUpdateThisStep = true;
+  auto offFirst = runStepIfOn(/*regionalSimOff=*/true, offIn, offHooks);
+  EXPECT_TRUE(offFirst.phases.empty());
+  EXPECT_FALSE(offAgenda.ran);
+
+  // --- G1 partition 2×2 ---
+  EXPECT_EQ(WorldRegionPartition::SectorsPerRegion, 2u);
+  auto part = harnessPartition();
+  auto sectors = sectorsInRegion(0, 0);
+  ASSERT_EQ(sectors.size(), 4u);
+  EXPECT_EQ(sectors[0], Vec2U(0, 0));
+  EXPECT_EQ(sectors[1], Vec2U(1, 0));
+  EXPECT_EQ(sectors[2], Vec2U(0, 1));
+  EXPECT_EQ(sectors[3], Vec2U(1, 1));
+  for (auto const& s : sectors)
+    EXPECT_EQ(*part.regionForSector(s), Vec2U(0, 0));
+
+  // --- G2/G3 admit vivo · residualDenied==0 · fixtures genéricos ---
+  setWiringAdmissionEnabled(true);
+  EXPECT_TRUE(wiringAdmissionEnabled());
+  List<AdmissionClassifyInput> inputs;
+  inputs.append(protocolOwned(1)); // source
+  inputs.append(protocolOwned(2)); // relay
+  inputs.append(protocolOwned(3)); // sink|ping
+  auto admit = classifyOpenAdmissions(true, inputs);
+  EXPECT_EQ(admit.sectorOwnedIds.size(), 3u);
+  EXPECT_EQ(admit.residualDenied, 0u);
+  EXPECT_TRUE(admit.residualIds.empty());
+
+  // Product G4 owner: LocalShadow OS thread / região 2×2 (≠ Thread::invoke harness).
+  WorldRegionRuntimeCoordinator runtime(14, harnessPartition());
+  ASSERT_EQ(runtime.noteInterest({0, 0}, WorldRegionMemberLevel::Tiles), WorldRegionRuntimeInterestResult::Noted);
+  ASSERT_EQ(runtime.promoteAuthoritative({0, 0}), WorldRegionAuthorityPromoteResult::Promoted);
+  ASSERT_EQ(runtime.startAuthoritativeLocalShadow({0, 0}), WorldRegionLocalShadowStartResult::Started);
+
+  auto wtId = std::this_thread::get_id();
+  bool offWt = false;
+  bool scriptsOffWt = false;
+  bool scheduleOffWt = false;
+  bool batchOffWt = false;
+  bool stepRan = false;
+  uint32_t handoffCalls = 0;
+
+  SectorAgendaBinder agenda;
+  agenda.input.localRegionX = 0;
+  agenda.input.localRegionY = 0;
+  agenda.input.waveBudget = 2;
+  for (int i = 0; i < 4; ++i)
+    agenda.input.nodes.append(agendaFixtureNode(10 + i, (int32_t)(i % 2), 0, i, 0));
+  for (int i = 0; i < 3; ++i)
+    agenda.input.directedEdges.append({10 + i, 11 + i});
+
+  // --- G5 batch on owner step ---
+  SectorBatchBinder batch;
+  OutboxDump dump;
+  dump.sourceRegionX = 0;
+  dump.sourceRegionY = 0;
+  dump.items.append(batchMakeItem(1,
+      batchFixtureCall(3, 10, 11, SectorIndex{1, 0}, 0, 0, 0, 0)));
+  batch.dumps.append(dump);
+  batch.handler = [](SectorCall const& c) {
+    HandlerOutcome o;
+    o.value = Json(c.step);
+    o.dirtiedOutput = true;
+    return o;
+  };
+
+  auto runWiringStep = [&] {
+    offWt = (std::this_thread::get_id() != wtId);
+    SectorStepHooks hooks;
+    batchBindStepHooks(hooks, batch);
+    agendaBindStepHooks(hooks, agenda);
+    hooks.censusVisible = [] {};
+    hooks.scripts = [&] {
+      scriptsOffWt = (std::this_thread::get_id() != wtId);
+    };
+    hooks.inboxLocal = [] {};
+    hooks.applyWireMutate = [] {};
+    hooks.applySpawn = [] {};
+    auto scheduleInner = hooks.schedule;
+    hooks.schedule = [&, scheduleInner] {
+      scheduleOffWt = (std::this_thread::get_id() != wtId);
+      if (scheduleInner)
+        scheduleInner();
+    };
+    auto batchInner = hooks.applyBatch;
+    hooks.applyBatch = [&, batchInner] {
+      batchOffWt = (std::this_thread::get_id() != wtId);
+      if (batchInner)
+        batchInner();
+    };
+    hooks.phaseB = [] {};
+    hooks.censusPublish = [] {};
+    hooks.heat = [] {};
+    SectorStepInput in;
+    in.wiringUpdateThisStep = true;
+    auto r = runStepIfOn(/*regionalSimOff=*/false, in, hooks);
+    stepRan = !r.phases.empty();
+  };
+
+  // Mode-on inject: WS-shaped handoff → product LocalShadow mailbox (tip #301).
+  setWiringRegionStepHandoffEnabled(true);
+  setWiringRegionStepHandoff([&](Vec2U const& region, std::function<void()> step) {
+    ++handoffCalls;
+    auto result = runtime.runAuthoritativeSectorStep(region, std::move(step));
+    return result == WorldRegionSectorStepResult::Applied;
+  });
+  EXPECT_TRUE(wiringRegionStepHandoffEnabled());
+  ASSERT_TRUE((bool)wiringRegionStepHandoff());
+
+  bool handedOff = wiringRegionStepHandoff()(Vec2U(0, 0), runWiringStep);
+  EXPECT_TRUE(handedOff);
+  EXPECT_EQ(handoffCalls, 1u);
+
+  // --- G4 product · owner OS thread ≠ WT ---
+  EXPECT_TRUE(offWt);
+  EXPECT_TRUE(scriptsOffWt);
+  EXPECT_TRUE(scheduleOffWt);
+  EXPECT_TRUE(batchOffWt);
+  EXPECT_TRUE(stepRan);
+  EXPECT_TRUE(agenda.ran);
+  EXPECT_TRUE(batch.ran);
+  EXPECT_EQ(agenda.input.localRegionX, 0);
+  EXPECT_EQ(agenda.input.localRegionY, 0);
+  EXPECT_EQ(agendaPhaseAWave(agenda).size(), 2u);
+  ASSERT_EQ(agenda.last.size(), 1u);
+  EXPECT_EQ(agenda.last[0].deferred.size(), 2u);
+  EXPECT_EQ(batch.last.applied, 1u);
+
+  auto shadow = runtime.localShadow({0, 0});
+  ASSERT_TRUE(shadow);
+  EXPECT_GE(shadow->appliedCommands, 1u);
+
+  // --- G6 dual · OFF KEEP again after mode-on (same binary) ---
+  setWiringRegionStepHandoffEnabled(false);
+  setWiringRegionStepHandoff({});
+  setWiringAdmissionEnabled(false);
+  EXPECT_FALSE(wiringAdmissionEnabled());
+  EXPECT_FALSE(wiringRegionStepHandoffEnabled());
+  EXPECT_FALSE((bool)wiringRegionStepHandoff());
+
+  SectorAgendaBinder offAgain;
+  offAgain.input.nodes.append(agendaFixtureNode(77, 0, 0, 0, 0));
+  SectorStepHooks offHooks2;
+  agendaBindStepHooks(offHooks2, offAgain);
+  offHooks2.censusVisible = [] {};
+  offHooks2.scripts = [] {};
+  offHooks2.inboxLocal = [] {};
+  offHooks2.applyWireMutate = [] {};
+  offHooks2.applySpawn = [] {};
+  offHooks2.applyBatch = [] {};
+  offHooks2.phaseB = [] {};
+  offHooks2.censusPublish = [] {};
+  offHooks2.heat = [] {};
+  auto offSecond = runStepIfOn(/*regionalSimOff=*/true, offIn, offHooks2);
+  EXPECT_TRUE(offSecond.phases.empty());
+  EXPECT_FALSE(offAgain.ran);
+
+  EXPECT_EQ(runtime.beginAuthoritativeLocalShadowJoin({0, 0}), WorldRegionLocalShadowStopResult::Joining);
+  EXPECT_EQ(runtime.completeAuthoritativeLocalShadowJoin({0, 0}), WorldRegionLocalShadowStopResult::Stopped);
 }
