@@ -1381,7 +1381,8 @@ void WorldServer::update(float dt) {
       hooks.heat = []() {};
 
       SectorStepInput stepIn;
-      stepIn.wiringUpdateThisStep = shouldRunThisStep("wiringUpdate");
+      // MSVC: Maybe<unsigned> has explicit operator bool — do not assign to bool raw.
+      stepIn.wiringUpdateThisStep = (bool)shouldRunThisStep("wiringUpdate");
       runStepIfOn(/*regionalSimOff=*/false, stepIn, hooks);
       spawnAppliedInDriver = true;
     } else if (regionalSim.mode != RegionalSimMode::Off) {
