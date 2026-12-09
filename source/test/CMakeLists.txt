@@ -695,6 +695,29 @@ ADD_TEST(NAME sector_agenda_binder
     --gtest_filter=SectorAgendaBinderTest.*)
 SET_TESTS_PROPERTIES(sector_agenda_binder PROPERTIES LABELS "NoAssets" TIMEOUT 60)
 
+# W-lote-binder — OutboxDump → applyBatch (NoAssets; Cap KEEP off; ¬WorldServer).
+ADD_EXECUTABLE(sector_batch_binder_tests
+  $<TARGET_OBJECTS:star_extern> $<TARGET_OBJECTS:star_core> $<TARGET_OBJECTS:star_base>
+  ../game/StarSectorCall.cpp
+  ../game/StarSectorCrossRegionBatch.cpp
+  ../game/StarSectorStepDriver.cpp
+  ../game/StarSectorBatchBinder.cpp
+  gtest/gtest-all.cc
+  core_tests_main.cpp
+  sector_batch_binder_test.cpp)
+IF(STAR_ENABLE_TRACY)
+  TARGET_LINK_LIBRARIES(sector_batch_binder_tests PRIVATE ${STAR_EXT_LIBS} Tracy::TracyClient)
+ELSE()
+  TARGET_LINK_LIBRARIES(sector_batch_binder_tests PRIVATE ${STAR_EXT_LIBS})
+ENDIF()
+TARGET_INCLUDE_DIRECTORIES(sector_batch_binder_tests PRIVATE
+  ${CMAKE_CURRENT_SOURCE_DIR}/../game
+  ${CMAKE_CURRENT_SOURCE_DIR}/../base)
+ADD_TEST(NAME sector_batch_binder
+  COMMAND $<TARGET_FILE:sector_batch_binder_tests>
+    --gtest_filter=SectorBatchBinderTest.*)
+SET_TESTS_PROPERTIES(sector_batch_binder PROPERTIES LABELS "NoAssets" TIMEOUT 60)
+
 # W-driver — SectorStepDriver closed order (NoAssets; ¬WorldServer; Cap KEEP off).
 ADD_EXECUTABLE(sector_step_driver_tests
   $<TARGET_OBJECTS:star_extern> $<TARGET_OBJECTS:star_core> $<TARGET_OBJECTS:star_base>
