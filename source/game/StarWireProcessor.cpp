@@ -171,7 +171,9 @@ void WireProcessor::process() {
       }
       auto decision = decide(view, borderInterest);
       if (decision.ticket && ticketSeen.add(view.sector)) {
-        if (auto interest = wireInterestFrom(decision, view, (uint64_t)m_worldStorage->randomizedSectorTTL()))
+        // Ask for the TTL ceiling; noteWireInterest (W-st) clamps with its
+        // private randomizedSectorTTL() — WireProcessor must not call that.
+        if (auto interest = wireInterestFrom(decision, view, UINT64_MAX))
           wireTickets.append(*interest);
       }
     };
