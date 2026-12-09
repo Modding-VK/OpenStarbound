@@ -745,6 +745,7 @@ ADD_EXECUTABLE(sector_thread_2x2_harness_tests
   ../game/StarSectorSpawnIntent.cpp
   ../game/StarSectorWirePhase.cpp
   ../game/StarSectorWirePeer.cpp
+  ../game/StarSectorWireBorder.cpp
   gtest/gtest-all.cc
   core_tests_main.cpp
   sector_thread_2x2_harness_test.cpp)
