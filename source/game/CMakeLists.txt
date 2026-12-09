@@ -348,6 +348,7 @@ SET (star_game_HEADERS
     StarSectorWireLedger.hpp
     StarSectorCall.hpp
     StarSectorCensus.hpp
+    StarSectorStepDriver.hpp
     StarSectorObjectTick.hpp
     StarSectorSpawnIntent.hpp
     StarSectorWireMutate.hpp
@@ -726,6 +727,7 @@ SET (star_game_SOURCES
     StarSectorWireLedger.cpp
     StarSectorCall.cpp
     StarSectorCensus.cpp
+    StarSectorStepDriver.cpp
     StarSectorObjectTick.cpp
     StarSectorSpawnIntent.cpp
     StarSectorWireMutate.cpp
