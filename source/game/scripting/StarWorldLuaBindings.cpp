@@ -21,6 +21,7 @@
 #include "StarMaterialDatabase.hpp"
 #include "StarLogging.hpp"
 #include "StarObjectDatabase.hpp"
+#include "StarObject.hpp"
 #include "StarItemDatabase.hpp"
 #include "StarItem.hpp"
 #include "StarTreasure.hpp"
@@ -1050,6 +1051,21 @@ namespace LuaBindings {
       Json const& objectParameters) {
     if (!world->connectionHasPermission(callerConnection(caller), WorldPermissionType::Build))
       return false;
+
+    // W-object-spawn: admitted Object caller → PlaceObject intent; no EntityMap growth.
+    if (caller) {
+      if (auto objectCaller = as<Object>(*caller)) {
+        if (objectCaller->sectorSpawnIntentActive()) {
+          Json options = objectParameters ? objectParameters : JsonObject();
+          if (objectDirection)
+            options = options.set("direction", *objectDirection);
+          objectCaller->tryEnqueueSpawnBinding(
+              SpawnIntentKind::PlaceObject, worldPosition, objectType, 1, std::move(options));
+          return true;
+        }
+      }
+    }
+
     auto objectDatabase = Root::singleton().objectDatabase();
 
     try {
@@ -1081,6 +1097,33 @@ namespace LuaBindings {
       Maybe<Vec2F> const& initialVelocity,
       Maybe<float> const& intangibleTime) {
     Vec2F const position = worldPosition;
+
+    // W-object-spawn: admitted Object caller → SpawnItem intent; enqueue does not return entity id.
+    if (caller) {
+      if (auto objectCaller = as<Object>(*caller)) {
+        if (objectCaller->sectorSpawnIntentActive()) {
+          String itemName;
+          uint32_t count = (uint32_t)inputCount.value(1);
+          JsonObject options;
+          if (inputParameters)
+            options = inputParameters.toObject();
+          if (itemType.isType(Json::Type::String)) {
+            itemName = itemType.toString();
+          } else {
+            options["itemDescriptor"] = itemType;
+            itemName = itemType.optString("name").value("");
+          }
+          options["worldPosition"] = jsonFromVec2F(position);
+          if (initialVelocity)
+            options["initialVelocity"] = jsonFromVec2F(*initialVelocity);
+          if (intangibleTime)
+            options["intangibleTime"] = *intangibleTime;
+          objectCaller->tryEnqueueSpawnBinding(
+              SpawnIntentKind::SpawnItem, Vec2I::floor(position), std::move(itemName), count, std::move(options));
+          return {};
+        }
+      }
+    }
 
     try {
       ItemDescriptor descriptor;
@@ -1334,6 +1377,17 @@ namespace LuaBindings {
       return false;
     if (auto entity = world->get<Object>(arg1)) {
       bool smash = arg2;
+      // W-object-spawn: enqueue from admitted caller; do not call target->breakObject yet
+      // (avoids double-queue if target also has context from object.smash / C++ path).
+      if (caller) {
+        if (auto objectCaller = as<Object>(*caller)) {
+          if (objectCaller->sectorSpawnIntentActive()) {
+            objectCaller->tryEnqueueSpawnBinding(SpawnIntentKind::BreakObject, entity->tilePosition(), String(), 1,
+                JsonObject{{"smash", smash}, {"targetEntityId", arg1}});
+            return true;
+          }
+        }
+      }
       entity->breakObject(smash);
       return true;
     }

@@ -17,6 +17,7 @@
 #include "StarDamageTypes.hpp"
 #include "StarEntityRendering.hpp"
 #include "StarSectorNodeRead.hpp"
+#include "StarSectorSpawnIntent.hpp"
 
 namespace Star {
 
@@ -141,6 +142,15 @@ public:
   // Default inactive → getInputNodeLevel stays legacy (Cap KEEP / mode off).
   void setSectorNodeReadContext(SectorNodeRead const* read, bool active);
   void clearSectorNodeReadContext();
+
+  // W-object-spawn — integrator sets IntentQueue + admitted/on. Default inactive →
+  // smash / world.spawnItem|placeObject|breakObject stay direct (Cap KEEP / mode off).
+  void setSectorSpawnIntentContext(IntentQueue* queue, uint64_t step, SectorIndex sector, bool active);
+  void clearSectorSpawnIntentContext();
+  bool sectorSpawnIntentActive() const;
+  // true → binding handled via queue (even if cap-rejected); false → caller runs legacy worldFn.
+  bool tryEnqueueSpawnBinding(
+      SpawnIntentKind kind, Vec2I tile, String itemName, uint32_t count, Json options);
 
   virtual List<QuestArcDescriptor> offeredQuests() const override;
   virtual StringSet turnInQuests() const override;
@@ -285,6 +295,12 @@ private:
   // W-object-5: non-owning; integrator/driver publishes the map between steps.
   SectorNodeRead const* m_sectorNodeRead = nullptr;
   bool m_sectorNodeReadActive = false;
+
+  // W-object-spawn: non-owning queue; barrier (W-ws-spawn) drains and applies.
+  IntentQueue* m_sectorSpawnIntentQueue = nullptr;
+  uint64_t m_sectorSpawnIntentStep = 0;
+  SectorIndex m_sectorSpawnIntentSector;
+  bool m_sectorSpawnIntentActive = false;
 
   NetElementData<List<QuestArcDescriptor>> m_offeredQuests;
   NetElementData<StringSet> m_turnInQuests;
