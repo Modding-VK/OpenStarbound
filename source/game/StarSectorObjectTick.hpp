@@ -120,6 +120,17 @@ struct AdmitDecision {
 bool wiringAdmissionEnabled();
 void setWiringAdmissionEnabled(bool enabled);
 
+// F3/OT-457 Cap KEEP: default false. When true + handoff set, WorldServer enqueues
+// the wiring step onto a region owner mailbox instead of running it on WT.
+bool wiringRegionStepHandoffEnabled();
+void setWiringRegionStepHandoffEnabled(bool enabled);
+
+// Returns true if the step was accepted/executed by the owner path (caller must
+// not also run it on WT). Empty/default ⇒ WorldServer keeps WT path (KEEP).
+using WiringRegionStepHandoffFn = std::function<bool(Vec2U const& region, std::function<void()> step)>;
+void setWiringRegionStepHandoff(WiringRegionStepHandoffFn fn);
+WiringRegionStepHandoffFn const& wiringRegionStepHandoff();
+
 // modeOn && master && Object && no Unsupported → sectorOwned.
 // Unsupported present → residual. Off → both false. Does not call isHardDenied.
 AdmitDecision admitOpen(bool modeOn, bool master, EntityType type, ScriptBindingUse const& use);

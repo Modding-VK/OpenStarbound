@@ -4,6 +4,8 @@ namespace Star {
 
 namespace {
 bool s_wiringAdmissionEnabled = false;
+bool s_wiringRegionStepHandoffEnabled = false;
+WiringRegionStepHandoffFn s_wiringRegionStepHandoff;
 }
 
 bool wiringAdmissionEnabled() {
@@ -12,6 +14,22 @@ bool wiringAdmissionEnabled() {
 
 void setWiringAdmissionEnabled(bool enabled) {
   s_wiringAdmissionEnabled = enabled;
+}
+
+bool wiringRegionStepHandoffEnabled() {
+  return s_wiringRegionStepHandoffEnabled;
+}
+
+void setWiringRegionStepHandoffEnabled(bool enabled) {
+  s_wiringRegionStepHandoffEnabled = enabled;
+}
+
+void setWiringRegionStepHandoff(WiringRegionStepHandoffFn fn) {
+  s_wiringRegionStepHandoff = std::move(fn);
+}
+
+WiringRegionStepHandoffFn const& wiringRegionStepHandoff() {
+  return s_wiringRegionStepHandoff;
 }
 
 bool scriptUseHasUnsupported(ScriptBindingUse const& use) {

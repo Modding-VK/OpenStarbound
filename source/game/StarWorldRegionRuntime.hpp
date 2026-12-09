@@ -118,6 +118,8 @@ public:
   WorldRegionLocalDeclareResult declareAuthoritativeLocalKinds(Vec2U const& region, uint8_t kinds);
   WorldRegionLocalShadowPayloadResult putAuthoritativeLocalPayload(Vec2U const& region, WorldRegionLocalKind kind,
       ByteArray contentToken);
+  // F3/OT-457: enqueue sector/wiring step onto the authoritative LocalShadow OS thread.
+  WorldRegionSectorStepResult runAuthoritativeSectorStep(Vec2U const& region, std::function<void()> stepFn);
   // Pool auxiliar sombra: always reject writes — only owner thread applies.
   WorldRegionAuxiliaryRejectResult auxiliaryDeclareKinds(Vec2U const& region, uint8_t kinds);
   Maybe<WorldRegionLocalInventorySnapshot> localInventory(Vec2U const& region) const;

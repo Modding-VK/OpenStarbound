@@ -364,6 +364,22 @@ WorldRegionLocalShadowPayloadResult WorldRegionRuntimeCoordinator::putAuthoritat
   return m_localShadows.submitPutPayload(*owner, kind, std::move(contentToken));
 }
 
+WorldRegionSectorStepResult WorldRegionRuntimeCoordinator::runAuthoritativeSectorStep(Vec2U const& region,
+    std::function<void()> stepFn) {
+  if (!m_regionalMode)
+    return WorldRegionSectorStepResult::OwnerThreadAbsent;
+  if (!m_authority.isAuthoritative(region))
+    return WorldRegionSectorStepResult::OwnerThreadAbsent;
+  auto owner = authoritativeOwner(region);
+  if (!owner)
+    return WorldRegionSectorStepResult::OwnerThreadAbsent;
+  auto started = ensureLocalShadow(region);
+  if (started != WorldRegionLocalShadowStartResult::Started
+      && started != WorldRegionLocalShadowStartResult::AlreadyRunning)
+    return WorldRegionSectorStepResult::OwnerThreadAbsent;
+  return m_localShadows.submitRunSectorStep(*owner, std::move(stepFn));
+}
+
 WorldRegionAuxiliaryRejectResult WorldRegionRuntimeCoordinator::auxiliaryDeclareKinds(Vec2U const& region,
     uint8_t) {
   if (!m_regionalMode) {
