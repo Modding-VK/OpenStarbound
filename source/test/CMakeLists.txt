@@ -875,6 +875,39 @@ ADD_TEST(NAME sector_ge11_ge13_owner
     --gtest_filter=SectorGe11Ge13OwnerTest.*)
 SET_TESTS_PROPERTIES(sector_ge11_ge13_owner PROPERTIES LABELS "NoAssets" TIMEOUT 60)
 
+# Etapa 12 — admitOpen vivo harness prove (NoAssets; ¬WS; dual Cap KEEP; path-free vs A3).
+ADD_EXECUTABLE(sector_etapa12_admit_vivo_tests
+  $<TARGET_OBJECTS:star_extern> $<TARGET_OBJECTS:star_core> $<TARGET_OBJECTS:star_base>
+  ../game/StarWorldRegionPartition.cpp
+  ../game/StarWorldRegionOwner.cpp
+  ../game/StarWorldRegionBorder.cpp
+  ../game/StarWorldRegionLocalState.cpp
+  ../game/StarWorldRegionCheckpoint.cpp
+  ../game/StarWorldRegionAuthority.cpp
+  ../game/StarWorldRegionThreadStub.cpp
+  ../game/StarWorldRegionLocalShadow.cpp
+  ../game/StarWorldRegionFakeJournal.cpp
+  ../game/StarWorldRegionFakeStorage.cpp
+  ../game/StarWorldRegionRuntime.cpp
+  ../game/StarSectorStepDriver.cpp
+  ../game/StarSectorObjectTick.cpp
+  gtest/gtest-all.cc
+  core_tests_main.cpp
+  sector_etapa12_admit_vivo_test.cpp)
+IF(STAR_ENABLE_TRACY)
+  TARGET_LINK_LIBRARIES(sector_etapa12_admit_vivo_tests PRIVATE ${STAR_EXT_LIBS} Tracy::TracyClient)
+ELSE()
+  TARGET_LINK_LIBRARIES(sector_etapa12_admit_vivo_tests PRIVATE ${STAR_EXT_LIBS})
+ENDIF()
+TARGET_INCLUDE_DIRECTORIES(sector_etapa12_admit_vivo_tests PRIVATE
+  ${CMAKE_CURRENT_SOURCE_DIR}/../game
+  ${CMAKE_CURRENT_SOURCE_DIR}/../game/interfaces
+  ${CMAKE_CURRENT_SOURCE_DIR}/../base)
+ADD_TEST(NAME sector_etapa12_admit_vivo
+  COMMAND $<TARGET_FILE:sector_etapa12_admit_vivo_tests>
+    --gtest_filter=SectorEtapa12AdmitVivoTest.*)
+SET_TESTS_PROPERTIES(sector_etapa12_admit_vivo PROPERTIES LABELS "NoAssets" TIMEOUT 60)
+
 # W-driver — SectorStepDriver closed order (NoAssets; ¬WorldServer; Cap KEEP off).
 ADD_EXECUTABLE(sector_step_driver_tests
   $<TARGET_OBJECTS:star_extern> $<TARGET_OBJECTS:star_core> $<TARGET_OBJECTS:star_base>
