@@ -764,6 +764,38 @@ ADD_TEST(NAME sector_call_binder
     --gtest_filter=SectorCallBinderTest.*)
 SET_TESTS_PROPERTIES(sector_call_binder PROPERTIES LABELS "NoAssets" TIMEOUT 60)
 
+# ≥10 ladder — admit vivo carga→create owner (NoAssets; ¬WS; Cap KEEP dual).
+ADD_EXECUTABLE(sector_admit_vivo_tests
+  $<TARGET_OBJECTS:star_extern> $<TARGET_OBJECTS:star_core> $<TARGET_OBJECTS:star_base>
+  ../game/StarWorldRegionPartition.cpp
+  ../game/StarWorldRegionOwner.cpp
+  ../game/StarWorldRegionBorder.cpp
+  ../game/StarWorldRegionLocalState.cpp
+  ../game/StarWorldRegionCheckpoint.cpp
+  ../game/StarWorldRegionAuthority.cpp
+  ../game/StarWorldRegionThreadStub.cpp
+  ../game/StarWorldRegionLocalShadow.cpp
+  ../game/StarWorldRegionFakeJournal.cpp
+  ../game/StarWorldRegionFakeStorage.cpp
+  ../game/StarWorldRegionRuntime.cpp
+  ../game/StarSectorObjectTick.cpp
+  gtest/gtest-all.cc
+  core_tests_main.cpp
+  sector_admit_vivo_test.cpp)
+IF(STAR_ENABLE_TRACY)
+  TARGET_LINK_LIBRARIES(sector_admit_vivo_tests PRIVATE ${STAR_EXT_LIBS} Tracy::TracyClient)
+ELSE()
+  TARGET_LINK_LIBRARIES(sector_admit_vivo_tests PRIVATE ${STAR_EXT_LIBS})
+ENDIF()
+TARGET_INCLUDE_DIRECTORIES(sector_admit_vivo_tests PRIVATE
+  ${CMAKE_CURRENT_SOURCE_DIR}/../game
+  ${CMAKE_CURRENT_SOURCE_DIR}/../game/interfaces
+  ${CMAKE_CURRENT_SOURCE_DIR}/../base)
+ADD_TEST(NAME sector_admit_vivo
+  COMMAND $<TARGET_FILE:sector_admit_vivo_tests>
+    --gtest_filter=SectorAdmitVivoTest.*)
+SET_TESTS_PROPERTIES(sector_admit_vivo PROPERTIES LABELS "NoAssets" TIMEOUT 60)
+
 # OT-456 / F4 / F5 — sector-thread harness + product LocalShadow hooks (NoAssets; Cap KEEP).
 ADD_EXECUTABLE(sector_thread_2x2_harness_tests
   $<TARGET_OBJECTS:star_extern> $<TARGET_OBJECTS:star_core> $<TARGET_OBJECTS:star_base>
