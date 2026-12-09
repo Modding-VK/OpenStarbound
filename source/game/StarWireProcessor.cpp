@@ -6,6 +6,8 @@
 #include "StarExplorationProfile.hpp"
 #include "StarSectorWireLedger.hpp"
 #include "StarSectorWirePhase.hpp"
+#include "StarSectorWirePeer.hpp"
+#include "StarSectorWireBorder.hpp"
 #include "StarWorldGeometry.hpp"
 #include "StarRoot.hpp"
 #include "StarSet.hpp"
@@ -22,6 +24,76 @@ bool wiringPhaseConfigFlag(char const* key, bool defaultValue) {
     return defaultValue;
   }
 }
+
+// W-wp-2b: WirePeerFill adapter over working-set index + border decide().
+// Peers filled on the WT shadow path are NOT sector ownership — fill only
+// enables etapa 6 id reads on-path; live migration needs sector-owner Fase A/B
+// (W-driver), not only this shadow in WireProcessor::process.
+class ShadowWirePeerFill : public WirePeerFill {
+public:
+  ShadowWirePeerFill(HashSet<SectorIndex> batchSectors,
+      HashMap<Vec2I, List<List<WireConnection>>> outputsByTile)
+    : m_batchSectors(std::move(batchSectors)), m_outputsByTile(std::move(outputsByTile)) {}
+
+  void fill(SectorWirePublish& publish, List<PhaseInput> const& nodes) override {
+    List<PeerEntityRef> refs;
+    for (auto const& n : nodes) {
+      PeerEntityRef r;
+      r.entityId = n.entityId;
+      r.tile = n.tile;
+      r.sector = n.sector;
+      refs.append(r);
+    }
+    PeerIndex index = indexEntities(refs);
+
+    BorderFn border = [&](SectorIndex s) {
+      SectorPresenceView view;
+      view.sector = s;
+      view.presence = m_batchSectors.contains(s) ? SectorPresence::Active : SectorPresence::None;
+      view.timeToLive = 0;
+      return decide(view, false);
+    };
+
+    for (auto const& n : nodes) {
+      PeerFillInput in;
+      in.localTile = n.tile;
+      in.localSector = n.sector;
+      in.inputsByNode = n.inputsByNode;
+      if (auto const* outs = m_outputsByTile.ptr(n.tile))
+        in.outputsByNode = *outs;
+
+      PeerFillOutput filled = Star::fill(in, index, border);
+
+      // Publish shape is List<WirePeerSlot> indexed by local node (Phase A /
+      // W-object-6). Prefer first non-stale connection slot per node.
+      publish.inputPeers[n.tile] = collapseByNode(filled.inputPeers);
+      publish.outputPeers[n.tile] = collapseByNode(filled.outputPeers);
+    }
+  }
+
+private:
+  static List<WirePeerSlot> collapseByNode(List<List<WirePeerSlot>> const& byNode) {
+    List<WirePeerSlot> flat;
+    for (auto const& row : byNode) {
+      if (row.empty()) {
+        flat.append(WirePeerSlot{});
+        continue;
+      }
+      WirePeerSlot chosen = row[0];
+      for (auto const& s : row) {
+        if (!s.stale && s.entityId != 0) {
+          chosen = s;
+          break;
+        }
+      }
+      flat.append(chosen);
+    }
+    return flat;
+  }
+
+  HashSet<SectorIndex> m_batchSectors;
+  HashMap<Vec2I, List<List<WireConnection>>> m_outputsByTile;
+};
 
 } // namespace
 
@@ -101,10 +173,12 @@ void WireProcessor::process() {
   // W-wp-2: Fase A/B sombra — runPhase on the same stable working set; compare only.
   // Flag wiringPhaseShadow default false → this block is a no-op (off path identical).
   // wiringPhaseApply stays default false; apply/replace-evaluate is not armed here.
+  // W-wp-2b: when shadow is on, pass ShadowWirePeerFill (not null).
   if (wiringPhaseConfigFlag("wiringPhaseShadow", wiringPhaseShadowDefault())) {
     ExplorationProfile::Scope shadowScope(profile, "wiring.phaseShadow");
     List<PhaseInput> phaseNodes;
     HashSet<SectorIndex> batchSectors;
+    HashMap<Vec2I, List<List<WireConnection>>> outputsByTile;
     for (auto const& p : m_workingWireEntities) {
       auto* we = p.second.wireEntity;
       if (!we)
@@ -125,12 +199,19 @@ void WireProcessor::process() {
       for (bool level : p.second.outputStates)
         pin.currentOutputs.append(level);
 
+      List<List<WireConnection>> outByNode;
+      size_t outputCount = we->nodeCount(WireDirection::Output);
+      for (size_t i = 0; i < outputCount; ++i)
+        outByNode.append(we->connectionsForNode({WireDirection::Output, i}));
+      outputsByTile[p.first] = std::move(outByNode);
+
       phaseNodes.append(std::move(pin));
     }
 
     SectorWirePublish previous;
     PhaseBorderFn border = [&](SectorIndex s) { return batchSectors.contains(s); };
-    auto phase = runPhase(std::move(phaseNodes), previous, border, nullptr);
+    ShadowWirePeerFill peerFill(batchSectors, std::move(outputsByTile));
+    auto phase = runPhase(std::move(phaseNodes), previous, border, &peerFill);
     if (profile) {
       profile->count("wiring.phaseShadow.changes", phase.changes.size());
       profile->count("wiring.phaseShadow.duplicateTile", phase.duplicateTile);
