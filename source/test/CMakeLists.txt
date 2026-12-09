@@ -718,6 +718,29 @@ ADD_TEST(NAME sector_batch_binder
     --gtest_filter=SectorBatchBinderTest.*)
 SET_TESTS_PROPERTIES(sector_batch_binder PROPERTIES LABELS "NoAssets" TIMEOUT 60)
 
+# F5c softprep DRAFT — ObjectTick binder scripts hook (NoAssets; ¬StarObject.cpp · ¬WS · ¬2x2 harness).
+ADD_EXECUTABLE(sector_object_tick_binder_tests
+  $<TARGET_OBJECTS:star_extern> $<TARGET_OBJECTS:star_core> $<TARGET_OBJECTS:star_base>
+  ../game/StarSectorObjectTick.cpp
+  ../game/StarSectorObjectTickBinder.cpp
+  ../game/StarSectorNodeRead.cpp
+  ../game/StarSectorStepDriver.cpp
+  gtest/gtest-all.cc
+  core_tests_main.cpp
+  sector_object_tick_binder_test.cpp)
+IF(STAR_ENABLE_TRACY)
+  TARGET_LINK_LIBRARIES(sector_object_tick_binder_tests PRIVATE ${STAR_EXT_LIBS} Tracy::TracyClient)
+ELSE()
+  TARGET_LINK_LIBRARIES(sector_object_tick_binder_tests PRIVATE ${STAR_EXT_LIBS})
+ENDIF()
+TARGET_INCLUDE_DIRECTORIES(sector_object_tick_binder_tests PRIVATE
+  ${CMAKE_CURRENT_SOURCE_DIR}/../game
+  ${CMAKE_CURRENT_SOURCE_DIR}/../base)
+ADD_TEST(NAME sector_object_tick_binder
+  COMMAND $<TARGET_FILE:sector_object_tick_binder_tests>
+    --gtest_filter=SectorObjectTickBinderTest.*)
+SET_TESTS_PROPERTIES(sector_object_tick_binder PROPERTIES LABELS "NoAssets" TIMEOUT 60)
+
 # OT-456 / F4 / F5 — sector-thread harness + product LocalShadow hooks (NoAssets; Cap KEEP).
 ADD_EXECUTABLE(sector_thread_2x2_harness_tests
   $<TARGET_OBJECTS:star_extern> $<TARGET_OBJECTS:star_core> $<TARGET_OBJECTS:star_base>
