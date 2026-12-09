@@ -2,8 +2,10 @@
 
 #include "StarSectorAgendaBinder.hpp"
 #include "StarSectorBatchBinder.hpp"
+#include "StarSectorCensus.hpp"
 #include "StarSectorCensusBinder.hpp"
 #include "StarSectorObjectTick.hpp"
+#include "StarWorldGeometry.hpp"
 #include "StarSectorSpawnIntent.hpp"
 #include "StarSectorStepDriver.hpp"
 #include "StarSectorWireBorder.hpp"
@@ -1185,6 +1187,238 @@ TEST_F(SectorThread2x2HarnessTest, F5bDualAndPhasePeerOwner) {
   EXPECT_TRUE(offSecond.phases.empty());
   EXPECT_EQ(phaseAOffPath, 0u);
   EXPECT_EQ(peerFill.fillCount, 1u); // off path never re-filled
+
+  EXPECT_EQ(runtime.beginAuthoritativeLocalShadowJoin({0, 0}), WorldRegionLocalShadowStopResult::Joining);
+  EXPECT_EQ(runtime.completeAuthoritativeLocalShadowJoin({0, 0}), WorldRegionLocalShadowStopResult::Stopped);
+}
+
+// F5e — census etapa 8 on LocalShadow owner (N-1 visible · publish · query · Active).
+// Cap KEEP: dual off/on · packaged admission+handoff defaults off · ¬WS · ¬StarObject live.
+// Evidence: sector_thread ≥ 6/14 ⇔ A1 softcite pós AG+Desktop absorb.
+TEST_F(SectorThread2x2HarnessTest, F5eCensusOwnerDualKeep) {
+  WorldGeometry geometry(128, 128);
+
+  // --- C6 dual · OFF KEEP first ---
+  EXPECT_FALSE(wiringAdmissionEnabled());
+  EXPECT_FALSE(wiringRegionStepHandoffEnabled());
+  EXPECT_FALSE((bool)wiringRegionStepHandoff());
+
+  SectorCensusBinder offCensus;
+  SectorStepHooks offHooks;
+  offHooks.censusVisible = [&] { (void)censusVisibleSnap(offCensus); };
+  offHooks.scripts = [] {};
+  offHooks.inboxLocal = [] {};
+  offHooks.applyWireMutate = [] {};
+  offHooks.applySpawn = [] {};
+  offHooks.applyBatch = [] {};
+  offHooks.schedule = [] {};
+  offHooks.phaseA = [] {};
+  offHooks.phaseB = [] {};
+  offHooks.censusPublish = [&] { censusPublishSwap(offCensus, 0, {}); };
+  offHooks.heat = [] {};
+  SectorStepInput offIn;
+  offIn.wiringUpdateThisStep = true;
+  auto offFirst = runStepIfOn(/*regionalSimOff=*/true, offIn, offHooks);
+  EXPECT_TRUE(offFirst.phases.empty());
+  EXPECT_TRUE(censusVisibleSnap(offCensus).entries.empty());
+
+  setWiringAdmissionEnabled(true);
+  WorldRegionRuntimeCoordinator runtime(16, harnessPartition());
+  ASSERT_EQ(runtime.noteInterest({0, 0}, WorldRegionMemberLevel::Entities),
+      WorldRegionRuntimeInterestResult::Noted);
+  ASSERT_EQ(runtime.promoteAuthoritative({0, 0}), WorldRegionAuthorityPromoteResult::Promoted);
+  ASSERT_EQ(runtime.startAuthoritativeLocalShadow({0, 0}), WorldRegionLocalShadowStartResult::Started);
+
+  auto wtId = std::this_thread::get_id();
+  SectorCensusBinder census;
+  census.ceiling = 4096;
+
+  bool visibleOffWt = false;
+  bool publishOffWt = false;
+  bool scriptsOffWt = false;
+  uint64_t visibleStepSeen = 999;
+  size_t visibleHitsDuringScripts = 999;
+  size_t emptyRectHits = 999;
+  bool midStepChargeAbsent = false;
+  bool truncatedPublish = false;
+  bool stepOrderOk = false;
+  uint32_t ownerSteps = 0;
+
+  auto runOwnerCensusStep = [&](uint64_t publishStep, bool includeCharge, bool includeTilesTagged) {
+    SectorStepHooks hooks;
+    hooks.censusVisible = [&] {
+      visibleOffWt = (std::this_thread::get_id() != wtId);
+      auto const& vis = censusVisibleSnap(census);
+      visibleStepSeen = vis.step;
+    };
+    hooks.scripts = [&] {
+      scriptsOffWt = (std::this_thread::get_id() != wtId);
+      // C2/C4: query sees N-1 snapshot during step (not the in-flight raw).
+      CensusQuery q;
+      q.rect = RectI(0, 0, 64, 32);
+      q.ceiling = 4096;
+      auto hit = query(censusVisibleSnap(census), q, geometry);
+      visibleHitsDuringScripts = hit.entries.size();
+
+      CensusQuery emptyQ;
+      emptyQ.rect = RectI();
+      emptyQ.ceiling = 4096;
+      emptyRectHits = query(censusVisibleSnap(census), emptyQ, geometry).entries.size();
+
+      // Mid-step export must not leak into visible until publish (C2).
+      midStepChargeAbsent = true;
+      for (auto const& e : censusVisibleSnap(census).entries) {
+        if (e.entityId == 20 && e.publicFields.contains("charge"))
+          midStepChargeAbsent = false;
+      }
+    };
+    hooks.inboxLocal = [] {};
+    hooks.applyWireMutate = [] {};
+    hooks.applySpawn = [] {};
+    hooks.applyBatch = [] {};
+    hooks.schedule = [] {};
+    hooks.phaseA = [] {};
+    hooks.phaseB = [] {};
+    hooks.censusPublish = [&] {
+      publishOffWt = (std::this_thread::get_id() != wtId);
+      // C3: Active-only via collectActive (Tiles tagged omitted).
+      List<CensusTaggedEntry> tagged;
+      CensusTaggedEntry source;
+      source.entry = entryFromObjectExport(10, SectorIndex{0, 0}, Vec2I(0, 0), "source", {});
+      source.presence = SectorPresence::Active;
+      tagged.append(source);
+
+      CensusTaggedEntry relay;
+      JsonObject relayFields;
+      if (includeCharge)
+        relayFields["charge"] = 7;
+      relay.entry = entryFromObjectExport(20, SectorIndex{0, 0}, Vec2I(1, 0), "relay", relayFields);
+      relay.presence = SectorPresence::Active;
+      tagged.append(relay);
+
+      CensusTaggedEntry sink;
+      sink.entry = entryFromObjectExport(30, SectorIndex{0, 0}, Vec2I(2, 0), "sink", {});
+      sink.presence = SectorPresence::Active;
+      tagged.append(sink);
+
+      if (includeTilesTagged) {
+        CensusTaggedEntry tilesOnly;
+        tilesOnly.entry = entryFromObjectExport(99, SectorIndex{0, 0}, Vec2I(3, 0), "tiles-only", {});
+        tilesOnly.presence = SectorPresence::Tiles;
+        tagged.append(tilesOnly);
+      }
+
+      auto active = collectActive(tagged);
+      EXPECT_EQ(active.size(), 3u); // tiles-only dropped
+
+      // Truncation probe with low ceiling on a copy (does not replace binder ceiling).
+      auto truncSnap = publish(active, publishStep, /*ceiling=*/2);
+      truncatedPublish = truncSnap.truncated && truncSnap.entries.size() == 2u;
+
+      censusPublishSwap(census, publishStep, std::move(active));
+    };
+    hooks.heat = [] {};
+
+    SectorStepInput in;
+    in.wiringUpdateThisStep = true;
+    auto r = runStepIfOn(/*regionalSimOff=*/false, in, hooks);
+    EXPECT_FALSE(r.phases.empty());
+    auto vi = r.phases.indexOf(SectorStepPhase::CensusVisible);
+    auto si = r.phases.indexOf(SectorStepPhase::Scripts);
+    auto pi = r.phases.indexOf(SectorStepPhase::PhaseB);
+    auto ci = r.phases.indexOf(SectorStepPhase::CensusPublish);
+    stepOrderOk = vi != NPos && si != NPos && pi != NPos && ci != NPos && vi < si && si < pi && pi < ci;
+    ++ownerSteps;
+  };
+
+  setWiringRegionStepHandoffEnabled(true);
+  setWiringRegionStepHandoff([&](Vec2U const& region, std::function<void()> step) {
+    return runtime.runAuthoritativeSectorStep(region, std::move(step))
+        == WorldRegionSectorStepResult::Applied;
+  });
+
+  // Step N-1 publish (no charge yet).
+  EXPECT_TRUE(wiringRegionStepHandoff()(Vec2U(0, 0), [&] {
+    runOwnerCensusStep(/*publishStep=*/1, /*includeCharge=*/false, /*includeTilesTagged=*/true);
+  }));
+  EXPECT_EQ(ownerSteps, 1u);
+  EXPECT_TRUE(visibleOffWt);
+  EXPECT_TRUE(publishOffWt);
+  EXPECT_TRUE(scriptsOffWt);
+  EXPECT_TRUE(stepOrderOk);
+  EXPECT_EQ(visibleStepSeen, 0u); // empty N-1 on first step
+  EXPECT_EQ(visibleHitsDuringScripts, 0u);
+  EXPECT_EQ(emptyRectHits, 0u);
+  EXPECT_TRUE(truncatedPublish);
+  EXPECT_EQ(censusVisibleSnap(census).step, 1u);
+  ASSERT_EQ(censusVisibleSnap(census).entries.size(), 3u);
+  EXPECT_EQ(censusVisibleSnap(census).entries[0].objectName, String("source"));
+
+  // Step N: visible is N-1; mid-step charge must not leak; publish N with charge.
+  visibleOffWt = false;
+  publishOffWt = false;
+  scriptsOffWt = false;
+  stepOrderOk = false;
+  EXPECT_TRUE(wiringRegionStepHandoff()(Vec2U(0, 0), [&] {
+    runOwnerCensusStep(/*publishStep=*/2, /*includeCharge=*/true, /*includeTilesTagged=*/true);
+  }));
+  EXPECT_EQ(ownerSteps, 2u);
+  EXPECT_TRUE(visibleOffWt);
+  EXPECT_TRUE(publishOffWt);
+  EXPECT_TRUE(scriptsOffWt);
+  EXPECT_TRUE(stepOrderOk);
+  EXPECT_EQ(visibleStepSeen, 1u); // C2 N-1
+  EXPECT_EQ(visibleHitsDuringScripts, 3u); // C4 query hits source/relay/sink
+  EXPECT_EQ(emptyRectHits, 0u);
+  EXPECT_TRUE(midStepChargeAbsent);
+  EXPECT_EQ(censusVisibleSnap(census).step, 2u);
+  ASSERT_EQ(censusVisibleSnap(census).entries.size(), 3u);
+  EXPECT_EQ(censusVisibleSnap(census).entries[1].objectName, String("relay"));
+  EXPECT_EQ(censusVisibleSnap(census).entries[1].publicFields.get("charge").toInt(), 7);
+
+  // Post-publish query on current visible (step 2).
+  CensusQuery qNow;
+  qNow.rect = RectI(0, 0, 64, 32);
+  qNow.ceiling = 4096;
+  auto hitNow = query(censusVisibleSnap(census), qNow, geometry);
+  ASSERT_EQ(hitNow.entries.size(), 3u);
+  EXPECT_EQ(hitNow.entries[0].entityId, 10);
+  EXPECT_EQ(hitNow.entries[1].entityId, 20);
+  EXPECT_EQ(hitNow.entries[2].entityId, 30);
+
+  auto shadow = runtime.localShadow({0, 0});
+  ASSERT_TRUE(shadow);
+  EXPECT_GE(shadow->appliedCommands, 2u);
+
+  // --- C6 dual · OFF KEEP again ---
+  setWiringRegionStepHandoffEnabled(false);
+  setWiringRegionStepHandoff({});
+  setWiringAdmissionEnabled(false);
+  EXPECT_FALSE(wiringAdmissionEnabled());
+  EXPECT_FALSE(wiringRegionStepHandoffEnabled());
+
+  SectorCensusBinder offAgain;
+  uint32_t publishOffPath = 0;
+  SectorStepHooks offHooks2;
+  offHooks2.censusVisible = [&] { (void)censusVisibleSnap(offAgain); };
+  offHooks2.scripts = [] {};
+  offHooks2.inboxLocal = [] {};
+  offHooks2.applyWireMutate = [] {};
+  offHooks2.applySpawn = [] {};
+  offHooks2.applyBatch = [] {};
+  offHooks2.schedule = [] {};
+  offHooks2.phaseA = [] {};
+  offHooks2.phaseB = [] {};
+  offHooks2.censusPublish = [&] {
+    ++publishOffPath;
+    censusPublishSwap(offAgain, 9, {});
+  };
+  offHooks2.heat = [] {};
+  auto offSecond = runStepIfOn(/*regionalSimOff=*/true, offIn, offHooks2);
+  EXPECT_TRUE(offSecond.phases.empty());
+  EXPECT_EQ(publishOffPath, 0u);
+  EXPECT_TRUE(censusVisibleSnap(offAgain).entries.empty());
+  EXPECT_EQ(censusVisibleSnap(census).step, 2u); // mode-on snap untouched by off path
 
   EXPECT_EQ(runtime.beginAuthoritativeLocalShadowJoin({0, 0}), WorldRegionLocalShadowStopResult::Joining);
   EXPECT_EQ(runtime.completeAuthoritativeLocalShadowJoin({0, 0}), WorldRegionLocalShadowStopResult::Stopped);
