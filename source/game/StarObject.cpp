@@ -933,6 +933,44 @@ bool Object::tryEnqueueSpawnBinding(
   return true;
 }
 
+void Object::setSectorWirePeerContext(SectorWirePublish const* publish, bool active) {
+  m_sectorWirePublish = publish;
+  m_sectorWirePeerActive = active && publish;
+}
+
+void Object::clearSectorWirePeerContext() {
+  m_sectorWirePublish = nullptr;
+  m_sectorWirePeerActive = false;
+}
+
+void Object::setSectorWireMutateContext(WireMutateQueue* queue, uint64_t step, SectorIndex sector, bool active) {
+  m_sectorWireMutateQueue = queue;
+  m_sectorWireMutateStep = step;
+  m_sectorWireMutateSector = sector;
+  m_sectorWireMutateActive = active && queue;
+}
+
+void Object::clearSectorWireMutateContext() {
+  m_sectorWireMutateQueue = nullptr;
+  m_sectorWireMutateStep = 0;
+  m_sectorWireMutateSector = {};
+  m_sectorWireMutateActive = false;
+}
+
+bool Object::sectorWireMutateActive() const {
+  return m_sectorWireMutateActive && m_sectorWireMutateQueue;
+}
+
+bool Object::tryEnqueueWireMutate(WireMutateIntent intent) {
+  if (!sectorWireMutateActive())
+    return false;
+  intent.step = m_sectorWireMutateStep;
+  intent.sourceEntityId = entityId();
+  intent.sourceSector = m_sectorWireMutateSector;
+  enqueueWire(*m_sectorWireMutateQueue, std::move(intent));
+  return true;
+}
+
 void Object::setImageKey(String const& name, String const& value) {
   if (!isSlave())
     m_netImageKeys.set(name, value);
@@ -1112,7 +1150,30 @@ LuaCallbacks Object::makeObjectCallbacks() {
       return !m_outputNodes.at(i).connections.get().empty();
     });
 
+  // W-object-6: mode off / not admitted → legacy atTile. On+admitted → prior Fase A peers.
   callbacks.registerCallback("getInputNodeIds", [this](LuaEngine& engine, size_t i) {
+      if (m_sectorWirePeerActive && m_sectorWirePublish) {
+        List<WirePeerSlot> slots;
+        if (auto const* peers = m_sectorWirePublish->inputPeers.ptr(tilePosition())) {
+          if (i < peers->size())
+            slots.append((*peers)[i]);
+        }
+        auto idTable = idsForLua(slots);
+        auto result = engine.createTable();
+        // Map entityId → remote nodeIndex for visible peers (legacy shape; stale/0 omitted).
+        for (auto const& idJson : idTable.ids) {
+          int64_t eid = idJson.toInt();
+          uint16_t remoteNode = 0;
+          for (auto const& s : slots) {
+            if (s.entityId == eid && !s.stale) {
+              remoteNode = s.nodeIndex;
+              break;
+            }
+          }
+          result.set(eid, remoteNode);
+        }
+        return result;
+      }
       auto result = engine.createTable();
       for (auto const& conn : m_inputNodes.at(i).connections.get()) {
         for (auto const& entity : worldPtr()->atTile<WireEntity>(conn.entityLocation))
@@ -1122,6 +1183,27 @@ LuaCallbacks Object::makeObjectCallbacks() {
     });
 
   callbacks.registerCallback("getOutputNodeIds", [this](LuaEngine& engine, size_t i) {
+      if (m_sectorWirePeerActive && m_sectorWirePublish) {
+        List<WirePeerSlot> slots;
+        if (auto const* peers = m_sectorWirePublish->outputPeers.ptr(tilePosition())) {
+          if (i < peers->size())
+            slots.append((*peers)[i]);
+        }
+        auto idTable = idsForLua(slots);
+        auto result = engine.createTable();
+        for (auto const& idJson : idTable.ids) {
+          int64_t eid = idJson.toInt();
+          uint16_t remoteNode = 0;
+          for (auto const& s : slots) {
+            if (s.entityId == eid && !s.stale) {
+              remoteNode = s.nodeIndex;
+              break;
+            }
+          }
+          result.set(eid, remoteNode);
+        }
+        return result;
+      }
       auto result = engine.createTable();
       for (auto const& conn : m_outputNodes.at(i).connections.get()) {
         for (auto const& entity : worldPtr()->atTile<WireEntity>(conn.entityLocation))
