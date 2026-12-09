@@ -841,6 +841,40 @@ ADD_TEST(NAME sector_thread_2x2_harness
     --gtest_filter=SectorThread2x2HarnessTest.*)
 SET_TESTS_PROPERTIES(sector_thread_2x2_harness PROPERTIES LABELS "NoAssets" TIMEOUT 60)
 
+# ≥11 skip/partition + ≥13 residual heat on LocalShadow owner (NoAssets; ¬WS; ¬etapa12).
+ADD_EXECUTABLE(sector_ge11_ge13_owner_tests
+  $<TARGET_OBJECTS:star_extern> $<TARGET_OBJECTS:star_core> $<TARGET_OBJECTS:star_base>
+  ../game/StarWorldRegionPartition.cpp
+  ../game/StarWorldRegionOwner.cpp
+  ../game/StarWorldRegionBorder.cpp
+  ../game/StarWorldRegionLocalState.cpp
+  ../game/StarWorldRegionCheckpoint.cpp
+  ../game/StarWorldRegionAuthority.cpp
+  ../game/StarWorldRegionThreadStub.cpp
+  ../game/StarWorldRegionLocalShadow.cpp
+  ../game/StarWorldRegionFakeJournal.cpp
+  ../game/StarWorldRegionFakeStorage.cpp
+  ../game/StarWorldRegionRuntime.cpp
+  ../game/StarSectorStepDriver.cpp
+  ../game/StarSectorObjectTick.cpp
+  ../game/StarSectorHeatMapExtra.cpp
+  gtest/gtest-all.cc
+  core_tests_main.cpp
+  sector_ge11_ge13_owner_test.cpp)
+IF(STAR_ENABLE_TRACY)
+  TARGET_LINK_LIBRARIES(sector_ge11_ge13_owner_tests PRIVATE ${STAR_EXT_LIBS} Tracy::TracyClient)
+ELSE()
+  TARGET_LINK_LIBRARIES(sector_ge11_ge13_owner_tests PRIVATE ${STAR_EXT_LIBS})
+ENDIF()
+TARGET_INCLUDE_DIRECTORIES(sector_ge11_ge13_owner_tests PRIVATE
+  ${CMAKE_CURRENT_SOURCE_DIR}/../game
+  ${CMAKE_CURRENT_SOURCE_DIR}/../game/interfaces
+  ${CMAKE_CURRENT_SOURCE_DIR}/../base)
+ADD_TEST(NAME sector_ge11_ge13_owner
+  COMMAND $<TARGET_FILE:sector_ge11_ge13_owner_tests>
+    --gtest_filter=SectorGe11Ge13OwnerTest.*)
+SET_TESTS_PROPERTIES(sector_ge11_ge13_owner PROPERTIES LABELS "NoAssets" TIMEOUT 60)
+
 # W-driver — SectorStepDriver closed order (NoAssets; ¬WorldServer; Cap KEEP off).
 ADD_EXECUTABLE(sector_step_driver_tests
   $<TARGET_OBJECTS:star_extern> $<TARGET_OBJECTS:star_core> $<TARGET_OBJECTS:star_base>
