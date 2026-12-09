@@ -78,8 +78,11 @@ TEST(SectorAgendaBinderTest, G3BudgetCutsDeferredOutOfWave) {
   b.input.localRegionX = 0;
   b.input.localRegionY = 0;
   b.input.waveBudget = 2;
+  // One connected component (edges required — isolated nodes are 5 budgets of 1).
   for (int i = 0; i < 5; ++i)
     b.input.nodes.append(agendaFixtureNode(100 + i, 0, 0, i, 0));
+  for (int i = 0; i < 4; ++i)
+    b.input.directedEdges.append({100 + i, 101 + i});
 
   agendaRunSchedule(b);
   auto const& wave = agendaPhaseAWave(b);
