@@ -7,7 +7,7 @@ using namespace Star;
 
 namespace {
 
-BorderFn allInBatchEvaluable() {
+PhaseBorderFn allInBatchEvaluable() {
   return [](SectorIndex) { return true; };
 }
 

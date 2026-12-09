@@ -5,9 +5,26 @@
 #include "StarLogging.hpp"
 #include "StarExplorationProfile.hpp"
 #include "StarSectorWireLedger.hpp"
+#include "StarSectorWirePhase.hpp"
 #include "StarWorldGeometry.hpp"
+#include "StarRoot.hpp"
+#include "StarSet.hpp"
 
 namespace Star {
+
+namespace {
+
+bool wiringPhaseConfigFlag(char const* key, bool defaultValue) {
+  try {
+    auto threading = Root::singleton().configuration()->get("worldThreading", JsonObject());
+    return threading.getBool(key, defaultValue);
+  } catch (StarException const&) {
+    return defaultValue;
+  }
+}
+
+} // namespace
+
 
 WireProcessor::WireProcessor(WorldStoragePtr worldStorage) {
   m_worldStorage = worldStorage;
@@ -79,6 +96,47 @@ void WireProcessor::process() {
       profile->count("wiring.borderEdges", ledger.borderEdges);
       profile->count("wiring.borderPairs", ledger.borderPairs);
     }
+  }
+
+  // W-wp-2: Fase A/B sombra — runPhase on the same stable working set; compare only.
+  // Flag wiringPhaseShadow default false → this block is a no-op (off path identical).
+  // wiringPhaseApply stays default false; apply/replace-evaluate is not armed here.
+  if (wiringPhaseConfigFlag("wiringPhaseShadow", wiringPhaseShadowDefault())) {
+    ExplorationProfile::Scope shadowScope(profile, "wiring.phaseShadow");
+    List<PhaseInput> phaseNodes;
+    HashSet<SectorIndex> batchSectors;
+    for (auto const& p : m_workingWireEntities) {
+      auto* we = p.second.wireEntity;
+      if (!we)
+        continue;
+      PhaseInput pin;
+      pin.entityId = (int64_t)we->entityId();
+      pin.tile = p.first;
+      pin.sector = sectorIndexForTile(p.first);
+      batchSectors.add(pin.sector);
+
+      size_t inputCount = we->nodeCount(WireDirection::Input);
+      for (size_t i = 0; i < inputCount; ++i) {
+        pin.previousInputs.append(we->nodeState({WireDirection::Input, i}));
+        pin.inputsByNode.append(we->connectionsForNode({WireDirection::Input, i}));
+      }
+
+      // Prefer the Phase-A copy already taken in populateWorking.
+      for (bool level : p.second.outputStates)
+        pin.currentOutputs.append(level);
+
+      phaseNodes.append(std::move(pin));
+    }
+
+    SectorWirePublish previous;
+    PhaseBorderFn border = [&](SectorIndex s) { return batchSectors.contains(s); };
+    auto phase = runPhase(std::move(phaseNodes), previous, border, nullptr);
+    if (profile) {
+      profile->count("wiring.phaseShadow.changes", phase.changes.size());
+      profile->count("wiring.phaseShadow.duplicateTile", phase.duplicateTile);
+    }
+    // Shadow: do not apply InputChange / do not call onInputNodeChange.
+    (void)wiringPhaseConfigFlag("wiringPhaseApply", wiringPhaseApplyDefault());
   }
 
   m_workingWireEntities.clear();
