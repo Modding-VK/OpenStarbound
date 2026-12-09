@@ -1423,3 +1423,262 @@ TEST_F(SectorThread2x2HarnessTest, F5eCensusOwnerDualKeep) {
   EXPECT_EQ(runtime.beginAuthoritativeLocalShadowJoin({0, 0}), WorldRegionLocalShadowStopResult::Joining);
   EXPECT_EQ(runtime.completeAuthoritativeLocalShadowJoin({0, 0}), WorldRegionLocalShadowStopResult::Stopped);
 }
+
+// F5f — agenda (etapa 9) + lote (etapa 10) product on LocalShadow owner.
+// L1–L7: off-WT schedule/batch · budget deferred→nextWiringStep · componentId order ·
+// presence drop · WireMutate redrain · dual Cap KEEP · fixtures genéricos.
+// Cap KEEP · ¬WS · ¬StarObject · ¬edit F5e census test.
+// Evidence: sector_thread ≥ 7/14 ⇔ A1 softcite pós AG+Desktop absorb.
+TEST_F(SectorThread2x2HarnessTest, F5fAgendaLoteOwnerDualKeep) {
+  // --- L6 dual · OFF KEEP first ---
+  EXPECT_FALSE(wiringAdmissionEnabled());
+  EXPECT_FALSE(wiringRegionStepHandoffEnabled());
+  EXPECT_FALSE((bool)wiringRegionStepHandoff());
+
+  SectorAgendaBinder offAgenda;
+  offAgenda.input.nodes.append(agendaFixtureNode(99, 0, 0, 0, 0));
+  SectorBatchBinder offBatch;
+  SectorStepHooks offHooks;
+  batchBindStepHooks(offHooks, offBatch);
+  agendaBindStepHooks(offHooks, offAgenda);
+  offHooks.censusVisible = [] {};
+  offHooks.scripts = [] {};
+  offHooks.inboxLocal = [] {};
+  offHooks.applyWireMutate = [] {};
+  offHooks.applySpawn = [] {};
+  offHooks.phaseB = [] {};
+  offHooks.censusPublish = [] {};
+  offHooks.heat = [] {};
+  SectorStepInput offIn;
+  offIn.wiringUpdateThisStep = true;
+  auto offFirst = runStepIfOn(/*regionalSimOff=*/true, offIn, offHooks);
+  EXPECT_TRUE(offFirst.phases.empty());
+  EXPECT_FALSE(offAgenda.ran);
+  EXPECT_FALSE(offBatch.ran);
+
+  setWiringAdmissionEnabled(true);
+  WorldRegionRuntimeCoordinator runtime(18, harnessPartition());
+  ASSERT_EQ(runtime.noteInterest({0, 0}, WorldRegionMemberLevel::Entities),
+      WorldRegionRuntimeInterestResult::Noted);
+  ASSERT_EQ(runtime.promoteAuthoritative({0, 0}), WorldRegionAuthorityPromoteResult::Promoted);
+  ASSERT_EQ(runtime.startAuthoritativeLocalShadow({0, 0}), WorldRegionLocalShadowStartResult::Started);
+
+  auto wtId = std::this_thread::get_id();
+
+  // 5-node chain · budget 2 → deferred (L2) · fixtures source/relay/sink + two pings.
+  SectorAgendaBinder agenda;
+  agenda.input.localRegionX = 0;
+  agenda.input.localRegionY = 0;
+  agenda.input.waveBudget = 2;
+  for (int i = 0; i < 5; ++i)
+    agenda.input.nodes.append(agendaFixtureNode(10 + i, 0, 0, i, 0));
+  for (int i = 0; i < 4; ++i)
+    agenda.input.directedEdges.append({10 + i, 11 + i});
+
+  // Batch: reverse component enqueue + one Tiles presence drop (L3/L5).
+  SectorBatchBinder batch;
+  OutboxDump dump;
+  dump.sourceRegionX = 1;
+  dump.sourceRegionY = 0;
+  dump.items.append(batchMakeItem(9,
+      batchFixtureCall(3, 1, 30, SectorIndex{0, 0}, 1, 0, 0, 0))); // sink · ping
+  dump.items.append(batchMakeItem(2,
+      batchFixtureCall(3, 1, 20, SectorIndex{0, 0}, 1, 0, 0, 0))); // relay
+  dump.items.append(batchMakeItem(5,
+      batchFixtureCall(3, 1, 40, SectorIndex{1, 0}, 1, 0, 0, 0))); // drop target
+  batch.dumps.append(dump);
+  batch.presence = [](SectorIndex s) {
+    if (s.sx == 1 && s.sy == 0)
+      return SectorPresence::Tiles;
+    return SectorPresence::Active;
+  };
+  List<int64_t> applyOrder;
+  batch.handler = [&](SectorCall const& c) {
+    applyOrder.append(c.targetId);
+    HandlerOutcome o;
+    o.value = Json(c.step);
+    o.dirtiedOutput = true;
+    return o;
+  };
+  batch.enqueuedWireMutate = true; // L4 redrain
+
+  List<String> orderLog;
+  bool scheduleOffWt = false;
+  bool batchOffWt = false;
+  bool stepRan = false;
+  bool sawRedrain = false;
+  List<int64_t> deferredStep1;
+  bool nextWiringStep1 = false;
+
+  auto runOwnerAgendaLoteStep = [&](bool secondWave) {
+    if (secondWave) {
+      // L2: 2º wiringUpdate · budget full so deferred from step1 enter the wave.
+      agenda.input.waveBudget = 64;
+      agenda.ran = false;
+      agenda.last.clear();
+      agenda.phaseAWave.clear();
+    }
+
+    orderLog.clear();
+    applyOrder.clear();
+
+    SectorStepHooks hooks;
+    batchBindStepHooks(hooks, batch);
+    agendaBindStepHooks(hooks, agenda);
+    hooks.censusVisible = [&] { orderLog.append("censusVisible"); };
+    hooks.scripts = [&] { orderLog.append("scripts"); };
+    hooks.inboxLocal = [&] { orderLog.append("inbox"); };
+    auto wireInner = hooks.applyWireMutate;
+    hooks.applyWireMutate = [&, wireInner] {
+      orderLog.append("wireMutate");
+      if (wireInner)
+        wireInner();
+    };
+    hooks.applySpawn = [&] { orderLog.append("spawn"); };
+    auto batchInner = hooks.applyBatch;
+    hooks.applyBatch = [&, batchInner] {
+      batchOffWt = (std::this_thread::get_id() != wtId);
+      orderLog.append("batch");
+      if (batchInner)
+        batchInner();
+    };
+    auto scheduleInner = hooks.schedule;
+    hooks.schedule = [&, scheduleInner] {
+      scheduleOffWt = (std::this_thread::get_id() != wtId);
+      orderLog.append("schedule");
+      if (scheduleInner)
+        scheduleInner();
+    };
+    auto phaseAInner = hooks.phaseA;
+    hooks.phaseA = [&, phaseAInner] {
+      orderLog.append("phaseA");
+      if (phaseAInner)
+        phaseAInner();
+    };
+    hooks.phaseB = [&] { orderLog.append("phaseB"); };
+    hooks.censusPublish = [&] { orderLog.append("censusPublish"); };
+    hooks.heat = [&] { orderLog.append("heat"); };
+
+    SectorStepInput in;
+    in.wiringUpdateThisStep = true;
+    auto r = runStepIfOn(/*regionalSimOff=*/false, in, hooks);
+    stepRan = !r.phases.empty();
+    sawRedrain = r.phases.contains(SectorStepPhase::WireMutateAfterBatch);
+    EXPECT_TRUE(r.phases.contains(SectorStepPhase::Batch));
+    EXPECT_TRUE(r.phases.contains(SectorStepPhase::Schedule));
+    EXPECT_TRUE(r.phases.contains(SectorStepPhase::PhaseA));
+  };
+
+  setWiringRegionStepHandoffEnabled(true);
+  setWiringRegionStepHandoff([&](Vec2U const& region, std::function<void()> step) {
+    return runtime.runAuthoritativeSectorStep(region, std::move(step))
+        == WorldRegionSectorStepResult::Applied;
+  });
+
+  // --- Step 1: budget cut + batch order/drop/redrain on owner ---
+  EXPECT_TRUE(wiringRegionStepHandoff()(Vec2U(0, 0), [&] {
+    runOwnerAgendaLoteStep(/*secondWave=*/false);
+  }));
+  EXPECT_TRUE(stepRan);
+  EXPECT_TRUE(scheduleOffWt); // L1
+  EXPECT_TRUE(batchOffWt);
+  EXPECT_TRUE(agenda.ran);
+  EXPECT_TRUE(batch.ran);
+  EXPECT_TRUE(sawRedrain); // L4
+
+  EXPECT_EQ(agendaPhaseAWave(agenda).size(), 2u);
+  ASSERT_EQ(agenda.last.size(), 1u);
+  EXPECT_EQ(agenda.last[0].deferred.size(), 3u);
+  EXPECT_TRUE(agenda.last[0].nextWiringStep);
+  deferredStep1 = agenda.last[0].deferred;
+  nextWiringStep1 = agenda.last[0].nextWiringStep;
+  for (int64_t id : deferredStep1)
+    EXPECT_EQ(agendaPhaseAWave(agenda).indexOf(id), NPos);
+
+  // L3/L5: Active apply order by componentId (2 then 9) · Tiles dropped · scheduleCalls 0
+  ASSERT_EQ(applyOrder.size(), 2u);
+  EXPECT_EQ(applyOrder[0], 20);
+  EXPECT_EQ(applyOrder[1], 30);
+  EXPECT_EQ(batch.last.applied, 2u);
+  EXPECT_EQ(batch.last.dropped, 1u);
+  EXPECT_EQ(batch.last.scheduleCalls, 0u);
+  EXPECT_EQ(batchDirtyOutputs(batch).size(), 2u);
+
+  auto wi = indexOf(orderLog, "wireMutate");
+  auto bi = indexOf(orderLog, "batch");
+  auto si = indexOf(orderLog, "schedule");
+  auto pai = indexOf(orderLog, "phaseA");
+  EXPECT_LT(wi, bi);
+  EXPECT_LT(bi, si);
+  EXPECT_LT(si, pai);
+  size_t wireCount = 0;
+  for (auto const& s : orderLog) {
+    if (s == "wireMutate")
+      ++wireCount;
+  }
+  EXPECT_EQ(wireCount, 2u);
+
+  // --- Step 2: deferred from step1 enter wave (L2) · batch dumps already consumed ---
+  batch.dumps.clear();
+  batch.enqueuedWireMutate = false;
+  batch.ran = false;
+  scheduleOffWt = false;
+  batchOffWt = false;
+  stepRan = false;
+  sawRedrain = false;
+  EXPECT_TRUE(nextWiringStep1);
+  EXPECT_TRUE(wiringRegionStepHandoff()(Vec2U(0, 0), [&] {
+    runOwnerAgendaLoteStep(/*secondWave=*/true);
+  }));
+  EXPECT_TRUE(stepRan);
+  EXPECT_TRUE(scheduleOffWt);
+  EXPECT_TRUE(agenda.ran);
+  EXPECT_EQ(agendaPhaseAWave(agenda).size(), 5u);
+  for (int64_t id : deferredStep1)
+    EXPECT_NE(agendaPhaseAWave(agenda).indexOf(id), NPos);
+  EXPECT_FALSE(sawRedrain); // no redrain when flag false / empty dumps
+
+  auto shadow = runtime.localShadow({0, 0});
+  ASSERT_TRUE(shadow);
+  EXPECT_GE(shadow->appliedCommands, 2u);
+
+  // --- L6 dual · OFF KEEP again ---
+  setWiringRegionStepHandoffEnabled(false);
+  setWiringRegionStepHandoff({});
+  setWiringAdmissionEnabled(false);
+  EXPECT_FALSE(wiringAdmissionEnabled());
+  EXPECT_FALSE(wiringRegionStepHandoffEnabled());
+
+  SectorAgendaBinder offAgain;
+  offAgain.input.nodes.append(agendaFixtureNode(77, 0, 0, 0, 0));
+  SectorBatchBinder offBatch2;
+  uint32_t scheduleOffPath = 0;
+  SectorStepHooks offHooks2;
+  batchBindStepHooks(offHooks2, offBatch2);
+  agendaBindStepHooks(offHooks2, offAgain);
+  offHooks2.censusVisible = [] {};
+  offHooks2.scripts = [] {};
+  offHooks2.inboxLocal = [] {};
+  offHooks2.applyWireMutate = [] {};
+  offHooks2.applySpawn = [] {};
+  auto scheduleOffInner = offHooks2.schedule;
+  offHooks2.schedule = [&, scheduleOffInner] {
+    ++scheduleOffPath;
+    if (scheduleOffInner)
+      scheduleOffInner();
+  };
+  offHooks2.phaseB = [] {};
+  offHooks2.censusPublish = [] {};
+  offHooks2.heat = [] {};
+  auto offSecond = runStepIfOn(/*regionalSimOff=*/true, offIn, offHooks2);
+  EXPECT_TRUE(offSecond.phases.empty());
+  EXPECT_EQ(scheduleOffPath, 0u);
+  EXPECT_FALSE(offAgain.ran);
+  EXPECT_FALSE(offBatch2.ran);
+
+  // L7: generic fixture names only (agenda nodes are id/coords; batch message "ping").
+  EXPECT_EQ(batchFixtureCall(1, 1, 2, SectorIndex{0, 0}, 0, 0, 0, 0).messageName, String("ping"));
+
+  EXPECT_EQ(runtime.beginAuthoritativeLocalShadowJoin({0, 0}), WorldRegionLocalShadowStopResult::Joining);
+  EXPECT_EQ(runtime.completeAuthoritativeLocalShadowJoin({0, 0}), WorldRegionLocalShadowStopResult::Stopped);
+}
