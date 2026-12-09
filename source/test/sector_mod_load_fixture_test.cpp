@@ -4,6 +4,7 @@
 #include "StarJson.hpp"
 #include "StarSectorCall.hpp"
 #include "StarSectorCensus.hpp"
+#include "StarSectorObjectTick.hpp"
 
 #include <functional>
 #include <map>
@@ -511,4 +512,99 @@ TEST(SectorModLoadFixtureTest, GraphFileContractPresent) {
   EXPECT_TRUE(graph.contains("objects"));
   EXPECT_TRUE(graph.contains("wires"));
   EXPECT_EQ(graph.getArray("objects").size(), 3u);
+}
+
+// F5g — dual Cap KEEP off→on→off no fixture etapa 11 (ladder sector ≥8/14).
+// Cap KEEP packaged: wiringAdmission + regionStepHandoff default false · ¬config write.
+TEST(SectorModLoadFixtureTest, F5gFixtureDualCapKeep) {
+  // G5 packaged defaults (never flipped by this suite).
+  EXPECT_FALSE(wiringAdmissionEnabled());
+  EXPECT_FALSE(wiringRegionStepHandoffEnabled());
+
+  auto graphArr1 = loadGraphJson();
+  auto graphArr2 = arrangement2Graph();
+
+  // --- OFF1: Cap KEEP single-thread oracle empate (G1) ---
+  auto off1Arr1 = runOracleSingleThread(graphArr1, 2);
+  auto off1Arr2 = runOracleSingleThread(graphArr2, 2);
+  ASSERT_EQ(off1Arr1.steps.size(), 2u);
+  ASSERT_EQ(off1Arr2.steps.size(), 2u);
+  int64_t relay = idByRole(graphArr1, "relay");
+  int64_t source = idByRole(graphArr1, "source");
+  int64_t sinkArr2 = idByRole(graphArr2, "sink");
+  ASSERT_NE(relay, 0);
+  ASSERT_NE(source, 0);
+  ASSERT_EQ(sinkArr2, 2);
+  EXPECT_TRUE(off1Arr1.steps[0].immediateReply.isType(Json::Type::Array));
+  EXPECT_EQ(off1Arr1.steps[0].immediateReply.toArray().get(0).toInt(), 1);
+  ASSERT_TRUE(off1Arr1.steps[1].inputsAfterPhaseB.count(relay));
+  EXPECT_TRUE(off1Arr1.steps[1].inputsAfterPhaseB[relay][0]);
+  auto off1ChargeQ1 = fieldOf(off1Arr1.steps[1].censusVisibleDuring, source, "charge");
+  ASSERT_TRUE((bool)off1ChargeQ1);
+  EXPECT_EQ(off1ChargeQ1->toInt(), 1);
+  // Arr2 Cap KEEP off is sync oracle: reply may be non-null; charge visible step1.
+  auto off1SinkChargeQ1 = fieldOf(off1Arr2.steps[1].censusVisibleDuring, sinkArr2, "charge");
+  ASSERT_TRUE((bool)off1SinkChargeQ1);
+  EXPECT_EQ(off1SinkChargeQ1->toInt(), 1);
+
+  // --- ON: sector composition product (G2–G4) ---
+  auto onArr1 = runFixture(graphArr1, false, SectorPresence::Active, 2);
+  auto onArr2 = runFixture(graphArr2, false, SectorPresence::Active, 2);
+  auto onTiles = runFixture(graphArr1, false, SectorPresence::Tiles, 1);
+  ASSERT_EQ(onArr1.steps.size(), 2u);
+  ASSERT_EQ(onArr2.steps.size(), 2u);
+  ASSERT_EQ(onTiles.steps.size(), 1u);
+
+  // G2 Arr1 product
+  ASSERT_TRUE(onArr1.steps[0].immediateReply.isType(Json::Type::Array));
+  EXPECT_EQ(onArr1.steps[0].immediateReply.toArray().get(0).toInt(), 1);
+  ASSERT_TRUE(onArr1.steps[1].inputsAfterPhaseB.count(relay));
+  EXPECT_TRUE(onArr1.steps[1].inputsAfterPhaseB[relay][0]);
+  EXPECT_FALSE((bool)fieldOf(onArr1.steps[0].censusVisibleDuring, source, "charge"));
+  auto onChargeQ1 = fieldOf(onArr1.steps[1].censusVisibleDuring, source, "charge");
+  ASSERT_TRUE((bool)onChargeQ1);
+  EXPECT_EQ(onChargeQ1->toInt(), 1);
+  EXPECT_EQ(onArr1.steps[0].immediateReply, off1Arr1.steps[0].immediateReply);
+  EXPECT_EQ(onArr1.steps[1].inputsAfterPhaseB[relay][0],
+      off1Arr1.steps[1].inputsAfterPhaseB[relay][0]);
+
+  // G3 Arr2 lagged product
+  EXPECT_TRUE(onArr2.steps[0].immediateReply.isNull());
+  EXPECT_FALSE((bool)fieldOf(onArr2.steps[0].censusVisibleDuring, sinkArr2, "charge"));
+  ASSERT_TRUE(onArr2.steps[0].inputsAfterPhaseB.count(sinkArr2));
+  EXPECT_TRUE(onArr2.steps[0].inputsAfterPhaseB[sinkArr2][0]);
+  auto onSinkChargeQ1 = fieldOf(onArr2.steps[1].censusVisibleDuring, sinkArr2, "charge");
+  ASSERT_TRUE((bool)onSinkChargeQ1);
+  EXPECT_EQ(onSinkChargeQ1->toInt(), 1);
+  EXPECT_EQ(onArr2.steps[0].inputsAfterPhaseB[sinkArr2][0],
+      off1Arr2.steps[0].inputsAfterPhaseB[sinkArr2][0]);
+
+  // G4 Tiles
+  EXPECT_GE(onTiles.steps[0].droppedCalls, 1u);
+  EXPECT_EQ(onTiles.steps[0].wireCount, graphArr1.getArray("wires").size());
+  EXPECT_EQ(onTiles.steps[0].loadSectorCalls, 0u);
+  EXPECT_EQ(onTiles.steps[0].removeNodeConnectionCalls, 0u);
+
+  // --- OFF2: re-empate Cap KEEP · packaged defaults still false (G5) ---
+  EXPECT_FALSE(wiringAdmissionEnabled());
+  EXPECT_FALSE(wiringRegionStepHandoffEnabled());
+  auto off2Arr1 = runOracleSingleThread(graphArr1, 2);
+  auto off2Arr2 = runOracleSingleThread(graphArr2, 2);
+  ASSERT_EQ(off2Arr1.steps.size(), 2u);
+  ASSERT_EQ(off2Arr2.steps.size(), 2u);
+  EXPECT_EQ(off2Arr1.steps[0].immediateReply, off1Arr1.steps[0].immediateReply);
+  EXPECT_EQ(off2Arr1.steps[1].inputsAfterPhaseB[relay][0],
+      off1Arr1.steps[1].inputsAfterPhaseB[relay][0]);
+  auto off2ChargeQ1 = fieldOf(off2Arr1.steps[1].censusVisibleDuring, source, "charge");
+  ASSERT_TRUE((bool)off2ChargeQ1);
+  EXPECT_EQ(off2ChargeQ1->toInt(), off1ChargeQ1->toInt());
+  auto off2SinkChargeQ1 = fieldOf(off2Arr2.steps[1].censusVisibleDuring, sinkArr2, "charge");
+  ASSERT_TRUE((bool)off2SinkChargeQ1);
+  EXPECT_EQ(off2SinkChargeQ1->toInt(), off1SinkChargeQ1->toInt());
+  EXPECT_EQ(off2Arr2.steps[0].inputsAfterPhaseB[sinkArr2][0],
+      off1Arr2.steps[0].inputsAfterPhaseB[sinkArr2][0]);
+
+  // G6 / G7: roles generic · ¬flip admission · ¬etapa 12
+  EXPECT_FALSE(wiringAdmissionEnabled());
+  EXPECT_FALSE(wiringRegionStepHandoffEnabled());
 }
