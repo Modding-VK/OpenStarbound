@@ -61,11 +61,17 @@ protected:
     setWiringAdmissionEnabled(false);
     setWiringRegionStepHandoffEnabled(false);
     setWiringRegionStepHandoff({});
+    resetWiringResidualDenied();
+    if (wiringBindingCaptureActive())
+      endWiringBindingCapture();
   }
   void TearDown() override {
     setWiringAdmissionEnabled(false);
     setWiringRegionStepHandoffEnabled(false);
     setWiringRegionStepHandoff({});
+    resetWiringResidualDenied();
+    if (wiringBindingCaptureActive())
+      endWiringBindingCapture();
   }
 };
 
@@ -227,6 +233,42 @@ TEST_F(SectorAdmissionTest, D6EmptyResidualSkipsProcess) {
   EXPECT_EQ(part.residualIds.size(), 0u);
   uint32_t processCalls = part.residualIds.empty() ? 0u : 1u;
   EXPECT_EQ(processCalls, 0u);
+}
+
+// W-ws-4 residual — noteBindingUse via TLS capture → prior map → next-step residual.
+// Mirrors WorldServer begin/end around Object ticks (Cap KEEP: inactive without begin).
+TEST_F(SectorAdmissionTest, ResidualCaptureNotesUnsupportedIntoPrior) {
+  EXPECT_FALSE(wiringBindingCaptureActive());
+  noteActiveBindingUse(BindingId::Unsupported);
+  EXPECT_FALSE(wiringBindingCaptureActive());
+
+  beginWiringBindingCapture(42);
+  EXPECT_TRUE(wiringBindingCaptureActive());
+  noteActiveBindingUse(BindingId::GetInputLevel);
+  noteActiveBindingUse(BindingId::Unsupported);
+  noteActiveBindingUse(BindingId::Unsupported); // once
+  auto captured = endWiringBindingCapture();
+  EXPECT_FALSE(wiringBindingCaptureActive());
+  EXPECT_EQ(captured.entityId, 42);
+  ASSERT_EQ(captured.used.size(), 2u);
+  EXPECT_EQ(captured.used[0], BindingId::GetInputLevel);
+  EXPECT_EQ(captured.used[1], BindingId::Unsupported);
+
+  // Integrator stores capture into prior; next classify residualDenied += 1.
+  AdmissionClassifyInput in;
+  in.master = true;
+  in.type = EntityType::Object;
+  in.use = captured;
+  auto part = classifyOpenAdmissions(true, {in});
+  EXPECT_EQ(part.sectorOwnedIds.size(), 0u);
+  EXPECT_EQ(part.residualIds.size(), 1u);
+  EXPECT_EQ(part.residualDenied, 1u);
+  addWiringResidualDenied(part.residualDenied);
+  EXPECT_EQ(wiringResidualDeniedTotal(), 1u);
+}
+
+TEST_F(SectorAdmissionTest, ResidualDeniedCounterDefaultsZero) {
+  EXPECT_EQ(wiringResidualDeniedTotal(), 0u);
 }
 
 // W-admit-2 — RegionalSim bridge: flag on routes by BindingId; name path untouched when flag off.
