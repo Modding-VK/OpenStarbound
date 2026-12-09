@@ -351,6 +351,7 @@ SET (star_game_HEADERS
     StarSectorCensus.hpp
     StarSectorCensusBinder.hpp
     StarSectorAgendaBinder.hpp
+    StarSectorBatchBinder.hpp
     StarSectorStepDriver.hpp
     StarSectorObjectTick.hpp
     StarSectorSpawnIntent.hpp
@@ -733,6 +734,7 @@ SET (star_game_SOURCES
     StarSectorCensus.cpp
     StarSectorCensusBinder.cpp
     StarSectorAgendaBinder.cpp
+    StarSectorBatchBinder.cpp
     StarSectorStepDriver.cpp
     StarSectorObjectTick.cpp
     StarSectorSpawnIntent.cpp
