@@ -35,6 +35,7 @@
 #include "StarStoryTrace.hpp"
 #include "StarCelestialLuaBindings.hpp"
 #include "StarSectorHeatMapExtra.hpp"
+#include "StarSectorStepDriver.hpp"
 
 #include <atomic>
 #include <cmath>
@@ -1232,6 +1233,11 @@ void WorldServer::update(float dt) {
   auto regionalSim = RegionalSimConfig::fromWorldThreadingJson(
       Root::singleton().configuration()->get("worldThreading", JsonObject()));
 
+  // W-ws-4 / W-ws-3 skip set — lives past the entities zone for spawn + process.
+  HashSet<EntityId> sectorOwnedSkip;
+  bool wiringAdmissionPath = false;
+  bool spawnAppliedInDriver = false;
+
   List<EntityId> toRemove;
   m_performanceEntitySecondsThisTick = 0;
   {
@@ -1250,10 +1256,136 @@ void WorldServer::update(float dt) {
       }
     };
 
-    // W-ws-3 — sector-owned Object masters (allowlist) update before updateAllEntities.
-    // Cap KEEP: regionalSim default off → never call planTicks / empty SkipSet.
-    SkipSet sectorObjectSkip;
-    if (regionalSim.mode != RegionalSimMode::Off) {
+    // Cap KEEP: regionalSim default off → never admit/planTicks / empty skip.
+    // W-ws-4 (wiringAdmissionEnabled harness): admitOpen BindingId + runStep caller.
+    // Else W-ws-3: allowlist name path (unchanged when admission flag off).
+    auto tickSectorObject = [&](ObjectPtr const& object) {
+      if (!object)
+        return;
+      ExplorationProfile::EntityScope entityProfile(m_explorationProfile.get(), *object);
+      object->update(dt, m_currentStep);
+      if (doBreakChecks
+          && regionActive(RectI::integral(object->metaBoundBox().translated(object->position())).padded(WorldSectorSize)))
+        object->checkBroken();
+      updateTileEntityTiles(object);
+      if (object->shouldDestroy() && object->entityMode() == EntityMode::Master)
+        toRemove.append(object->entityId());
+    };
+
+    if (regionalSim.mode != RegionalSimMode::Off && wiringAdmissionEnabled()) {
+      wiringAdmissionPath = true;
+      List<AdmissionClassifyInput> admitInputs;
+      m_entityMap->forAllEntities([&](EntityPtr const& entity) {
+          if (entity->entityType() != EntityType::Object || !entity->isMaster())
+            return;
+          AdmissionClassifyInput in;
+          in.master = true;
+          in.type = EntityType::Object;
+          EntityId id = entity->entityId();
+          if (auto prior = m_wiringBindingUsePrior.ptr(id))
+            in.use = *prior;
+          else {
+            in.use.entityId = id;
+            // Empty used → first step counts as supported (admitOpen).
+          }
+          in.use.entityId = id;
+          admitInputs.append(std::move(in));
+        }, [](EntityPtr const& a, EntityPtr const& b) {
+          return a->entityType() < b->entityType();
+        });
+
+      auto part = classifyOpenAdmissions(true, admitInputs);
+      for (auto id : part.sectorOwnedIds)
+        sectorOwnedSkip.add((EntityId)id);
+
+      WireMutateQueue wireMutateQueue;
+      IntentQueue spawnIntentQueue;
+
+      SectorStepHooks hooks;
+      hooks.scripts = [&]() {
+        for (auto id : part.sectorOwnedIds) {
+          auto entity = m_entityMap->entity((EntityId)id);
+          if (!entity)
+            continue;
+          tickSectorObject(as<Object>(entity));
+        }
+      };
+      hooks.applyWireMutate = [&]() {
+        auto wireIntents = drainWire(wireMutateQueue);
+        for (auto const& intent : wireIntents) {
+          WireNode localNode{intent.direction, intent.localNode};
+          WireConnection remoteConnection{intent.remoteTile, intent.remoteNode};
+          WireDirection remoteDirection = otherWireDirection(intent.direction);
+          WireNode remoteNode{remoteDirection, intent.remoteNode};
+          WireConnection localConnection{intent.localTile, intent.localNode};
+          for (auto source : atTile<WireEntity>(intent.localTile)) {
+            for (auto target : atTile<WireEntity>(intent.remoteTile)) {
+              if (intent.op == WireMutateOp::Connect) {
+                source->addNodeConnection(localNode, remoteConnection);
+                target->addNodeConnection(remoteNode, localConnection);
+              } else {
+                source->removeNodeConnection(localNode, remoteConnection);
+                target->removeNodeConnection(remoteNode, localConnection);
+              }
+            }
+          }
+        }
+      };
+      hooks.applySpawn = [&]() {
+        auto spawnIntents = drainSpawnIntent(spawnIntentQueue);
+        auto objectDatabase = Root::singleton().objectDatabase();
+        for (auto const& intent : spawnIntents) {
+          try {
+            if (intent.kind == SpawnIntentKind::SpawnItem) {
+              ItemDescriptor descriptor(intent.itemName, intent.count, intent.options ? intent.options : JsonObject());
+              if (auto itemDrop = ItemDrop::createRandomizedDrop(descriptor, Vec2F(intent.tile)))
+                addEntity(itemDrop);
+            } else if (intent.kind == SpawnIntentKind::PlaceObject) {
+              Direction direction = Direction::Right;
+              if (intent.options && intent.options.getInt("direction", 1) < 0)
+                direction = Direction::Left;
+              Json parameters = intent.options ? intent.options : JsonObject();
+              if (auto placed = objectDatabase->createForPlacement(this, intent.itemName, intent.tile, direction, parameters))
+                addEntity(placed);
+            } else if (intent.kind == SpawnIntentKind::BreakObject) {
+              bool smash = intent.options ? intent.options.getBool("smash", false) : false;
+              Maybe<EntityId> targetId;
+              if (intent.options && intent.options.contains("targetEntityId"))
+                targetId = (EntityId)intent.options.getInt("targetEntityId");
+              if (targetId) {
+                if (auto entity = m_entityMap->entity(*targetId)) {
+                  if (auto object = as<Object>(entity))
+                    object->breakObject(smash);
+                }
+              } else {
+                for (auto object : atTile<Object>(intent.tile)) {
+                  object->breakObject(smash);
+                  break;
+                }
+              }
+            }
+          } catch (StarException const& e) {
+            Logger::warn("W-ws-4: failed applying spawn intent kind {} from entity {}: {}",
+                (int)intent.kind, intent.sourceEntityId, outputException(e, false));
+          }
+        }
+      };
+      hooks.applyBatch = []() {};
+      hooks.batchEnqueuedWireMutate = []() { return false; };
+      hooks.inboxLocal = []() {};
+      hooks.schedule = []() {};
+      hooks.phaseA = []() {};
+      hooks.phaseB = []() {};
+      hooks.censusVisible = []() {};
+      hooks.censusPublish = []() {};
+      hooks.heat = []() {};
+
+      SectorStepInput stepIn;
+      stepIn.wiringUpdateThisStep = shouldRunThisStep("wiringUpdate");
+      runStepIfOn(/*regionalSimOff=*/false, stepIn, hooks);
+      spawnAppliedInDriver = true;
+    } else if (regionalSim.mode != RegionalSimMode::Off) {
+      // W-ws-3 — sector-owned Object masters (allowlist) update before updateAllEntities.
       ObjectSimAllowlist allowlist(regionalSim.allowlistNames);
       AllowlistView allow;
       allow.listed = [&allowlist](String const& n) { return allowlist.isAllowed(n); };
@@ -1282,31 +1414,22 @@ void WorldServer::update(float dt) {
         });
 
       auto plan = planTicks(objectInputs, allow);
-      sectorObjectSkip = std::move(plan.skip);
+      for (auto id : plan.skip.admittedThisStep)
+        sectorOwnedSkip.add((EntityId)id);
 
       for (auto const& batch : plan.batches) {
         for (auto id : batch.ids) {
           auto entity = m_entityMap->entity(id);
           if (!entity)
             continue;
-          auto object = as<Object>(entity);
-          if (!object)
-            continue;
-          ExplorationProfile::EntityScope entityProfile(m_explorationProfile.get(), *entity);
-          object->update(dt, m_currentStep);
-          if (doBreakChecks
-              && regionActive(RectI::integral(object->metaBoundBox().translated(object->position())).padded(WorldSectorSize)))
-            object->checkBroken();
-          updateTileEntityTiles(object);
-          if (object->shouldDestroy() && object->entityMode() == EntityMode::Master)
-            toRemove.append(object->entityId());
+          tickSectorObject(as<Object>(entity));
         }
       }
     }
 
     m_entityMap->updateAllEntities([&](EntityPtr const& entity) {
-      // Already ticked as sector-owned Object master this step.
-      if (sectorObjectSkip.admittedThisStep.contains(entity->entityId()))
+      // Already ticked as sector-owned Object master this step (W-ws-3 or W-ws-4).
+      if (sectorOwnedSkip.contains(entity->entityId()))
         return;
 
       Maybe<WorldStorage::Sector> previousSector;
@@ -1422,11 +1545,10 @@ void WorldServer::update(float dt) {
 
   // W-ws-spawn — coordinator barrier after entity updates / before wiringUpdate.
   // Cap KEEP: regionalSim off → never allocate/drain/apply (off path identical).
-  // Locked order: WireMutate first (new wires enter this step's Fase A), then SpawnIntent
-  // (new entities do not enter this step's wiring). Queues are step-locals until
-  // W-object-spawn (#287) wires Object context to durable WorldServer-owned queues.
-  // Headers stay out of StarWorldServer.hpp to avoid WirePeerSlot redefinition vs WirePublish.
-  if (regionalSim.mode != RegionalSimMode::Off) {
+  // W-ws-4 admission path already applied mutate/spawn inside runStep hooks.
+  // Locked order: WireMutate first, then SpawnIntent. Queues are step-locals until
+  // W-object-spawn wires Object context to durable WorldServer-owned queues.
+  if (regionalSim.mode != RegionalSimMode::Off && !spawnAppliedInDriver) {
     WireMutateQueue wireMutateQueue;
     IntentQueue spawnIntentQueue;
 
@@ -1489,8 +1611,13 @@ void WorldServer::update(float dt) {
     }
   }
 
-  if (shouldRunThisStep("wiringUpdate"))
-    m_wireProcessor->process();
+  if (shouldRunThisStep("wiringUpdate")) {
+    // W-ws-4: residual-only process when admission path excluded sectorOwned.
+    if (wiringAdmissionPath)
+      m_wireProcessor->processExcluding(sectorOwnedSkip);
+    else
+      m_wireProcessor->process();
+  }
 
   recordProfileStage(UpdateProfileStage::Wiring);
 

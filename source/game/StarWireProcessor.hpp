@@ -1,5 +1,6 @@
 #pragma once
 
+#include "StarSet.hpp"
 #include "StarWiring.hpp"
 
 namespace Star {
@@ -16,6 +17,9 @@ public:
   WireProcessor(WorldStoragePtr worldStorage);
 
   void process();
+  // W-ws-4: skip sectorOwned WireEntities (admitidos). Empty exclude ≡ process().
+  // Cap KEEP: packaged path calls process() only.
+  void processExcluding(HashSet<EntityId> const& excludeIds);
 
   bool readInputConnection(WireConnection const& connection) override;
 
