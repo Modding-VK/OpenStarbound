@@ -718,7 +718,7 @@ ADD_TEST(NAME sector_batch_binder
     --gtest_filter=SectorBatchBinderTest.*)
 SET_TESTS_PROPERTIES(sector_batch_binder PROPERTIES LABELS "NoAssets" TIMEOUT 60)
 
-# OT-456 / F4 — sector-thread harness 2×2 G1–G6 + product LocalShadow dual-AND (NoAssets; Cap KEEP).
+# OT-456 / F4 / F5 — sector-thread harness + product LocalShadow hooks (NoAssets; Cap KEEP).
 ADD_EXECUTABLE(sector_thread_2x2_harness_tests
   $<TARGET_OBJECTS:star_extern> $<TARGET_OBJECTS:star_core> $<TARGET_OBJECTS:star_base>
   ../game/StarWorldRegionPartition.cpp
@@ -739,6 +739,11 @@ ADD_EXECUTABLE(sector_thread_2x2_harness_tests
   ../game/StarSectorCrossRegionBatch.cpp
   ../game/StarSectorBatchBinder.cpp
   ../game/StarSectorObjectTick.cpp
+  ../game/StarSectorCensus.cpp
+  ../game/StarSectorCensusBinder.cpp
+  ../game/StarSectorWireMutate.cpp
+  ../game/StarSectorSpawnIntent.cpp
+  ../game/StarSectorWirePhase.cpp
   gtest/gtest-all.cc
   core_tests_main.cpp
   sector_thread_2x2_harness_test.cpp)
