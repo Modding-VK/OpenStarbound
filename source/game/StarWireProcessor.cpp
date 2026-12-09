@@ -25,6 +25,18 @@ bool wiringPhaseConfigFlag(char const* key, bool defaultValue) {
   }
 }
 
+SectorPresence presenceFromStorage(WorldStoragePtr const& storage, WorldStorage::Sector sector) {
+  auto level = storage->sectorLoadLevel(sector);
+  if (level == SectorLoadLevel::None)
+    return SectorPresence::None;
+  if (level == SectorLoadLevel::Tiles)
+    return SectorPresence::Tiles;
+  // Entities / Loaded but generation incomplete → not Active for wiring.
+  if (!storage->sectorActive(sector))
+    return SectorPresence::EntitiesIncomplete;
+  return SectorPresence::Active;
+}
+
 // W-wp-2b: WirePeerFill adapter over working-set index + border decide().
 // Peers filled on the WT shadow path are NOT sector ownership — fill only
 // enables etapa 6 id reads on-path; live migration needs sector-owner Fase A/B
@@ -111,21 +123,74 @@ void WireProcessor::process() {
       populateWorking(wireEntity);
   });
 
-  // Then, scan the network of each entity in the working set.  This may, as a
-  // side effect, load further unconnected wire entities. Because our policy is
-  // to try as hard as possible to make sure that the entire wire entity
-  // network to be loaded at once or not at all, we need to make sure that each
-  // new disconnected entity also has its network loaded and so on.  Thus, if
-  // the working entities size changes during scanning, simply scan the whole
-  // thing again until the size stops changing.
-  while (true) {
-    size_t oldWorkingSize = m_workingWireEntities.size();
-    for (auto const& p : m_workingWireEntities.keys()) {
-      if (!m_workingWireEntities.get(p).networkLoaded)
-        loadNetwork(p);
+  // W-wp-3: wiringPhaseApply (default false) skips loadNetwork and consults
+  // border decide() instead. Off path = legacy loadNetwork (Cap KEEP).
+  bool const phaseApply = wiringPhaseConfigFlag("wiringPhaseApply", wiringPhaseApplyDefault());
+  bool const borderInterest =
+      wiringPhaseConfigFlag("wiringBorderInterest", WiringBorderInterestDefault);
+  List<WireInterest> wireTickets;
+
+  if (!phaseApply) {
+    // Legacy: scan the network of each entity in the working set.  This may, as
+    // a side effect, load further unconnected wire entities. Because our policy
+    // is to try as hard as possible to make sure that the entire wire entity
+    // network to be loaded at once or not at all, we need to make sure that each
+    // new disconnected entity also has its network loaded and so on.  Thus, if
+    // the working entities size changes during scanning, simply scan the whole
+    // thing again until the size stops changing.
+    while (true) {
+      size_t oldWorkingSize = m_workingWireEntities.size();
+      for (auto const& p : m_workingWireEntities.keys()) {
+        if (!m_workingWireEntities.get(p).networkLoaded)
+          loadNetwork(p);
+      }
+      if (m_workingWireEntities.size() == oldWorkingSize)
+        break;
     }
-    if (m_workingWireEntities.size() == oldWorkingSize)
-      break;
+  } else {
+    ExplorationProfile::Scope borderScope(profile, "wiring.borderDecide");
+    // Photograph presence once; do not loadSector / removeNodeConnection / TTL copy.
+    for (auto const& key : m_workingWireEntities.keys())
+      m_workingWireEntities.get(key).networkLoaded = true;
+
+    HashSet<SectorIndex> ticketSeen;
+    auto considerRemote = [&](Vec2I const& remoteTile) {
+      auto sectorMaybe = m_worldStorage->sectorForPosition(remoteTile);
+      SectorPresenceView view;
+      if (!sectorMaybe) {
+        view.sector = sectorIndexForTile(remoteTile);
+        view.presence = SectorPresence::None;
+        view.timeToLive = 0;
+      } else {
+        view.sector = SectorIndex{(int32_t)(*sectorMaybe)[0], (int32_t)(*sectorMaybe)[1]};
+        view.presence = presenceFromStorage(m_worldStorage, *sectorMaybe);
+        if (auto ttl = m_worldStorage->sectorTimeToLive(*sectorMaybe))
+          view.timeToLive = (uint64_t)(*ttl);
+        else
+          view.timeToLive = 0;
+      }
+      auto decision = decide(view, borderInterest);
+      if (decision.ticket && ticketSeen.add(view.sector)) {
+        if (auto interest = wireInterestFrom(decision, view, (uint64_t)m_worldStorage->randomizedSectorTTL()))
+          wireTickets.append(*interest);
+      }
+    };
+
+    for (auto const& p : m_workingWireEntities) {
+      auto* we = p.second.wireEntity;
+      if (!we)
+        continue;
+      size_t inCount = we->nodeCount(WireDirection::Input);
+      for (size_t i = 0; i < inCount; ++i) {
+        for (auto const& c : we->connectionsForNode({WireDirection::Input, i}))
+          considerRemote(c.entityLocation);
+      }
+      size_t outCount = we->nodeCount(WireDirection::Output);
+      for (size_t i = 0; i < outCount; ++i) {
+        for (auto const& c : we->connectionsForNode({WireDirection::Output, i}))
+          considerRemote(c.entityLocation);
+      }
+    }
   }
 
   if (profile) {
@@ -217,7 +282,15 @@ void WireProcessor::process() {
       profile->count("wiring.phaseShadow.duplicateTile", phase.duplicateTile);
     }
     // Shadow: do not apply InputChange / do not call onInputNodeChange.
-    (void)wiringPhaseConfigFlag("wiringPhaseApply", wiringPhaseApplyDefault());
+  }
+
+  // W-wp-3: apply border interest tickets via W-st (no setSectorTimeToLive here).
+  if (!wireTickets.empty()) {
+    ExplorationProfile::Scope interestScope(profile, "wiring.noteWireInterest");
+    for (auto const& interest : wireTickets)
+      m_worldStorage->noteWireInterest(interest);
+    if (profile)
+      profile->count("wiring.interestTickets", wireTickets.size());
   }
 
   m_workingWireEntities.clear();
