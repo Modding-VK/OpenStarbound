@@ -33,9 +33,29 @@
 #include "StarUtilityLuaBindings.hpp"
 #include "StarUniverseSettings.hpp"
 #include "StarBiome.hpp"
+#include "StarSectorMsgBinding.hpp"
 
 namespace Star {
 namespace LuaBindings {
+
+  namespace {
+    Maybe<CallResult> tryRouteEntityMsg(World* world, CallKind kind, EntityId targetEntityId,
+        String const& message, Json args) {
+      if (!sectorMsgBindingActive())
+        return {};
+      auto entity = world->entity(targetEntityId);
+      if (!entity)
+        return {};
+      auto tile = Vec2I(entity->position().floor());
+      auto targetSector = sectorIndexForTile(tile);
+      int32_t trx = 0, try_ = 0;
+      regionCoordsForSector(targetSector, trx, try_);
+      // Cap KEEP: presence Active only when caller already set binding context
+      // during a sector-owner tick; Tiles/None drop without legacy side effects.
+      return routeSectorMsg(kind, (int64_t)targetEntityId, targetSector, trx, try_,
+          SectorPresence::Active, message, std::move(args));
+    }
+  }
 
   enum class EntityBoundMode { MetaBoundBox, CollisionArea, Position };
 
@@ -2144,6 +2164,13 @@ namespace LuaBindings {
   Maybe<LuaValue> WorldEntityCallbacks::callScriptedEntity(World* world, WorldCaller caller, EntityId entityId, String const& function, LuaVariadic<LuaValue> const& args) {
     ExplorationProfile::ObjectWorldCallScope objectProfile("object.worldCall.callScriptedEntity", entityId);
     ExplorationProfile::NpcScope profile(ExplorationProfile::NpcStage::ScriptedEntityCall);
+
+    // W-msg: Cap KEEP inactive → skip. Active → submit; only ran executes legacy.
+    if (auto routed = tryRouteEntityMsg(world, CallKind::CallScript, entityId, function, Json())) {
+      if (!routed->ran)
+        return {};
+    }
+
     auto entity = as<ScriptedEntity>(world->entity(entityId));
     if (!entity)
       throw StarException::format("Entity {} does not exist", entityId);
@@ -2178,7 +2205,20 @@ namespace LuaBindings {
         if (world->connectionHasPermission(targetEntity->originConnection(), WorldPermissionType::Interact))
           return RpcPromise<Json>::createFailed("No interact permissions.");
       }
-      return world->sendEntityMessage(targetEntityId, message, JsonArray::from(std::move(args)));
+
+      // W-msg: Cap KEEP inactive → legacy. Active → submit; ran falls through.
+      JsonArray argArr = JsonArray::from(args);
+      if (auto routed = tryRouteEntityMsg(world, CallKind::SendMessage, targetEntityId, message, argArr)) {
+        if (!routed->ran) {
+          if (routed->rejected || routed->dropped)
+            return RpcPromise<Json>::createFailed("sector msg dropped/rejected");
+          // queuedRemote / inbox: empty fulfill this step (reply via census/next step).
+          auto pair = RpcPromise<Json>::createPair();
+          pair.second.fulfill(Json());
+          return pair.first;
+        }
+      }
+      return world->sendEntityMessage(targetEntityId, message, std::move(argArr));
     }
   }
 

@@ -64,13 +64,17 @@ struct hash<SectorIndex> {
 namespace Star {
 
 // Etapa 3 — borda sem forçar carga (lib pura; ¬W-st / ¬WireProcessor nesta fatia).
+// Same presence ladder as Call/Census; guard for same-TU include order (W-msg etc.).
 
+#ifndef STAR_SECTOR_PRESENCE_DEFINED
+#define STAR_SECTOR_PRESENCE_DEFINED
 enum class SectorPresence : uint8_t {
   None = 0,
   Tiles = 1,
   EntitiesIncomplete = 2,
   Active = 3
 };
+#endif
 
 struct SectorPresenceView {
   SectorIndex sector;
