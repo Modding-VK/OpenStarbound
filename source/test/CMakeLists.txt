@@ -672,6 +672,29 @@ ADD_TEST(NAME sector_census_binder
     --gtest_filter=SectorCensusBinderTest.*)
 SET_TESTS_PROPERTIES(sector_census_binder PROPERTIES LABELS "NoAssets" TIMEOUT 60)
 
+# W-agenda-binder — schedule → FaseA wave (NoAssets; Cap KEEP off; ¬WorldServer).
+ADD_EXECUTABLE(sector_agenda_binder_tests
+  $<TARGET_OBJECTS:star_extern> $<TARGET_OBJECTS:star_core> $<TARGET_OBJECTS:star_base>
+  ../game/StarSectorCall.cpp
+  ../game/StarSectorComponentSchedule.cpp
+  ../game/StarSectorStepDriver.cpp
+  ../game/StarSectorAgendaBinder.cpp
+  gtest/gtest-all.cc
+  core_tests_main.cpp
+  sector_agenda_binder_test.cpp)
+IF(STAR_ENABLE_TRACY)
+  TARGET_LINK_LIBRARIES(sector_agenda_binder_tests PRIVATE ${STAR_EXT_LIBS} Tracy::TracyClient)
+ELSE()
+  TARGET_LINK_LIBRARIES(sector_agenda_binder_tests PRIVATE ${STAR_EXT_LIBS})
+ENDIF()
+TARGET_INCLUDE_DIRECTORIES(sector_agenda_binder_tests PRIVATE
+  ${CMAKE_CURRENT_SOURCE_DIR}/../game
+  ${CMAKE_CURRENT_SOURCE_DIR}/../base)
+ADD_TEST(NAME sector_agenda_binder
+  COMMAND $<TARGET_FILE:sector_agenda_binder_tests>
+    --gtest_filter=SectorAgendaBinderTest.*)
+SET_TESTS_PROPERTIES(sector_agenda_binder PROPERTIES LABELS "NoAssets" TIMEOUT 60)
+
 # W-driver — SectorStepDriver closed order (NoAssets; ¬WorldServer; Cap KEEP off).
 ADD_EXECUTABLE(sector_step_driver_tests
   $<TARGET_OBJECTS:star_extern> $<TARGET_OBJECTS:star_core> $<TARGET_OBJECTS:star_base>

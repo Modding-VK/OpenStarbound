@@ -42,6 +42,9 @@ TEST(SectorStepDriver, OrderWireMutateBeforePhaseA) {
   EXPECT_LT(indexOf(log, "wireMutate"), indexOf(log, "phaseA"));
   EXPECT_LT(indexOf(log, "spawn"), indexOf(log, "phaseA"));
   EXPECT_LT(indexOf(log, "batch"), indexOf(log, "phaseA"));
+  // Gap9: schedule sits between batch and Fase A on wiringUpdate ticks.
+  EXPECT_LT(indexOf(log, "batch"), indexOf(log, "schedule"));
+  EXPECT_LT(indexOf(log, "schedule"), indexOf(log, "phaseA"));
   EXPECT_LT(indexOf(log, "phaseA"), indexOf(log, "phaseB"));
   EXPECT_EQ(r.phases.size(), 11u); // no WireMutateAfterBatch
 }
