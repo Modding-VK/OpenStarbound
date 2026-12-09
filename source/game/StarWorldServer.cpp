@@ -9,6 +9,8 @@
 #include "StarWireEntity.hpp"
 #include "StarRegionalSim.hpp"
 #include "StarSectorObjectTick.hpp"
+#include "StarSectorSpawnIntent.hpp"
+#include "StarSectorWireMutate.hpp"
 #include "StarWorldImpl.hpp"
 #include "StarWorldGeneration.hpp"
 #include "StarWorldRegionCoordinator.hpp"
@@ -1226,6 +1228,10 @@ void WorldServer::update(float dt) {
 
   recordProfileStage(UpdateProfileStage::SetupAndActions);
 
+  // Shared by W-ws-3 (sector object tick) and W-ws-spawn (intent barrier).
+  auto regionalSim = RegionalSimConfig::fromWorldThreadingJson(
+      Root::singleton().configuration()->get("worldThreading", JsonObject()));
+
   List<EntityId> toRemove;
   m_performanceEntitySecondsThisTick = 0;
   {
@@ -1247,8 +1253,6 @@ void WorldServer::update(float dt) {
     // W-ws-3 — sector-owned Object masters (allowlist) update before updateAllEntities.
     // Cap KEEP: regionalSim default off → never call planTicks / empty SkipSet.
     SkipSet sectorObjectSkip;
-    auto regionalSim = RegionalSimConfig::fromWorldThreadingJson(
-        Root::singleton().configuration()->get("worldThreading", JsonObject()));
     if (regionalSim.mode != RegionalSimMode::Off) {
       ObjectSimAllowlist allowlist(regionalSim.allowlistNames);
       AllowlistView allow;
@@ -1415,6 +1419,75 @@ void WorldServer::update(float dt) {
 
   updateDamage(dt);
   recordProfileStage(UpdateProfileStage::Damage);
+
+  // W-ws-spawn — coordinator barrier after entity updates / before wiringUpdate.
+  // Cap KEEP: regionalSim off → never allocate/drain/apply (off path identical).
+  // Locked order: WireMutate first (new wires enter this step's Fase A), then SpawnIntent
+  // (new entities do not enter this step's wiring). Queues are step-locals until
+  // W-object-spawn (#287) wires Object context to durable WorldServer-owned queues.
+  // Headers stay out of StarWorldServer.hpp to avoid WirePeerSlot redefinition vs WirePublish.
+  if (regionalSim.mode != RegionalSimMode::Off) {
+    WireMutateQueue wireMutateQueue;
+    IntentQueue spawnIntentQueue;
+
+    auto wireIntents = drainWire(wireMutateQueue);
+    for (auto const& intent : wireIntents) {
+      WireNode localNode{intent.direction, intent.localNode};
+      WireConnection remoteConnection{intent.remoteTile, intent.remoteNode};
+      WireDirection remoteDirection = otherWireDirection(intent.direction);
+      WireNode remoteNode{remoteDirection, intent.remoteNode};
+      WireConnection localConnection{intent.localTile, intent.localNode};
+      for (auto source : atTile<WireEntity>(intent.localTile)) {
+        for (auto target : atTile<WireEntity>(intent.remoteTile)) {
+          if (intent.op == WireMutateOp::Connect) {
+            source->addNodeConnection(localNode, remoteConnection);
+            target->addNodeConnection(remoteNode, localConnection);
+          } else {
+            source->removeNodeConnection(localNode, remoteConnection);
+            target->removeNodeConnection(remoteNode, localConnection);
+          }
+        }
+      }
+    }
+
+    auto spawnIntents = drainSpawnIntent(spawnIntentQueue);
+    auto objectDatabase = Root::singleton().objectDatabase();
+    for (auto const& intent : spawnIntents) {
+      try {
+        if (intent.kind == SpawnIntentKind::SpawnItem) {
+          ItemDescriptor descriptor(intent.itemName, intent.count, intent.options ? intent.options : JsonObject());
+          if (auto itemDrop = ItemDrop::createRandomizedDrop(descriptor, Vec2F(intent.tile)))
+            addEntity(itemDrop);
+        } else if (intent.kind == SpawnIntentKind::PlaceObject) {
+          Direction direction = Direction::Right;
+          if (intent.options && intent.options.getInt("direction", 1) < 0)
+            direction = Direction::Left;
+          Json parameters = intent.options ? intent.options : JsonObject();
+          if (auto placed = objectDatabase->createForPlacement(this, intent.itemName, intent.tile, direction, parameters))
+            addEntity(placed);
+        } else if (intent.kind == SpawnIntentKind::BreakObject) {
+          bool smash = intent.options ? intent.options.getBool("smash", false) : false;
+          Maybe<EntityId> targetId;
+          if (intent.options && intent.options.contains("targetEntityId"))
+            targetId = (EntityId)intent.options.getInt("targetEntityId");
+          if (targetId) {
+            if (auto entity = m_entityMap->entity(*targetId)) {
+              if (auto object = as<Object>(entity))
+                object->breakObject(smash);
+            }
+          } else {
+            for (auto object : atTile<Object>(intent.tile)) {
+              object->breakObject(smash);
+              break;
+            }
+          }
+        }
+      } catch (StarException const& e) {
+        Logger::warn("W-ws-spawn: failed applying spawn intent kind {} from entity {}: {}",
+            (int)intent.kind, intent.sourceEntityId, outputException(e, false));
+      }
+    }
+  }
 
   if (shouldRunThisStep("wiringUpdate"))
     m_wireProcessor->process();
