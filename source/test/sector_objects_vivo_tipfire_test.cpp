@@ -1,7 +1,9 @@
 #include "gtest/gtest.h"
 
 #include "StarJson.hpp"
+#include "StarMap.hpp"
 #include "StarSectorObjectTick.hpp"
+#include "StarThread.hpp"
 #include "StarWorldRegionRuntime.hpp"
 
 #include <atomic>
@@ -153,5 +155,54 @@ TEST_F(SectorObjectsVivoTipfireTest, F2AsyncBarrierJsonAndEnqueueOverlap) {
 
   syncWiringGatesFromWorldThreadingJson(JsonObject{});
   EXPECT_FALSE(wiringRegionStepAsyncBarrierEnabled());
+  setWiringRegionStepHandoff({});
+}
+
+// F3: handoff fan-out is per logical region (2×2), not first-hit only.
+TEST_F(SectorObjectsVivoTipfireTest, F3MultiRegionHandoffPartitionsOwners) {
+  syncWiringGatesFromWorldThreadingJson(JsonObject{
+      {"wiringAdmission", true},
+      {"wiringRegionStepHandoff", true},
+      {"wiringRegionStepAsyncBarrier", true}});
+
+  WorldRegionRuntimeCoordinator runtime(33, harnessPartition());
+  // Two distinct logical regions: physical sectors (0,0) and (2,0) → regions (0,0)/(1,0).
+  ASSERT_EQ(runtime.noteInterest({0, 0}, WorldRegionMemberLevel::Entities),
+      WorldRegionRuntimeInterestResult::Noted);
+  ASSERT_EQ(runtime.noteInterest({2, 0}, WorldRegionMemberLevel::Entities),
+      WorldRegionRuntimeInterestResult::Noted);
+  ASSERT_EQ(runtime.promoteAuthoritative({0, 0}), WorldRegionAuthorityPromoteResult::Promoted);
+  ASSERT_EQ(runtime.promoteAuthoritative({1, 0}), WorldRegionAuthorityPromoteResult::Promoted);
+  ASSERT_EQ(runtime.startAuthoritativeLocalShadow({0, 0}), WorldRegionLocalShadowStartResult::Started);
+  ASSERT_EQ(runtime.startAuthoritativeLocalShadow({1, 0}), WorldRegionLocalShadowStartResult::Started);
+
+  HashMap<Vec2U, uint32_t> handoffCounts;
+  List<WorldRegionOwnerLocalShadowLedger::SectorStepFence> fences;
+  Mutex fenceMutex;
+
+  setWiringRegionStepHandoff([&](Vec2U const& region, std::function<void()> step) {
+    {
+      MutexLocker lock(fenceMutex);
+      handoffCounts[region] += 1;
+    }
+    auto fence = runtime.enqueueAuthoritativeSectorStep(region, std::move(step));
+    if (!fence)
+      return false;
+    MutexLocker lock(fenceMutex);
+    fences.append(*fence);
+    return true;
+  });
+
+  // Simulate F3 WorldServer fan-out: one handoff per region.
+  EXPECT_TRUE(wiringRegionStepHandoff()(Vec2U(0, 0), [] {}));
+  EXPECT_TRUE(wiringRegionStepHandoff()(Vec2U(1, 0), [] {}));
+  EXPECT_EQ(handoffCounts.size(), 2u);
+  EXPECT_EQ(handoffCounts[Vec2U(0, 0)], 1u);
+  EXPECT_EQ(handoffCounts[Vec2U(1, 0)], 1u);
+  ASSERT_EQ(fences.size(), 2u);
+  for (auto const& fence : fences)
+    EXPECT_EQ(runtime.waitAuthoritativeSectorStepFence(fence), WorldRegionSectorStepResult::Applied);
+
+  syncWiringGatesFromWorldThreadingJson(JsonObject{});
   setWiringRegionStepHandoff({});
 }

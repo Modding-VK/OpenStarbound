@@ -1245,6 +1245,8 @@ void WorldServer::update(float dt) {
   HashSet<EntityId> sectorOwnedSkip;
   // W-ws-4 residual: this-step captures flushed into m_wiringBindingUsePrior after entities.
   HashMap<EntityId, ScriptBindingUse> wiringBindingUseCurrent;
+  // F2/F3: owner async ticks + residual may write captures concurrently.
+  Mutex wiringBindingUseMutex;
   bool wiringAdmissionPath = false;
   bool spawnAppliedInDriver = false;
 
@@ -1312,6 +1314,11 @@ void WorldServer::update(float dt) {
       WireMutateQueue wireMutateQueue;
       IntentQueue spawnIntentQueue;
 
+      auto storeWiringBindingUse = [&](EntityId id, ScriptBindingUse use) {
+        MutexLocker lock(wiringBindingUseMutex);
+        wiringBindingUseCurrent[id] = std::move(use);
+      };
+
       SectorStepHooks hooks;
       hooks.scripts = [&]() {
         for (auto id : part.sectorOwnedIds) {
@@ -1321,7 +1328,7 @@ void WorldServer::update(float dt) {
           // Capture BindingId notes during sectorOwned scripts → next-step prior.
           beginWiringBindingCapture(id);
           tickSectorObject(as<Object>(entity));
-          wiringBindingUseCurrent[(EntityId)id] = endWiringBindingCapture();
+          storeWiringBindingUse((EntityId)id, endWiringBindingCapture());
         }
       };
       hooks.applyWireMutate = [&]() {
@@ -1398,29 +1405,82 @@ void WorldServer::update(float dt) {
       // MSVC: Maybe<unsigned> has explicit operator bool — do not assign to bool raw.
       stepIn.wiringUpdateThisStep = (bool)shouldRunThisStep("wiringUpdate");
 
-      // F3/OT-457 Cap KEEP: default handoff off → identical WT path. When enabled +
-      // handoff set, enqueue the whole wiring step onto the region owner mailbox.
+      // OT-484 F3 Cap KEEP: with handoff on, Object ticks run on the owner of their
+      // logical region (2×2) — not a single first-hit region for the whole step.
+      // Scripts hook only covers orphans so updateAllEntities never double-ticks
+      // sectorOwned (skip set already filled above). F2 async: each region enqueue
+      // returns immediately; join is the end-entities barrier. Handoff off →
+      // legado: full runWiringStep (scripts included) on WT.
       auto runWiringStep = [&]() { runStepIfOn(/*regionalSimOff=*/false, stepIn, hooks); };
-      bool handedOff = false;
+
+      // Claimed for owner (or WT fallback) — scripts hook must skip even if F2
+      // async has not finished the owner tick yet (¬double update).
+      HashSet<EntityId> claimedOwnerIds;
       if (wiringRegionStepHandoffEnabled()) {
         if (auto const& handoff = wiringRegionStepHandoff()) {
-          Vec2U region{0, 0};
           WorldRegionPartition partition(m_geometry);
+          HashMap<Vec2U, List<EntityId>> ownedByRegion;
+          List<EntityId> orphanIds;
           for (auto id : part.sectorOwnedIds) {
             auto entity = m_entityMap->entity((EntityId)id);
-            if (!entity)
+            if (!entity) {
+              orphanIds.append((EntityId)id);
               continue;
+            }
             auto tile = Vec2I(entity->position().floor());
-            if (auto r = partition.regionForPosition(tile)) {
-              region = *r;
-              break;
+            if (auto r = partition.regionForPosition(tile))
+              ownedByRegion[*r].append((EntityId)id);
+            else
+              orphanIds.append((EntityId)id);
+          }
+
+          for (auto const& regionPair : ownedByRegion.pairs()) {
+            Vec2U const region = regionPair.first;
+            List<EntityId> const regionIds = regionPair.second;
+            auto tickRegionObjects =
+                [this, regionIds, &tickSectorObject, &storeWiringBindingUse]() {
+                  for (auto id : regionIds) {
+                    auto entity = m_entityMap->entity(id);
+                    if (!entity)
+                      continue;
+                    beginWiringBindingCapture(id);
+                    tickSectorObject(as<Object>(entity));
+                    storeWiringBindingUse(id, endWiringBindingCapture());
+                  }
+                };
+            if (handoff(region, tickRegionObjects)) {
+              for (auto id : regionIds)
+                claimedOwnerIds.add(id);
+            } else {
+              // Handoff refused → WT ticks these Objects once (still skipped in
+              // updateAllEntities via sectorOwnedSkip).
+              tickRegionObjects();
+              for (auto id : regionIds)
+                claimedOwnerIds.add(id);
             }
           }
-          handedOff = handoff(region, runWiringStep);
+
+          // Scripts phase: only orphans never claimed (no valid region).
+          hooks.scripts = [&]() {
+            for (auto id : orphanIds) {
+              if (claimedOwnerIds.contains(id))
+                continue;
+              auto entity = m_entityMap->entity(id);
+              if (!entity)
+                continue;
+              beginWiringBindingCapture(id);
+              tickSectorObject(as<Object>(entity));
+              storeWiringBindingUse(id, endWiringBindingCapture());
+            }
+          };
+          // Non-script phases stay on WT this slice (F4 moves wiring fully).
+          runWiringStep();
+        } else {
+          runWiringStep();
         }
-      }
-      if (!handedOff)
+      } else {
         runWiringStep();
+      }
       spawnAppliedInDriver = true;
     } else if (regionalSim.mode != RegionalSimMode::Off) {
       // W-ws-3 — sector-owned Object masters (allowlist) update before updateAllEntities.
@@ -1500,7 +1560,10 @@ void WorldServer::update(float dt) {
         EntityId id = entity->entityId();
         beginWiringBindingCapture(id);
         entity->update(dt, m_currentStep);
-        wiringBindingUseCurrent[id] = endWiringBindingCapture();
+        {
+          MutexLocker lock(wiringBindingUseMutex);
+          wiringBindingUseCurrent[id] = endWiringBindingCapture();
+        }
       } else {
         entity->update(dt, m_currentStep);
       }
