@@ -1,8 +1,10 @@
 #include "StarWorldRegionRuntime.hpp"
+#include "StarWorldPerformance.hpp"
 #include "StarGameTypes.hpp"
 
 #include "gtest/gtest.h"
 
+#include <chrono>
 #include <thread>
 
 using namespace Star;
@@ -137,6 +139,8 @@ TEST(WorldRegionLocalShadowTest, F3RunSectorStepOnOwnerThread) {
   auto result = runtime.runAuthoritativeSectorStep({0, 0}, [&] {
     offWt = (std::this_thread::get_id() != wtId);
     ++ticks;
+    // Ensure busy µs sample is measurable on coarse clocks.
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
   });
   EXPECT_EQ(result, WorldRegionSectorStepResult::Applied);
   EXPECT_TRUE(offWt);
@@ -145,6 +149,29 @@ TEST(WorldRegionLocalShadowTest, F3RunSectorStepOnOwnerThread) {
   auto shadow = runtime.localShadow({0, 0});
   ASSERT_TRUE(shadow);
   EXPECT_GE(shadow->appliedCommands, 1u);
+
+  // OT-479 / sector-perf-parity: owner loop records busy ticks for HUD/LogMap.
+  auto samples = runtime.ownerThreadSamples();
+  ASSERT_EQ(samples.size(), 1u);
+  EXPECT_EQ(samples[0].region, Vec2U(0, 0));
+  EXPECT_EQ(samples[0].phase, WorldRegionLocalShadowPhase::Running);
+  EXPECT_GE(samples[0].tickCount, 1u);
+  EXPECT_GE(samples[0].busyMicroseconds, 1000u);
+  EXPECT_EQ(String(worldRegionLocalShadowPhaseName(samples[0].phase)), String("Running"));
+
+  RegionOwnerThreadSnapshot overlayRow;
+  overlayRow.name = "RegionLocalShadow-0-0";
+  overlayRow.worldId = "test-world";
+  overlayRow.phase = worldRegionLocalShadowPhaseName(samples[0].phase);
+  overlayRow.busyMicroseconds = samples[0].busyMicroseconds;
+  overlayRow.tickCount = samples[0].tickCount;
+  overlayRow.busySeconds = 0.01;
+  overlayRow.idleSeconds = 0.49;
+  RegionOwnerThreadOverlay::publish("test-world", {overlayRow});
+  auto published = RegionOwnerThreadOverlay::latest("test-world");
+  ASSERT_EQ(published.size(), 1u);
+  EXPECT_EQ(published[0].name, String("RegionLocalShadow-0-0"));
+  EXPECT_GE(published[0].tickCount, 1u);
 
   EXPECT_EQ(runtime.runAuthoritativeSectorStep({0, 0}, {}), WorldRegionSectorStepResult::EmptyStep);
   EXPECT_EQ(runtime.beginAuthoritativeLocalShadowJoin({0, 0}), WorldRegionLocalShadowStopResult::Joining);

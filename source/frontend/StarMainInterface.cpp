@@ -2016,8 +2016,12 @@ void MainInterface::renderPerformance() {
   // Soft-cite: WorldPerformanceOverlay pie (Generation slice + queuedSectors).
   // Focus ORDER: shift left + widen so Gen queue / tick bars are not clipped.
   // DenseUint32 OFF. Compact + honest labels — queue ≠ "loading entities".
+  // sector-perf-parity: optional region-owner busy lines below WT pie (stubs Npc…).
+  auto regionOwners = m_performanceSnapshot
+      ? RegionOwnerThreadOverlay::latest(m_performanceSnapshot->worldId)
+      : std::vector<RegionOwnerThreadSnapshot>{};
   float width = min(560.0f, max(1.0f, windowWidth() - 96.0f));
-  float panelHeight = 300.0f;
+  float panelHeight = 300.0f + (regionOwners.empty() ? 0.0f : 16.0f + min<size_t>(regionOwners.size(), 4) * 16.0f);
   float left = max(16.0f, windowWidth() - width - 72.0f);
   float right = left + width;
   float top = min(panelHeight + 16.0f, windowHeight() - 10.0f);
@@ -2130,6 +2134,21 @@ void MainInterface::renderPerformance() {
   m_guiContext->renderText(cache.slowText, TextPositioning{Vec2F(left + 10, top - 192)});
   m_guiContext->renderText(cache.queueText, TextPositioning{Vec2F(left + 10, top - 208)});
   m_guiContext->renderText(cache.queuePeakText, TextPositioning{Vec2F(left + 10, top - 224)});
+  if (!regionOwners.empty()) {
+    m_guiContext->renderText(strf("Region owners (opt-in): {} — Npc/Object stubs until sector sim",
+            regionOwners.size()),
+        TextPositioning{Vec2F(left + 10, top - 244)});
+    size_t shown = min<size_t>(regionOwners.size(), 4);
+    for (size_t i = 0; i < shown; ++i) {
+      auto const& row = regionOwners[i];
+      double total = row.busySeconds + row.idleSeconds;
+      float busyPct = total > 0 ? (float)(row.busySeconds / total * 100.0) : 0.0f;
+      m_guiContext->renderText(
+          strf("{}  {}  busy {:.0f}%  ticks {}  cmds {}",
+              row.name, row.phase, busyPct, row.tickCount, row.appliedCommands),
+          TextPositioning{Vec2F(left + 10, top - 260.0f - i * 16.0f)});
+    }
+  }
   for (auto const& bar : cache.bars)
     m_guiContext->drawQuad(bar.rect, bar.color);
   m_guiContext->drawLine(Vec2F(left + 10.0f, top - panelHeight + 12.0f + 22.0f),
@@ -2138,10 +2157,13 @@ void MainInterface::renderPerformance() {
 
 void MainInterface::renderThreads() {
   double now = Time::monotonicTime();
+  auto worldId = printWorldId(m_client->clientContext()->playerWorldId());
   if (now >= m_threadPanelNextRead) {
     auto previous = std::move(m_threadSnapshots);
+    auto previousOwners = std::move(m_regionOwnerSnapshots);
     double elapsed = now - m_threadPanelLastRead;
     m_threadSnapshots = WorkerPool::snapshots();
+    m_regionOwnerSnapshots = RegionOwnerThreadOverlay::latest(worldId);
     m_threadUtilization.clear();
     for (auto const& current : m_threadSnapshots) {
       float utilization = 0;
@@ -2156,16 +2178,32 @@ void MainInterface::renderThreads() {
       }
       m_threadUtilization.push_back(utilization);
     }
+    m_regionOwnerUtilization.clear();
+    for (auto const& current : m_regionOwnerSnapshots) {
+      float utilization = 0;
+      if (elapsed > 0) {
+        for (auto const& old : previousOwners) {
+          if (old.name == current.name && current.busyMicroseconds >= old.busyMicroseconds) {
+            utilization = clamp((float)((current.busyMicroseconds - old.busyMicroseconds)
+                / (elapsed * 1000000.0)), 0.0f, 1.0f);
+            break;
+          }
+        }
+      }
+      m_regionOwnerUtilization.push_back(utilization);
+    }
     m_threadPanelLastRead = now;
     m_threadPanelNextRead = now + 0.5;
   }
 
   // Soft-cite: world-thread bar = row0 "Local world thread". Panel docks
   // RIGHT / mid-Y (was centered); tighter rows for readable density.
+  // sector-perf-parity: rows 1..R = RegionLocalShadow owners (when published).
   float width = min(520.0f, max(1.0f, windowWidth() - 32.0f));
   float left = max(0.0f, windowWidth() - width - 16.0f);
   float rowHeight = 64.0f;
-  size_t total = m_threadSnapshots.size() + 1; // The local world thread is the first row.
+  size_t regionCount = m_regionOwnerSnapshots.size();
+  size_t total = m_threadSnapshots.size() + 1 + regionCount;
   size_t rowsPerPage = max<size_t>(1, (size_t)max(1.0f, (windowHeight() - 80.0f) / rowHeight));
   size_t pages = (total + rowsPerPage - 1) / rowsPerPage;
   size_t page = m_clientCommandProcessor->threadPanelPage() % pages;
@@ -2189,9 +2227,9 @@ void MainInterface::renderThreads() {
         Vec4B{32, 42, 56, 225});
     String title, firstLine, secondLine, thirdLine;
     float busyFraction = 0, queueFraction = 0;
+    bool dedicatedBar = false;
     if (index == 0) {
       title = "Local world thread";
-      auto worldId = printWorldId(m_client->clientContext()->playerWorldId());
       if (auto sample = WorldPerformanceOverlay::latest(worldId)) {
         busyFraction = sample->windowSeconds > 0
             ? clamp((float)(sample->busySeconds / sample->windowSeconds), 0.0f, 1.0f) : 0;
@@ -2209,14 +2247,24 @@ void MainInterface::renderThreads() {
         secondLine = "Remote server threads unavailable here";
         thirdLine = "";
       }
+    } else if (index <= regionCount) {
+      auto const& owner = m_regionOwnerSnapshots[index - 1];
+      title = owner.name.replace("^", "_").replace("\n", " ").replace("\r", " ");
+      busyFraction = m_regionOwnerUtilization[index - 1];
+      dedicatedBar = true;
+      firstLine = strf("Busy {:.0f}%  ·  {}", busyFraction * 100, owner.phase);
+      secondLine = strf("Ticks {}  ·  cmds {}", owner.tickCount, owner.appliedCommands);
+      thirdLine = strf("Busy {:.0f} ms  ·  wait {:.0f} ms",
+          owner.busyMicroseconds / 1000.0, owner.waitMicroseconds / 1000.0);
     } else {
-      auto const& pool = m_threadSnapshots[index - 1];
+      auto const& pool = m_threadSnapshots[index - 1 - regionCount];
       // Pool names can originate in mod-defined script threads; avoid markup
       // and line breaks changing the layout of neighboring cards.
       title = pool.name.replace("^", "_").replace("\n", " ").replace("\r", " ");
-      busyFraction = m_threadUtilization[index - 1];
+      busyFraction = m_threadUtilization[index - 1 - regionCount];
       queueFraction = pool.peakQueued ? (float)pool.queued / pool.peakQueued
           : (pool.queued > 0 ? 1.0f : 0.0f);
+      dedicatedBar = pool.dedicated;
       firstLine = pool.dedicated
           ? strf("Work {:.0f}%  ·  dedicated", busyFraction * 100)
           : strf("Busy {:.0f}%  ·  active {}/{}",
@@ -2243,7 +2291,7 @@ void MainInterface::renderThreads() {
         Vec4B{75, 85, 100, 255});
     m_guiContext->drawQuad(RectF::withSize(Vec2F(graphX, rowTop - 24),
         Vec2F(graphWidth * busyFraction, 11)), Vec4B{75, 202, 186, 255});
-    m_guiContext->renderText(index > 0 && m_threadSnapshots[index - 1].dedicated ? "—" : "Queue",
+    m_guiContext->renderText(dedicatedBar ? "—" : "Queue",
         TextPositioning{Vec2F(graphX, rowTop - 36)});
     m_guiContext->drawQuad(RectF::withSize(Vec2F(graphX, rowTop - 50), Vec2F(graphWidth, 11)),
         Vec4B{75, 85, 100, 255});

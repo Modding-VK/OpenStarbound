@@ -15,6 +15,9 @@ std::atomic<bool> overlayDetailed{false};
 std::atomic<uint64_t> overlayGeneration{0};
 std::mutex snapshotMutex;
 std::map<String, WorldPerformanceSnapshot> snapshots;
+
+std::mutex regionOwnerMutex;
+std::map<String, std::pair<double, std::vector<RegionOwnerThreadSnapshot>>> regionOwnerRows;
 }
 
 void worldPerformanceNoteSlowObject(WorldPerformanceSnapshot& snapshot,
@@ -123,6 +126,40 @@ Maybe<WorldPerformanceSnapshot> WorldPerformanceOverlay::latest(String const& wo
   if (it == snapshots.end() || Time::monotonicTime() - it->second.capturedAt > 3.0)
     return {};
   return it->second;
+}
+
+void RegionOwnerThreadOverlay::publish(String worldId, std::vector<RegionOwnerThreadSnapshot> rows) {
+  double now = Time::monotonicTime();
+  for (auto& row : rows) {
+    if (row.worldId.empty())
+      row.worldId = worldId;
+    if (row.capturedAt <= 0)
+      row.capturedAt = now;
+  }
+  std::lock_guard<std::mutex> lock(regionOwnerMutex);
+  for (auto it = regionOwnerRows.begin(); it != regionOwnerRows.end();) {
+    if (now - it->second.first > 3.0)
+      it = regionOwnerRows.erase(it);
+    else
+      ++it;
+  }
+  regionOwnerRows[std::move(worldId)] = {now, std::move(rows)};
+  while (regionOwnerRows.size() > 16) {
+    auto oldest = regionOwnerRows.begin();
+    for (auto it = regionOwnerRows.begin(); it != regionOwnerRows.end(); ++it) {
+      if (it->second.first < oldest->second.first)
+        oldest = it;
+    }
+    regionOwnerRows.erase(oldest);
+  }
+}
+
+std::vector<RegionOwnerThreadSnapshot> RegionOwnerThreadOverlay::latest(String const& worldId) {
+  std::lock_guard<std::mutex> lock(regionOwnerMutex);
+  auto it = regionOwnerRows.find(worldId);
+  if (it == regionOwnerRows.end() || Time::monotonicTime() - it->second.first > 3.0)
+    return {};
+  return it->second.second;
 }
 
 }

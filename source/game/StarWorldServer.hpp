@@ -496,6 +496,9 @@ private:
   double m_performanceWindowStart = 0;
   double m_performanceEntitySecondsThisTick = 0;
   WorldPerformanceSnapshot m_performanceWindow;
+  // sector-perf-parity: last cumulative busy/wait µs per region for window deltas.
+  HashMap<Vec2U, pair<uint64_t, uint64_t>> m_regionOwnerMetricsBaseline;
+  double m_regionOwnerMetricsLastPublish = 0;
   mutable CellularLightIntensityCalculator m_lightIntensityCalculator;
   SkyPtr m_sky;
 

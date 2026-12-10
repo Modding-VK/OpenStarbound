@@ -3,6 +3,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <vector>
 
 #include "StarGameTypes.hpp"
 #include "StarMaybe.hpp"
@@ -78,6 +79,33 @@ public:
   static void setDetailed(bool detailed);
   static void publish(WorldPerformanceSnapshot snapshot);
   static Maybe<WorldPerformanceSnapshot> latest(String const& worldId);
+};
+
+// OT-479 / sector-perf-parity: LocalShadow owner rows for /debug threads +
+// compact /debug perf region busy lines. Publisher is WorldServer when
+// worldThreading.regionOwnerThreadMetrics is true (default false).
+struct RegionOwnerThreadSnapshot {
+  String name;
+  String worldId;
+  String phase;
+  unsigned regionX = 0;
+  unsigned regionY = 0;
+  uint64_t stubThreadId = 0;
+  uint64_t appliedCommands = 0;
+  uint64_t busyMicroseconds = 0;
+  uint64_t waitMicroseconds = 0;
+  uint64_t tickCount = 0;
+  // Stub WorldPerformanceCategory seconds: Npc…Other stay 0; Other holds busy;
+  // Idle holds wait-derived idle for the publish window (sim setorial incompleta).
+  double busySeconds = 0;
+  double idleSeconds = 0;
+  double capturedAt = 0;
+};
+
+class RegionOwnerThreadOverlay {
+public:
+  static void publish(String worldId, std::vector<RegionOwnerThreadSnapshot> rows);
+  static std::vector<RegionOwnerThreadSnapshot> latest(String const& worldId);
 };
 
 }

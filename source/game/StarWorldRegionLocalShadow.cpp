@@ -1,10 +1,28 @@
 #include "StarWorldRegionLocalShadow.hpp"
 
 #include "StarFormat.hpp"
+#include "StarTime.hpp"
+#include "StarTrace.hpp"
 
 #include <limits>
 
 namespace Star {
+
+char const* worldRegionLocalShadowPhaseName(WorldRegionLocalShadowPhase phase) {
+  switch (phase) {
+    case WorldRegionLocalShadowPhase::Absent:
+      return "Absent";
+    case WorldRegionLocalShadowPhase::Running:
+      return "Running";
+    case WorldRegionLocalShadowPhase::Joining:
+      return "Joining";
+    case WorldRegionLocalShadowPhase::Stopped:
+      return "Stopped";
+    case WorldRegionLocalShadowPhase::Failed:
+      return "Failed";
+  }
+  return "Unknown";
+}
 
 WorldRegionOwnerLocalShadowLedger::WorldRegionOwnerLocalShadowLedger(
     WorldRegionAuthoritativeOwnerLedger const& authority, WorldRegionOwnerRegistry const& owners, bool creationAllowed)
@@ -48,6 +66,28 @@ size_t WorldRegionOwnerLocalShadowLedger::runningCount() const {
       ++count;
   }
   return count;
+}
+
+List<WorldRegionOwnerThreadSample> WorldRegionOwnerLocalShadowLedger::ownerThreadSamples() const {
+  List<WorldRegionOwnerThreadSample> out;
+  for (auto const& key : m_workers.keys()) {
+    auto const& worker = m_workers.get(key);
+    if (!worker)
+      continue;
+    WorldRegionOwnerThreadSample sample;
+    {
+      MutexLocker lock(worker->mutex);
+      sample.region = worker->record.owner.region;
+      sample.phase = worker->record.phase;
+      sample.stubThreadId = worker->record.stubThreadId;
+      sample.appliedCommands = worker->record.appliedCommands;
+    }
+    sample.busyMicroseconds = worker->busyMicroseconds.load(std::memory_order_relaxed);
+    sample.waitMicroseconds = worker->waitMicroseconds.load(std::memory_order_relaxed);
+    sample.tickCount = worker->tickCount.load(std::memory_order_relaxed);
+    out.append(std::move(sample));
+  }
+  return out;
 }
 
 WorldRegionLocalShadowPhase WorldRegionOwnerLocalShadowLedger::phase(Vec2U const& region) const {
@@ -266,28 +306,51 @@ WorldRegionLocalShadowStartResult WorldRegionOwnerLocalShadowLedger::start(World
 
   auto stop = created->stop;
   std::weak_ptr<Worker> weakWorker = created;
+  Vec2U region = owner.region;
   try {
+    // OT-479: Tracy tick/sleep zones + SetThreadName on owner OS thread (diag builds).
     created->thread =
-        Thread::invoke(strf("RegionLocalShadow-{}-{}", owner.region[0], owner.region[1]), [stop, weakWorker]() {
+        Thread::invoke(strf("RegionLocalShadow-{}-{}", region[0], region[1]), [stop, weakWorker, region]() {
+#ifdef STAR_ENABLE_TRACY
+          auto threadName =
+              std::string("RegionLocalShadow-") + std::to_string(region[0]) + "-" + std::to_string(region[1]);
+          tracy::SetThreadName(threadName.c_str());
+#else
+          (void)region;
+#endif
           while (!stop->load(std::memory_order_relaxed)) {
             auto worker = weakWorker.lock();
             if (!worker)
               return;
             shared_ptr<Command> command;
             {
+              STAR_TRACE_ZONE("RegionLocalShadow sleep");
+              int64_t waitStart = Time::monotonicMicroseconds();
               MutexLocker lock(worker->mutex);
               while (worker->queue.empty() && !stop->load(std::memory_order_relaxed))
                 worker->wake.wait(worker->mutex, 50u);
+              int64_t waited = Time::monotonicMicroseconds() - waitStart;
+              if (waited > 0)
+                worker->waitMicroseconds.fetch_add((uint64_t)waited, std::memory_order_relaxed);
               if (worker->queue.empty())
                 continue;
               command = worker->queue.takeFirst();
             }
-            // RunSectorStep must not hold worker.mutex (step may be long / re-enter metrics).
-            if (command->kind == CommandKind::RunSectorStep)
-              applyCommand(*worker, *command);
-            else {
-              MutexLocker lock(worker->mutex);
-              applyCommand(*worker, *command);
+            {
+              STAR_TRACE_ZONE("RegionLocalShadow tick");
+              STAR_TRACE_FRAME("RegionLocalShadow");
+              int64_t tickStart = Time::monotonicMicroseconds();
+              // RunSectorStep must not hold worker.mutex (step may be long / re-enter metrics).
+              if (command->kind == CommandKind::RunSectorStep)
+                applyCommand(*worker, *command);
+              else {
+                MutexLocker lock(worker->mutex);
+                applyCommand(*worker, *command);
+              }
+              int64_t busy = Time::monotonicMicroseconds() - tickStart;
+              if (busy > 0)
+                worker->busyMicroseconds.fetch_add((uint64_t)busy, std::memory_order_relaxed);
+              worker->tickCount.fetch_add(1, std::memory_order_relaxed);
             }
             command->done->store(true, std::memory_order_release);
           }

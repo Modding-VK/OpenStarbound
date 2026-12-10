@@ -96,6 +96,19 @@ struct WorldRegionLocalShadowMetrics {
   uint64_t forceStops = 0;
 };
 
+// OT-479 / sector-perf-parity: wall-clock sample for one LocalShadow owner OS thread.
+struct WorldRegionOwnerThreadSample {
+  Vec2U region;
+  WorldRegionLocalShadowPhase phase = WorldRegionLocalShadowPhase::Absent;
+  uint64_t stubThreadId = 0;
+  uint64_t appliedCommands = 0;
+  uint64_t busyMicroseconds = 0;
+  uint64_t waitMicroseconds = 0;
+  uint64_t tickCount = 0;
+};
+
+char const* worldRegionLocalShadowPhaseName(WorldRegionLocalShadowPhase phase);
+
 class WorldRegionOwnerLocalShadowLedger {
 public:
   WorldRegionOwnerLocalShadowLedger(WorldRegionAuthoritativeOwnerLedger const& authority,
@@ -131,6 +144,8 @@ public:
   WorldRegionLocalShadowMetrics metrics() const;
   // Sum of appliedCommands across currently held workers (cost ledger m100).
   uint64_t liveAppliedCommands() const;
+  // Cumulative busy/wait/tick samples for /debug threads + LogMap (opt-in publisher).
+  List<WorldRegionOwnerThreadSample> ownerThreadSamples() const;
 
 private:
   enum class CommandKind : uint8_t {
@@ -166,6 +181,10 @@ private:
     ConditionVariable wake;
     Deque<shared_ptr<Command>> queue;
     std::shared_ptr<std::atomic<bool>> stop = std::make_shared<std::atomic<bool>>(false);
+    // Cumulative owner-loop timing (Tracy zones are separate; these feed HUD/LogMap).
+    std::atomic<uint64_t> busyMicroseconds{0};
+    std::atomic<uint64_t> waitMicroseconds{0};
+    std::atomic<uint64_t> tickCount{0};
     ThreadFunction<void> thread;
   };
 
