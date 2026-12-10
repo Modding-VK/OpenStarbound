@@ -1974,7 +1974,9 @@ void WorldServer::syncWiringGatesFromConfig(Json const& threading) {
         return false;
     }
 
-    auto started = runtime->ensureLocalShadow(region);
+    // ensureLocalShadow is private; public start + runAuthoritativeSectorStep
+    // (run itself re-ensures LocalShadow on the owner mailbox).
+    auto started = runtime->startAuthoritativeLocalShadow(region);
     if (started != WorldRegionLocalShadowStartResult::Started
         && started != WorldRegionLocalShadowStartResult::AlreadyRunning)
       return false;
