@@ -144,6 +144,20 @@ bool scriptUseHasUnsupported(ScriptBindingUse const& use);
 // Append BindingId once (integrator marks during update; next step reads prior set).
 void noteBindingUse(ScriptBindingUse& use, BindingId id);
 
+// W-ws-4 residual — TLS capture while WorldServer ticks an Object master.
+// Cap KEEP: inactive by default; packaged path never begins capture.
+void beginWiringBindingCapture(int64_t entityId);
+ScriptBindingUse endWiringBindingCapture();
+bool wiringBindingCaptureActive();
+// No-op when capture inactive (mode off / packaged). Marks Unsupported etc. on the
+// active ScriptBindingUse so the next step's admitOpen reads prior use.
+void noteActiveBindingUse(BindingId id);
+
+// Integrator residualDenied counter (classify per step). Test reset; packaged unused.
+uint64_t wiringResidualDeniedTotal();
+void addWiringResidualDenied(uint32_t n);
+void resetWiringResidualDenied();
+
 struct AdmissionClassifyInput {
   bool master = true;
   EntityType type = EntityType::Object;

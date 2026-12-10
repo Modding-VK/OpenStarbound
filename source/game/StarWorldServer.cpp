@@ -1235,6 +1235,8 @@ void WorldServer::update(float dt) {
 
   // W-ws-4 / W-ws-3 skip set — lives past the entities zone for spawn + process.
   HashSet<EntityId> sectorOwnedSkip;
+  // W-ws-4 residual: this-step captures flushed into m_wiringBindingUsePrior after entities.
+  HashMap<EntityId, ScriptBindingUse> wiringBindingUseCurrent;
   bool wiringAdmissionPath = false;
   bool spawnAppliedInDriver = false;
 
@@ -1295,6 +1297,7 @@ void WorldServer::update(float dt) {
         });
 
       auto part = classifyOpenAdmissions(true, admitInputs);
+      addWiringResidualDenied(part.residualDenied);
       for (auto id : part.sectorOwnedIds)
         sectorOwnedSkip.add((EntityId)id);
 
@@ -1307,7 +1310,10 @@ void WorldServer::update(float dt) {
           auto entity = m_entityMap->entity((EntityId)id);
           if (!entity)
             continue;
+          // Capture BindingId notes during sectorOwned scripts → next-step prior.
+          beginWiringBindingCapture(id);
           tickSectorObject(as<Object>(entity));
+          wiringBindingUseCurrent[(EntityId)id] = endWiringBindingCapture();
         }
       };
       hooks.applyWireMutate = [&]() {
@@ -1481,7 +1487,15 @@ void WorldServer::update(float dt) {
       }
       double entityStart = performanceSamplingThisTick && m_performanceDetailed ? Time::monotonicTime() : 0;
       ExplorationProfile::EntityScope entityProfile(m_explorationProfile.get(), *entity);
-      entity->update(dt, m_currentStep);
+      // W-ws-4 residual: Object masters on the global loop (incl. residual) capture BindingId use.
+      if (wiringAdmissionPath && entity->entityType() == EntityType::Object && entity->isMaster()) {
+        EntityId id = entity->entityId();
+        beginWiringBindingCapture(id);
+        entity->update(dt, m_currentStep);
+        wiringBindingUseCurrent[id] = endWiringBindingCapture();
+      } else {
+        entity->update(dt, m_currentStep);
+      }
 
       if (m_explorationProfile) {
         auto position = entity->position();
@@ -1550,6 +1564,11 @@ void WorldServer::update(float dt) {
       flushEntityGroup(Time::monotonicTime());
     if (npcDetails)
       m_explorationProfile->recordNpcPopulation(updatedNpcs);
+
+    // W-ws-4: next admitOpen reads this step's captured BindingId sets (empty ⇒ supported).
+    // Cap KEEP: only written on harness admission path; packaged defaults leave prior untouched.
+    if (wiringAdmissionPath)
+      m_wiringBindingUsePrior = std::move(wiringBindingUseCurrent);
   }
 
   recordProfileStage(UpdateProfileStage::Entities);

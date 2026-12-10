@@ -34,6 +34,7 @@
 #include "StarUniverseSettings.hpp"
 #include "StarBiome.hpp"
 #include "StarSectorMsgBinding.hpp"
+#include "StarSectorObjectTick.hpp"
 
 namespace Star {
 namespace LuaBindings {
@@ -1060,6 +1061,9 @@ namespace LuaBindings {
   }
 
   List<pair<Vec2I, LiquidLevel>> WorldEnvironmentCallbacks::liquidAlongLine(World* world, Vec2F const& start, Vec2F const& end) {
+    // W-ws-4 residual: harness maps liquidAlongLine → BindingId::Unsupported (etapa 12 D3).
+    // Cap KEEP: noteActiveBindingUse is a no-op unless WorldServer began capture (admission on).
+    noteActiveBindingUse(BindingId::Unsupported);
     List<pair<Vec2I, LiquidLevel>> levels;
     forBlocksAlongLine<float>(start, world->geometry().diff(end, start), [&](int x, int y) {
         auto liquidLevel = world->liquidLevel(RectF::withSize(Vec2F(x, y), Vec2F(1, 1)));

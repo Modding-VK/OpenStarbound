@@ -6,6 +6,9 @@ namespace {
 bool s_wiringAdmissionEnabled = false;
 bool s_wiringRegionStepHandoffEnabled = false;
 WiringRegionStepHandoffFn s_wiringRegionStepHandoff;
+thread_local ScriptBindingUse s_wiringBindingCapture;
+thread_local bool s_wiringBindingCaptureActive = false;
+uint64_t s_wiringResidualDeniedTotal = 0;
 }
 
 bool wiringAdmissionEnabled() {
@@ -46,6 +49,41 @@ void noteBindingUse(ScriptBindingUse& use, BindingId id) {
       return;
   }
   use.used.append(id);
+}
+
+void beginWiringBindingCapture(int64_t entityId) {
+  s_wiringBindingCapture = ScriptBindingUse{};
+  s_wiringBindingCapture.entityId = entityId;
+  s_wiringBindingCaptureActive = true;
+}
+
+ScriptBindingUse endWiringBindingCapture() {
+  s_wiringBindingCaptureActive = false;
+  ScriptBindingUse out = std::move(s_wiringBindingCapture);
+  s_wiringBindingCapture = ScriptBindingUse{};
+  return out;
+}
+
+bool wiringBindingCaptureActive() {
+  return s_wiringBindingCaptureActive;
+}
+
+void noteActiveBindingUse(BindingId id) {
+  if (!s_wiringBindingCaptureActive)
+    return;
+  noteBindingUse(s_wiringBindingCapture, id);
+}
+
+uint64_t wiringResidualDeniedTotal() {
+  return s_wiringResidualDeniedTotal;
+}
+
+void addWiringResidualDenied(uint32_t n) {
+  s_wiringResidualDeniedTotal += n;
+}
+
+void resetWiringResidualDenied() {
+  s_wiringResidualDeniedTotal = 0;
 }
 
 AdmitDecision admitOpen(bool modeOn, bool master, EntityType type, ScriptBindingUse const& use) {
