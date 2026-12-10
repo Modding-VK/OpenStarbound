@@ -1278,7 +1278,6 @@ void MainInterface::render() {
   renderMonsterHealthBar();
   renderSpecialDamageBar();
   renderMainBar();
-  renderDebug();
 
   // Extra 8 U1: non-modal "Saving..." at lower-left during consistent world→player flush.
   bool showSaveIndicator = Root::singleton().configuration()->get("opensbShowSaveIndicator").optBool().value(true);
@@ -1306,6 +1305,9 @@ void MainInterface::render() {
     pair.second->render(screenRect);
 
   renderWindows();
+  // OT-475: /debug world-thread pie+HUD must sit above panes/tooltips/canvases in overlap.
+  // Draw after windows; keep cursor above for pointing.
+  renderDebug();
   renderCursor();
 }
 
