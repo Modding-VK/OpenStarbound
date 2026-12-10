@@ -20,6 +20,7 @@
 #include "StarExplorationProfile.hpp"
 #include "StarWorldPerformance.hpp"
 #include "StarSectorObjectTick.hpp" // W-ws-4 ScriptBindingUse prior-step map
+#include "StarWorldRegionLocalShadow.hpp" // F2 SectorStepFence pending join list
 
 namespace Star {
 
@@ -37,6 +38,7 @@ STAR_CLASS(WorldServer);
 STAR_CLASS(TileEntity);
 STAR_CLASS(UniverseSettings);
 STAR_CLASS(UniverseServer);
+
 class WorldRegionCoordinator;
 class WorldRegionRuntimeCoordinator;
 struct WorldRegionTurn;
@@ -485,6 +487,8 @@ private:
   unique_ptr<WorldRegionCoordinator> m_regionCoordinator;
   // tipFIRE plate ON only — LocalShadow owner mailbox for wiring step handoff.
   unique_ptr<WorldRegionRuntimeCoordinator> m_wiringLocalShadowRuntime;
+  // F2 async barrier: fences from enqueueAuthoritativeSectorStep; joined end of entities.
+  List<WorldRegionOwnerLocalShadowLedger::SectorStepFence> m_pendingSectorStepFences;
   List<shared_ptr<WorldRegionTurn const>> m_regionTurns;
   double m_nextRegionShadowCapture = 0;
   bool m_updateProfilingEnabled = false;

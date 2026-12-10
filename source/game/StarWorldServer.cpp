@@ -1573,6 +1573,17 @@ void WorldServer::update(float dt) {
     if (npcDetails)
       m_explorationProfile->recordNpcPopulation(updatedNpcs);
 
+    // F2: single join for async sector-step handoffs (owner mailbox may have run
+    // in parallel with residual updateAllEntities). Cap KEEP: list empty when
+    // wiringRegionStepAsyncBarrier is off / handoff unused.
+    if (!m_pendingSectorStepFences.empty() && m_wiringLocalShadowRuntime) {
+      STAR_TRACE_ZONE("WorldServer sector step barrier");
+      auto* runtime = m_wiringLocalShadowRuntime.get();
+      for (auto const& fence : m_pendingSectorStepFences)
+        runtime->waitAuthoritativeSectorStepFence(fence);
+      m_pendingSectorStepFences.clear();
+    }
+
     // W-ws-4: next admitOpen reads this step's captured BindingId sets (empty ⇒ supported).
     // Cap KEEP: only written on harness admission path; packaged defaults leave prior untouched.
     if (wiringAdmissionPath)
@@ -2011,6 +2022,7 @@ void WorldServer::syncWiringGatesFromConfig(Json const& threading) {
     // Cap KEEP / plate OFF: clear callback and drop LocalShadow runtime.
     setWiringRegionStepHandoff({});
     m_wiringLocalShadowRuntime.reset();
+    m_pendingSectorStepFences.clear();
     return;
   }
 
@@ -2020,8 +2032,12 @@ void WorldServer::syncWiringGatesFromConfig(Json const& threading) {
         /*creationAllowed=*/true, /*regionalMode=*/true, /*requireInstalledSectors=*/false);
   }
 
-  auto* runtime = m_wiringLocalShadowRuntime.get();
-  setWiringRegionStepHandoff([runtime](Vec2U const& region, std::function<void()> step) {
+  // Capture this so F2 async path can stash SectorStepFence for end-of-entities join.
+  setWiringRegionStepHandoff([this](Vec2U const& region, std::function<void()> step) {
+    auto* runtime = m_wiringLocalShadowRuntime.get();
+    if (!runtime)
+      return false;
+
     // noteInterest takes a physical sector inside the logical region.
     unsigned const spr = WorldRegionPartition::SectorsPerRegion;
     Vec2U sector{region[0] * spr, region[1] * spr};
@@ -2039,12 +2055,22 @@ void WorldServer::syncWiringGatesFromConfig(Json const& threading) {
         return false;
     }
 
-    // ensureLocalShadow is private; public start + runAuthoritativeSectorStep
-    // (run itself re-ensures LocalShadow on the owner mailbox).
+    // ensureLocalShadow is private; public start + enqueue/run on the owner mailbox.
     auto started = runtime->startAuthoritativeLocalShadow(region);
     if (started != WorldRegionLocalShadowStartResult::Started
         && started != WorldRegionLocalShadowStartResult::AlreadyRunning)
       return false;
+
+    // F2 Cap KEEP: default off → sync enqueueAndWait (legado). When
+    // wiringRegionStepAsyncBarrier is on, enqueue without waiting and join
+    // once after residual updateAllEntities (see entities barrier below).
+    if (wiringRegionStepAsyncBarrierEnabled()) {
+      auto fence = runtime->enqueueAuthoritativeSectorStep(region, std::move(step));
+      if (!fence)
+        return false;
+      m_pendingSectorStepFences.append(*fence);
+      return true;
+    }
 
     return runtime->runAuthoritativeSectorStep(region, std::move(step))
         == WorldRegionSectorStepResult::Applied;

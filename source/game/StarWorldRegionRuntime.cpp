@@ -384,6 +384,27 @@ WorldRegionSectorStepResult WorldRegionRuntimeCoordinator::runAuthoritativeSecto
   return m_localShadows.submitRunSectorStep(*owner, std::move(stepFn));
 }
 
+Maybe<WorldRegionOwnerLocalShadowLedger::SectorStepFence> WorldRegionRuntimeCoordinator::enqueueAuthoritativeSectorStep(
+    Vec2U const& region, std::function<void()> stepFn) {
+  if (!m_regionalMode)
+    return {};
+  if (!m_authority.isAuthoritative(region))
+    return {};
+  auto owner = authoritativeOwner(region);
+  if (!owner)
+    return {};
+  auto started = ensureLocalShadow(region);
+  if (started != WorldRegionLocalShadowStartResult::Started
+      && started != WorldRegionLocalShadowStartResult::AlreadyRunning)
+    return {};
+  return m_localShadows.submitRunSectorStepAsync(*owner, std::move(stepFn));
+}
+
+WorldRegionSectorStepResult WorldRegionRuntimeCoordinator::waitAuthoritativeSectorStepFence(
+    WorldRegionOwnerLocalShadowLedger::SectorStepFence const& fence) {
+  return m_localShadows.waitSectorStepFence(fence);
+}
+
 WorldRegionAuxiliaryRejectResult WorldRegionRuntimeCoordinator::auxiliaryDeclareKinds(Vec2U const& region,
     uint8_t) {
   if (!m_regionalMode) {

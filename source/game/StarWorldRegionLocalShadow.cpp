@@ -248,22 +248,23 @@ void WorldRegionOwnerLocalShadowLedger::joinWorker(Worker& worker, WorldRegionLo
   ++m_metrics.joins;
 }
 
-bool WorldRegionOwnerLocalShadowLedger::enqueueAndWait(Worker& worker, shared_ptr<Command> command) {
-  {
-    MutexLocker lock(worker.mutex);
-    if (worker.record.phase != WorldRegionLocalShadowPhase::Running) {
-      command->declareResult = WorldRegionLocalDeclareResult::RegionDraining;
-      command->borderResult = WorldRegionBorderCaptureResult::RegionDraining;
-      command->checkpointResult = WorldRegionCheckpointNoteResult::RegionDraining;
-      command->payloadResult = WorldRegionLocalShadowPayloadResult::RegionDraining;
-      command->stepResult = WorldRegionSectorStepResult::RegionDraining;
-      command->done->store(true, std::memory_order_release);
-      return false;
-    }
-    worker.queue.append(command);
-    worker.wake.signal();
+bool WorldRegionOwnerLocalShadowLedger::enqueueCommand(Worker& worker, shared_ptr<Command> command) {
+  MutexLocker lock(worker.mutex);
+  if (worker.record.phase != WorldRegionLocalShadowPhase::Running) {
+    command->declareResult = WorldRegionLocalDeclareResult::RegionDraining;
+    command->borderResult = WorldRegionBorderCaptureResult::RegionDraining;
+    command->checkpointResult = WorldRegionCheckpointNoteResult::RegionDraining;
+    command->payloadResult = WorldRegionLocalShadowPayloadResult::RegionDraining;
+    command->stepResult = WorldRegionSectorStepResult::RegionDraining;
+    command->done->store(true, std::memory_order_release);
+    return false;
   }
+  worker.queue.append(command);
+  worker.wake.signal();
+  return true;
+}
 
+bool WorldRegionOwnerLocalShadowLedger::waitCommandDone(shared_ptr<Command> const& command) {
   auto done = command->done;
   for (int i = 0; i < 20000 && !done->load(std::memory_order_acquire); ++i) {
     if ((i & 15) == 0)
@@ -272,6 +273,12 @@ bool WorldRegionOwnerLocalShadowLedger::enqueueAndWait(Worker& worker, shared_pt
       Thread::yield();
   }
   return done->load(std::memory_order_acquire);
+}
+
+bool WorldRegionOwnerLocalShadowLedger::enqueueAndWait(Worker& worker, shared_ptr<Command> command) {
+  if (!enqueueCommand(worker, command))
+    return false;
+  return waitCommandDone(command);
 }
 
 WorldRegionLocalShadowStartResult WorldRegionOwnerLocalShadowLedger::start(WorldRegionOwnerIdentity const& owner) {
@@ -544,6 +551,41 @@ WorldRegionSectorStepResult WorldRegionOwnerLocalShadowLedger::submitRunSectorSt
   command->owner = owner;
   command->stepFn = std::move(stepFn);
   enqueueAndWait(worker, command);
+  return command->stepResult;
+}
+
+Maybe<WorldRegionOwnerLocalShadowLedger::SectorStepFence> WorldRegionOwnerLocalShadowLedger::submitRunSectorStepAsync(
+    WorldRegionOwnerIdentity const& owner, std::function<void()> stepFn) {
+  auto workerPtr = m_workers.ptr(owner.region);
+  if (!workerPtr || !*workerPtr)
+    return {};
+  auto& worker = **workerPtr;
+  if (worker.record.phase != WorldRegionLocalShadowPhase::Running)
+    return {};
+  if (worker.record.owner != owner)
+    return {};
+  if (!stepFn)
+    return {};
+
+  auto command = make_shared<Command>();
+  command->kind = CommandKind::RunSectorStep;
+  command->owner = owner;
+  command->stepFn = std::move(stepFn);
+  if (!enqueueCommand(worker, command))
+    return {};
+
+  SectorStepFence fence;
+  fence.done = command->done;
+  fence.hold = command;
+  return fence;
+}
+
+WorldRegionSectorStepResult WorldRegionOwnerLocalShadowLedger::waitSectorStepFence(SectorStepFence const& fence) {
+  if (!fence.done || !fence.hold)
+    return WorldRegionSectorStepResult::OwnerThreadAbsent;
+  auto command = static_pointer_cast<Command>(fence.hold);
+  if (!waitCommandDone(command))
+    return command->stepResult;
   return command->stepResult;
 }
 

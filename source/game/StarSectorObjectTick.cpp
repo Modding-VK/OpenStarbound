@@ -5,6 +5,7 @@ namespace Star {
 namespace {
 bool s_wiringAdmissionEnabled = false;
 bool s_wiringRegionStepHandoffEnabled = false;
+bool s_wiringRegionStepAsyncBarrierEnabled = false;
 WiringRegionStepHandoffFn s_wiringRegionStepHandoff;
 thread_local ScriptBindingUse s_wiringBindingCapture;
 thread_local bool s_wiringBindingCaptureActive = false;
@@ -27,6 +28,14 @@ void setWiringRegionStepHandoffEnabled(bool enabled) {
   s_wiringRegionStepHandoffEnabled = enabled;
 }
 
+bool wiringRegionStepAsyncBarrierEnabled() {
+  return s_wiringRegionStepAsyncBarrierEnabled;
+}
+
+void setWiringRegionStepAsyncBarrierEnabled(bool enabled) {
+  s_wiringRegionStepAsyncBarrierEnabled = enabled;
+}
+
 void setWiringRegionStepHandoff(WiringRegionStepHandoffFn fn) {
   s_wiringRegionStepHandoff = std::move(fn);
 }
@@ -39,6 +48,7 @@ void syncWiringGatesFromWorldThreadingJson(Json const& threading) {
   // Cap KEEP packaged: omitted keys stay false. tipFIRE plate sets true explicitly.
   setWiringAdmissionEnabled(threading.getBool("wiringAdmission", false));
   setWiringRegionStepHandoffEnabled(threading.getBool("wiringRegionStepHandoff", false));
+  setWiringRegionStepAsyncBarrierEnabled(threading.getBool("wiringRegionStepAsyncBarrier", false));
 }
 
 bool scriptUseHasUnsupported(ScriptBindingUse const& use) {

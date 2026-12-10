@@ -4,6 +4,8 @@
 #include "StarSectorObjectTick.hpp"
 #include "StarWorldRegionRuntime.hpp"
 
+#include <atomic>
+#include <chrono>
 #include <thread>
 
 using namespace Star;
@@ -33,11 +35,13 @@ protected:
   void SetUp() override {
     setWiringAdmissionEnabled(false);
     setWiringRegionStepHandoffEnabled(false);
+    setWiringRegionStepAsyncBarrierEnabled(false);
     setWiringRegionStepHandoff({});
   }
   void TearDown() override {
     setWiringAdmissionEnabled(false);
     setWiringRegionStepHandoffEnabled(false);
+    setWiringRegionStepAsyncBarrierEnabled(false);
     setWiringRegionStepHandoff({});
   }
 };
@@ -53,11 +57,13 @@ TEST_F(SectorObjectsVivoTipfireTest, TipfirePlateJsonOnDualCapKeep) {
   syncWiringGatesFromWorldThreadingJson(JsonObject{});
   EXPECT_FALSE(wiringAdmissionEnabled());
   EXPECT_FALSE(wiringRegionStepHandoffEnabled());
+  EXPECT_FALSE(wiringRegionStepAsyncBarrierEnabled());
 
-  // --- ON: tipFIRE plate fragment ---
+  // --- ON: tipFIRE plate fragment (handoff sync; async barrier Cap KEEP default off) ---
   syncWiringGatesFromWorldThreadingJson(tipFirePlateThreading());
   EXPECT_TRUE(wiringAdmissionEnabled());
   EXPECT_TRUE(wiringRegionStepHandoffEnabled());
+  EXPECT_FALSE(wiringRegionStepAsyncBarrierEnabled());
 
   WorldRegionRuntimeCoordinator runtime(31, harnessPartition());
   ASSERT_EQ(runtime.noteInterest({0, 0}, WorldRegionMemberLevel::Entities),
@@ -94,6 +100,58 @@ TEST_F(SectorObjectsVivoTipfireTest, TipfirePlateJsonOnDualCapKeep) {
   syncWiringGatesFromWorldThreadingJson(JsonObject{});
   EXPECT_FALSE(wiringAdmissionEnabled());
   EXPECT_FALSE(wiringRegionStepHandoffEnabled());
+  EXPECT_FALSE(wiringRegionStepAsyncBarrierEnabled());
   setWiringRegionStepHandoff({});
   EXPECT_FALSE((bool)wiringRegionStepHandoff());
+}
+
+// F2 Cap KEEP: wiringRegionStepAsyncBarrier opt-in; enqueue+barrier overlaps caller.
+TEST_F(SectorObjectsVivoTipfireTest, F2AsyncBarrierJsonAndEnqueueOverlap) {
+  syncWiringGatesFromWorldThreadingJson(JsonObject{
+      {"wiringAdmission", true},
+      {"wiringRegionStepHandoff", true},
+      {"wiringRegionStepAsyncBarrier", true}});
+  EXPECT_TRUE(wiringAdmissionEnabled());
+  EXPECT_TRUE(wiringRegionStepHandoffEnabled());
+  EXPECT_TRUE(wiringRegionStepAsyncBarrierEnabled());
+
+  WorldRegionRuntimeCoordinator runtime(32, harnessPartition());
+  ASSERT_EQ(runtime.noteInterest({0, 0}, WorldRegionMemberLevel::Entities),
+      WorldRegionRuntimeInterestResult::Noted);
+  ASSERT_EQ(runtime.promoteAuthoritative({0, 0}), WorldRegionAuthorityPromoteResult::Promoted);
+  ASSERT_EQ(runtime.startAuthoritativeLocalShadow({0, 0}), WorldRegionLocalShadowStartResult::Started);
+
+  std::atomic<bool> ownerStarted{false};
+  std::atomic<bool> ownerFinished{false};
+  Maybe<WorldRegionOwnerLocalShadowLedger::SectorStepFence> pending;
+
+  setWiringRegionStepHandoff([&](Vec2U const& region, std::function<void()> step) {
+    if (!wiringRegionStepAsyncBarrierEnabled())
+      return false;
+    auto fence = runtime.enqueueAuthoritativeSectorStep(region, std::move(step));
+    if (!fence)
+      return false;
+    pending = *fence;
+    return true;
+  });
+
+  bool handedOff = wiringRegionStepHandoff()(Vec2U(0, 0), [&] {
+    ownerStarted.store(true, std::memory_order_release);
+    std::this_thread::sleep_for(std::chrono::milliseconds(25));
+    ownerFinished.store(true, std::memory_order_release);
+  });
+  EXPECT_TRUE(handedOff);
+  ASSERT_TRUE(pending);
+
+  for (int i = 0; i < 200 && !ownerStarted.load(std::memory_order_acquire); ++i)
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+  EXPECT_TRUE(ownerStarted.load(std::memory_order_acquire));
+  EXPECT_FALSE(ownerFinished.load(std::memory_order_acquire));
+
+  EXPECT_EQ(runtime.waitAuthoritativeSectorStepFence(*pending), WorldRegionSectorStepResult::Applied);
+  EXPECT_TRUE(ownerFinished.load(std::memory_order_acquire));
+
+  syncWiringGatesFromWorldThreadingJson(JsonObject{});
+  EXPECT_FALSE(wiringRegionStepAsyncBarrierEnabled());
+  setWiringRegionStepHandoff({});
 }
