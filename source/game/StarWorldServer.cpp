@@ -1663,11 +1663,12 @@ void WorldServer::update(float dt) {
   }
 
   if (shouldRunThisStep("wiringUpdate")) {
-    // W-ws-4: residual-only process when admission path excluded sectorOwned.
-    if (wiringAdmissionPath)
-      m_wireProcessor->processExcluding(sectorOwnedSkip);
-    else
-      m_wireProcessor->process();
+    // OT-474 / H1: tipFIRE plate Objects vivo admitted WireEntities via
+    // processExcluding(sectorOwnedSkip), emptying the working set (no evaluate /
+    // loadNetwork) while Object::update stayed sector-owned. Keep sectorOwnedSkip
+    // for entity tick only; WireProcessor always process() full on WT (I7 until
+    // Phase A/B wire evaluate exists). Cap KEEP packaged path unchanged.
+    m_wireProcessor->process();
   }
 
   recordProfileStage(UpdateProfileStage::Wiring);

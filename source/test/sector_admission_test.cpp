@@ -186,7 +186,8 @@ TEST_F(SectorAdmissionTest, ClassifyPartitionsAndResidualDenied) {
 }
 
 // W-ws-4 (WorldServer): when wiringAdmissionEnabled && regionalSim on, sectorOwned
-// skips updateAllEntities and WireProcessor::processExcluding; runStepIfOn caller
+// skips updateAllEntities; WireProcessor stays process() full (OT-474 H1);
+// runStepIfOn caller
 // ticks owned scripts. Off / flag-off path unchanged (Cap KEEP). This file stays
 // NoAssets partition — live G1–G6 harness is a separate prove step.
 
