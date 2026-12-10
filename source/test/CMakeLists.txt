@@ -175,6 +175,8 @@ ADD_EXECUTABLE(world_generation_contract_tests
   ../game/StarWorldRegionCheckpoint.cpp
   ../game/StarWorldRegionThreadStub.cpp
   ../game/StarWorldRegionLocalShadow.cpp
+  # OT-479 / #319: RegionOwnerThreadOverlay used by world_region_local_shadow_test.
+  ../game/StarWorldPerformance.cpp
   ../game/StarWorldRegionRuntime.cpp
   ../game/StarWorldRegionOpsLocalShadow.cpp
   ../game/StarWorldRegionFakeJournal.cpp
