@@ -1936,6 +1936,70 @@ void WorldServer::update(float dt) {
   LogMap::set(strf("server_{}_active_liquid", m_worldId), m_liquidEngine->activeCells());
   LogMap::set(strf("server_{}_lua_mem", m_worldId), m_luaRoot->luaMemoryUsage());
 
+  // sector-perf-parity / OT-479: opt-in LocalShadow owner metrics → overlay + LogMap.
+  // Cap KEEP: worldThreading.regionOwnerThreadMetrics defaults false.
+  if (threading.getBool("regionOwnerThreadMetrics", false) && m_wiringLocalShadowRuntime
+      && m_currentStep % 30 == 0) {
+    double now = Time::monotonicTime();
+    double windowSeconds = m_regionOwnerMetricsLastPublish > 0
+        ? max(0.001, now - m_regionOwnerMetricsLastPublish)
+        : 0.5;
+    auto samples = m_wiringLocalShadowRuntime->ownerThreadSamples();
+    std::vector<RegionOwnerThreadSnapshot> rows;
+    rows.reserve(samples.size());
+    HashMap<Vec2U, pair<uint64_t, uint64_t>> nextBaseline;
+    for (auto const& sample : samples) {
+      RegionOwnerThreadSnapshot row;
+      row.name = strf("RegionLocalShadow-{}-{}", sample.region[0], sample.region[1]);
+      row.worldId = m_worldId;
+      row.phase = worldRegionLocalShadowPhaseName(sample.phase);
+      row.regionX = sample.region[0];
+      row.regionY = sample.region[1];
+      row.stubThreadId = sample.stubThreadId;
+      row.appliedCommands = sample.appliedCommands;
+      row.busyMicroseconds = sample.busyMicroseconds;
+      row.waitMicroseconds = sample.waitMicroseconds;
+      row.tickCount = sample.tickCount;
+      row.capturedAt = now;
+      uint64_t busyDelta = sample.busyMicroseconds;
+      uint64_t waitDelta = sample.waitMicroseconds;
+      if (auto prior = m_regionOwnerMetricsBaseline.ptr(sample.region)) {
+        if (sample.busyMicroseconds >= prior->first)
+          busyDelta = sample.busyMicroseconds - prior->first;
+        if (sample.waitMicroseconds >= prior->second)
+          waitDelta = sample.waitMicroseconds - prior->second;
+      }
+      row.busySeconds = busyDelta / 1000000.0;
+      row.idleSeconds = waitDelta / 1000000.0;
+      // Cap window so HUD busyFraction stays in [0,1] even if wait spans long sleeps.
+      if (row.busySeconds + row.idleSeconds > windowSeconds && (row.busySeconds + row.idleSeconds) > 0) {
+        double scale = windowSeconds / (row.busySeconds + row.idleSeconds);
+        row.busySeconds *= scale;
+        row.idleSeconds *= scale;
+      }
+      nextBaseline[sample.region] = {sample.busyMicroseconds, sample.waitMicroseconds};
+      LogMap::set(strf("server_{}_region_{}_{}_busy_us", m_worldId, sample.region[0], sample.region[1]),
+          sample.busyMicroseconds);
+      LogMap::set(strf("server_{}_region_{}_{}_ticks", m_worldId, sample.region[0], sample.region[1]),
+          sample.tickCount);
+      LogMap::set(strf("server_{}_region_{}_{}_phase", m_worldId, sample.region[0], sample.region[1]),
+          row.phase);
+      rows.push_back(std::move(row));
+    }
+    LogMap::set(strf("server_{}_region_owner_threads", m_worldId), (unsigned)rows.size());
+    RegionOwnerThreadOverlay::publish(m_worldId, std::move(rows));
+    m_regionOwnerMetricsBaseline = std::move(nextBaseline);
+    m_regionOwnerMetricsLastPublish = now;
+    if (!samples.empty() && (m_currentStep == 30 || m_currentStep % 300 == 0)) {
+      auto const& first = samples[0];
+      Logger::info(
+          "Region owner thread metrics {}: count={} first=RegionLocalShadow-{}-{} phase={} busyUs={} ticks={} cmds={}",
+          m_worldId, samples.size(), first.region[0], first.region[1],
+          worldRegionLocalShadowPhaseName(first.phase), first.busyMicroseconds, first.tickCount,
+          first.appliedCommands);
+    }
+  }
+
   updateRegionalShadow();
   recordProfileStage(UpdateProfileStage::CleanupAndNetworking);
 }

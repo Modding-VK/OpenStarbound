@@ -12,6 +12,7 @@
 #include "StarWorkerPool.hpp"
 
 #include <array>
+#include <vector>
 
 namespace Star {
 
@@ -308,6 +309,8 @@ private:
   double m_threadPanelLastRead = 0;
   std::vector<WorkerPool::Snapshot> m_threadSnapshots;
   std::vector<float> m_threadUtilization;
+  std::vector<RegionOwnerThreadSnapshot> m_regionOwnerSnapshots;
+  std::vector<float> m_regionOwnerUtilization;
   RectF m_heatMapCpuButton{RectF::null()};
   RectF m_heatMapQueueButton{RectF::null()};
   // Extra1 P2 hover: geometry cached each render for heatMapCellAt / readout.

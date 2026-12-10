@@ -253,6 +253,10 @@ Maybe<WorldRegionLocalShadowSnapshot> WorldRegionRuntimeCoordinator::localShadow
   return m_localShadows.snapshot(region);
 }
 
+List<WorldRegionOwnerThreadSample> WorldRegionRuntimeCoordinator::ownerThreadSamples() const {
+  return m_localShadows.ownerThreadSamples();
+}
+
 void WorldRegionRuntimeCoordinator::setLocalShadowCreationAllowed(bool allowed) {
   m_localShadows.setCreationAllowed(allowed);
 }

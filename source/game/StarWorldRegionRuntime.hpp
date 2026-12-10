@@ -105,6 +105,7 @@ public:
   WorldRegionLocalShadowStopResult forceStopLocalShadow(Vec2U const& region);
   WorldRegionLocalShadowPhase localShadowPhase(Vec2U const& region) const;
   Maybe<WorldRegionLocalShadowSnapshot> localShadow(Vec2U const& region) const;
+  List<WorldRegionOwnerThreadSample> ownerThreadSamples() const;
   void setLocalShadowCreationAllowed(bool allowed);
 
   WorldRegionBorderCaptureResult publishBorder(Vec2U const& region, List<WorldRegionBorderCell> cells);
