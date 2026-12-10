@@ -17,8 +17,9 @@ public:
   WireProcessor(WorldStoragePtr worldStorage);
 
   void process();
-  // W-ws-4: skip sectorOwned WireEntities (admitidos). Empty exclude ≡ process().
-  // Cap KEEP: packaged path calls process() only.
+  // Harness/residual helper. Empty exclude ≡ process(). Live WorldServer tipFIRE
+  // Objects vivo uses process() full (OT-474 H1) so sectorOwned Object tick skip
+  // does not starve evaluate/loadNetwork. Cap KEEP packaged = process() only.
   void processExcluding(HashSet<EntityId> const& excludeIds);
 
   bool readInputConnection(WireConnection const& connection) override;
