@@ -38,12 +38,14 @@ protected:
     setWiringAdmissionEnabled(false);
     setWiringRegionStepHandoffEnabled(false);
     setWiringRegionStepAsyncBarrierEnabled(false);
+    setWiringOwnerPhaseABEnabled(false);
     setWiringRegionStepHandoff({});
   }
   void TearDown() override {
     setWiringAdmissionEnabled(false);
     setWiringRegionStepHandoffEnabled(false);
     setWiringRegionStepAsyncBarrierEnabled(false);
+    setWiringOwnerPhaseABEnabled(false);
     setWiringRegionStepHandoff({});
   }
 };
@@ -60,12 +62,14 @@ TEST_F(SectorObjectsVivoTipfireTest, TipfirePlateJsonOnDualCapKeep) {
   EXPECT_FALSE(wiringAdmissionEnabled());
   EXPECT_FALSE(wiringRegionStepHandoffEnabled());
   EXPECT_FALSE(wiringRegionStepAsyncBarrierEnabled());
+  EXPECT_FALSE(wiringOwnerPhaseABEnabled());
 
-  // --- ON: tipFIRE plate fragment (handoff sync; async barrier Cap KEEP default off) ---
+  // --- ON: tipFIRE plate fragment (handoff sync; async/F4 Cap KEEP default off) ---
   syncWiringGatesFromWorldThreadingJson(tipFirePlateThreading());
   EXPECT_TRUE(wiringAdmissionEnabled());
   EXPECT_TRUE(wiringRegionStepHandoffEnabled());
   EXPECT_FALSE(wiringRegionStepAsyncBarrierEnabled());
+  EXPECT_FALSE(wiringOwnerPhaseABEnabled());
 
   WorldRegionRuntimeCoordinator runtime(31, harnessPartition());
   ASSERT_EQ(runtime.noteInterest({0, 0}, WorldRegionMemberLevel::Entities),
@@ -103,6 +107,7 @@ TEST_F(SectorObjectsVivoTipfireTest, TipfirePlateJsonOnDualCapKeep) {
   EXPECT_FALSE(wiringAdmissionEnabled());
   EXPECT_FALSE(wiringRegionStepHandoffEnabled());
   EXPECT_FALSE(wiringRegionStepAsyncBarrierEnabled());
+  EXPECT_FALSE(wiringOwnerPhaseABEnabled());
   setWiringRegionStepHandoff({});
   EXPECT_FALSE((bool)wiringRegionStepHandoff());
 }
@@ -204,5 +209,51 @@ TEST_F(SectorObjectsVivoTipfireTest, F3MultiRegionHandoffPartitionsOwners) {
     EXPECT_EQ(runtime.waitAuthoritativeSectorStepFence(fence), WorldRegionSectorStepResult::Applied);
 
   syncWiringGatesFromWorldThreadingJson(JsonObject{});
+  setWiringRegionStepHandoff({});
+}
+
+// F4 Cap KEEP: wiringOwnerPhaseAB opt-in; owner step may run phaseAB off-WT.
+TEST_F(SectorObjectsVivoTipfireTest, F4OwnerPhaseABJsonGate) {
+  syncWiringGatesFromWorldThreadingJson(JsonObject{});
+  EXPECT_FALSE(wiringOwnerPhaseABEnabled());
+
+  syncWiringGatesFromWorldThreadingJson(JsonObject{
+      {"wiringAdmission", true},
+      {"wiringRegionStepHandoff", true},
+      {"wiringRegionStepAsyncBarrier", true},
+      {"wiringOwnerPhaseAB", true}});
+  EXPECT_TRUE(wiringAdmissionEnabled());
+  EXPECT_TRUE(wiringRegionStepHandoffEnabled());
+  EXPECT_TRUE(wiringRegionStepAsyncBarrierEnabled());
+  EXPECT_TRUE(wiringOwnerPhaseABEnabled());
+
+  WorldRegionRuntimeCoordinator runtime(34, harnessPartition());
+  ASSERT_EQ(runtime.noteInterest({0, 0}, WorldRegionMemberLevel::Entities),
+      WorldRegionRuntimeInterestResult::Noted);
+  ASSERT_EQ(runtime.promoteAuthoritative({0, 0}), WorldRegionAuthorityPromoteResult::Promoted);
+  ASSERT_EQ(runtime.startAuthoritativeLocalShadow({0, 0}), WorldRegionLocalShadowStartResult::Started);
+
+  auto wtId = std::this_thread::get_id();
+  std::atomic<bool> phaseOffWt{false};
+  Maybe<WorldRegionOwnerLocalShadowLedger::SectorStepFence> pending;
+
+  setWiringRegionStepHandoff([&](Vec2U const& region, std::function<void()> step) {
+    auto fence = runtime.enqueueAuthoritativeSectorStep(region, std::move(step));
+    if (!fence)
+      return false;
+    pending = *fence;
+    return true;
+  });
+
+  EXPECT_TRUE(wiringRegionStepHandoff()(Vec2U(0, 0), [&] {
+    // Stand-in for RegionOwner phaseAB body (product hooks run inside WS).
+    phaseOffWt.store(std::this_thread::get_id() != wtId, std::memory_order_release);
+  }));
+  ASSERT_TRUE(pending);
+  EXPECT_EQ(runtime.waitAuthoritativeSectorStepFence(*pending), WorldRegionSectorStepResult::Applied);
+  EXPECT_TRUE(phaseOffWt.load(std::memory_order_acquire));
+
+  syncWiringGatesFromWorldThreadingJson(JsonObject{});
+  EXPECT_FALSE(wiringOwnerPhaseABEnabled());
   setWiringRegionStepHandoff({});
 }

@@ -6,6 +6,7 @@ namespace {
 bool s_wiringAdmissionEnabled = false;
 bool s_wiringRegionStepHandoffEnabled = false;
 bool s_wiringRegionStepAsyncBarrierEnabled = false;
+bool s_wiringOwnerPhaseABEnabled = false;
 WiringRegionStepHandoffFn s_wiringRegionStepHandoff;
 thread_local ScriptBindingUse s_wiringBindingCapture;
 thread_local bool s_wiringBindingCaptureActive = false;
@@ -36,6 +37,14 @@ void setWiringRegionStepAsyncBarrierEnabled(bool enabled) {
   s_wiringRegionStepAsyncBarrierEnabled = enabled;
 }
 
+bool wiringOwnerPhaseABEnabled() {
+  return s_wiringOwnerPhaseABEnabled;
+}
+
+void setWiringOwnerPhaseABEnabled(bool enabled) {
+  s_wiringOwnerPhaseABEnabled = enabled;
+}
+
 void setWiringRegionStepHandoff(WiringRegionStepHandoffFn fn) {
   s_wiringRegionStepHandoff = std::move(fn);
 }
@@ -49,6 +58,7 @@ void syncWiringGatesFromWorldThreadingJson(Json const& threading) {
   setWiringAdmissionEnabled(threading.getBool("wiringAdmission", false));
   setWiringRegionStepHandoffEnabled(threading.getBool("wiringRegionStepHandoff", false));
   setWiringRegionStepAsyncBarrierEnabled(threading.getBool("wiringRegionStepAsyncBarrier", false));
+  setWiringOwnerPhaseABEnabled(threading.getBool("wiringOwnerPhaseAB", false));
 }
 
 bool scriptUseHasUnsupported(ScriptBindingUse const& use) {

@@ -20,6 +20,8 @@
 #include "StarExplorationProfile.hpp"
 #include "StarWorldPerformance.hpp"
 #include "StarSectorObjectTick.hpp" // W-ws-4 ScriptBindingUse prior-step map
+#include "StarSectorNodeRead.hpp" // F4 prior Fase B snapshot
+#include "StarSectorWirePublish.hpp" // F4 prior Fase A peer publish
 #include "StarWorldRegionLocalShadow.hpp" // F2 SectorStepFence pending join list
 
 namespace Star {
@@ -476,6 +478,9 @@ private:
   WireProcessorPtr m_wireProcessor;
   // W-ws-4: prior-step BindingId uses for admitOpen (empty ⇒ first step supported).
   HashMap<EntityId, ScriptBindingUse> m_wiringBindingUsePrior;
+  // F4 Cap KEEP: prior-step Fase B/A snapshots for admitted Object scripts (empty ⇒ false/stale).
+  SectorNodeRead m_wiringNodeReadPrior;
+  SectorWirePublish m_wiringWirePublishPrior;
   LuaRootPtr m_luaRoot;
 
   StringMap<ScriptComponentPtr> m_scriptContexts;

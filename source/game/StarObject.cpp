@@ -887,6 +887,19 @@ void Object::evaluate(WireCoordinator* coordinator) {
   }
 }
 
+void Object::applyInputNodeChange(size_t nodeIndex, bool level) {
+  if (nodeIndex >= m_inputNodes.size())
+    return;
+  auto& in = m_inputNodes[nodeIndex];
+  if (in.state.get() == level)
+    return;
+  in.state.set(level);
+  m_scriptComponent.invoke("onInputNodeChange", JsonObject{
+      {"node", nodeIndex},
+      {"level", level}
+    });
+}
+
 void Object::setSectorNodeReadContext(SectorNodeRead const* read, bool active) {
   m_sectorNodeRead = read;
   m_sectorNodeReadActive = active && read;
