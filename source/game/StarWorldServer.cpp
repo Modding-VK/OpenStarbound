@@ -1340,6 +1340,10 @@ void WorldServer::update(float dt) {
   SectorNodeRead phaseNodeReadAccum;
   SectorWirePublish phasePublishAccum;
   Mutex phaseMergeMutex;
+  // F5 Cap KEEP: when async fences pending, liquids/falling may run before join
+  // (overlap with owners). Skip the later identical passes if already done.
+  bool orchestratorOverlapLiquidsDone = false;
+  bool orchestratorOverlapFallingDone = false;
 
   List<EntityId> toRemove;
   m_performanceEntitySecondsThisTick = 0;
@@ -1802,9 +1806,40 @@ void WorldServer::update(float dt) {
     if (npcDetails)
       m_explorationProfile->recordNpcPopulation(updatedNpcs);
 
+    // F5 Cap KEEP: with async fences pending, run liquids/falling on WT while
+    // owners finish Objects/phaseAB (plan: WT liquids/gen ∥ owner tick).
+    // Cap KEEP: only when wiringRegionStepAsyncBarrier produced fences.
+    if (!m_pendingSectorStepFences.empty() && wiringRegionStepAsyncBarrierEnabled()) {
+      STAR_TRACE_ZONE("WorldServer orchestrator overlap");
+      List<RectI> overlapMonitoringRegions;
+      for (auto const& pair : m_clientInfo) {
+        for (auto const& region : pair.second->monitoringRegions(m_entityMap))
+          overlapMonitoringRegions.appendAll(m_geometry.splitRect(region));
+      }
+      if (shouldRunThisStep("liquidUpdate")) {
+        TileRevisionScope liquidScope(TileRevisionCause::Liquid, m_tileArray->revisionTrackingEnabled());
+        if (m_explorationProfile) {
+          auto active = m_liquidEngine->activeCells();
+          m_explorationProfile->count("liquid.activeCellsBeforeTotal", active);
+          m_explorationProfile->maximum("liquid.activeCellsBeforeMax", active);
+          m_explorationProfile->count("liquid.updateSamples");
+        }
+        m_liquidEngine->setProcessingLimit(m_fidelityConfig.optUInt("liquidEngineBackgroundProcessingLimit"));
+        m_liquidEngine->setNoProcessingLimitRegions(overlapMonitoringRegions);
+        m_liquidEngine->update();
+        if (m_explorationProfile)
+          m_explorationProfile->count("liquid.activeCellsAfterTotal", m_liquidEngine->activeCells());
+        orchestratorOverlapLiquidsDone = true;
+      }
+      if (shouldRunThisStep("fallingBlocksUpdate")) {
+        m_fallingBlocksAgent->update();
+        orchestratorOverlapFallingDone = true;
+      }
+    }
+
     // F2: single join for async sector-step handoffs (owner mailbox may have run
-    // in parallel with residual updateAllEntities). Cap KEEP: list empty when
-    // wiringRegionStepAsyncBarrier is off / handoff unused.
+    // in parallel with residual updateAllEntities + optional F5 overlap work).
+    // Cap KEEP: list empty when wiringRegionStepAsyncBarrier is off / handoff unused.
     if (!m_pendingSectorStepFences.empty() && m_wiringLocalShadowRuntime) {
       STAR_TRACE_ZONE("WorldServer sector step barrier");
       auto* runtime = m_wiringLocalShadowRuntime.get();
@@ -1952,7 +1987,7 @@ void WorldServer::update(float dt) {
 
   recordProfileStage(UpdateProfileStage::Weather);
 
-  if (shouldRunThisStep("liquidUpdate")) {
+  if (!orchestratorOverlapLiquidsDone && shouldRunThisStep("liquidUpdate")) {
     TileRevisionScope revisionScope(TileRevisionCause::Liquid, m_tileArray->revisionTrackingEnabled());
     if (m_explorationProfile) {
       auto active = m_liquidEngine->activeCells();
@@ -1969,7 +2004,7 @@ void WorldServer::update(float dt) {
 
   recordProfileStage(UpdateProfileStage::Liquids);
 
-  if (shouldRunThisStep("fallingBlocksUpdate"))
+  if (!orchestratorOverlapFallingDone && shouldRunThisStep("fallingBlocksUpdate"))
     m_fallingBlocksAgent->update();
 
   recordProfileStage(UpdateProfileStage::FallingBlocks);
