@@ -1,0 +1,12 @@
+{
+  "_comment": "tipFIRE plate fragment · Objects sector path-vivo. Merge into starbound.config worldThreading. Cap KEEP: packaged defaults omit these keys (false/off). DenseUint32 OFF.",
+  "worldThreading": {
+    "sectorWorkers": 2,
+    "npcShadowWorkers": 0,
+    "regionalSim": "on",
+    "wiringAdmission": true,
+    "wiringRegionStepHandoff": true,
+    "objectSimAllowlist": [],
+    "regionalSimIntentCap": 64
+  }
+}

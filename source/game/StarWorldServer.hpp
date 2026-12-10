@@ -38,6 +38,7 @@ STAR_CLASS(TileEntity);
 STAR_CLASS(UniverseSettings);
 STAR_CLASS(UniverseServer);
 class WorldRegionCoordinator;
+class WorldRegionRuntimeCoordinator;
 struct WorldRegionTurn;
 
 STAR_EXCEPTION(WorldServerException, StarException);
@@ -429,6 +430,9 @@ private:
   void dirtyCollision(RectI const& region);
   void freshenCollision(RectI const& region);
   void updateRegionalShadow();
+  // tipFIRE Objects vivo: sync JSON gates + install/clear LocalShadow handoff.
+  // Cap KEEP: omitted/false → clear callback and drop runtime.
+  void syncWiringGatesFromConfig(Json const& threading);
 
   Vec2F findPlayerStart(Maybe<Vec2F> firstTry = {});
   Vec2F findPlayerSpaceStart(float targetX);
@@ -479,6 +483,8 @@ private:
   uint64_t m_currentStep;
   uint64_t m_instanceEpoch = 0;
   unique_ptr<WorldRegionCoordinator> m_regionCoordinator;
+  // tipFIRE plate ON only — LocalShadow owner mailbox for wiring step handoff.
+  unique_ptr<WorldRegionRuntimeCoordinator> m_wiringLocalShadowRuntime;
   List<shared_ptr<WorldRegionTurn const>> m_regionTurns;
   double m_nextRegionShadowCapture = 0;
   bool m_updateProfilingEnabled = false;

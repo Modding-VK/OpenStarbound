@@ -35,6 +35,12 @@ WiringRegionStepHandoffFn const& wiringRegionStepHandoff() {
   return s_wiringRegionStepHandoff;
 }
 
+void syncWiringGatesFromWorldThreadingJson(Json const& threading) {
+  // Cap KEEP packaged: omitted keys stay false. tipFIRE plate sets true explicitly.
+  setWiringAdmissionEnabled(threading.getBool("wiringAdmission", false));
+  setWiringRegionStepHandoffEnabled(threading.getBool("wiringRegionStepHandoff", false));
+}
+
 bool scriptUseHasUnsupported(ScriptBindingUse const& use) {
   for (auto id : use.used) {
     if (bindingIsUnsupported(id))

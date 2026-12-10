@@ -908,6 +908,38 @@ ADD_TEST(NAME sector_etapa12_admit_vivo
     --gtest_filter=SectorEtapa12AdmitVivoTest.*)
 SET_TESTS_PROPERTIES(sector_etapa12_admit_vivo PROPERTIES LABELS "NoAssets" TIMEOUT 60)
 
+# Objects path-vivo tipFIRE plate — JSON gates Cap KEEP + LocalShadow handoff (NoAssets).
+ADD_EXECUTABLE(sector_objects_vivo_tipfire_tests
+  $<TARGET_OBJECTS:star_extern> $<TARGET_OBJECTS:star_core> $<TARGET_OBJECTS:star_base>
+  ../game/StarWorldRegionPartition.cpp
+  ../game/StarWorldRegionOwner.cpp
+  ../game/StarWorldRegionBorder.cpp
+  ../game/StarWorldRegionLocalState.cpp
+  ../game/StarWorldRegionCheckpoint.cpp
+  ../game/StarWorldRegionAuthority.cpp
+  ../game/StarWorldRegionThreadStub.cpp
+  ../game/StarWorldRegionLocalShadow.cpp
+  ../game/StarWorldRegionFakeJournal.cpp
+  ../game/StarWorldRegionFakeStorage.cpp
+  ../game/StarWorldRegionRuntime.cpp
+  ../game/StarSectorObjectTick.cpp
+  gtest/gtest-all.cc
+  core_tests_main.cpp
+  sector_objects_vivo_tipfire_test.cpp)
+IF(STAR_ENABLE_TRACY)
+  TARGET_LINK_LIBRARIES(sector_objects_vivo_tipfire_tests PRIVATE ${STAR_EXT_LIBS} Tracy::TracyClient)
+ELSE()
+  TARGET_LINK_LIBRARIES(sector_objects_vivo_tipfire_tests PRIVATE ${STAR_EXT_LIBS})
+ENDIF()
+TARGET_INCLUDE_DIRECTORIES(sector_objects_vivo_tipfire_tests PRIVATE
+  ${CMAKE_CURRENT_SOURCE_DIR}/../game
+  ${CMAKE_CURRENT_SOURCE_DIR}/../game/interfaces
+  ${CMAKE_CURRENT_SOURCE_DIR}/../base)
+ADD_TEST(NAME sector_objects_vivo_tipfire
+  COMMAND $<TARGET_FILE:sector_objects_vivo_tipfire_tests>
+    --gtest_filter=SectorObjectsVivoTipfireTest.*)
+SET_TESTS_PROPERTIES(sector_objects_vivo_tipfire PROPERTIES LABELS "NoAssets" TIMEOUT 60)
+
 # W-driver — SectorStepDriver closed order (NoAssets; ¬WorldServer; Cap KEEP off).
 ADD_EXECUTABLE(sector_step_driver_tests
   $<TARGET_OBJECTS:star_extern> $<TARGET_OBJECTS:star_core> $<TARGET_OBJECTS:star_base>

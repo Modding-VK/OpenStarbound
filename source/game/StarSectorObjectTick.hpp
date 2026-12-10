@@ -4,6 +4,7 @@
 
 #include "StarGameTypes.hpp"
 #include "StarEntity.hpp" // EntityType
+#include "StarJson.hpp"
 #include "StarString.hpp"
 #include "StarVector.hpp"
 #include "StarList.hpp"
@@ -116,7 +117,8 @@ struct AdmitDecision {
   bool residual = false;
 };
 
-// Harness-only gate; default false. Not the packaged regionalSim JSON key.
+// Process-global gates; default false. Packaged Cap KEEP keeps them off.
+// tipFIRE plate may set worldThreading.wiringAdmission / wiringRegionStepHandoff.
 bool wiringAdmissionEnabled();
 void setWiringAdmissionEnabled(bool enabled);
 
@@ -130,6 +132,10 @@ void setWiringRegionStepHandoffEnabled(bool enabled);
 using WiringRegionStepHandoffFn = std::function<bool(Vec2U const& region, std::function<void()> step)>;
 void setWiringRegionStepHandoff(WiringRegionStepHandoffFn fn);
 WiringRegionStepHandoffFn const& wiringRegionStepHandoff();
+
+// Cap KEEP: missing keys / false → gates off. tipFIRE plate ON when both true
+// (plus regionalSim != off). Does not install the LocalShadow callback — WorldServer does.
+void syncWiringGatesFromWorldThreadingJson(Json const& threading);
 
 // modeOn && master && Object && no Unsupported → sectorOwned.
 // Unsupported present → residual. Off → both false. Does not call isHardDenied.

@@ -14,6 +14,7 @@
 #include "StarWorldImpl.hpp"
 #include "StarWorldGeneration.hpp"
 #include "StarWorldRegionCoordinator.hpp"
+#include "StarWorldRegionRuntime.hpp"
 #include "StarItemDescriptor.hpp"
 #include "StarItemDrop.hpp"
 #include "StarObjectDatabase.hpp"
@@ -106,6 +107,10 @@ WorldServer::~WorldServer() {
     m_regionTurns.clear();
     m_worldStorage->clearRegionalObservations();
   }
+  // Cap KEEP: clear tipFIRE LocalShadow handoff before tearing down runtime.
+  setWiringRegionStepHandoff({});
+  setWiringRegionStepHandoffEnabled(false);
+  m_wiringLocalShadowRuntime.reset();
   if (m_explorationProfile)
     m_explorationProfile->report(true);
   for (auto& p : m_scriptContexts)
@@ -1230,8 +1235,11 @@ void WorldServer::update(float dt) {
   recordProfileStage(UpdateProfileStage::SetupAndActions);
 
   // Shared by W-ws-3 (sector object tick) and W-ws-spawn (intent barrier).
-  auto regionalSim = RegionalSimConfig::fromWorldThreadingJson(
-      Root::singleton().configuration()->get("worldThreading", JsonObject()));
+  auto threadingJson = Root::singleton().configuration()->get("worldThreading", JsonObject());
+  auto regionalSim = RegionalSimConfig::fromWorldThreadingJson(threadingJson);
+  // Cap KEEP: packaged omitted/false. tipFIRE plate sets wiringAdmission +
+  // wiringRegionStepHandoff true and installs LocalShadow handoff below.
+  syncWiringGatesFromConfig(threadingJson);
 
   // W-ws-4 / W-ws-3 skip set — lives past the entities zone for spawn + process.
   HashSet<EntityId> sectorOwnedSkip;
@@ -1929,6 +1937,53 @@ void WorldServer::update(float dt) {
 
   updateRegionalShadow();
   recordProfileStage(UpdateProfileStage::CleanupAndNetworking);
+}
+
+void WorldServer::syncWiringGatesFromConfig(Json const& threading) {
+  syncWiringGatesFromWorldThreadingJson(threading);
+
+  if (!wiringRegionStepHandoffEnabled()) {
+    // Cap KEEP / plate OFF: clear callback and drop LocalShadow runtime.
+    setWiringRegionStepHandoff({});
+    m_wiringLocalShadowRuntime.reset();
+    return;
+  }
+
+  if (!m_wiringLocalShadowRuntime) {
+    m_wiringLocalShadowRuntime = make_unique<WorldRegionRuntimeCoordinator>(
+        m_instanceEpoch, WorldRegionPartition(m_geometry),
+        /*creationAllowed=*/true, /*regionalMode=*/true, /*requireInstalledSectors=*/false);
+  }
+
+  auto* runtime = m_wiringLocalShadowRuntime.get();
+  setWiringRegionStepHandoff([runtime](Vec2U const& region, std::function<void()> step) {
+    // noteInterest takes a physical sector inside the logical region.
+    unsigned const spr = WorldRegionPartition::SectorsPerRegion;
+    Vec2U sector{region[0] * spr, region[1] * spr};
+    auto note = runtime->noteInterest(sector, WorldRegionMemberLevel::Entities);
+    if (note != WorldRegionRuntimeInterestResult::Noted
+        && !runtime->activeOwner(region)
+        && !runtime->isAuthoritative(region))
+      return false;
+
+    if (!runtime->isAuthoritative(region)) {
+      auto promote = runtime->promoteAuthoritative(region);
+      if (promote != WorldRegionAuthorityPromoteResult::Promoted
+          && promote != WorldRegionAuthorityPromoteResult::AlreadyAuthoritative
+          && !runtime->isAuthoritative(region))
+        return false;
+    }
+
+    // ensureLocalShadow is private; public start + runAuthoritativeSectorStep
+    // (run itself re-ensures LocalShadow on the owner mailbox).
+    auto started = runtime->startAuthoritativeLocalShadow(region);
+    if (started != WorldRegionLocalShadowStartResult::Started
+        && started != WorldRegionLocalShadowStartResult::AlreadyRunning)
+      return false;
+
+    return runtime->runAuthoritativeSectorStep(region, std::move(step))
+        == WorldRegionSectorStepResult::Applied;
+  });
 }
 
 void WorldServer::updateRegionalShadow() {
