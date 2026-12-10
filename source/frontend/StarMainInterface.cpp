@@ -1894,9 +1894,16 @@ void MainInterface::renderDebug() {
   }
   SpatialLogger::setObserved(true);
 
-  if (m_clientCommandProcessor->debugHudEnabled() && m_clientCommandProcessor->debugDisplayEnabled()
-      && !m_clientCommandProcessor->threadPanelEnabled()) {
-    auto assets = Root::singleton().assets();
+  // Prepare LogMap + performance sample first; draw HUD overlays *after*
+  // SpatialLogger so /sectors grid (and other world/screen debug strokes)
+  // cannot cover World thread time / threads / heatmap panels.
+  bool drawDebugHud = m_clientCommandProcessor->debugHudEnabled()
+      && m_clientCommandProcessor->debugDisplayEnabled()
+      && !m_clientCommandProcessor->threadPanelEnabled();
+
+  List<String> formatted;
+  float debugVerticalShift = 0.0f;
+  if (drawDebugHud) {
     m_guiContext->setTextStyle(m_config->debugTextStyle);
     m_guiContext->setLineSpacing(0.5f);
 
@@ -1905,7 +1912,6 @@ void MainInterface::renderDebug() {
     if (clearMap)
       LogMap::clear();
 
-    List<String> formatted;
     formatted.reserve(logMapValues.size());
 
     int counter = 0;
@@ -1916,22 +1922,11 @@ void MainInterface::renderDebug() {
     }
 
     // Center the measured block, including font bounds and background padding.
-    float debugVerticalShift = m_debugTextRect.isNull() ? 0.0f
+    debugVerticalShift = m_debugTextRect.isNull() ? 0.0f
         : windowHeight() / 2.0f - m_debugTextRect.center()[1];
-    if (!m_debugTextRect.isNull()) {
+    if (!m_debugTextRect.isNull())
       m_debugTextRect.translate(Vec2F(0, debugVerticalShift));
-      RenderQuad& quad = m_guiContext->renderer()->immediatePrimitives()
-        .emplace_back(std::in_place_type_t<RenderQuad>(), m_debugTextRect, m_config->debugBackgroundColor.toRgba(), 0.0f).get<RenderQuad>();
 
-      quad.b.color[3] = quad.c.color[3] = 0;
-    };
-
-    m_debugTextRect = RectF::null();
-
-    for (size_t index = 0; index != formatted.size(); ++index) {
-      TextPositioning positioning = { Vec2F(m_config->debugOffset[0], windowHeight() - m_config->debugOffset[1] - m_config->textStyle.fontSize * interfaceScale() * index + debugVerticalShift) };
-      m_guiContext->renderText(formatted[index], positioning);
-    }
     auto worldId = printWorldId(m_client->clientContext()->playerWorldId());
     if (m_performanceSnapshot && m_performanceSnapshot->worldId != worldId) {
       m_performanceSnapshot = {};
@@ -1942,17 +1937,10 @@ void MainInterface::renderDebug() {
       m_performanceNextRead = now + 0.25;
       m_performanceSnapshot = WorldPerformanceOverlay::latest(worldId);
     }
-    renderPerformance();
   } else {
     m_performanceSnapshot = {};
     m_performanceNextRead = 0;
   }
-
-  if (m_clientCommandProcessor->threadPanelEnabled())
-    renderThreads();
-
-  if (m_clientCommandProcessor->sectorHeatMapEnabled())
-    renderSectorHeatMap();
 
   auto const& camera = m_worldPainter->camera();
 
@@ -1995,6 +1983,31 @@ void MainInterface::renderDebug() {
     m_guiContext->renderText(logText.text.utf8Ptr(), logText.position);
   }
   m_guiContext->clearTextStyle();
+
+  // HUD overlays above SpatialLogger (sector grid + other debug strokes).
+  if (drawDebugHud) {
+    m_guiContext->setTextStyle(m_config->debugTextStyle);
+    m_guiContext->setLineSpacing(0.5f);
+    if (!m_debugTextRect.isNull()) {
+      RenderQuad& quad = m_guiContext->renderer()->immediatePrimitives()
+        .emplace_back(std::in_place_type_t<RenderQuad>(), m_debugTextRect, m_config->debugBackgroundColor.toRgba(), 0.0f).get<RenderQuad>();
+
+      quad.b.color[3] = quad.c.color[3] = 0;
+    }
+    m_debugTextRect = RectF::null();
+
+    for (size_t index = 0; index != formatted.size(); ++index) {
+      TextPositioning positioning = { Vec2F(m_config->debugOffset[0], windowHeight() - m_config->debugOffset[1] - m_config->textStyle.fontSize * interfaceScale() * index + debugVerticalShift) };
+      m_guiContext->renderText(formatted[index], positioning);
+    }
+    renderPerformance();
+  }
+
+  if (m_clientCommandProcessor->threadPanelEnabled())
+    renderThreads();
+
+  if (m_clientCommandProcessor->sectorHeatMapEnabled())
+    renderSectorHeatMap();
 }
 
 void MainInterface::renderPerformance() {
