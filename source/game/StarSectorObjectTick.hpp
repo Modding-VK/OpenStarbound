@@ -127,6 +127,17 @@ void setWiringAdmissionEnabled(bool enabled);
 bool wiringRegionStepHandoffEnabled();
 void setWiringRegionStepHandoffEnabled(bool enabled);
 
+// F2 tick-substituta Cap KEEP: default false. When true with handoff, WorldServer
+// enqueues async and joins once at end of entities (¬enqueueAndWait mid-handoff).
+bool wiringRegionStepAsyncBarrierEnabled();
+void setWiringRegionStepAsyncBarrierEnabled(bool enabled);
+
+// F4 tick-substituta Cap KEEP: default false. When true with admission+handoff,
+// Fase A/B for sectorOwned runs on the region owner; WT WireProcessor uses
+// processExcluding(sectorOwnedSkip) for residual only.
+bool wiringOwnerPhaseABEnabled();
+void setWiringOwnerPhaseABEnabled(bool enabled);
+
 // Returns true if the step was accepted/executed by the owner path (caller must
 // not also run it on WT). Empty/default ⇒ WorldServer keeps WT path (KEEP).
 using WiringRegionStepHandoffFn = std::function<bool(Vec2U const& region, std::function<void()> step)>;

@@ -20,6 +20,9 @@
 #include "StarExplorationProfile.hpp"
 #include "StarWorldPerformance.hpp"
 #include "StarSectorObjectTick.hpp" // W-ws-4 ScriptBindingUse prior-step map
+#include "StarSectorNodeRead.hpp" // F4 prior Fase B snapshot
+#include "StarSectorWirePublish.hpp" // F4 prior Fase A peer publish
+#include "StarWorldRegionLocalShadow.hpp" // F2 SectorStepFence pending join list
 
 namespace Star {
 
@@ -37,6 +40,7 @@ STAR_CLASS(WorldServer);
 STAR_CLASS(TileEntity);
 STAR_CLASS(UniverseSettings);
 STAR_CLASS(UniverseServer);
+
 class WorldRegionCoordinator;
 class WorldRegionRuntimeCoordinator;
 struct WorldRegionTurn;
@@ -474,6 +478,9 @@ private:
   WireProcessorPtr m_wireProcessor;
   // W-ws-4: prior-step BindingId uses for admitOpen (empty ⇒ first step supported).
   HashMap<EntityId, ScriptBindingUse> m_wiringBindingUsePrior;
+  // F4 Cap KEEP: prior-step Fase B/A snapshots for admitted Object scripts (empty ⇒ false/stale).
+  SectorNodeRead m_wiringNodeReadPrior;
+  SectorWirePublish m_wiringWirePublishPrior;
   LuaRootPtr m_luaRoot;
 
   StringMap<ScriptComponentPtr> m_scriptContexts;
@@ -485,6 +492,8 @@ private:
   unique_ptr<WorldRegionCoordinator> m_regionCoordinator;
   // tipFIRE plate ON only — LocalShadow owner mailbox for wiring step handoff.
   unique_ptr<WorldRegionRuntimeCoordinator> m_wiringLocalShadowRuntime;
+  // F2 async barrier: fences from enqueueAuthoritativeSectorStep; joined end of entities.
+  List<WorldRegionOwnerLocalShadowLedger::SectorStepFence> m_pendingSectorStepFences;
   List<shared_ptr<WorldRegionTurn const>> m_regionTurns;
   double m_nextRegionShadowCapture = 0;
   bool m_updateProfilingEnabled = false;

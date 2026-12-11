@@ -135,7 +135,19 @@ public:
       uint64_t logicalAge, List<WorldRegionBorderCell> cells);
   WorldRegionCheckpointNoteResult submitConfirmCheckpoint(WorldRegionOwnerIdentity const& owner, uint64_t step);
   // Runs stepFn on the owner OS thread (1 thread / região). Empty fn → EmptyStep.
+  // Blocks until the owner applies the command (legacy handoff / Cap KEEP default).
   WorldRegionSectorStepResult submitRunSectorStep(WorldRegionOwnerIdentity const& owner, std::function<void()> stepFn);
+
+  // F2 tick-substituta: enqueue RunSectorStep without waiting. Caller joins via
+  // waitSectorStepFence (single barrier). Cap KEEP callers keep submitRunSectorStep.
+  struct SectorStepFence {
+    std::shared_ptr<std::atomic<bool>> done;
+    // Keeps the queued Command alive until wait observes stepResult.
+    std::shared_ptr<void> hold;
+  };
+  Maybe<SectorStepFence> submitRunSectorStepAsync(WorldRegionOwnerIdentity const& owner, std::function<void()> stepFn);
+  // Returns the step result (Applied / StepFailed / …). Spins/yields like enqueueAndWait.
+  WorldRegionSectorStepResult waitSectorStepFence(SectorStepFence const& fence);
 
   WorldRegionLocalShadowPhase phase(Vec2U const& region) const;
   Maybe<WorldRegionLocalShadowSnapshot> snapshot(Vec2U const& region) const;
@@ -190,6 +202,8 @@ private:
 
   static void applyCommand(Worker& worker, Command& command);
   void joinWorker(Worker& worker, WorldRegionLocalShadowPhase terminalPhase);
+  bool enqueueCommand(Worker& worker, shared_ptr<Command> command);
+  bool waitCommandDone(shared_ptr<Command> const& command);
   bool enqueueAndWait(Worker& worker, shared_ptr<Command> command);
 
   WorldRegionAuthoritativeOwnerLedger const& m_authority;

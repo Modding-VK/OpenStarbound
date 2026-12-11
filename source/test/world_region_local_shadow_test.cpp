@@ -4,6 +4,7 @@
 
 #include "gtest/gtest.h"
 
+#include <atomic>
 #include <chrono>
 #include <thread>
 
@@ -194,4 +195,39 @@ TEST(WorldRegionLocalShadowTest, F3RunSectorStepRequiresOwnerThread) {
   ASSERT_EQ(blocked.promoteAuthoritative({0, 0}), WorldRegionAuthorityPromoteResult::Promoted);
   blocked.setLocalShadowCreationAllowed(false);
   EXPECT_EQ(blocked.runAuthoritativeSectorStep({0, 0}, [&] {}), WorldRegionSectorStepResult::OwnerThreadAbsent);
+}
+
+// F2 tick-substituta: enqueue async then barrier — caller continues before owner finishes.
+TEST(WorldRegionLocalShadowTest, F2AsyncSectorStepBarrierOverlapsCaller) {
+  WorldRegionRuntimeCoordinator runtime(9, partition());
+  ASSERT_EQ(runtime.noteInterest({0, 0}, WorldRegionMemberLevel::Entities), WorldRegionRuntimeInterestResult::Noted);
+  ASSERT_EQ(runtime.promoteAuthoritative({0, 0}), WorldRegionAuthorityPromoteResult::Promoted);
+  ASSERT_EQ(runtime.startAuthoritativeLocalShadow({0, 0}), WorldRegionLocalShadowStartResult::Started);
+
+  auto wtId = std::this_thread::get_id();
+  std::atomic<bool> ownerStarted{false};
+  std::atomic<bool> ownerFinished{false};
+  std::atomic<bool> offWt{false};
+
+  auto fence = runtime.enqueueAuthoritativeSectorStep({0, 0}, [&] {
+    offWt.store(std::this_thread::get_id() != wtId, std::memory_order_release);
+    ownerStarted.store(true, std::memory_order_release);
+    std::this_thread::sleep_for(std::chrono::milliseconds(30));
+    ownerFinished.store(true, std::memory_order_release);
+  });
+  ASSERT_TRUE(fence);
+
+  // Caller must observe progress without having joined yet (≠ enqueueAndWait).
+  for (int i = 0; i < 200 && !ownerStarted.load(std::memory_order_acquire); ++i)
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+  EXPECT_TRUE(ownerStarted.load(std::memory_order_acquire));
+  EXPECT_FALSE(ownerFinished.load(std::memory_order_acquire));
+
+  auto result = runtime.waitAuthoritativeSectorStepFence(*fence);
+  EXPECT_EQ(result, WorldRegionSectorStepResult::Applied);
+  EXPECT_TRUE(ownerFinished.load(std::memory_order_acquire));
+  EXPECT_TRUE(offWt.load(std::memory_order_acquire));
+
+  EXPECT_EQ(runtime.beginAuthoritativeLocalShadowJoin({0, 0}), WorldRegionLocalShadowStopResult::Joining);
+  EXPECT_EQ(runtime.completeAuthoritativeLocalShadowJoin({0, 0}), WorldRegionLocalShadowStopResult::Stopped);
 }

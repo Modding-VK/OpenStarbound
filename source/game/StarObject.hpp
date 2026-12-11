@@ -140,6 +140,10 @@ public:
 
   virtual void evaluate(WireCoordinator* coordinator) override;
 
+  // OT-484 F4 / etapa 5 — apply one Fase B InputChange (mirrors evaluate's
+  // onInputNodeChange path). Cap KEEP callers leave this unused.
+  void applyInputNodeChange(size_t nodeIndex, bool level);
+
   // W-object-5 — integrator sets previous Fase B snapshot + admitted/on flag.
   // Default inactive → getInputNodeLevel stays legacy (Cap KEEP / mode off).
   void setSectorNodeReadContext(SectorNodeRead const* read, bool active);
