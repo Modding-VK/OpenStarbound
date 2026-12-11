@@ -1695,6 +1695,53 @@ void WorldServer::update(float dt) {
       }
     }
 
+    // OT-485 Cap KEEP: owner Object/Container Lua (LocalShadow applyCommand) must
+    // not overlap WT residual entity Lua (Monster::shouldDie / updateAllEntities).
+    // F2 async still overlaps non-Lua WT work (F5 liquids/falling) then joins
+    // before residual. Flags off → fences empty → path unchanged.
+    if (!m_pendingSectorStepFences.empty() && wiringRegionStepAsyncBarrierEnabled()) {
+      STAR_TRACE_ZONE("WorldServer orchestrator overlap");
+      List<RectI> overlapMonitoringRegions;
+      for (auto const& pair : m_clientInfo) {
+        for (auto const& region : pair.second->monitoringRegions(m_entityMap))
+          overlapMonitoringRegions.appendAll(m_geometry.splitRect(region));
+      }
+      if (shouldRunThisStep("liquidUpdate")) {
+        TileRevisionScope liquidScope(TileRevisionCause::Liquid, m_tileArray->revisionTrackingEnabled());
+        if (m_explorationProfile) {
+          auto active = m_liquidEngine->activeCells();
+          m_explorationProfile->count("liquid.activeCellsBeforeTotal", active);
+          m_explorationProfile->maximum("liquid.activeCellsBeforeMax", active);
+          m_explorationProfile->count("liquid.updateSamples");
+        }
+        m_liquidEngine->setProcessingLimit(m_fidelityConfig.optUInt("liquidEngineBackgroundProcessingLimit"));
+        m_liquidEngine->setNoProcessingLimitRegions(overlapMonitoringRegions);
+        m_liquidEngine->update();
+        if (m_explorationProfile)
+          m_explorationProfile->count("liquid.activeCellsAfterTotal", m_liquidEngine->activeCells());
+        orchestratorOverlapLiquidsDone = true;
+      }
+      if (shouldRunThisStep("fallingBlocksUpdate")) {
+        m_fallingBlocksAgent->update();
+        orchestratorOverlapFallingDone = true;
+      }
+    }
+
+    if (!m_pendingSectorStepFences.empty() && m_wiringLocalShadowRuntime) {
+      STAR_TRACE_ZONE("WorldServer sector step barrier");
+      auto* runtime = m_wiringLocalShadowRuntime.get();
+      for (auto const& fence : m_pendingSectorStepFences)
+        runtime->waitAuthoritativeSectorStepFence(fence);
+      m_pendingSectorStepFences.clear();
+    }
+
+    // F4: after owners finish Fase A/B, publish snapshots for next-step scripts.
+    if (wiringOwnerPhaseABPath) {
+      MutexLocker lock(phaseMergeMutex);
+      m_wiringNodeReadPrior = std::move(phaseNodeReadAccum);
+      m_wiringWirePublishPrior = std::move(phasePublishAccum);
+    }
+
     m_entityMap->updateAllEntities([&](EntityPtr const& entity) {
       // Already ticked as sector-owned Object master this step (W-ws-3 or W-ws-4).
       if (sectorOwnedSkip.contains(entity->entityId()))
@@ -1805,55 +1852,6 @@ void WorldServer::update(float dt) {
       flushEntityGroup(Time::monotonicTime());
     if (npcDetails)
       m_explorationProfile->recordNpcPopulation(updatedNpcs);
-
-    // F5 Cap KEEP: with async fences pending, run liquids/falling on WT while
-    // owners finish Objects/phaseAB (plan: WT liquids/gen ∥ owner tick).
-    // Cap KEEP: only when wiringRegionStepAsyncBarrier produced fences.
-    if (!m_pendingSectorStepFences.empty() && wiringRegionStepAsyncBarrierEnabled()) {
-      STAR_TRACE_ZONE("WorldServer orchestrator overlap");
-      List<RectI> overlapMonitoringRegions;
-      for (auto const& pair : m_clientInfo) {
-        for (auto const& region : pair.second->monitoringRegions(m_entityMap))
-          overlapMonitoringRegions.appendAll(m_geometry.splitRect(region));
-      }
-      if (shouldRunThisStep("liquidUpdate")) {
-        TileRevisionScope liquidScope(TileRevisionCause::Liquid, m_tileArray->revisionTrackingEnabled());
-        if (m_explorationProfile) {
-          auto active = m_liquidEngine->activeCells();
-          m_explorationProfile->count("liquid.activeCellsBeforeTotal", active);
-          m_explorationProfile->maximum("liquid.activeCellsBeforeMax", active);
-          m_explorationProfile->count("liquid.updateSamples");
-        }
-        m_liquidEngine->setProcessingLimit(m_fidelityConfig.optUInt("liquidEngineBackgroundProcessingLimit"));
-        m_liquidEngine->setNoProcessingLimitRegions(overlapMonitoringRegions);
-        m_liquidEngine->update();
-        if (m_explorationProfile)
-          m_explorationProfile->count("liquid.activeCellsAfterTotal", m_liquidEngine->activeCells());
-        orchestratorOverlapLiquidsDone = true;
-      }
-      if (shouldRunThisStep("fallingBlocksUpdate")) {
-        m_fallingBlocksAgent->update();
-        orchestratorOverlapFallingDone = true;
-      }
-    }
-
-    // F2: single join for async sector-step handoffs (owner mailbox may have run
-    // in parallel with residual updateAllEntities + optional F5 overlap work).
-    // Cap KEEP: list empty when wiringRegionStepAsyncBarrier is off / handoff unused.
-    if (!m_pendingSectorStepFences.empty() && m_wiringLocalShadowRuntime) {
-      STAR_TRACE_ZONE("WorldServer sector step barrier");
-      auto* runtime = m_wiringLocalShadowRuntime.get();
-      for (auto const& fence : m_pendingSectorStepFences)
-        runtime->waitAuthoritativeSectorStepFence(fence);
-      m_pendingSectorStepFences.clear();
-    }
-
-    // F4: after owners finish Fase A/B, publish snapshots for next-step scripts.
-    if (wiringOwnerPhaseABPath) {
-      MutexLocker lock(phaseMergeMutex);
-      m_wiringNodeReadPrior = std::move(phaseNodeReadAccum);
-      m_wiringWirePublishPrior = std::move(phasePublishAccum);
-    }
 
     // W-ws-4: next admitOpen reads this step's captured BindingId sets (empty ⇒ supported).
     // Cap KEEP: only written on harness admission path; packaged defaults leave prior untouched.
@@ -2334,8 +2332,9 @@ void WorldServer::syncWiringGatesFromConfig(Json const& threading) {
       return false;
 
     // F2 Cap KEEP: default off → sync enqueueAndWait (legado). When
-    // wiringRegionStepAsyncBarrier is on, enqueue without waiting and join
-    // once after residual updateAllEntities (see entities barrier below).
+    // wiringRegionStepAsyncBarrier is on, enqueue without waiting; WT may run
+    // non-Lua overlap (liquids/falling) then OT-485 joins before residual
+    // updateAllEntities (¬Lua∩Lua LocalShadow vs Monster/WT).
     if (wiringRegionStepAsyncBarrierEnabled()) {
       auto fence = runtime->enqueueAuthoritativeSectorStep(region, std::move(step));
       if (!fence)
