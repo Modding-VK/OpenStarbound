@@ -1540,6 +1540,11 @@ void WorldServer::update(float dt) {
             auto tickRegionStep =
                 [this, regionIds, wiringThisStep, ownerPhaseAB, &tickSectorObject, &storeWiringBindingUse,
                     &phaseNodeReadAccum, &phasePublishAccum, &phaseMergeMutex]() {
+                  // OT-486 Cap KEEP: fan-out owners, but LuaEngine is single-flight.
+                  // Softcite @5040ccd8: per-region WT join (#322) dominated T_entities
+                  // (~N× mailbox hop). Affinity mutex keeps Object/Container scripts
+                  // serialized across LocalShadow while WT waits once after fan-out.
+                  RecursiveMutexLocker luaAffinity(m_wiringLuaScriptAffinity);
                   for (auto id : regionIds) {
                     auto entity = m_entityMap->entity(id);
                     if (!entity)
@@ -1621,18 +1626,6 @@ void WorldServer::update(float dt) {
             if (handoff(region, tickRegionStep)) {
               for (auto id : regionIds)
                 claimedOwnerIds.add(id);
-              // OT-485b Cap KEEP: LuaEngine is process-global / ¬thread-safe.
-              // Softcite @d05abde6: Object/Container::update under LocalShadow still
-              // AVs when multiple region owners (or liquids overlap) run scripts
-              // concurrently. Join THIS region's fence before starting the next
-              // so Object Lua is single-flight on LocalShadow path.
-              if (!m_pendingSectorStepFences.empty() && m_wiringLocalShadowRuntime) {
-                STAR_TRACE_ZONE("WorldServer sector Object Lua barrier");
-                auto* runtime = m_wiringLocalShadowRuntime.get();
-                for (auto const& fence : m_pendingSectorStepFences)
-                  runtime->waitAuthoritativeSectorStepFence(fence);
-                m_pendingSectorStepFences.clear();
-              }
             } else {
               // Handoff refused → WT ticks these Objects once (still skipped in
               // updateAllEntities via sectorOwnedSkip).
@@ -1640,6 +1633,17 @@ void WorldServer::update(float dt) {
               for (auto id : regionIds)
                 claimedOwnerIds.add(id);
             }
+          }
+
+          // OT-486 / OT-485: join ALL owner fences once after fan-out, before
+          // orphan scripts / residual WT Lua (#321 ¬Object∥Monster). Replaces
+          // #322 per-region WT waits that paid N× mailbox hop.
+          if (!m_pendingSectorStepFences.empty() && m_wiringLocalShadowRuntime) {
+            STAR_TRACE_ZONE("WorldServer sector Object Lua barrier");
+            auto* runtime = m_wiringLocalShadowRuntime.get();
+            for (auto const& fence : m_pendingSectorStepFences)
+              runtime->waitAuthoritativeSectorStepFence(fence);
+            m_pendingSectorStepFences.clear();
           }
 
           // Scripts phase: only orphans never claimed (no valid region).
@@ -1707,9 +1711,9 @@ void WorldServer::update(float dt) {
       }
     }
 
-    // OT-485 / OT-485b Cap KEEP: owner Object Lua must finish before residual WT
-    // entity Lua. Per-region join above usually cleared fences; drain any remainder
-    // here. F5 liquids∥owners deferred — EntityMap/objectQuery ¬safe during owner scripts.
+    // OT-485 / OT-486 Cap KEEP: drain any remaining owner fences before residual
+    // WT entity Lua (#321). Handoff path usually joined after fan-out above.
+    // F5 liquids∥owners deferred — EntityMap/objectQuery ¬safe during owner scripts.
     if (!m_pendingSectorStepFences.empty() && m_wiringLocalShadowRuntime) {
       STAR_TRACE_ZONE("WorldServer sector step barrier");
       auto* runtime = m_wiringLocalShadowRuntime.get();
@@ -2315,8 +2319,8 @@ void WorldServer::syncWiringGatesFromConfig(Json const& threading) {
       return false;
 
     // F2 Cap KEEP: default off → sync enqueueAndWait (legado). When
-    // wiringRegionStepAsyncBarrier is on, enqueue then OT-485b joins per-region
-    // before the next owner (LuaEngine single-flight) and before residual WT.
+    // wiringRegionStepAsyncBarrier is on, enqueue without waiting; OT-486 joins
+    // once after fan-out (Lua affinity mutex serializes Object scripts).
     if (wiringRegionStepAsyncBarrierEnabled()) {
       auto fence = runtime->enqueueAuthoritativeSectorStep(region, std::move(step));
       if (!fence)

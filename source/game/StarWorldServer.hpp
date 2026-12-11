@@ -23,6 +23,7 @@
 #include "StarSectorNodeRead.hpp" // F4 prior Fase B snapshot
 #include "StarSectorWirePublish.hpp" // F4 prior Fase A peer publish
 #include "StarWorldRegionLocalShadow.hpp" // F2 SectorStepFence pending join list
+#include "StarThread.hpp" // OT-486 RecursiveMutex Lua script affinity
 
 namespace Star {
 
@@ -494,6 +495,9 @@ private:
   unique_ptr<WorldRegionRuntimeCoordinator> m_wiringLocalShadowRuntime;
   // F2 async barrier: fences from enqueueAuthoritativeSectorStep; joined end of entities.
   List<WorldRegionOwnerLocalShadowLedger::SectorStepFence> m_pendingSectorStepFences;
+  // OT-486 Cap KEEP: LuaEngine ¬thread-safe — serialize Object/Container script
+  // work across LocalShadow owners so F2 can fan-out without per-region WT waits.
+  RecursiveMutex m_wiringLuaScriptAffinity;
   List<shared_ptr<WorldRegionTurn const>> m_regionTurns;
   double m_nextRegionShadowCapture = 0;
   bool m_updateProfilingEnabled = false;
