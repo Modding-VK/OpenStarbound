@@ -7,6 +7,7 @@ bool s_wiringAdmissionEnabled = false;
 bool s_wiringRegionStepHandoffEnabled = false;
 bool s_wiringRegionStepAsyncBarrierEnabled = false;
 bool s_wiringOwnerPhaseABEnabled = false;
+bool s_wiringResidualSectorOwnedEnabled = false;
 WiringRegionStepHandoffFn s_wiringRegionStepHandoff;
 thread_local ScriptBindingUse s_wiringBindingCapture;
 thread_local bool s_wiringBindingCaptureActive = false;
@@ -45,6 +46,14 @@ void setWiringOwnerPhaseABEnabled(bool enabled) {
   s_wiringOwnerPhaseABEnabled = enabled;
 }
 
+bool wiringResidualSectorOwnedEnabled() {
+  return s_wiringResidualSectorOwnedEnabled;
+}
+
+void setWiringResidualSectorOwnedEnabled(bool enabled) {
+  s_wiringResidualSectorOwnedEnabled = enabled;
+}
+
 void setWiringRegionStepHandoff(WiringRegionStepHandoffFn fn) {
   s_wiringRegionStepHandoff = std::move(fn);
 }
@@ -59,6 +68,7 @@ void syncWiringGatesFromWorldThreadingJson(Json const& threading) {
   setWiringRegionStepHandoffEnabled(threading.getBool("wiringRegionStepHandoff", false));
   setWiringRegionStepAsyncBarrierEnabled(threading.getBool("wiringRegionStepAsyncBarrier", false));
   setWiringOwnerPhaseABEnabled(threading.getBool("wiringOwnerPhaseAB", false));
+  setWiringResidualSectorOwnedEnabled(threading.getBool("wiringResidualSectorOwned", false));
 }
 
 bool scriptUseHasUnsupported(ScriptBindingUse const& use) {
@@ -119,6 +129,9 @@ AdmitDecision admitOpen(bool modeOn, bool master, EntityType type, ScriptBinding
   // Empty used (first step) counts as supported.
   if (scriptUseHasUnsupported(use)) {
     d.residual = true;
+    // OT-491: optional residual→owner. Cap KEEP default leaves sectorOwned false (D3).
+    if (wiringResidualSectorOwnedEnabled())
+      d.sectorOwned = true;
     return d;
   }
   d.sectorOwned = true;
