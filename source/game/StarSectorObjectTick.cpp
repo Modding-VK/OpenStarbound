@@ -79,6 +79,14 @@ bool scriptUseHasUnsupported(ScriptBindingUse const& use) {
   return false;
 }
 
+bool scriptUseHasContainer(ScriptBindingUse const& use) {
+  for (auto id : use.used) {
+    if (bindingIsContainer(id))
+      return true;
+  }
+  return false;
+}
+
 void noteBindingUse(ScriptBindingUse& use, BindingId id) {
   for (auto existing : use.used) {
     if (existing == id)
@@ -130,7 +138,9 @@ AdmitDecision admitOpen(bool modeOn, bool master, EntityType type, ScriptBinding
   if (scriptUseHasUnsupported(use)) {
     d.residual = true;
     // OT-491: optional residual→owner. Cap KEEP default leaves sectorOwned false (D3).
-    if (wiringResidualSectorOwnedEnabled())
+    // OT-492: Container cross-entity stays on WT even when residualSectorOwned
+    // (05b sync inventory; IntentHop spawn still armed for sectorOwned callers).
+    if (wiringResidualSectorOwnedEnabled() && !scriptUseHasContainer(use))
       d.sectorOwned = true;
     return d;
   }

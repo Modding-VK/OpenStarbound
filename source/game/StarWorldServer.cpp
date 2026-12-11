@@ -1437,15 +1437,32 @@ void WorldServer::update(float dt) {
         wiringBindingUseCurrent[id] = std::move(use);
       };
 
+      // OT-492 / W-object-spawn: arm IntentHop queues around sectorOwned Object ticks.
+      // Cap KEEP: queues are step-local; mode off never reaches this path.
+      auto armSectorIntentContexts = [&](ObjectPtr const& object) {
+        auto sector = sectorIndexForTile(object->tilePosition());
+        object->setSectorSpawnIntentContext(&spawnIntentQueue, (uint64_t)m_currentStep, sector, true);
+        object->setSectorWireMutateContext(&wireMutateQueue, (uint64_t)m_currentStep, sector, true);
+      };
+      auto clearSectorIntentContexts = [](ObjectPtr const& object) {
+        object->clearSectorSpawnIntentContext();
+        object->clearSectorWireMutateContext();
+      };
+
       SectorStepHooks hooks;
       hooks.scripts = [&]() {
         for (auto id : part.sectorOwnedIds) {
           auto entity = m_entityMap->entity((EntityId)id);
           if (!entity)
             continue;
+          auto object = as<Object>(entity);
+          if (!object)
+            continue;
           // Capture BindingId notes during sectorOwned scripts → next-step prior.
           beginWiringBindingCapture(id);
-          tickSectorObject(as<Object>(entity));
+          armSectorIntentContexts(object);
+          tickSectorObject(object);
+          clearSectorIntentContexts(object);
           storeWiringBindingUse((EntityId)id, endWiringBindingCapture());
         }
       };
@@ -1476,9 +1493,40 @@ void WorldServer::update(float dt) {
         for (auto const& intent : spawnIntents) {
           try {
             if (intent.kind == SpawnIntentKind::SpawnItem) {
-              ItemDescriptor descriptor(intent.itemName, intent.count, intent.options ? intent.options : JsonObject());
-              if (auto itemDrop = ItemDrop::createRandomizedDrop(descriptor, Vec2F(intent.tile)))
+              // OT-492: options may carry worldPosition / velocity / itemDescriptor meta.
+              Vec2F pos = Vec2F(intent.tile);
+              Maybe<Vec2F> velocity;
+              Maybe<float> intangible;
+              ItemDescriptor descriptor;
+              if (intent.options) {
+                if (intent.options.contains("worldPosition"))
+                  pos = jsonToVec2F(intent.options.get("worldPosition"));
+                if (intent.options.contains("initialVelocity"))
+                  velocity = jsonToVec2F(intent.options.get("initialVelocity"));
+                if (intent.options.contains("intangibleTime"))
+                  intangible = intent.options.getFloat("intangibleTime");
+                if (intent.options.contains("itemDescriptor")) {
+                  descriptor = ItemDescriptor(intent.options.get("itemDescriptor"));
+                } else {
+                  JsonObject params;
+                  for (auto const& p : intent.options.toObject()) {
+                    if (p.first == "worldPosition" || p.first == "initialVelocity"
+                        || p.first == "intangibleTime" || p.first == "itemDescriptor")
+                      continue;
+                    params[p.first] = p.second;
+                  }
+                  descriptor = ItemDescriptor(intent.itemName, intent.count, params);
+                }
+              } else {
+                descriptor = ItemDescriptor(intent.itemName, intent.count, JsonObject());
+              }
+              if (auto itemDrop = ItemDrop::createRandomizedDrop(descriptor, pos)) {
+                if (velocity)
+                  itemDrop->setVelocity(*velocity);
+                if (intangible)
+                  itemDrop->setIntangibleTime(*intangible);
                 addEntity(itemDrop);
+              }
             } else if (intent.kind == SpawnIntentKind::PlaceObject) {
               Direction direction = Direction::Right;
               if (intent.options && intent.options.getInt("direction", 1) < 0)
@@ -1562,7 +1610,8 @@ void WorldServer::update(float dt) {
             bool const wiringThisStep = stepIn.wiringUpdateThisStep;
             auto tickRegionStep =
                 [this, regionIds, wiringThisStep, ownerPhaseAB, &tickSectorObject, &storeWiringBindingUse,
-                    &phaseNodeReadAccum, &phasePublishAccum, &phaseMergeMutex]() {
+                    &phaseNodeReadAccum, &phasePublishAccum, &phaseMergeMutex,
+                    &armSectorIntentContexts, &clearSectorIntentContexts]() {
                   // OT-486b Cap KEEP: affinity only around Lua entry points so
                   // phaseAB/C++ can overlap across owners; LuaEngine stays single-flight.
                   for (auto id : regionIds) {
@@ -1577,10 +1626,12 @@ void WorldServer::update(float dt) {
                       object->setSectorWirePeerContext(&m_wiringWirePublishPrior, true);
                     }
                     beginWiringBindingCapture(id);
+                    armSectorIntentContexts(object);
                     {
                       RecursiveMutexLocker luaAffinity(m_wiringLuaScriptAffinity);
                       tickSectorObject(object);
                     }
+                    clearSectorIntentContexts(object);
                     storeWiringBindingUse(id, endWiringBindingCapture());
                     if (ownerPhaseAB) {
                       object->clearSectorNodeReadContext();
@@ -1684,8 +1735,13 @@ void WorldServer::update(float dt) {
               auto entity = m_entityMap->entity(id);
               if (!entity)
                 continue;
+              auto object = as<Object>(entity);
+              if (!object)
+                continue;
               beginWiringBindingCapture(id);
-              tickSectorObject(as<Object>(entity));
+              armSectorIntentContexts(object);
+              tickSectorObject(object);
+              clearSectorIntentContexts(object);
               storeWiringBindingUse(id, endWiringBindingCapture());
             }
           };
@@ -1899,9 +1955,9 @@ void WorldServer::update(float dt) {
 
   // W-ws-spawn — coordinator barrier after entity updates / before wiringUpdate.
   // Cap KEEP: regionalSim off → never allocate/drain/apply (off path identical).
-  // W-ws-4 admission path already applied mutate/spawn inside runStep hooks.
-  // Locked order: WireMutate first, then SpawnIntent. Queues are step-locals until
-  // W-object-spawn wires Object context to durable WorldServer-owned queues.
+  // W-ws-4 admission path already applied mutate/spawn inside runStep hooks
+  // (OT-492 arms Object spawn/wire IntentHop context on sectorOwned ticks).
+  // Locked order: WireMutate first, then SpawnIntent.
   if (regionalSim.mode != RegionalSimMode::Off && !spawnAppliedInDriver) {
     WireMutateQueue wireMutateQueue;
     IntentQueue spawnIntentQueue;
