@@ -3,11 +3,12 @@
 namespace Star {
 
 namespace {
-bool s_wiringAdmissionEnabled = false;
-bool s_wiringRegionStepHandoffEnabled = false;
-bool s_wiringRegionStepAsyncBarrierEnabled = false;
-bool s_wiringOwnerPhaseABEnabled = false;
-bool s_wiringResidualSectorOwnedEnabled = false;
+// OT-493 Cap flip: packaged omitted keys default ON (path setorial embalado).
+bool s_wiringAdmissionEnabled = true;
+bool s_wiringRegionStepHandoffEnabled = true;
+bool s_wiringRegionStepAsyncBarrierEnabled = true;
+bool s_wiringOwnerPhaseABEnabled = true;
+bool s_wiringResidualSectorOwnedEnabled = true;
 WiringRegionStepHandoffFn s_wiringRegionStepHandoff;
 thread_local ScriptBindingUse s_wiringBindingCapture;
 thread_local bool s_wiringBindingCaptureActive = false;
@@ -63,12 +64,13 @@ WiringRegionStepHandoffFn const& wiringRegionStepHandoff() {
 }
 
 void syncWiringGatesFromWorldThreadingJson(Json const& threading) {
-  // Cap KEEP packaged: omitted keys stay false. tipFIRE plate sets true explicitly.
-  setWiringAdmissionEnabled(threading.getBool("wiringAdmission", false));
-  setWiringRegionStepHandoffEnabled(threading.getBool("wiringRegionStepHandoff", false));
-  setWiringRegionStepAsyncBarrierEnabled(threading.getBool("wiringRegionStepAsyncBarrier", false));
-  setWiringOwnerPhaseABEnabled(threading.getBool("wiringOwnerPhaseAB", false));
-  setWiringResidualSectorOwnedEnabled(threading.getBool("wiringResidualSectorOwned", false));
+  // OT-493 Cap flip: omitted packaged keys default true (sector path ON).
+  // Explicit false still opts out. DenseUint32 remains OFF / untouched.
+  setWiringAdmissionEnabled(threading.getBool("wiringAdmission", true));
+  setWiringRegionStepHandoffEnabled(threading.getBool("wiringRegionStepHandoff", true));
+  setWiringRegionStepAsyncBarrierEnabled(threading.getBool("wiringRegionStepAsyncBarrier", true));
+  setWiringOwnerPhaseABEnabled(threading.getBool("wiringOwnerPhaseAB", true));
+  setWiringResidualSectorOwnedEnabled(threading.getBool("wiringResidualSectorOwned", true));
 }
 
 bool scriptUseHasUnsupported(ScriptBindingUse const& use) {

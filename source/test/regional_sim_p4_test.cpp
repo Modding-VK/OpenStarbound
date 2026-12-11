@@ -4,10 +4,14 @@
 
 using namespace Star;
 
-TEST(RegionalSimP4Test, ModeFromConfigDefaultsOff) {
-  auto off = RegionalSimConfig::fromWorldThreadingJson(JsonObject{});
+TEST(RegionalSimP4Test, ModeFromConfigDefaultsOn) {
+  // OT-493 Cap flip: omitted regionalSim → packaged "on".
+  auto packaged = RegionalSimConfig::fromWorldThreadingJson(JsonObject{});
+  EXPECT_EQ(packaged.mode, RegionalSimMode::On);
+  EXPECT_TRUE(packaged.allowlistNames.empty());
+
+  auto off = RegionalSimConfig::fromWorldThreadingJson(JsonObject{{"regionalSim", "off"}});
   EXPECT_EQ(off.mode, RegionalSimMode::Off);
-  EXPECT_TRUE(off.allowlistNames.empty());
 
   auto on = RegionalSimConfig::fromWorldThreadingJson(JsonObject{
       {"regionalSim", "on"},

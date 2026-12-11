@@ -18,11 +18,12 @@ WorldRegionPartition harnessPartition() {
 } // namespace
 
 // ≥10 ladder — admit vivo harness: carga (FakeStorage install) → create owner.
-// Path-free vs F5e/f/g · ¬WS · ¬StarObject · ¬etapa12 · Cap KEEP dual.
+// Path-free vs F5e/f/g · ¬WS · ¬StarObject · ¬etapa12 · dual Cap flip.
 TEST(SectorAdmitVivoTest, F10AdmitVivoCargaCreateOwnerDualKeep) {
-  // Cap KEEP packaged flags stay off in this binary.
-  EXPECT_FALSE(wiringAdmissionEnabled());
-  EXPECT_FALSE(wiringRegionStepHandoffEnabled());
+  // OT-493 Cap flip: omitted packaged keys default ON.
+  syncWiringGatesFromWorldThreadingJson(JsonObject{});
+  EXPECT_TRUE(wiringAdmissionEnabled());
+  EXPECT_TRUE(wiringRegionStepHandoffEnabled());
 
   // --- Off / creation denied: no owner mint ---
   {
@@ -73,7 +74,7 @@ TEST(SectorAdmitVivoTest, F10AdmitVivoCargaCreateOwnerDualKeep) {
   EXPECT_TRUE(ranOnOwner.load());
   EXPECT_TRUE(runtime.isAuthoritative({0, 0}));
 
-  // --- Re-off Cap KEEP: new runtime with creation denied · flags packaged false ---
+  // --- Re-off: new runtime with creation denied · explicit gate opt-out ---
   WorldRegionRuntimeCoordinator reOff(11, harnessPartition(), /*creationAllowed=*/false,
       /*regionalMode=*/true, /*requireInstalledSectors=*/true);
   ASSERT_EQ(reOff.fakeStorage().installSector({2, 0}), WorldRegionFakeStorageInstallResult::Installed);
@@ -81,6 +82,12 @@ TEST(SectorAdmitVivoTest, F10AdmitVivoCargaCreateOwnerDualKeep) {
       WorldRegionRuntimeInterestResult::CreationFailed);
   EXPECT_EQ(0u, reOff.ownerCount());
 
+  syncWiringGatesFromWorldThreadingJson(JsonObject{
+      {"wiringAdmission", false},
+      {"wiringRegionStepHandoff", false},
+      {"wiringRegionStepAsyncBarrier", false},
+      {"wiringOwnerPhaseAB", false},
+      {"wiringResidualSectorOwned", false}});
   EXPECT_FALSE(wiringAdmissionEnabled());
   EXPECT_FALSE(wiringRegionStepHandoffEnabled());
 }

@@ -21,7 +21,8 @@ namespace Star {
 // P4 / W5 kickoff — regionalSim mode + Object allowlist + ≥2 sim-owner
 // tick harness over LocalWorldApi (World*-free).
 //
-// Default regionalSim=off keeps the legacy serial WorldThread path (I6).
+// OT-493 Cap flip: packaged regionalSim default "on" (path setorial embalado).
+// Explicit "off" keeps the legacy serial WorldThread path (I6 / oráculo).
 // Hard denylist blocks M7 FU/ISN / network_router (P0 LIVE) from P4 allowlist.
 // Live Object::update offload onto OS owner threads still requires Lua
 // LocalWorldView wiring (follow-up tip); this tip lands the contract, router,
@@ -54,13 +55,14 @@ inline RegionalSimMode regionalSimModeFromString(String const& raw) {
 }
 
 struct RegionalSimConfig {
-  RegionalSimMode mode = RegionalSimMode::Off;
+  RegionalSimMode mode = RegionalSimMode::On;
   List<String> allowlistNames;
   size_t intentCapPerOwner = LocalWorldIntentQueue::DefaultCapPerStep;
 
   static RegionalSimConfig fromWorldThreadingJson(Json const& threading) {
     RegionalSimConfig cfg;
-    cfg.mode = regionalSimModeFromString(threading.getString("regionalSim", "off"));
+    // OT-493 Cap flip: omitted packaged key defaults to "on".
+    cfg.mode = regionalSimModeFromString(threading.getString("regionalSim", "on"));
     cfg.intentCapPerOwner = (size_t)threading.getUInt("regionalSimIntentCap", LocalWorldIntentQueue::DefaultCapPerStep);
     if (auto arr = threading.optArray("objectSimAllowlist")) {
       for (auto const& v : *arr) {

@@ -77,9 +77,13 @@ protected:
   }
 };
 
-TEST_F(SectorAdmissionTest, DefaultFlagOff) {
+TEST_F(SectorAdmissionTest, DefaultFlagHarnessOffPackagedOn) {
+  // SetUp forces oráculo off; Cap flip packaged empty → ON (OT-493).
   EXPECT_FALSE(wiringAdmissionEnabled());
   EXPECT_FALSE(wiringResidualSectorOwnedEnabled());
+  syncWiringGatesFromWorldThreadingJson(JsonObject{});
+  EXPECT_TRUE(wiringAdmissionEnabled());
+  EXPECT_TRUE(wiringResidualSectorOwnedEnabled());
 }
 
 // D3 — Unsupported (harness maps liquidAlongLine → BindingId::Unsupported). No name branch.
@@ -370,13 +374,16 @@ TEST_F(SectorAdmissionTest, WAdmit2RouteByBindingNotName) {
       SimOwnerRoute::WorldThread);
 }
 
-TEST_F(SectorAdmissionTest, ResidualSectorOwnedJsonGateDefaultsOff) {
+TEST_F(SectorAdmissionTest, ResidualSectorOwnedJsonGateDefaultsOn) {
+  // OT-493 Cap flip: omitted key → packaged ON.
   syncWiringGatesFromWorldThreadingJson(JsonObject{});
+  EXPECT_TRUE(wiringResidualSectorOwnedEnabled());
+  syncWiringGatesFromWorldThreadingJson(JsonObject{{"wiringResidualSectorOwned", false}});
   EXPECT_FALSE(wiringResidualSectorOwnedEnabled());
   syncWiringGatesFromWorldThreadingJson(JsonObject{{"wiringResidualSectorOwned", true}});
   EXPECT_TRUE(wiringResidualSectorOwnedEnabled());
   syncWiringGatesFromWorldThreadingJson(JsonObject{});
-  EXPECT_FALSE(wiringResidualSectorOwnedEnabled());
+  EXPECT_TRUE(wiringResidualSectorOwnedEnabled());
 }
 
 // D5 lag remains owned by sector_mod_load_fixture Arrangement2; admission must not invent same-step RPC.
@@ -391,9 +398,12 @@ TEST_F(SectorAdmissionTest, D5Arrangement2AdmissionDoesNotForceSameStepReply) {
   EXPECT_FALSE(d.residual);
 }
 
-// F3/OT-457 Cap KEEP — WS enqueue gate defaults off; inject handoff for owner mailbox path.
-TEST_F(SectorAdmissionTest, F3RegionStepHandoffDefaultsOffKeep) {
+// F3/OT-457 — harness SetUp forces off; empty packaged JSON Cap-flips ON (OT-493).
+TEST_F(SectorAdmissionTest, F3RegionStepHandoffHarnessOffPackagedOn) {
   EXPECT_FALSE(wiringRegionStepHandoffEnabled());
+  EXPECT_FALSE((bool)wiringRegionStepHandoff());
+  syncWiringGatesFromWorldThreadingJson(JsonObject{});
+  EXPECT_TRUE(wiringRegionStepHandoffEnabled());
   EXPECT_FALSE((bool)wiringRegionStepHandoff());
 }
 
