@@ -1621,6 +1621,18 @@ void WorldServer::update(float dt) {
             if (handoff(region, tickRegionStep)) {
               for (auto id : regionIds)
                 claimedOwnerIds.add(id);
+              // OT-485b Cap KEEP: LuaEngine is process-global / ¬thread-safe.
+              // Softcite @d05abde6: Object/Container::update under LocalShadow still
+              // AVs when multiple region owners (or liquids overlap) run scripts
+              // concurrently. Join THIS region's fence before starting the next
+              // so Object Lua is single-flight on LocalShadow path.
+              if (!m_pendingSectorStepFences.empty() && m_wiringLocalShadowRuntime) {
+                STAR_TRACE_ZONE("WorldServer sector Object Lua barrier");
+                auto* runtime = m_wiringLocalShadowRuntime.get();
+                for (auto const& fence : m_pendingSectorStepFences)
+                  runtime->waitAuthoritativeSectorStepFence(fence);
+                m_pendingSectorStepFences.clear();
+              }
             } else {
               // Handoff refused → WT ticks these Objects once (still skipped in
               // updateAllEntities via sectorOwnedSkip).
@@ -1695,38 +1707,9 @@ void WorldServer::update(float dt) {
       }
     }
 
-    // OT-485 Cap KEEP: owner Object/Container Lua (LocalShadow applyCommand) must
-    // not overlap WT residual entity Lua (Monster::shouldDie / updateAllEntities).
-    // F2 async still overlaps non-Lua WT work (F5 liquids/falling) then joins
-    // before residual. Flags off → fences empty → path unchanged.
-    if (!m_pendingSectorStepFences.empty() && wiringRegionStepAsyncBarrierEnabled()) {
-      STAR_TRACE_ZONE("WorldServer orchestrator overlap");
-      List<RectI> overlapMonitoringRegions;
-      for (auto const& pair : m_clientInfo) {
-        for (auto const& region : pair.second->monitoringRegions(m_entityMap))
-          overlapMonitoringRegions.appendAll(m_geometry.splitRect(region));
-      }
-      if (shouldRunThisStep("liquidUpdate")) {
-        TileRevisionScope liquidScope(TileRevisionCause::Liquid, m_tileArray->revisionTrackingEnabled());
-        if (m_explorationProfile) {
-          auto active = m_liquidEngine->activeCells();
-          m_explorationProfile->count("liquid.activeCellsBeforeTotal", active);
-          m_explorationProfile->maximum("liquid.activeCellsBeforeMax", active);
-          m_explorationProfile->count("liquid.updateSamples");
-        }
-        m_liquidEngine->setProcessingLimit(m_fidelityConfig.optUInt("liquidEngineBackgroundProcessingLimit"));
-        m_liquidEngine->setNoProcessingLimitRegions(overlapMonitoringRegions);
-        m_liquidEngine->update();
-        if (m_explorationProfile)
-          m_explorationProfile->count("liquid.activeCellsAfterTotal", m_liquidEngine->activeCells());
-        orchestratorOverlapLiquidsDone = true;
-      }
-      if (shouldRunThisStep("fallingBlocksUpdate")) {
-        m_fallingBlocksAgent->update();
-        orchestratorOverlapFallingDone = true;
-      }
-    }
-
+    // OT-485 / OT-485b Cap KEEP: owner Object Lua must finish before residual WT
+    // entity Lua. Per-region join above usually cleared fences; drain any remainder
+    // here. F5 liquids∥owners deferred — EntityMap/objectQuery ¬safe during owner scripts.
     if (!m_pendingSectorStepFences.empty() && m_wiringLocalShadowRuntime) {
       STAR_TRACE_ZONE("WorldServer sector step barrier");
       auto* runtime = m_wiringLocalShadowRuntime.get();
@@ -2332,9 +2315,8 @@ void WorldServer::syncWiringGatesFromConfig(Json const& threading) {
       return false;
 
     // F2 Cap KEEP: default off → sync enqueueAndWait (legado). When
-    // wiringRegionStepAsyncBarrier is on, enqueue without waiting; WT may run
-    // non-Lua overlap (liquids/falling) then OT-485 joins before residual
-    // updateAllEntities (¬Lua∩Lua LocalShadow vs Monster/WT).
+    // wiringRegionStepAsyncBarrier is on, enqueue then OT-485b joins per-region
+    // before the next owner (LuaEngine single-flight) and before residual WT.
     if (wiringRegionStepAsyncBarrierEnabled()) {
       auto fence = runtime->enqueueAuthoritativeSectorStep(region, std::move(step));
       if (!fence)
