@@ -60,6 +60,7 @@ protected:
   void SetUp() override {
     setWiringAdmissionEnabled(false);
     setWiringRegionStepHandoffEnabled(false);
+    setWiringResidualSectorOwnedEnabled(false);
     setWiringRegionStepHandoff({});
     resetWiringResidualDenied();
     if (wiringBindingCaptureActive())
@@ -68,6 +69,7 @@ protected:
   void TearDown() override {
     setWiringAdmissionEnabled(false);
     setWiringRegionStepHandoffEnabled(false);
+    setWiringResidualSectorOwnedEnabled(false);
     setWiringRegionStepHandoff({});
     resetWiringResidualDenied();
     if (wiringBindingCaptureActive())
@@ -77,6 +79,7 @@ protected:
 
 TEST_F(SectorAdmissionTest, DefaultFlagOff) {
   EXPECT_FALSE(wiringAdmissionEnabled());
+  EXPECT_FALSE(wiringResidualSectorOwnedEnabled());
 }
 
 // D3 — Unsupported (harness maps liquidAlongLine → BindingId::Unsupported). No name branch.
@@ -87,6 +90,27 @@ TEST_F(SectorAdmissionTest, D3UnsupportedResidual) {
   auto d = admitOpen(true, true, EntityType::Object, use);
   EXPECT_FALSE(d.sectorOwned);
   EXPECT_TRUE(d.residual);
+}
+
+// OT-491 — residual ¬admit → setor when wiringResidualSectorOwned on (Cap KEEP default off).
+TEST_F(SectorAdmissionTest, D3bUnsupportedResidualSectorOwned) {
+  setWiringResidualSectorOwnedEnabled(true);
+  ScriptBindingUse use;
+  use.entityId = 99;
+  use.used = {BindingId::GetInputLevel, BindingId::Unsupported};
+  auto d = admitOpen(true, true, EntityType::Object, use);
+  EXPECT_TRUE(d.sectorOwned);
+  EXPECT_TRUE(d.residual);
+
+  AdmissionClassifyInput in;
+  in.master = true;
+  in.type = EntityType::Object;
+  in.use = use;
+  auto part = classifyOpenAdmissions(true, {in});
+  ASSERT_EQ(part.sectorOwnedIds.size(), 1u);
+  EXPECT_EQ(part.sectorOwnedIds[0], 99);
+  ASSERT_EQ(part.residualIds.size(), 1u);
+  EXPECT_EQ(part.residualDenied, 1u);
 }
 
 // D4 — protocol-only use → sectorOwned. admitOpen never consults isHardDenied.
@@ -301,9 +325,25 @@ TEST_F(SectorAdmissionTest, WAdmit2RouteByBindingNotName) {
   EXPECT_EQ(routeObjectForWiringAdmission(RegionalSimMode::On, true, EntityType::Object, bad),
       SimOwnerRoute::WorldThread);
 
+  setWiringResidualSectorOwnedEnabled(true);
+  auto residualOwned = wiringAdmitDecision(RegionalSimMode::On, true, EntityType::Object, bad);
+  EXPECT_TRUE(residualOwned.residual);
+  EXPECT_TRUE(residualOwned.sectorOwned);
+  EXPECT_EQ(routeObjectForWiringAdmission(RegionalSimMode::On, true, EntityType::Object, bad),
+      SimOwnerRoute::SimOwner);
+
   // etapa 4 allowlist route still exists for flag-off / p4.
   EXPECT_EQ(routeObjectForRegionalSim(RegionalSimMode::Off, ObjectSimAllowlist({"x"}), "x"),
       SimOwnerRoute::WorldThread);
+}
+
+TEST_F(SectorAdmissionTest, ResidualSectorOwnedJsonGateDefaultsOff) {
+  syncWiringGatesFromWorldThreadingJson(JsonObject{});
+  EXPECT_FALSE(wiringResidualSectorOwnedEnabled());
+  syncWiringGatesFromWorldThreadingJson(JsonObject{{"wiringResidualSectorOwned", true}});
+  EXPECT_TRUE(wiringResidualSectorOwnedEnabled());
+  syncWiringGatesFromWorldThreadingJson(JsonObject{});
+  EXPECT_FALSE(wiringResidualSectorOwnedEnabled());
 }
 
 // D5 lag remains owned by sector_mod_load_fixture Arrangement2; admission must not invent same-step RPC.

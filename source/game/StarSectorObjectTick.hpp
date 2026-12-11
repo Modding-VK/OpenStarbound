@@ -138,6 +138,13 @@ void setWiringRegionStepAsyncBarrierEnabled(bool enabled);
 bool wiringOwnerPhaseABEnabled();
 void setWiringOwnerPhaseABEnabled(bool enabled);
 
+// OT-491 Cap KEEP: default false. When true, Unsupported BindingId still marks
+// residual (metrics) but also sectorOwned so the Object leaves the WT loop and
+// ticks on the region owner with admitted masters. Packaged / flag-off keeps
+// etapa-12 D3 (residual-only on WT).
+bool wiringResidualSectorOwnedEnabled();
+void setWiringResidualSectorOwnedEnabled(bool enabled);
+
 // Returns true if the step was accepted/executed by the owner path (caller must
 // not also run it on WT). Empty/default ⇒ WorldServer keeps WT path (KEEP).
 using WiringRegionStepHandoffFn = std::function<bool(Vec2U const& region, std::function<void()> step)>;
@@ -149,7 +156,8 @@ WiringRegionStepHandoffFn const& wiringRegionStepHandoff();
 void syncWiringGatesFromWorldThreadingJson(Json const& threading);
 
 // modeOn && master && Object && no Unsupported → sectorOwned.
-// Unsupported present → residual. Off → both false. Does not call isHardDenied.
+// Unsupported → residual; with wiringResidualSectorOwned also sectorOwned.
+// Off → both false. Does not call isHardDenied.
 AdmitDecision admitOpen(bool modeOn, bool master, EntityType type, ScriptBindingUse const& use);
 
 inline bool bindingIsUnsupported(BindingId id) {
