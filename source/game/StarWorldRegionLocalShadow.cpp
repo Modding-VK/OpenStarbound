@@ -117,6 +117,12 @@ Maybe<WorldRegionLocalShadowPayload> WorldRegionOwnerLocalShadowLedger::payload(
   return {};
 }
 
+void WorldRegionOwnerLocalShadowLedger::markCommandDone(Command& command) {
+  command.done->store(true, std::memory_order_release);
+  MutexLocker lock(command.doneMutex);
+  command.doneCv.broadcast();
+}
+
 void WorldRegionOwnerLocalShadowLedger::applyCommand(Worker& worker, Command& command) {
   if (worker.record.owner != command.owner) {
     command.declareResult = WorldRegionLocalDeclareResult::OwnerMismatch;
@@ -240,7 +246,7 @@ void WorldRegionOwnerLocalShadowLedger::joinWorker(Worker& worker, WorldRegionLo
       command->checkpointResult = WorldRegionCheckpointNoteResult::RegionDraining;
       command->payloadResult = WorldRegionLocalShadowPayloadResult::RegionDraining;
       command->stepResult = WorldRegionSectorStepResult::RegionDraining;
-      command->done->store(true, std::memory_order_release);
+      markCommandDone(*command);
     }
     m_metrics.appliedCommands += worker.record.appliedCommands;
     worker.record.phase = terminalPhase;
@@ -256,7 +262,7 @@ bool WorldRegionOwnerLocalShadowLedger::enqueueCommand(Worker& worker, shared_pt
     command->checkpointResult = WorldRegionCheckpointNoteResult::RegionDraining;
     command->payloadResult = WorldRegionLocalShadowPayloadResult::RegionDraining;
     command->stepResult = WorldRegionSectorStepResult::RegionDraining;
-    command->done->store(true, std::memory_order_release);
+    markCommandDone(*command);
     return false;
   }
   worker.queue.append(command);
@@ -265,14 +271,11 @@ bool WorldRegionOwnerLocalShadowLedger::enqueueCommand(Worker& worker, shared_pt
 }
 
 bool WorldRegionOwnerLocalShadowLedger::waitCommandDone(shared_ptr<Command> const& command) {
-  auto done = command->done;
-  for (int i = 0; i < 20000 && !done->load(std::memory_order_acquire); ++i) {
-    if ((i & 15) == 0)
-      Thread::sleep(1);
-    else
-      Thread::yield();
-  }
-  return done->load(std::memory_order_acquire);
+  // OT-486b: CV wake (¬sleep(1) poll). Softcite @49b8ed2c barrier still ~56% T_entities.
+  MutexLocker lock(command->doneMutex);
+  while (!command->done->load(std::memory_order_acquire))
+    command->doneCv.wait(command->doneMutex, 50u);
+  return command->done->load(std::memory_order_acquire);
 }
 
 bool WorldRegionOwnerLocalShadowLedger::enqueueAndWait(Worker& worker, shared_ptr<Command> command) {
@@ -359,7 +362,7 @@ WorldRegionLocalShadowStartResult WorldRegionOwnerLocalShadowLedger::start(World
                 worker->busyMicroseconds.fetch_add((uint64_t)busy, std::memory_order_relaxed);
               worker->tickCount.fetch_add(1, std::memory_order_relaxed);
             }
-            command->done->store(true, std::memory_order_release);
+            markCommandDone(*command);
           }
         });
   } catch (...) {
