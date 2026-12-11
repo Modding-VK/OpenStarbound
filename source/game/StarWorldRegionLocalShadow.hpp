@@ -146,7 +146,7 @@ public:
     std::shared_ptr<void> hold;
   };
   Maybe<SectorStepFence> submitRunSectorStepAsync(WorldRegionOwnerIdentity const& owner, std::function<void()> stepFn);
-  // Returns the step result (Applied / StepFailed / …). Spins/yields like enqueueAndWait.
+  // Returns the step result (Applied / StepFailed / …). OT-486b: CV wake (¬sleep poll).
   WorldRegionSectorStepResult waitSectorStepFence(SectorStepFence const& fence);
 
   WorldRegionLocalShadowPhase phase(Vec2U const& region) const;
@@ -185,6 +185,9 @@ private:
     WorldRegionLocalShadowPayloadResult payloadResult = WorldRegionLocalShadowPayloadResult::OwnerThreadAbsent;
     WorldRegionSectorStepResult stepResult = WorldRegionSectorStepResult::OwnerThreadAbsent;
     std::shared_ptr<std::atomic<bool>> done = std::make_shared<std::atomic<bool>>(false);
+    // OT-486b Cap KEEP: CV wake replaces sleep(1) poll in waitCommandDone.
+    Mutex doneMutex;
+    ConditionVariable doneCv;
   };
 
   struct Worker {
@@ -201,6 +204,7 @@ private:
   };
 
   static void applyCommand(Worker& worker, Command& command);
+  static void markCommandDone(Command& command);
   void joinWorker(Worker& worker, WorldRegionLocalShadowPhase terminalPhase);
   bool enqueueCommand(Worker& worker, shared_ptr<Command> command);
   bool waitCommandDone(shared_ptr<Command> const& command);

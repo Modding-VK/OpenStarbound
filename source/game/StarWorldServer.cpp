@@ -1540,11 +1540,8 @@ void WorldServer::update(float dt) {
             auto tickRegionStep =
                 [this, regionIds, wiringThisStep, ownerPhaseAB, &tickSectorObject, &storeWiringBindingUse,
                     &phaseNodeReadAccum, &phasePublishAccum, &phaseMergeMutex]() {
-                  // OT-486 Cap KEEP: fan-out owners, but LuaEngine is single-flight.
-                  // Softcite @5040ccd8: per-region WT join (#322) dominated T_entities
-                  // (~N× mailbox hop). Affinity mutex keeps Object/Container scripts
-                  // serialized across LocalShadow while WT waits once after fan-out.
-                  RecursiveMutexLocker luaAffinity(m_wiringLuaScriptAffinity);
+                  // OT-486b Cap KEEP: affinity only around Lua entry points so
+                  // phaseAB/C++ can overlap across owners; LuaEngine stays single-flight.
                   for (auto id : regionIds) {
                     auto entity = m_entityMap->entity(id);
                     if (!entity)
@@ -1557,7 +1554,10 @@ void WorldServer::update(float dt) {
                       object->setSectorWirePeerContext(&m_wiringWirePublishPrior, true);
                     }
                     beginWiringBindingCapture(id);
-                    tickSectorObject(object);
+                    {
+                      RecursiveMutexLocker luaAffinity(m_wiringLuaScriptAffinity);
+                      tickSectorObject(object);
+                    }
                     storeWiringBindingUse(id, endWiringBindingCapture());
                     if (ownerPhaseAB) {
                       object->clearSectorNodeReadContext();
@@ -1609,8 +1609,10 @@ void WorldServer::update(float dt) {
                   auto phase = runPhase(std::move(phaseNodes), previous, border, &peerFill);
                   for (auto const& ch : phase.changes) {
                     if (auto entity = m_entityMap->entity((EntityId)ch.entityId)) {
-                      if (auto object = as<Object>(entity))
+                      if (auto object = as<Object>(entity)) {
+                        RecursiveMutexLocker luaAffinity(m_wiringLuaScriptAffinity);
                         object->applyInputNodeChange(ch.nodeIndex, ch.level);
+                      }
                     }
                   }
                   {
@@ -1636,8 +1638,8 @@ void WorldServer::update(float dt) {
           }
 
           // OT-486 / OT-485: join ALL owner fences once after fan-out, before
-          // orphan scripts / residual WT Lua (#321 ¬Object∥Monster). Replaces
-          // #322 per-region WT waits that paid N× mailbox hop.
+          // orphan scripts / residual WT Lua (#321 ¬Object∥Monster). OT-486b:
+          // fence wait is CV-backed (¬sleep(1) poll).
           if (!m_pendingSectorStepFences.empty() && m_wiringLocalShadowRuntime) {
             STAR_TRACE_ZONE("WorldServer sector Object Lua barrier");
             auto* runtime = m_wiringLocalShadowRuntime.get();
