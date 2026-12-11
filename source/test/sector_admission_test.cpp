@@ -113,6 +113,39 @@ TEST_F(SectorAdmissionTest, D3bUnsupportedResidualSectorOwned) {
   EXPECT_EQ(part.residualDenied, 1u);
 }
 
+// OT-492 — BindingId::Container residual stays on WT even when residualSectorOwned
+// (05b sync inventory / FU item-transport cross-entity).
+TEST_F(SectorAdmissionTest, D3cContainerResidualStaysOnWt) {
+  setWiringResidualSectorOwnedEnabled(true);
+  ScriptBindingUse use;
+  use.entityId = 42;
+  use.used = {BindingId::Query, BindingId::Container};
+  auto d = admitOpen(true, true, EntityType::Object, use);
+  EXPECT_FALSE(d.sectorOwned);
+  EXPECT_TRUE(d.residual);
+  EXPECT_TRUE(scriptUseHasContainer(use));
+  EXPECT_TRUE(bindingIsUnsupported(BindingId::Container));
+
+  AdmissionClassifyInput in;
+  in.master = true;
+  in.type = EntityType::Object;
+  in.use = use;
+  auto part = classifyOpenAdmissions(true, {in});
+  EXPECT_TRUE(part.sectorOwnedIds.empty());
+  ASSERT_EQ(part.residualIds.size(), 1u);
+  EXPECT_EQ(part.residualIds[0], 42);
+}
+
+// OT-492 — Query / SpawnItem alone remain protocol sectorOwned.
+TEST_F(SectorAdmissionTest, D3dQuerySpawnProtocolOwned) {
+  ScriptBindingUse use;
+  use.entityId = 7;
+  use.used = {BindingId::Query, BindingId::SpawnItem};
+  auto d = admitOpen(true, true, EntityType::Object, use);
+  EXPECT_TRUE(d.sectorOwned);
+  EXPECT_FALSE(d.residual);
+}
+
 // D4 — protocol-only use → sectorOwned. admitOpen never consults isHardDenied.
 TEST_F(SectorAdmissionTest, D4ProtocolOwnedIgnoresHardDeniedName) {
   static char const* const kDeniedName = "network_router";

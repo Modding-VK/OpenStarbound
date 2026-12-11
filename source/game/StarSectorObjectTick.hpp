@@ -104,6 +104,10 @@ enum class BindingId : uint16_t {
   SpawnItem,
   PlaceObject,
   BreakObject,
+  // OT-492: cross-entity container inventory. Counts as residual Unsupported for
+  // admission, but never sectorOwns even when wiringResidualSectorOwned (05b:
+  // sync take/add stays on WT until IntentHop can return bags).
+  Container,
   Unsupported
 };
 
@@ -141,7 +145,8 @@ void setWiringOwnerPhaseABEnabled(bool enabled);
 // OT-491 Cap KEEP: default false. When true, Unsupported BindingId still marks
 // residual (metrics) but also sectorOwned so the Object leaves the WT loop and
 // ticks on the region owner with admitted masters. Packaged / flag-off keeps
-// etapa-12 D3 (residual-only on WT).
+// etapa-12 D3 (residual-only on WT). OT-492: BindingId::Container residual
+// stays on WT even when this flag is on (sync inventory / 05b).
 bool wiringResidualSectorOwnedEnabled();
 void setWiringResidualSectorOwnedEnabled(bool enabled);
 
@@ -156,15 +161,21 @@ WiringRegionStepHandoffFn const& wiringRegionStepHandoff();
 void syncWiringGatesFromWorldThreadingJson(Json const& threading);
 
 // modeOn && master && Object && no Unsupported → sectorOwned.
-// Unsupported → residual; with wiringResidualSectorOwned also sectorOwned.
+// Unsupported → residual; with wiringResidualSectorOwned also sectorOwned
+// unless the use includes BindingId::Container (OT-492 → WT serial).
 // Off → both false. Does not call isHardDenied.
 AdmitDecision admitOpen(bool modeOn, bool master, EntityType type, ScriptBindingUse const& use);
 
 inline bool bindingIsUnsupported(BindingId id) {
-  return id == BindingId::Unsupported;
+  return id == BindingId::Unsupported || id == BindingId::Container;
+}
+
+inline bool bindingIsContainer(BindingId id) {
+  return id == BindingId::Container;
 }
 
 bool scriptUseHasUnsupported(ScriptBindingUse const& use);
+bool scriptUseHasContainer(ScriptBindingUse const& use);
 
 // Append BindingId once (integrator marks during update; next step reads prior set).
 void noteBindingUse(ScriptBindingUse& use, BindingId id);
