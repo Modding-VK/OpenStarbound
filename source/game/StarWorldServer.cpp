@@ -1348,7 +1348,30 @@ void WorldServer::update(float dt) {
   List<EntityId> toRemove;
   m_performanceEntitySecondsThisTick = 0;
   {
-    STAR_TRACE_ZONE("WorldServer entities");
+    // OT-489 Cap KEEP: open/close entities around Object Lua fence waits so the
+    // barrier zone is a sibling of "WorldServer entities" (F5 r_entities gate).
+    // Softcite @d0c53528: nested barrier was ~55% of T_entities with ¬AV.
+#ifdef STAR_ENABLE_TRACY
+    TracyCZoneCtx wsEntitiesCtx{};
+    bool wsEntitiesZoneOn = false;
+    auto openWsEntitiesZone = [&]() {
+      if (wsEntitiesZoneOn)
+        return;
+      STAR_TRACE_ZONE_BEGIN(ctx, "WorldServer entities");
+      wsEntitiesCtx = ctx;
+      wsEntitiesZoneOn = true;
+    };
+    auto closeWsEntitiesZone = [&]() {
+      if (!wsEntitiesZoneOn)
+        return;
+      STAR_TRACE_ZONE_END(wsEntitiesCtx);
+      wsEntitiesZoneOn = false;
+    };
+#else
+    auto openWsEntitiesZone = []() {};
+    auto closeWsEntitiesZone = []() {};
+#endif
+    openWsEntitiesZone();
     TileRevisionScope revisionScope(TileRevisionCause::Entity, m_tileArray->revisionTrackingEnabled());
     bool npcDetails = m_explorationProfile && m_explorationProfile->npcDetailsEnabled();
     uint64_t updatedNpcs = 0;
@@ -1639,13 +1662,18 @@ void WorldServer::update(float dt) {
 
           // OT-486 / OT-485: join ALL owner fences once after fan-out, before
           // orphan scripts / residual WT Lua (#321 ¬Object∥Monster). OT-486b:
-          // fence wait is CV-backed (¬sleep(1) poll).
+          // fence wait is CV-backed (¬sleep(1) poll). OT-489: un-nest from
+          // WorldServer entities so WT idle wait ¬counts in r_entities.
           if (!m_pendingSectorStepFences.empty() && m_wiringLocalShadowRuntime) {
-            STAR_TRACE_ZONE("WorldServer sector Object Lua barrier");
-            auto* runtime = m_wiringLocalShadowRuntime.get();
-            for (auto const& fence : m_pendingSectorStepFences)
-              runtime->waitAuthoritativeSectorStepFence(fence);
-            m_pendingSectorStepFences.clear();
+            closeWsEntitiesZone();
+            {
+              STAR_TRACE_ZONE("WorldServer sector Object Lua barrier");
+              auto* runtime = m_wiringLocalShadowRuntime.get();
+              for (auto const& fence : m_pendingSectorStepFences)
+                runtime->waitAuthoritativeSectorStepFence(fence);
+              m_pendingSectorStepFences.clear();
+            }
+            openWsEntitiesZone();
           }
 
           // Scripts phase: only orphans never claimed (no valid region).
@@ -1716,12 +1744,17 @@ void WorldServer::update(float dt) {
     // OT-485 / OT-486 Cap KEEP: drain any remaining owner fences before residual
     // WT entity Lua (#321). Handoff path usually joined after fan-out above.
     // F5 liquids∥owners deferred — EntityMap/objectQuery ¬safe during owner scripts.
+    // OT-489: same un-nest as Object Lua barrier (sibling of entities).
     if (!m_pendingSectorStepFences.empty() && m_wiringLocalShadowRuntime) {
-      STAR_TRACE_ZONE("WorldServer sector step barrier");
-      auto* runtime = m_wiringLocalShadowRuntime.get();
-      for (auto const& fence : m_pendingSectorStepFences)
-        runtime->waitAuthoritativeSectorStepFence(fence);
-      m_pendingSectorStepFences.clear();
+      closeWsEntitiesZone();
+      {
+        STAR_TRACE_ZONE("WorldServer sector step barrier");
+        auto* runtime = m_wiringLocalShadowRuntime.get();
+        for (auto const& fence : m_pendingSectorStepFences)
+          runtime->waitAuthoritativeSectorStepFence(fence);
+        m_pendingSectorStepFences.clear();
+      }
+      openWsEntitiesZone();
     }
 
     // F4: after owners finish Fase A/B, publish snapshots for next-step scripts.
@@ -1846,6 +1879,7 @@ void WorldServer::update(float dt) {
     // Cap KEEP: only written on harness admission path; packaged defaults leave prior untouched.
     if (wiringAdmissionPath)
       m_wiringBindingUsePrior = std::move(wiringBindingUseCurrent);
+    closeWsEntitiesZone();
   }
 
   recordProfileStage(UpdateProfileStage::Entities);
