@@ -107,6 +107,14 @@ TEST(SectorStepDriver, SkipPhasesWhenNotWiringUpdate) {
   EXPECT_TRUE(r.phases.contains(SectorStepPhase::Batch));
 }
 
+TEST(SectorStepDriver, KeepPhasePriorsWhenNotWiringUpdate) {
+  // Scripts run every step. Fase A/B and the prior commit do not.
+  EXPECT_TRUE(shouldCommitOwnerPhasePriors(true, true));
+  EXPECT_FALSE(shouldCommitOwnerPhasePriors(true, false));
+  EXPECT_FALSE(shouldCommitOwnerPhasePriors(false, true));
+  EXPECT_FALSE(shouldCommitOwnerPhasePriors(false, false));
+}
+
 TEST(SectorStepDriver, OffPathNeverRuns) {
   List<String> log;
   bool redrain = false;
