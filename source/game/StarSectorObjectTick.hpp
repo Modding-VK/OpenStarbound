@@ -88,7 +88,7 @@ SectorObjectTickPlan planTicks(List<SectorObjectTickInput> const& objects, Allow
 
 // Etapa 12 — open admission by binding use (no name). W-admit-2 routes via RegionalSim
 // when wiringAdmissionEnabled; W-ws-4 (WorldServer skip/process) is a separate window.
-// Default wiringAdmissionEnabled = false; packaged game keeps regionalSim off.
+// OT-493 Cap flip: packaged defaults ON (wiringAdmission + regionalSim on).
 
 enum class BindingId : uint16_t {
   GetInputLevel = 0,
@@ -121,43 +121,44 @@ struct AdmitDecision {
   bool residual = false;
 };
 
-// Process-global gates; default false. Packaged Cap KEEP keeps them off.
-// tipFIRE plate may set worldThreading.wiringAdmission / wiringRegionStepHandoff.
+// Process-global gates. OT-493 Cap flip: packaged omitted keys default ON.
+// Explicit false still opts out (oráculo / harness off path).
 bool wiringAdmissionEnabled();
 void setWiringAdmissionEnabled(bool enabled);
 
-// F3/OT-457 Cap KEEP: default false. When true + handoff set, WorldServer enqueues
-// the wiring step onto a region owner mailbox instead of running it on WT.
+// F3/OT-457: when true + handoff set, WorldServer enqueues the wiring step onto
+// a region owner mailbox instead of running it on WT. Packaged default ON (OT-493).
 bool wiringRegionStepHandoffEnabled();
 void setWiringRegionStepHandoffEnabled(bool enabled);
 
-// F2 tick-substituta Cap KEEP: default false. When true with handoff, WorldServer
-// enqueues async and joins once at end of entities (¬enqueueAndWait mid-handoff).
+// F2: when true with handoff, WorldServer enqueues async and joins once at end
+// of entities (¬enqueueAndWait mid-handoff). Packaged default ON (OT-493).
 bool wiringRegionStepAsyncBarrierEnabled();
 void setWiringRegionStepAsyncBarrierEnabled(bool enabled);
 
-// F4 tick-substituta Cap KEEP: default false. When true with admission+handoff,
-// Fase A/B for sectorOwned runs on the region owner; WT WireProcessor uses
-// processExcluding(sectorOwnedSkip) for residual only.
+// F4: when true with admission+handoff, Fase A/B for sectorOwned runs on the
+// region owner; WT WireProcessor uses processExcluding(sectorOwnedSkip) for
+// residual only. Packaged default ON (OT-493).
 bool wiringOwnerPhaseABEnabled();
 void setWiringOwnerPhaseABEnabled(bool enabled);
 
-// OT-491 Cap KEEP: default false. When true, Unsupported BindingId still marks
-// residual (metrics) but also sectorOwned so the Object leaves the WT loop and
-// ticks on the region owner with admitted masters. Packaged / flag-off keeps
-// etapa-12 D3 (residual-only on WT). OT-492: BindingId::Container residual
-// stays on WT even when this flag is on (sync inventory / 05b).
+// OT-491 / OT-493: when true, Unsupported BindingId still marks residual
+// (metrics) but also sectorOwned so the Object leaves the WT loop and ticks on
+// the region owner with admitted masters. Packaged default ON (Cap flip).
+// Explicit false restores etapa-12 D3 residual-only on WT. OT-492:
+// BindingId::Container residual stays on WT even when this flag is on
+// (sync inventory / 05b).
 bool wiringResidualSectorOwnedEnabled();
 void setWiringResidualSectorOwnedEnabled(bool enabled);
 
 // Returns true if the step was accepted/executed by the owner path (caller must
-// not also run it on WT). Empty/default ⇒ WorldServer keeps WT path (KEEP).
+// not also run it on WT). Empty handoff fn ⇒ WorldServer keeps WT path for step.
 using WiringRegionStepHandoffFn = std::function<bool(Vec2U const& region, std::function<void()> step)>;
 void setWiringRegionStepHandoff(WiringRegionStepHandoffFn fn);
 WiringRegionStepHandoffFn const& wiringRegionStepHandoff();
 
-// Cap KEEP: missing keys / false → gates off. tipFIRE plate ON when both true
-// (plus regionalSim != off). Does not install the LocalShadow callback — WorldServer does.
+// OT-493 Cap flip: missing keys → gates ON. Explicit false opts out.
+// Does not install the LocalShadow callback — WorldServer does.
 void syncWiringGatesFromWorldThreadingJson(Json const& threading);
 
 // modeOn && master && Object && no Unsupported → sectorOwned.

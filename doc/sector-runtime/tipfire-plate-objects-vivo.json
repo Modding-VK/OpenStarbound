@@ -1,11 +1,14 @@
 {
-  "_comment": "tipFIRE plate fragment · Objects sector path-vivo. Merge into starbound.config worldThreading. Cap KEEP: packaged defaults omit these keys (false/off). DenseUint32 OFF.",
+  "_comment": "tipFIRE plate fragment · Objects sector path-vivo. OT-493 Cap flip: packaged omitted keys already default ON (regionalSim/admission/handoff/async/phaseAB/residual). Plate may still set them explicitly. DenseUint32 OFF.",
   "worldThreading": {
     "sectorWorkers": 2,
     "npcShadowWorkers": 0,
     "regionalSim": "on",
     "wiringAdmission": true,
     "wiringRegionStepHandoff": true,
+    "wiringRegionStepAsyncBarrier": true,
+    "wiringOwnerPhaseAB": true,
+    "wiringResidualSectorOwned": true,
     "objectSimAllowlist": [],
     "regionalSimIntentCap": 64
   }

@@ -56,8 +56,10 @@ List<int64_t> simulatedGlobalLoop(List<AdmissionClassifyInput> const& inputs, Ha
 class SectorGe11Ge13OwnerTest : public ::testing::Test {
 protected:
   void SetUp() override {
+    // Oráculo D3 residual-on-WT: force residualSectorOwned off (OT-493 packaged ON).
     setWiringAdmissionEnabled(false);
     setWiringRegionStepHandoffEnabled(false);
+    setWiringResidualSectorOwnedEnabled(false);
     setWiringRegionStepHandoff({});
     SectorHeatMapExtra::setEnabled(false);
     SectorHeatMapExtra::clear();
@@ -65,6 +67,7 @@ protected:
   void TearDown() override {
     setWiringAdmissionEnabled(false);
     setWiringRegionStepHandoffEnabled(false);
+    setWiringResidualSectorOwnedEnabled(false);
     setWiringRegionStepHandoff({});
     SectorHeatMapExtra::setEnabled(false);
     SectorHeatMapExtra::clear();

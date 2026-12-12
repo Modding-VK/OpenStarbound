@@ -1323,8 +1323,8 @@ void WorldServer::update(float dt) {
   // Shared by W-ws-3 (sector object tick) and W-ws-spawn (intent barrier).
   auto threadingJson = Root::singleton().configuration()->get("worldThreading", JsonObject());
   auto regionalSim = RegionalSimConfig::fromWorldThreadingJson(threadingJson);
-  // Cap KEEP: packaged omitted/false. tipFIRE plate sets wiringAdmission +
-  // wiringRegionStepHandoff true and installs LocalShadow handoff below.
+  // OT-493 Cap flip: packaged omitted keys default ON. Explicit false opts out.
+  // tipFIRE plate may still set gates explicitly; LocalShadow handoff below.
   syncWiringGatesFromConfig(threadingJson);
 
   // W-ws-4 / W-ws-3 skip set — lives past the entities zone for spawn + process.
@@ -1386,8 +1386,9 @@ void WorldServer::update(float dt) {
       }
     };
 
-    // Cap KEEP: regionalSim default off → never admit/planTicks / empty skip.
-    // W-ws-4 (wiringAdmissionEnabled harness): admitOpen BindingId + runStep caller.
+    // OT-493 Cap flip: packaged regionalSim default on → admit/planTicks path.
+    // Explicit off never admit/planTicks / empty skip (oráculo).
+    // W-ws-4 (wiringAdmissionEnabled): admitOpen BindingId + runStep caller.
     // Else W-ws-3: allowlist name path (unchanged when admission flag off).
     auto tickSectorObject = [&](ObjectPtr const& object) {
       if (!object)
@@ -1954,7 +1955,7 @@ void WorldServer::update(float dt) {
   recordProfileStage(UpdateProfileStage::Damage);
 
   // W-ws-spawn — coordinator barrier after entity updates / before wiringUpdate.
-  // Cap KEEP: regionalSim off → never allocate/drain/apply (off path identical).
+  // OT-493: packaged regionalSim on → allocate/drain/apply; explicit off skips.
   // W-ws-4 admission path already applied mutate/spawn inside runStep hooks
   // (OT-492 arms Object spawn/wire IntentHop context on sectorOwned ticks).
   // Locked order: WireMutate first, then SpawnIntent.
@@ -2410,9 +2411,9 @@ void WorldServer::syncWiringGatesFromConfig(Json const& threading) {
         && started != WorldRegionLocalShadowStartResult::AlreadyRunning)
       return false;
 
-    // F2 Cap KEEP: default off → sync enqueueAndWait (legado). When
-    // wiringRegionStepAsyncBarrier is on, enqueue without waiting; OT-486 joins
-    // once after fan-out (Lua affinity mutex serializes Object scripts).
+    // F2 OT-493: packaged asyncBarrier default on → enqueue without waiting;
+    // OT-486 joins once after fan-out. Explicit false → sync enqueueAndWait.
+    // (Lua affinity mutex serializes Object scripts.)
     if (wiringRegionStepAsyncBarrierEnabled()) {
       auto fence = runtime->enqueueAuthoritativeSectorStep(region, std::move(step));
       if (!fence)

@@ -20,6 +20,7 @@ WorldRegionPartition harnessPartition() {
 
 Json tipFirePlateThreading() {
   // Mirrors doc/sector-runtime/tipfire-plate-objects-vivo.json worldThreading.
+  // OT-493: omitted gate keys also default ON (packaged Cap flip).
   return JsonObject{
       {"sectorWorkers", 2},
       {"npcShadowWorkers", 0},
@@ -28,6 +29,16 @@ Json tipFirePlateThreading() {
       {"wiringRegionStepHandoff", true},
       {"objectSimAllowlist", JsonArray{}},
       {"regionalSimIntentCap", 64}};
+}
+
+// Explicit opt-out for oráculo / dual-restore (Cap flip packaged empty = ON).
+Json packagedWiringGatesOff() {
+  return JsonObject{
+      {"wiringAdmission", false},
+      {"wiringRegionStepHandoff", false},
+      {"wiringRegionStepAsyncBarrier", false},
+      {"wiringOwnerPhaseAB", false},
+      {"wiringResidualSectorOwned", false}};
 }
 
 } // namespace
@@ -50,26 +61,26 @@ protected:
   }
 };
 
-// Cap KEEP packaged: omitted keys stay false · tipFIRE plate ON sync · LocalShadow
-// BindingId admitOpen fatia #1 (LWV ¬blocker) · dual OFF restore.
-TEST_F(SectorObjectsVivoTipfireTest, TipfirePlateJsonOnDualCapKeep) {
+// OT-493 Cap flip: empty packaged worldThreading → gates ON · tipFIRE plate ON ·
+// LocalShadow BindingId admitOpen fatia #1 · dual explicit-off restore.
+TEST_F(SectorObjectsVivoTipfireTest, TipfirePlateJsonOnDualPackagedOn) {
   EXPECT_FALSE(wiringAdmissionEnabled());
   EXPECT_FALSE(wiringRegionStepHandoffEnabled());
   EXPECT_FALSE((bool)wiringRegionStepHandoff());
 
-  // --- OFF1: empty / packaged worldThreading ---
+  // --- ON1: empty / packaged worldThreading (Cap flip defaults) ---
   syncWiringGatesFromWorldThreadingJson(JsonObject{});
-  EXPECT_FALSE(wiringAdmissionEnabled());
-  EXPECT_FALSE(wiringRegionStepHandoffEnabled());
-  EXPECT_FALSE(wiringRegionStepAsyncBarrierEnabled());
-  EXPECT_FALSE(wiringOwnerPhaseABEnabled());
+  EXPECT_TRUE(wiringAdmissionEnabled());
+  EXPECT_TRUE(wiringRegionStepHandoffEnabled());
+  EXPECT_TRUE(wiringRegionStepAsyncBarrierEnabled());
+  EXPECT_TRUE(wiringOwnerPhaseABEnabled());
 
-  // --- ON: tipFIRE plate fragment (handoff sync; async/F4 Cap KEEP default off) ---
+  // --- ON2: tipFIRE plate fragment (omitted async/F4 keys also ON) ---
   syncWiringGatesFromWorldThreadingJson(tipFirePlateThreading());
   EXPECT_TRUE(wiringAdmissionEnabled());
   EXPECT_TRUE(wiringRegionStepHandoffEnabled());
-  EXPECT_FALSE(wiringRegionStepAsyncBarrierEnabled());
-  EXPECT_FALSE(wiringOwnerPhaseABEnabled());
+  EXPECT_TRUE(wiringRegionStepAsyncBarrierEnabled());
+  EXPECT_TRUE(wiringOwnerPhaseABEnabled());
 
   WorldRegionRuntimeCoordinator runtime(31, harnessPartition());
   ASSERT_EQ(runtime.noteInterest({0, 0}, WorldRegionMemberLevel::Entities),
@@ -102,8 +113,8 @@ TEST_F(SectorObjectsVivoTipfireTest, TipfirePlateJsonOnDualCapKeep) {
   EXPECT_EQ(handoffCalls, 1u);
   EXPECT_TRUE(offWt);
 
-  // --- OFF2 Cap KEEP restore ---
-  syncWiringGatesFromWorldThreadingJson(JsonObject{});
+  // --- OFF restore: explicit false keys (empty would stay packaged ON) ---
+  syncWiringGatesFromWorldThreadingJson(packagedWiringGatesOff());
   EXPECT_FALSE(wiringAdmissionEnabled());
   EXPECT_FALSE(wiringRegionStepHandoffEnabled());
   EXPECT_FALSE(wiringRegionStepAsyncBarrierEnabled());
@@ -158,7 +169,7 @@ TEST_F(SectorObjectsVivoTipfireTest, F2AsyncBarrierJsonAndEnqueueOverlap) {
   EXPECT_EQ(runtime.waitAuthoritativeSectorStepFence(*pending), WorldRegionSectorStepResult::Applied);
   EXPECT_TRUE(ownerFinished.load(std::memory_order_acquire));
 
-  syncWiringGatesFromWorldThreadingJson(JsonObject{});
+  syncWiringGatesFromWorldThreadingJson(packagedWiringGatesOff());
   EXPECT_FALSE(wiringRegionStepAsyncBarrierEnabled());
   setWiringRegionStepHandoff({});
 }
@@ -208,13 +219,13 @@ TEST_F(SectorObjectsVivoTipfireTest, F3MultiRegionHandoffPartitionsOwners) {
   for (auto const& fence : fences)
     EXPECT_EQ(runtime.waitAuthoritativeSectorStepFence(fence), WorldRegionSectorStepResult::Applied);
 
-  syncWiringGatesFromWorldThreadingJson(JsonObject{});
+  syncWiringGatesFromWorldThreadingJson(packagedWiringGatesOff());
   setWiringRegionStepHandoff({});
 }
 
-// F4 Cap KEEP: wiringOwnerPhaseAB opt-in; owner step may run phaseAB off-WT.
+// F4: wiringOwnerPhaseAB packaged ON (OT-493); owner step may run phaseAB off-WT.
 TEST_F(SectorObjectsVivoTipfireTest, F4OwnerPhaseABJsonGate) {
-  syncWiringGatesFromWorldThreadingJson(JsonObject{});
+  syncWiringGatesFromWorldThreadingJson(packagedWiringGatesOff());
   EXPECT_FALSE(wiringOwnerPhaseABEnabled());
 
   syncWiringGatesFromWorldThreadingJson(JsonObject{
@@ -253,7 +264,7 @@ TEST_F(SectorObjectsVivoTipfireTest, F4OwnerPhaseABJsonGate) {
   EXPECT_EQ(runtime.waitAuthoritativeSectorStepFence(*pending), WorldRegionSectorStepResult::Applied);
   EXPECT_TRUE(phaseOffWt.load(std::memory_order_acquire));
 
-  syncWiringGatesFromWorldThreadingJson(JsonObject{});
+  syncWiringGatesFromWorldThreadingJson(packagedWiringGatesOff());
   EXPECT_FALSE(wiringOwnerPhaseABEnabled());
   setWiringRegionStepHandoff({});
 }

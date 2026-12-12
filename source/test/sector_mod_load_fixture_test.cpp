@@ -515,9 +515,15 @@ TEST(SectorModLoadFixtureTest, GraphFileContractPresent) {
 }
 
 // F5g — dual Cap KEEP off→on→off no fixture etapa 11 (ladder sector ≥8/14).
-// Cap KEEP packaged: wiringAdmission + regionStepHandoff default false · ¬config write.
+// OT-493 Cap flip: packaged omission defaults ON — this oracle forces explicit off.
 TEST(SectorModLoadFixtureTest, F5gFixtureDualCapKeep) {
-  // G5 packaged defaults (never flipped by this suite).
+  // G5 oráculo: explicit off (packaged Cap flip would leave gates ON).
+  setWiringAdmissionEnabled(false);
+  setWiringRegionStepHandoffEnabled(false);
+  setWiringRegionStepAsyncBarrierEnabled(false);
+  setWiringOwnerPhaseABEnabled(false);
+  setWiringResidualSectorOwnedEnabled(false);
+  setWiringRegionStepHandoff({});
   EXPECT_FALSE(wiringAdmissionEnabled());
   EXPECT_FALSE(wiringRegionStepHandoffEnabled());
 

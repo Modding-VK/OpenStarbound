@@ -74,13 +74,16 @@ void fillNoopHooks(SectorStepHooks& hooks) {
 class SectorEtapa12AdmitVivoTest : public ::testing::Test {
 protected:
   void SetUp() override {
+    // Oráculo D3 residual-on-WT: force residualSectorOwned off (OT-493 packaged ON).
     setWiringAdmissionEnabled(false);
     setWiringRegionStepHandoffEnabled(false);
+    setWiringResidualSectorOwnedEnabled(false);
     setWiringRegionStepHandoff({});
   }
   void TearDown() override {
     setWiringAdmissionEnabled(false);
     setWiringRegionStepHandoffEnabled(false);
+    setWiringResidualSectorOwnedEnabled(false);
     setWiringRegionStepHandoff({});
   }
 };
