@@ -1180,17 +1180,19 @@ LuaCallbacks Object::makeObjectCallbacks() {
       if (m_sectorWirePeerActive && m_sectorWirePublish) {
         List<WirePeerSlot> slots;
         if (auto const* peers = m_sectorWirePublish->inputPeers.ptr(tilePosition())) {
-          if (i < peers->size())
-            slots.append((*peers)[i]);
+          for (auto const& slot : *peers) {
+            if (slot.localNode == (uint16_t)i)
+              slots.append(slot);
+          }
         }
-        auto idTable = idsForLua(slots);
+        // Readable peers keep a real id even when Fase B marked the bool stale.
+        auto idTable = idsReadableForLua(slots);
         auto result = engine.createTable();
-        // Map entityId → remote nodeIndex for visible peers (legacy shape; stale/0 omitted).
         for (auto const& idJson : idTable.ids) {
           int64_t eid = idJson.toInt();
           uint16_t remoteNode = 0;
           for (auto const& s : slots) {
-            if (s.entityId == eid && !s.stale) {
+            if (s.entityId == eid) {
               remoteNode = s.nodeIndex;
               break;
             }
@@ -1211,16 +1213,18 @@ LuaCallbacks Object::makeObjectCallbacks() {
       if (m_sectorWirePeerActive && m_sectorWirePublish) {
         List<WirePeerSlot> slots;
         if (auto const* peers = m_sectorWirePublish->outputPeers.ptr(tilePosition())) {
-          if (i < peers->size())
-            slots.append((*peers)[i]);
+          for (auto const& slot : *peers) {
+            if (slot.localNode == (uint16_t)i)
+              slots.append(slot);
+          }
         }
-        auto idTable = idsForLua(slots);
+        auto idTable = idsReadableForLua(slots);
         auto result = engine.createTable();
         for (auto const& idJson : idTable.ids) {
           int64_t eid = idJson.toInt();
           uint16_t remoteNode = 0;
           for (auto const& s : slots) {
-            if (s.entityId == eid && !s.stale) {
+            if (s.entityId == eid) {
               remoteNode = s.nodeIndex;
               break;
             }

@@ -7,6 +7,7 @@
 #include "StarBiome.hpp"
 #include "StarWireProcessor.hpp"
 #include "StarWireEntity.hpp"
+#include "StarEntityMap.hpp"
 #include "StarRegionalSim.hpp"
 #include "StarSectorObjectTick.hpp"
 #include "StarSectorSpawnIntent.hpp"
@@ -59,8 +60,9 @@ char const* const UpdateProfileStageNames[] = {
 class OwnerRegionWirePeerFill : public WirePeerFill {
 public:
   OwnerRegionWirePeerFill(HashSet<SectorIndex> batchSectors,
-      HashMap<Vec2I, List<List<WireConnection>>> outputsByTile)
-    : m_batchSectors(std::move(batchSectors)), m_outputsByTile(std::move(outputsByTile)) {}
+      HashMap<Vec2I, List<List<WireConnection>>> outputsByTile,
+      EntityMap const* entities)
+    : m_batchSectors(std::move(batchSectors)), m_outputsByTile(std::move(outputsByTile)), m_entities(entities) {}
 
   void fill(SectorWirePublish& publish, List<PhaseInput> const& nodes) override {
     List<PeerEntityRef> refs;
@@ -71,11 +73,39 @@ public:
       r.sector = n.sector;
       refs.append(r);
     }
+    // Loaded peers outside this 2×2 region are absent from the batch index.
+    // Index them so discovery can keep the real entity id.
+    HashSet<SectorIndex> loadedRemoteSectors;
+    if (m_entities) {
+      auto noteRemote = [&](Vec2I const& tile) {
+        for (auto const& entity : m_entities->atTile<WireEntity>(tile)) {
+          PeerEntityRef r;
+          r.entityId = entity->entityId();
+          r.tile = tile;
+          r.sector = sectorIndexForTile(tile);
+          refs.append(r);
+          if (!m_batchSectors.contains(r.sector))
+            loadedRemoteSectors.add(r.sector);
+        }
+      };
+      for (auto const& n : nodes) {
+        for (auto const& row : n.inputsByNode) {
+          for (auto const& conn : row)
+            noteRemote(conn.entityLocation);
+        }
+        if (auto const* outs = m_outputsByTile.ptr(n.tile)) {
+          for (auto const& row : *outs) {
+            for (auto const& conn : row)
+              noteRemote(conn.entityLocation);
+          }
+        }
+      }
+    }
     PeerIndex index = indexEntities(refs);
     BorderFn border = [&](SectorIndex s) {
       SectorPresenceView view;
       view.sector = s;
-      view.presence = m_batchSectors.contains(s) ? SectorPresence::Active : SectorPresence::None;
+      view.presence = peerPresenceForDiscovery(m_batchSectors.contains(s), loadedRemoteSectors.contains(s));
       view.timeToLive = 0;
       return decide(view, false);
     };
@@ -87,33 +117,33 @@ public:
       if (auto const* outs = m_outputsByTile.ptr(n.tile))
         in.outputsByNode = *outs;
       PeerFillOutput filled = Star::fill(in, index, border);
-      publish.inputPeers[n.tile] = collapseByNode(filled.inputPeers);
-      publish.outputPeers[n.tile] = collapseByNode(filled.outputPeers);
+      publish.inputPeers[n.tile] = publishConnections(filled.inputPeers);
+      publish.outputPeers[n.tile] = publishConnections(filled.outputPeers);
     }
   }
 
 private:
-  static List<WirePeerSlot> collapseByNode(List<List<WirePeerSlot>> const& byNode) {
+  static List<WirePeerSlot> publishConnections(List<List<WirePeerSlot>> const& byNode) {
     List<WirePeerSlot> flat;
-    for (auto const& row : byNode) {
+    for (size_t node = 0; node < byNode.size(); ++node) {
+      auto const& row = byNode[node];
       if (row.empty()) {
-        flat.append(WirePeerSlot{});
+        WirePeerSlot empty;
+        empty.localNode = (uint16_t)node;
+        flat.append(empty);
         continue;
       }
-      WirePeerSlot chosen = row[0];
-      for (auto const& s : row) {
-        if (!s.stale && s.entityId != 0) {
-          chosen = s;
-          break;
-        }
+      for (auto slot : row) {
+        slot.localNode = (uint16_t)node;
+        flat.append(slot);
       }
-      flat.append(chosen);
     }
     return flat;
   }
 
   HashSet<SectorIndex> m_batchSectors;
   HashMap<Vec2I, List<List<WireConnection>>> m_outputsByTile;
+  EntityMap const* m_entities = nullptr;
 };
 
 void mergePhasePublishInto(SectorWirePublish& dst, SectorWirePublish const& src) {
@@ -1680,7 +1710,7 @@ void WorldServer::update(float dt) {
 
                   SectorWirePublish previous;
                   PhaseBorderFn border = [&](SectorIndex s) { return batchSectors.contains(s); };
-                  OwnerRegionWirePeerFill peerFill(batchSectors, std::move(outputsByTile));
+                  OwnerRegionWirePeerFill peerFill(batchSectors, std::move(outputsByTile), m_entityMap.get());
                   auto phase = runPhase(std::move(phaseNodes), previous, border, &peerFill);
                   for (auto const& ch : phase.changes) {
                     if (auto entity = m_entityMap->entity((EntityId)ch.entityId)) {

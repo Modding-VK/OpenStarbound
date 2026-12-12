@@ -39,6 +39,9 @@ struct WireMutateQueue {
 };
 
 IdTable idsForLua(List<WirePeerSlot> const& slots);
+// Discovery map for object.getInputNodeIds/getOutputNodeIds. A loaded peer may
+// be stale for Fase B and still be readable, so a real entity id is kept.
+IdTable idsReadableForLua(List<WirePeerSlot> const& slots);
 bool enqueueWire(WireMutateQueue& q, WireMutateIntent intent);
 List<WireMutateIntent> drainWire(WireMutateQueue& q);
 

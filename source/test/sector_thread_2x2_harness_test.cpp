@@ -111,19 +111,18 @@ public:
 private:
   static List<WirePeerSlot> collapseByNode(List<List<WirePeerSlot>> const& byNode) {
     List<WirePeerSlot> flat;
-    for (auto const& row : byNode) {
+    for (size_t node = 0; node < byNode.size(); ++node) {
+      auto const& row = byNode[node];
       if (row.empty()) {
-        flat.append(WirePeerSlot{});
+        WirePeerSlot empty;
+        empty.localNode = (uint16_t)node;
+        flat.append(empty);
         continue;
       }
-      WirePeerSlot chosen = row[0];
-      for (auto const& s : row) {
-        if (!s.stale && s.entityId != 0) {
-          chosen = s;
-          break;
-        }
+      for (auto slot : row) {
+        slot.localNode = (uint16_t)node;
+        flat.append(slot);
       }
-      flat.append(chosen);
     }
     return flat;
   }

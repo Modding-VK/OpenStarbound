@@ -14,6 +14,18 @@ IdTable idsForLua(List<WirePeerSlot> const& slots) {
   return out;
 }
 
+IdTable idsReadableForLua(List<WirePeerSlot> const& slots) {
+  IdTable out;
+  for (auto const& s : slots) {
+    if (s.entityId == 0) {
+      ++out.omitted;
+      continue;
+    }
+    out.ids.append(Json((long long)s.entityId));
+  }
+  return out;
+}
+
 bool enqueueWire(WireMutateQueue& q, WireMutateIntent intent) {
   uint32_t countForSource = 0;
   for (auto const& it : q.items) {

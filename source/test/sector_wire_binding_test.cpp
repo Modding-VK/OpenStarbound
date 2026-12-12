@@ -24,6 +24,17 @@ TEST(SectorWireBindingTest, W2StaleRealIdOmitted) {
   EXPECT_EQ(table.omitted, 1u);
 }
 
+TEST(SectorWireBindingTest, W2bReadableKeepsStaleRealId) {
+  List<WirePeerSlot> slots{
+      WirePeerSlot{42, 0, 1, 0, true},
+      WirePeerSlot{0, 1, 2, 0, true},
+  };
+  auto table = idsReadableForLua(slots);
+  ASSERT_EQ(table.ids.size(), 1u);
+  EXPECT_EQ(table.ids[0].toInt(), 42);
+  EXPECT_EQ(table.omitted, 1u);
+}
+
 TEST(SectorWireBindingTest, W3EnqueueDoesNotTouchConnectionVector) {
   List<int> connections{1, 2, 3};
   WireMutateQueue q;
