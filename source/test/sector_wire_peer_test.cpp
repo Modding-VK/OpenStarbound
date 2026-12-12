@@ -122,6 +122,29 @@ TEST(SectorWirePeerTest, P5_NoneBorderIdZeroStale) {
   EXPECT_TRUE(out.inputPeers[0][0].stale);
 }
 
+TEST(SectorWirePeerTest, P7_LoadedRemoteOutsideBatchStaysReadable) {
+  EXPECT_EQ(peerPresenceForDiscovery(true, false), SectorPresence::Active);
+  EXPECT_EQ(peerPresenceForDiscovery(false, true), SectorPresence::EntitiesIncomplete);
+  EXPECT_EQ(peerPresenceForDiscovery(false, false), SectorPresence::None);
+
+  List<PeerEntityRef> nodes;
+  nodes.append(ent(42, 40, 0, 1, 0));
+  auto index = indexEntities(nodes);
+
+  PeerFillInput in;
+  in.localTile = Vec2I(0, 0);
+  in.localSector = {0, 0};
+  List<WireConnection> inputs;
+  inputs.append(conn(40, 0, 1));
+  in.inputsByNode.append(inputs);
+
+  auto out = fill(in, index, borderPresence(peerPresenceForDiscovery(false, true)));
+  ASSERT_EQ(out.inputPeers[0].size(), 1u);
+  EXPECT_EQ(out.inputPeers[0][0].entityId, 42);
+  EXPECT_TRUE(out.inputPeers[0][0].stale);
+  EXPECT_EQ(out.inputPeers[0][0].nodeIndex, 1);
+}
+
 TEST(SectorWirePeerTest, P6_FillTwiceNoNodeState) {
   List<PeerEntityRef> nodes;
   nodes.append(ent(1, 1, 1, 0, 0));

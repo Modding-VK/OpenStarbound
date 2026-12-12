@@ -27,6 +27,7 @@ struct WirePeerSlot {
   int32_t sectorX = 0;
   int32_t sectorY = 0;
   bool stale = true;
+  uint16_t localNode = 0;
 };
 }
 #endif
@@ -63,5 +64,9 @@ struct PeerFillOutput {
 
 PeerIndex indexEntities(List<PeerEntityRef> const& nodes);
 PeerFillOutput fill(PeerFillInput const& node, PeerIndex const& index, BorderFn const& border);
+
+// Region batch stays Active. A loaded peer outside the batch is readable for
+// Lua discovery and stays non-evaluable, so Fase B does not take its bool.
+SectorPresence peerPresenceForDiscovery(bool inRegionBatch, bool remoteEntityLoaded);
 
 }

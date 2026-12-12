@@ -44,8 +44,9 @@ SectorPresence presenceFromStorage(WorldStoragePtr const& storage, WorldStorage:
 class ShadowWirePeerFill : public WirePeerFill {
 public:
   ShadowWirePeerFill(HashSet<SectorIndex> batchSectors,
-      HashMap<Vec2I, List<List<WireConnection>>> outputsByTile)
-    : m_batchSectors(std::move(batchSectors)), m_outputsByTile(std::move(outputsByTile)) {}
+      HashMap<Vec2I, List<List<WireConnection>>> outputsByTile,
+      EntityMap const* entities)
+    : m_batchSectors(std::move(batchSectors)), m_outputsByTile(std::move(outputsByTile)), m_entities(entities) {}
 
   void fill(SectorWirePublish& publish, List<PhaseInput> const& nodes) override {
     List<PeerEntityRef> refs;
@@ -56,12 +57,38 @@ public:
       r.sector = n.sector;
       refs.append(r);
     }
+    HashSet<SectorIndex> loadedRemoteSectors;
+    if (m_entities) {
+      auto noteRemote = [&](Vec2I const& tile) {
+        for (auto const& entity : m_entities->atTile<WireEntity>(tile)) {
+          PeerEntityRef r;
+          r.entityId = entity->entityId();
+          r.tile = tile;
+          r.sector = sectorIndexForTile(tile);
+          refs.append(r);
+          if (!m_batchSectors.contains(r.sector))
+            loadedRemoteSectors.add(r.sector);
+        }
+      };
+      for (auto const& n : nodes) {
+        for (auto const& row : n.inputsByNode) {
+          for (auto const& conn : row)
+            noteRemote(conn.entityLocation);
+        }
+        if (auto const* outs = m_outputsByTile.ptr(n.tile)) {
+          for (auto const& row : *outs) {
+            for (auto const& conn : row)
+              noteRemote(conn.entityLocation);
+          }
+        }
+      }
+    }
     PeerIndex index = indexEntities(refs);
 
     BorderFn border = [&](SectorIndex s) {
       SectorPresenceView view;
       view.sector = s;
-      view.presence = m_batchSectors.contains(s) ? SectorPresence::Active : SectorPresence::None;
+      view.presence = peerPresenceForDiscovery(m_batchSectors.contains(s), loadedRemoteSectors.contains(s));
       view.timeToLive = 0;
       return decide(view, false);
     };
@@ -75,36 +102,33 @@ public:
         in.outputsByNode = *outs;
 
       PeerFillOutput filled = Star::fill(in, index, border);
-
-      // Publish shape is List<WirePeerSlot> indexed by local node (Phase A /
-      // W-object-6). Prefer first non-stale connection slot per node.
-      publish.inputPeers[n.tile] = collapseByNode(filled.inputPeers);
-      publish.outputPeers[n.tile] = collapseByNode(filled.outputPeers);
+      publish.inputPeers[n.tile] = publishConnections(filled.inputPeers);
+      publish.outputPeers[n.tile] = publishConnections(filled.outputPeers);
     }
   }
 
 private:
-  static List<WirePeerSlot> collapseByNode(List<List<WirePeerSlot>> const& byNode) {
+  static List<WirePeerSlot> publishConnections(List<List<WirePeerSlot>> const& byNode) {
     List<WirePeerSlot> flat;
-    for (auto const& row : byNode) {
+    for (size_t node = 0; node < byNode.size(); ++node) {
+      auto const& row = byNode[node];
       if (row.empty()) {
-        flat.append(WirePeerSlot{});
+        WirePeerSlot empty;
+        empty.localNode = (uint16_t)node;
+        flat.append(empty);
         continue;
       }
-      WirePeerSlot chosen = row[0];
-      for (auto const& s : row) {
-        if (!s.stale && s.entityId != 0) {
-          chosen = s;
-          break;
-        }
+      for (auto slot : row) {
+        slot.localNode = (uint16_t)node;
+        flat.append(slot);
       }
-      flat.append(chosen);
     }
     return flat;
   }
 
   HashSet<SectorIndex> m_batchSectors;
   HashMap<Vec2I, List<List<WireConnection>>> m_outputsByTile;
+  EntityMap const* m_entities = nullptr;
 };
 
 } // namespace
@@ -287,7 +311,7 @@ void WireProcessor::processExcluding(HashSet<EntityId> const& excludeIds) {
 
     SectorWirePublish previous;
     PhaseBorderFn border = [&](SectorIndex s) { return batchSectors.contains(s); };
-    ShadowWirePeerFill peerFill(batchSectors, std::move(outputsByTile));
+    ShadowWirePeerFill peerFill(batchSectors, std::move(outputsByTile), m_worldStorage->entityMap().get());
     auto phase = runPhase(std::move(phaseNodes), previous, border, &peerFill);
     if (profile) {
       profile->count("wiring.phaseShadow.changes", phase.changes.size());

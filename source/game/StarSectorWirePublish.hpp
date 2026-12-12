@@ -67,6 +67,9 @@ struct WirePeerSlot {
   int32_t sectorX = 0;
   int32_t sectorY = 0;
   bool stale = true;
+  // Local node that owns this connection. Publish keeps every connection so
+  // Lua getInputNodeIds/getOutputNodeIds can rebuild the vanilla entity map.
+  uint16_t localNode = 0;
 };
 #endif
 

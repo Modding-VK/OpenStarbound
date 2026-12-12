@@ -91,6 +91,14 @@ PeerIndex indexEntities(List<PeerEntityRef> const& nodes) {
   return index;
 }
 
+SectorPresence peerPresenceForDiscovery(bool inRegionBatch, bool remoteEntityLoaded) {
+  if (inRegionBatch)
+    return SectorPresence::Active;
+  if (remoteEntityLoaded)
+    return SectorPresence::EntitiesIncomplete;
+  return SectorPresence::None;
+}
+
 PeerFillOutput fill(PeerFillInput const& node, PeerIndex const& index, BorderFn const& border) {
   PeerFillOutput out;
   out.inputPeers = fillSide(node.inputsByNode, index, border);
