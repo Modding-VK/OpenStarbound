@@ -1845,7 +1845,9 @@ void WorldServer::update(float dt) {
     }
 
     // F4: after owners finish Fase A/B, publish snapshots for next-step scripts.
-    if (wiringOwnerPhaseABPath) {
+    // Non-wiring steps skip Fase A/B and leave the accumulators empty. Keep the
+    // previous publish so sector-owned discovery still sees loaded peers.
+    if (shouldCommitOwnerPhasePriors(wiringOwnerPhaseABPath, (bool)shouldRunThisStep("wiringUpdate"))) {
       MutexLocker lock(phaseMergeMutex);
       m_wiringNodeReadPrior = std::move(phaseNodeReadAccum);
       m_wiringWirePublishPrior = std::move(phasePublishAccum);

@@ -48,6 +48,15 @@ struct SectorStepInput {
   bool wiringUpdateThisStep = false;
 };
 
+// Owner Fase A/B runs only on wiringUpdate steps. The publish those phases
+// produce is the peer/node snapshot the next scripts read. A step that did
+// not run the phases must keep the previous snapshot; replacing it with an
+// empty accumulator drops getInputNodeIds / getOutputNodeIds until the next
+// wiringUpdate. Scripts still run on every step.
+inline bool shouldCommitOwnerPhasePriors(bool ownerPhaseABPath, bool wiringUpdateThisStep) {
+  return ownerPhaseABPath && wiringUpdateThisStep;
+}
+
 struct SectorStepResult {
   List<SectorStepPhase> phases;
 };
