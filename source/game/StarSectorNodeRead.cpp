@@ -25,4 +25,19 @@ bool readOwnOutput(List<bool> const& localOutputs, uint16_t node) {
   return localOutputs[node];
 }
 
+void seedNodeReadFromPrior(SectorNodeRead& accum, SectorNodeRead const& prior) {
+  accum = prior;
+}
+
+void writeNodeLevel(SectorNodeRead& dst, Vec2I tile, uint16_t node, bool level, bool stale) {
+  auto& levels = dst.inputLevel[tile];
+  auto& stales = dst.inputStale[tile];
+  if (levels.size() <= node)
+    levels.resize(node + 1, false);
+  if (stales.size() <= node)
+    stales.resize(node + 1, true);
+  levels[node] = level;
+  stales[node] = stale;
+}
+
 }
