@@ -50,6 +50,34 @@ TEST(SectorNodeReadTest, N5OwnOutput) {
   EXPECT_FALSE(readOwnOutput(local, 0));
 }
 
+TEST(SectorNodeReadTest, N7StableTrueSurvivesUnchangedStep) {
+  SectorNodeRead prior;
+  prior.inputLevel[{4, 5}] = {true};
+  prior.inputStale[{4, 5}] = {false};
+
+  SectorNodeRead accum;
+  seedNodeReadFromPrior(accum, prior);
+  // Wiring step with no InputChange for this node: the last true level stays.
+  bool stale = true;
+  EXPECT_TRUE(readInput(accum, {4, 5}, 0, &stale));
+  EXPECT_FALSE(stale);
+
+  // A later change to false still reaches the sector-owned read.
+  writeNodeLevel(accum, {4, 5}, 0, false, false);
+  stale = true;
+  EXPECT_FALSE(readInput(accum, {4, 5}, 0, &stale));
+  EXPECT_FALSE(stale);
+}
+
+TEST(SectorNodeReadTest, N8MissingTileStaysFalseAfterSeed) {
+  SectorNodeRead prior;
+  SectorNodeRead accum;
+  seedNodeReadFromPrior(accum, prior);
+  bool stale = false;
+  EXPECT_FALSE(readInput(accum, {9, 9}, 0, &stale));
+  EXPECT_TRUE(stale);
+}
+
 TEST(SectorNodeReadTest, N6ModeOffSkipsMap) {
   int reads = 0;
   SectorNodeRead r;

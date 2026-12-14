@@ -156,16 +156,8 @@ void mergePhasePublishInto(SectorWirePublish& dst, SectorWirePublish const& src)
 }
 
 void mergeNodeReadFromChanges(SectorNodeRead& dst, List<InputChange> const& changes) {
-  for (auto const& ch : changes) {
-    auto& levels = dst.inputLevel[ch.tile];
-    auto& stales = dst.inputStale[ch.tile];
-    if (levels.size() <= ch.nodeIndex)
-      levels.resize(ch.nodeIndex + 1, false);
-    if (stales.size() <= ch.nodeIndex)
-      stales.resize(ch.nodeIndex + 1, true);
-    levels[ch.nodeIndex] = ch.level;
-    stales[ch.nodeIndex] = ch.stale;
-  }
+  for (auto const& ch : changes)
+    writeNodeLevel(dst, ch.tile, ch.nodeIndex, ch.level, ch.stale);
 }
 }
 
@@ -1367,7 +1359,10 @@ void WorldServer::update(float dt) {
   bool spawnAppliedInDriver = false;
   // F4: merge Fase A/B results from owner regions; commit after sector-step barrier.
   bool wiringOwnerPhaseABPath = false;
+  // Fase B lists only changed inputs. Start from the last committed levels so
+  // an unchanged true input stays in the next prior. Peer publish is unchanged.
   SectorNodeRead phaseNodeReadAccum;
+  seedNodeReadFromPrior(phaseNodeReadAccum, m_wiringNodeReadPrior);
   SectorWirePublish phasePublishAccum;
   Mutex phaseMergeMutex;
   // F5 Cap KEEP: when async fences pending, liquids/falling may run before join
@@ -1845,8 +1840,10 @@ void WorldServer::update(float dt) {
     }
 
     // F4: after owners finish Fase A/B, publish snapshots for next-step scripts.
-    // Non-wiring steps skip Fase A/B and leave the accumulators empty. Keep the
-    // previous publish so sector-owned discovery still sees loaded peers.
+    // Non-wiring steps skip Fase A/B and leave the accumulators untouched. Keep
+    // the previous publish so sector-owned discovery still sees loaded peers.
+    // The node-read accumulator was seeded from the last prior, so a wiring
+    // step that emits no change for a node still commits that node's last level.
     if (shouldCommitOwnerPhasePriors(wiringOwnerPhaseABPath, (bool)shouldRunThisStep("wiringUpdate"))) {
       MutexLocker lock(phaseMergeMutex);
       m_wiringNodeReadPrior = std::move(phaseNodeReadAccum);
