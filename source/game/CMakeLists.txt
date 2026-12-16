@@ -359,6 +359,7 @@ SET (star_game_HEADERS
     StarSectorSpawnIntent.hpp
     StarSectorWireMutate.hpp
     StarSectorNodeRead.hpp
+    StarSectorLateOutput.hpp
     StarSectorSpawnIntent.hpp
     StarWorldRenderData.hpp
     StarWorldServer.hpp
@@ -744,6 +745,7 @@ SET (star_game_SOURCES
     StarSectorSpawnIntent.cpp
     StarSectorWireMutate.cpp
     StarSectorNodeRead.cpp
+    StarSectorLateOutput.cpp
     StarSectorSpawnIntent.cpp
     StarWorldServer.cpp
     StarWorldServerThread.cpp
