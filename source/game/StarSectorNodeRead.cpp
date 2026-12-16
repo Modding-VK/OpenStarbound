@@ -25,6 +25,22 @@ bool readOwnOutput(List<bool> const& localOutputs, uint16_t node) {
   return localOutputs[node];
 }
 
+bool hasPublishedInput(SectorNodeRead const& r, Vec2I tile, uint16_t node) {
+  auto* levels = r.inputLevel.ptr(tile);
+  return levels && (size_t)node < levels->size();
+}
+
+bool readInputColdStart(SectorNodeRead const& r, Vec2I tile, uint16_t node, bool localLevel,
+    bool* staleOut) {
+  if (!hasPublishedInput(r, tile, node)) {
+    // Cold-start / never published into the sector-owned prior (#331 residual).
+    if (staleOut)
+      *staleOut = false;
+    return localLevel;
+  }
+  return readInput(r, tile, node, staleOut);
+}
+
 void seedNodeReadFromPrior(SectorNodeRead& accum, SectorNodeRead const& prior) {
   accum = prior;
 }
