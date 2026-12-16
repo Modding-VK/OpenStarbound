@@ -6,7 +6,7 @@ Same envelope as [`agent-ui-mcp.md`](agent-ui-mcp.md). Bridge: `<storage>/agent-
 
 ## Core play surface
 
-`world.query` (time/planet/counts/statusEffects/liquidAt/biome) · `gamepad.query` (stick/outDz/windowSize/bolinhaScreen/predictedScreen/aim/mode/active/family · Extra5 OT-351) · `sectors.list` · `tile.get`/`tile.damage`/`tile.set`/`tile.scan` · `play.move`/`goto`/`pathfind`/`aim`/`target`/`use`/`interact`/`equip`/`place`/`mine`/`pickup`/`mount`/`dismount` · `inventory.snapshot`/`delta`/`drop`/`swap` · `entities.query` · `perf.snapshot`/`mark` · `quest.list`/`status`/`objectives` · `quest.accept`/`decline`/`track`/`abandon`/`markRead`/`dialogAck` · `combat.tail` · `vehicle.query` · `warp.nearby` · `chat.tail` · `heatmap.sample` · `merchant.open`/`close`/`list`/`buy`/`sell` · `container.open`/`close`/`take`/`put` · `craft.open`/`close`/`list`/`start` · `mods.list`/`info`/`panes` · `scriptPane.invoke`
+`world.query` (time/planet/counts/statusEffects/liquidAt/biome) · `gamepad.query` (stick/outDz/windowSize/bolinhaScreen/predictedScreen/aim/mode/active/family · Extra5 OT-351) · `sectors.list` · `tile.get`/`tile.damage`/`tile.set`/`tile.scan` · `play.move`/`goto`/`pathfind`/`aim`/`target`/`use`/`interact`/`equip`/`place`/`mine`/`pickup`/`mount`/`dismount` · `inventory.snapshot`/`delta`/`drop`/`swap` · `player.techs` · `assets.bytes` · `entities.query` · `perf.snapshot`/`mark` · `quest.list`/`status`/`objectives` · `quest.accept`/`decline`/`track`/`abandon`/`markRead`/`dialogAck` · `combat.tail` · `vehicle.query` · `warp.nearby` · `chat.tail` · `heatmap.sample` · `merchant.open`/`close`/`list`/`buy`/`sell` · `container.open`/`close`/`take`/`put` · `craft.open`/`close`/`list`/`start` · `mods.list`/`info`/`panes` · `scriptPane.invoke`
 
 ## Residual batch (R9)
 
@@ -227,6 +227,17 @@ Smoke: `npm run smoke:dry` · coverage `…+gamepad-query+ng-tileset` · samples
 
 Smoke: `npm run smoke:dry` · coverage `…+ng-path-d3+ng-path-ng6` · samples ng140–ng150
 
+## OT-517 · `player.techs` / `assets.bytes` (read-only · any mod)
+
+| Method | ID | Notes |
+|--------|-----|-------|
+| `player.techs` | PT.0 | Read-only owned+enabled+equipped via `PlayerTech` · join `TechDatabase` metadata (dynamic ids · **¬hardcode** FU/Arrowspear) · fields: `id`/`available`/`enabled`/`equipped`(+slots map Head\|Body\|Legs)/`type`/`shortDescription`/`description`/`path`/`scripts[]` **paths only**/`parameters` · `sourceMod`/`sourcePath` best-effort via `Assets::assetSource*` · tool `player_techs` |
+| `assets.bytes` | PT.1 | Opt-in fetch of asset bytes (tech Lua from `scripts[]`) · `path` required · `maxBytes` default 65536 (≤262144) · `encoding` utf8\|base64 · `allowRemote` default **false** · returns `{content,size,returned,truncated}` · tool `assets_bytes` · **¬inline** Lua in `player.techs` list |
+
+DenseUint32 **OFF** · **¬Cockpit** pane · **¬** `play.special` / activate (separate tip) · capability/locomotion inference = agent layer.
+
+Smoke: `npm run smoke:dry` · coverage `…+player-techs` · samples `pt160`/`pt161`/`ab170`/`ab171`
+
 ## Out / later
 
-C4 thin helpers · DenseUint32 / Cockpit-Tech · mouse · `btnUpgrade` · Workshop · admin quest complete/fail cheats
+C4 thin helpers · DenseUint32 / Cockpit-Tech · mouse · `btnUpgrade` · Workshop · admin quest complete/fail cheats · `play.special` / tech activate

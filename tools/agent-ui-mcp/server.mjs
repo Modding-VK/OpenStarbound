@@ -1227,6 +1227,41 @@ const TOOLS = [
       },
     },
   },
+  {
+    name: "player_techs",
+    description:
+      "OT-517 read-only: list owned/enabled/equipped techs via PlayerTech+TechDatabase (any mod · ¬hardcode). scripts[]=paths only · parameters JSON · sourceMod/sourcePath best-effort. DenseUint32 OFF · ¬Cockpit · ¬play.special.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        limit: { type: "number", description: "max techs ≤512 (default 128)" },
+        include: {
+          type: "array",
+          items: { type: "string" },
+          description:
+            "type|shortDescription|description|path|scripts|parameters|sourceMod|sourcePath (default all)",
+        },
+      },
+    },
+  },
+  {
+    name: "assets_bytes",
+    description:
+      "OT-517 opt-in asset bytes fetch (e.g. tech Lua from player.techs scripts[]). Cap maxBytes (default 64KiB, ≤256KiB). encoding utf8|base64. allowRemote default false. ¬inline in player.techs list.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        path: { type: "string", description: "asset path (e.g. /techs/dash.lua)" },
+        maxBytes: { type: "number", description: "1..262144 (default 65536)" },
+        encoding: { type: "string", description: "utf8 | base64 (default utf8)" },
+        allowRemote: {
+          type: "boolean",
+          description: "Allow remote:// assets (default false)",
+        },
+      },
+      required: ["path"],
+    },
+  },
 ];
 
 function send(msg) {
@@ -1391,6 +1426,8 @@ async function handleToolCall(name, args) {
     warp_nearby: "warp.nearby",
     chat_tail: "chat.tail",
     heatmap_sample: "heatmap.sample",
+    player_techs: "player.techs",
+    assets_bytes: "assets.bytes",
   };
   if (playMap[name]) {
     const method = playMap[name];
