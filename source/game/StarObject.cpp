@@ -1153,14 +1153,17 @@ LuaCallbacks Object::makeObjectCallbacks() {
       return m_outputNodes.at(i).position;
     });
 
-  // W-object-5: mode off / not admitted → legacy nodeState. On+admitted → prior Fase B map.
+  // W-object-5: mode off / not admitted → legacy nodeState. On+admitted → prior
+  // Fase B map, with cold-start fallback to local when the tile/node was never
+  // published (legacy wired Objects after sector runtime without a re-wire).
   // Output level callback stays local (invariant 2). Ids callbacks are a later window.
   callbacks.registerCallback("getInputNodeLevel", [this](size_t i) {
       return selectInput(!m_sectorNodeReadActive || !m_sectorNodeRead,
           [&]() { return m_inputNodes.at(i).state.get(); },
           [&]() {
             bool stale = false;
-            return readInput(*m_sectorNodeRead, tilePosition(), (uint16_t)i, &stale);
+            return readInputColdStart(*m_sectorNodeRead, tilePosition(), (uint16_t)i,
+                m_inputNodes.at(i).state.get(), &stale);
           });
     });
 

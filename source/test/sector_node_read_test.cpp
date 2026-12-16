@@ -76,6 +76,31 @@ TEST(SectorNodeReadTest, N8MissingTileStaysFalseAfterSeed) {
   bool stale = false;
   EXPECT_FALSE(readInput(accum, {9, 9}, 0, &stale));
   EXPECT_TRUE(stale);
+  EXPECT_FALSE(hasPublishedInput(accum, {9, 9}, 0));
+}
+
+TEST(SectorNodeReadTest, N9ColdStartMissingUsesLocal) {
+  SectorNodeRead prior;
+  bool stale = true;
+  // Never published: fall back to local true (legacy wired gate).
+  EXPECT_TRUE(readInputColdStart(prior, {9, 9}, 0, true, &stale));
+  EXPECT_FALSE(stale);
+  stale = true;
+  EXPECT_FALSE(readInputColdStart(prior, {9, 9}, 0, false, &stale));
+  EXPECT_FALSE(stale);
+}
+
+TEST(SectorNodeReadTest, N10PublishedPriorWinsOverLocal) {
+  SectorNodeRead prior;
+  writeNodeLevel(prior, {2, 3}, 0, false, false);
+  bool stale = true;
+  // Published false must win even if local is true (no cold-start once published).
+  EXPECT_FALSE(readInputColdStart(prior, {2, 3}, 0, true, &stale));
+  EXPECT_FALSE(stale);
+  writeNodeLevel(prior, {2, 3}, 0, true, false);
+  stale = true;
+  EXPECT_TRUE(readInputColdStart(prior, {2, 3}, 0, false, &stale));
+  EXPECT_FALSE(stale);
 }
 
 TEST(SectorNodeReadTest, N6ModeOffSkipsMap) {
