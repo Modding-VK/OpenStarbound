@@ -76,6 +76,8 @@
 #include "StarContainerEntity.hpp"
 #include "StarInventoryTypes.hpp"
 #include "StarModsMenu.hpp"
+#include "StarPlayerTech.hpp"
+#include "StarTechDatabase.hpp"
 
 #include "imgui.h"
 #include "imgui_freetype.h"
@@ -4290,6 +4292,186 @@ Json ClientApplication::handleAgentPlayMethod(String const& method, Json const& 
     return AgentUi::errorResult(Json(), "unknown_method", method);
   }
 
+  // OT-517 — player.techs read-only (generic · TechDatabase discovery · DenseUint32 OFF · ¬Cockpit · ¬play.special)
+  if (method == "player.techs") {
+    if (!inWorld)
+      return notInWorld();
+    auto playerTechs = player->techs();
+    if (!playerTechs)
+      return AgentUi::errorResult(Json(), "not_in_world", String("no player techs"));
+
+    auto techDb = m_root ? m_root->techDatabase() : TechDatabaseConstPtr();
+    auto assets = m_root ? m_root->assets() : AssetsConstPtr();
+
+    JsonArray include = params.getArray("include",
+        JsonArray{"type", "shortDescription", "description", "path", "scripts", "parameters", "sourceMod", "sourcePath"});
+    HashSet<String> want;
+    for (auto const& v : include)
+      want.add(v.toString());
+    if (want.empty()) {
+      want.add("type");
+      want.add("shortDescription");
+      want.add("description");
+      want.add("path");
+      want.add("scripts");
+      want.add("parameters");
+      want.add("sourceMod");
+      want.add("sourcePath");
+    }
+    int limit = (int)clamp(params.getInt("limit", 128), (int64_t)1, (int64_t)512);
+
+    StringSet idSet = playerTechs->availableTechs();
+    for (auto const& id : playerTechs->enabledTechs())
+      idSet.add(id);
+    for (auto const& p : playerTechs->equippedTechs())
+      idSet.add(p.second);
+
+    StringList ids = idSet.values();
+    ids.sort();
+
+    auto equippedSlotOf = [&](String const& id) -> Json {
+      for (auto const& p : playerTechs->equippedTechs()) {
+        if (p.second == id)
+          return TechTypeNames.getRight(p.first);
+      }
+      return Json();
+    };
+
+    JsonObject equippedSlots;
+    for (auto type : {TechType::Head, TechType::Body, TechType::Legs}) {
+      String slotName = TechTypeNames.getRight(type);
+      if (auto p = playerTechs->equippedTechs().ptr(type))
+        equippedSlots[slotName] = *p;
+      else
+        equippedSlots[slotName] = Json();
+    }
+
+    JsonArray rows;
+    int n = 0;
+    bool truncated = false;
+    for (auto const& id : ids) {
+      if (n >= limit) {
+        truncated = true;
+        break;
+      }
+      JsonObject row{{"id", id}, {"available", playerTechs->isAvailable(id)},
+          {"enabled", playerTechs->isEnabled(id)}, {"equipped", equippedSlotOf(id)}};
+
+      Maybe<TechConfig> cfg;
+      if (techDb && techDb->contains(id)) {
+        try {
+          cfg = techDb->tech(id);
+        } catch (...) {
+        }
+      }
+
+      if (cfg) {
+        if (want.contains("type"))
+          row["type"] = TechTypeNames.getRight(cfg->type);
+        if (want.contains("shortDescription"))
+          row["shortDescription"] = cfg->shortDescription;
+        if (want.contains("description"))
+          row["description"] = cfg->description;
+        if (want.contains("path"))
+          row["path"] = cfg->path;
+        if (want.contains("scripts")) {
+          JsonArray scripts;
+          for (auto const& scriptPath : cfg->scripts)
+            scripts.append(scriptPath);
+          row["scripts"] = move(scripts);
+        }
+        if (want.contains("parameters"))
+          row["parameters"] = cfg->parameters;
+
+        if (assets && (want.contains("sourceMod") || want.contains("sourcePath"))) {
+          try {
+            String sourcePath = assets->assetSource(cfg->path);
+            if (want.contains("sourcePath"))
+              row["sourcePath"] = sourcePath;
+            if (want.contains("sourceMod")) {
+              try {
+                JsonObject metadata = assets->assetSourceMetadata(sourcePath);
+                row["sourceMod"] = ModsMenu::bestModName(metadata, sourcePath);
+              } catch (...) {
+                row["sourceMod"] = Json();
+              }
+            }
+          } catch (...) {
+            if (want.contains("sourcePath"))
+              row["sourcePath"] = Json();
+            if (want.contains("sourceMod"))
+              row["sourceMod"] = Json();
+          }
+        }
+      } else {
+        // Owned id without TechDatabase entry — still return ownership flags.
+        if (want.contains("type"))
+          row["type"] = Json();
+        if (want.contains("shortDescription"))
+          row["shortDescription"] = Json();
+        if (want.contains("description"))
+          row["description"] = Json();
+        if (want.contains("path"))
+          row["path"] = Json();
+        if (want.contains("scripts"))
+          row["scripts"] = JsonArray{};
+        if (want.contains("parameters"))
+          row["parameters"] = Json();
+        if (want.contains("sourcePath"))
+          row["sourcePath"] = Json();
+        if (want.contains("sourceMod"))
+          row["sourceMod"] = Json();
+      }
+
+      rows.append(move(row));
+      ++n;
+    }
+
+    return JsonObject{{"ok", true},
+        {"result",
+            JsonObject{{"techs", move(rows)}, {"equipped", move(equippedSlots)}, {"count", n},
+                {"truncated", truncated}, {"limit", limit}}}};
+  }
+
+  // OT-517 — assets.bytes opt-in Lua/script fetch (cap · ¬inline in player.techs · remote denied by default)
+  if (method == "assets.bytes") {
+    auto assets = m_root ? m_root->assets() : AssetsConstPtr();
+    if (!assets)
+      return AgentUi::errorResult(Json(), "assets_unavailable", String("Root assets missing"));
+    if (!params.contains("path") || params.get("path").isNull())
+      return missingParam("path required");
+    String path = params.getString("path");
+    if (path.empty())
+      return missingParam("path required");
+    int maxBytes = (int)clamp(params.getInt("maxBytes", 65536), (int64_t)1, (int64_t)262144);
+    bool allowRemote = params.getBool("allowRemote", false);
+    String encoding = params.getString("encoding", "utf8").toLower();
+    if (encoding != "utf8" && encoding != "base64")
+      return AgentUi::errorResult(Json(), "invalid_encoding", String("encoding must be utf8|base64"));
+
+    try {
+      auto data = assets->bytes(path, allowRemote);
+      if (!data)
+        return AgentUi::errorResult(Json(), "not_found", String(strf("asset '{}'", path)));
+      size_t fullSize = data->size();
+      size_t take = min(fullSize, (size_t)maxBytes);
+      bool truncated = take < fullSize;
+      ByteArray slice = data->left(take);
+      Json content;
+      if (encoding == "base64")
+        content = base64Encode(slice);
+      else
+        content = String(slice.ptr(), slice.size());
+      return JsonObject{{"ok", true},
+          {"result",
+              JsonObject{{"path", path}, {"size", (int64_t)fullSize}, {"returned", (int64_t)take},
+                  {"truncated", truncated}, {"maxBytes", maxBytes}, {"encoding", encoding},
+                  {"allowRemote", allowRemote}, {"content", move(content)}}}};
+    } catch (std::exception const& e) {
+      return AgentUi::errorResult(Json(), "not_found", String(e.what()));
+    }
+  }
+
   return AgentUi::errorResult(Json(), "unknown_method", method);
 }
 
@@ -4317,13 +4499,14 @@ void ClientApplication::pollAgentUiBridge() {
     Maybe<String> action = params.optString("action");
     Json args = params.get("args", JsonObject{});
 
-    // Extra4 agent-play — world/play/…/merchant/container/craft/mods/scriptPane
+    // Extra4 agent-play — world/play/…/merchant/container/craft/mods/scriptPane/player/assets
     if (method.beginsWith("world.") || method.beginsWith("play.") || method.beginsWith("inventory.")
         || method.beginsWith("entities.") || method.beginsWith("tile.") || method.beginsWith("perf.")
         || method.beginsWith("quest.") || method.beginsWith("combat.") || method.beginsWith("vehicle.")
         || method.beginsWith("warp.") || method.beginsWith("merchant.") || method.beginsWith("container.")
         || method.beginsWith("craft.") || method.beginsWith("mods.") || method.beginsWith("scriptPane.")
-        || method.beginsWith("gamepad.") || method.beginsWith("input.")
+        || method.beginsWith("gamepad.") || method.beginsWith("input.") || method.beginsWith("player.")
+        || method.beginsWith("assets.")
         || method == "sectors.list" || method == "chat.tail" || method == "heatmap.sample")
       return handleAgentPlayMethod(method, params);
 

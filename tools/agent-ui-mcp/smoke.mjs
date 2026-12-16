@@ -1029,6 +1029,44 @@ function dryProtocol() {
       method: "quest.accept",
       params: { questId: "example", dryRun: true },
     },
+    // --- OT-517 player.techs + assets.bytes (read-only · ¬Cockpit · ¬play.special) ---
+    {
+      id: "pt160",
+      method: "player.techs",
+      params: {
+        limit: 64,
+        include: [
+          "type",
+          "shortDescription",
+          "description",
+          "path",
+          "scripts",
+          "parameters",
+          "sourceMod",
+          "sourcePath",
+        ],
+      },
+    },
+    {
+      id: "pt161",
+      method: "player.techs",
+      params: { limit: 32, include: ["type", "path", "scripts"] },
+    },
+    {
+      id: "ab170",
+      method: "assets.bytes",
+      params: {
+        path: "/techs/dash.lua",
+        maxBytes: 65536,
+        encoding: "utf8",
+        allowRemote: false,
+      },
+    },
+    {
+      id: "ab171",
+      method: "assets.bytes",
+      params: { path: "/techs/dash.lua", maxBytes: 1024, encoding: "base64" },
+    },
   ];
 
   for (const req of samples) {
@@ -1128,6 +1166,8 @@ function dryProtocol() {
     "scriptPane_invoke",
     "chat_tail",
     "heatmap_sample",
+    "player_techs",
+    "assets_bytes",
   ];
   pass(`tool catalog: ${tools.join(", ")}`);
 
@@ -1234,6 +1274,14 @@ function dryProtocol() {
     ["play.mine", "play.mine"],
     ["chat.tail", "chat.tail"],
     ["heatmap.sample", "heatmap.sample"],
+    ["player.techs", "OT-517 player.techs"],
+    ["assets.bytes", "OT-517 assets.bytes"],
+    ["pt160", "OT-517 pt160 player.techs"],
+    ["pt161", "OT-517 pt161 player.techs thin"],
+    ["ab170", "OT-517 ab170 assets.bytes utf8"],
+    ["ab171", "OT-517 ab171 assets.bytes base64"],
+    ['"sourceMod"', "OT-517 include sourceMod"],
+    ['"encoding":"base64"', "OT-517 assets.bytes base64"],
     ["merchant.open", "merchant.open"],
     ["merchant.close", "merchant.close"],
     ["merchant.list", "merchant.list"],
@@ -1363,7 +1411,7 @@ function dryProtocol() {
         mode: "dry-protocol",
         denseUint32: "OFF",
         coverage:
-"G7-G13+play-P0+…+base-deepen+base-residual+merchant+craft+mods+mods-live+mods-pack+c3-itemslot+c3b-bareslot+merchant-live+container-live+craft-live+path-a-assist+inv-bag-live+mods-assist+qc-assist+pickup-equip+gamepad-query+ng-tileset+stick-inject+ng-qsm+ng-path+ng-path-sticky+ng-path-sticky-p4b+ng-path-deepen+ng-path-d3+ng-path-ng6",
+"G7-G13+play-P0+…+base-deepen+base-residual+merchant+craft+mods+mods-live+mods-pack+c3-itemslot+c3b-bareslot+merchant-live+container-live+craft-live+path-a-assist+inv-bag-live+mods-assist+qc-assist+pickup-equip+gamepad-query+ng-tileset+stick-inject+ng-qsm+ng-path+ng-path-sticky+ng-path-sticky-p4b+ng-path-deepen+ng-path-d3+ng-path-ng6+player-techs",
         tools,
         samples: samples.length,
         exitCode: process.exitCode || 0,
