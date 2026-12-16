@@ -41,6 +41,8 @@
 #include "StarSectorWirePhase.hpp"
 #include "StarSectorWirePeer.hpp"
 #include "StarSectorWireBorder.hpp"
+#include "StarSectorLateOutput.hpp"
+#include "StarWorldRegionPartition.hpp"
 
 #include <atomic>
 #include <cmath>
@@ -1351,6 +1353,8 @@ void WorldServer::update(float dt) {
 
   // W-ws-4 / W-ws-3 skip set — lives past the entities zone for spawn + process.
   HashSet<EntityId> sectorOwnedSkip;
+  // OT-502 A: sector-owned outputs written after owner Fase A/B (entities/messages).
+  LateOutputDirtySet lateOutputDirty;
   // W-ws-4 residual: this-step captures flushed into m_wiringBindingUsePrior after entities.
   HashMap<EntityId, ScriptBindingUse> wiringBindingUseCurrent;
   // F2/F3: owner async ticks + residual may write captures concurrently.
@@ -1850,6 +1854,11 @@ void WorldServer::update(float dt) {
       m_wiringWirePublishPrior = std::move(phasePublishAccum);
     }
 
+    // OT-502 A: after owner Fase A/B commit, mark sector-owned setOutput that
+    // happens during entities / messages (railsensor tram, etc.).
+    if (wiringOwnerPhaseABPath && shouldRunThisStep("wiringUpdate"))
+      beginLateOutputMarking(&sectorOwnedSkip, &lateOutputDirty);
+
     m_entityMap->updateAllEntities([&](EntityPtr const& entity) {
       // Already ticked as sector-owned Object master this step (W-ws-3 or W-ws-4).
       if (sectorOwnedSkip.contains(entity->entityId()))
@@ -2052,6 +2061,85 @@ void WorldServer::update(float dt) {
   }
 
   if (shouldRunThisStep("wiringUpdate")) {
+    // OT-502 A: dirty late-output re-pass — same wiringUpdate, after entities.
+    // previousInputs = current input state (post early Fase B) → no double-fire
+    // for unchanged edges. Overlay writeNodeLevel keeps #331 seed intact.
+    if (shouldRunLateOutputRepass(wiringOwnerPhaseABPath, true, lateOutputDirty)) {
+      STAR_TRACE_ZONE("WorldServer lateOutputRepass");
+      WorldRegionPartition partition(m_geometry);
+      HashSet<Vec2U> dirtyRegions;
+      for (auto id : lateOutputDirty) {
+        auto entity = m_entityMap->entity(id);
+        if (!entity)
+          continue;
+        auto tile = Vec2I(entity->position().floor());
+        if (auto r = partition.regionForPosition(tile))
+          dirtyRegions.add(*r);
+      }
+      for (auto const& region : dirtyRegions.values()) {
+        List<EntityId> regionIds;
+        for (auto id : sectorOwnedSkip) {
+          auto entity = m_entityMap->entity(id);
+          if (!entity)
+            continue;
+          auto tile = Vec2I(entity->position().floor());
+          auto r = partition.regionForPosition(tile);
+          if (r && *r == region)
+            regionIds.append(id);
+        }
+        if (regionIds.empty())
+          continue;
+
+        List<PhaseInput> phaseNodes;
+        HashSet<SectorIndex> batchSectors;
+        HashMap<Vec2I, List<List<WireConnection>>> outputsByTile;
+        for (auto id : regionIds) {
+          auto entity = m_entityMap->entity(id);
+          if (!entity)
+            continue;
+          auto* we = as<WireEntity>(entity.get());
+          if (!we)
+            continue;
+          PhaseInput pin;
+          pin.entityId = (int64_t)id;
+          pin.tile = we->tilePosition();
+          pin.sector = sectorIndexForTile(pin.tile);
+          batchSectors.add(pin.sector);
+          size_t inputCount = we->nodeCount(WireDirection::Input);
+          for (size_t i = 0; i < inputCount; ++i) {
+            pin.previousInputs.append(we->nodeState({WireDirection::Input, i}));
+            pin.inputsByNode.append(we->connectionsForNode({WireDirection::Input, i}));
+          }
+          size_t outputCount = we->nodeCount(WireDirection::Output);
+          List<List<WireConnection>> outByNode;
+          for (size_t i = 0; i < outputCount; ++i) {
+            pin.currentOutputs.append(we->nodeState({WireDirection::Output, i}));
+            outByNode.append(we->connectionsForNode({WireDirection::Output, i}));
+          }
+          outputsByTile[pin.tile] = std::move(outByNode);
+          phaseNodes.append(std::move(pin));
+        }
+        if (phaseNodes.empty())
+          continue;
+
+        SectorWirePublish previous;
+        PhaseBorderFn border = [&](SectorIndex s) { return batchSectors.contains(s); };
+        OwnerRegionWirePeerFill peerFill(batchSectors, std::move(outputsByTile), m_entityMap.get());
+        auto phase = runPhase(std::move(phaseNodes), previous, border, &peerFill);
+        for (auto const& ch : phase.changes) {
+          if (auto entity = m_entityMap->entity((EntityId)ch.entityId)) {
+            if (auto object = as<Object>(entity)) {
+              RecursiveMutexLocker luaAffinity(m_wiringLuaScriptAffinity);
+              object->applyInputNodeChange(ch.nodeIndex, ch.level);
+            }
+          }
+        }
+        mergePhasePublishInto(m_wiringWirePublishPrior, phase.publish);
+        mergeNodeReadFromChanges(m_wiringNodeReadPrior, phase.changes);
+      }
+    }
+    endLateOutputMarking();
+
     // OT-484 F4 Cap KEEP: with wiringOwnerPhaseAB, admitted network was evaluated
     // on region owners (Fase A/B); WT only residual via processExcluding.
     // Flag off → OT-474 H1 process() full (legado / tipFIRE without F4).
@@ -2059,6 +2147,8 @@ void WorldServer::update(float dt) {
       m_wireProcessor->processExcluding(sectorOwnedSkip);
     else
       m_wireProcessor->process();
+  } else {
+    endLateOutputMarking();
   }
 
   recordProfileStage(UpdateProfileStage::Wiring);

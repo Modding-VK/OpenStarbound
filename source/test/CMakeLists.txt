@@ -539,6 +539,25 @@ ADD_TEST(NAME sector_node_read
     --gtest_filter=SectorNodeReadTest.*)
 SET_TESTS_PROPERTIES(sector_node_read PROPERTIES LABELS "NoAssets" TIMEOUT 60)
 
+# OT-502 A — late-output dirty marking + re-pass vs #331 seed (NoAssets).
+ADD_EXECUTABLE(sector_late_output_tests
+  $<TARGET_OBJECTS:star_extern> $<TARGET_OBJECTS:star_core> $<TARGET_OBJECTS:star_base>
+  ../game/StarSectorLateOutput.cpp
+  ../game/StarSectorNodeRead.cpp
+  ../game/StarSectorWirePhase.cpp
+  gtest/gtest-all.cc
+  core_tests_main.cpp
+  sector_late_output_test.cpp)
+IF(STAR_ENABLE_TRACY)
+  TARGET_LINK_LIBRARIES(sector_late_output_tests PRIVATE ${STAR_EXT_LIBS} Tracy::TracyClient)
+ELSE()
+  TARGET_LINK_LIBRARIES(sector_late_output_tests PRIVATE ${STAR_EXT_LIBS})
+ENDIF()
+ADD_TEST(NAME sector_late_output
+  COMMAND $<TARGET_FILE:sector_late_output_tests>
+    --gtest_filter=SectorLateOutputTest.*)
+SET_TESTS_PROPERTIES(sector_late_output PROPERTIES LABELS "NoAssets" TIMEOUT 60)
+
 # Wiring/Objects — etapa 5b spawn intent queue (NoAssets).
 ADD_EXECUTABLE(sector_spawn_intent_tests
   $<TARGET_OBJECTS:star_extern> $<TARGET_OBJECTS:star_core> $<TARGET_OBJECTS:star_base>
