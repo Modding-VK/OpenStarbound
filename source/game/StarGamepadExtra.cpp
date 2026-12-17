@@ -13,6 +13,7 @@ namespace {
 GamepadExtraMode s_mode = GamepadExtraMode::Off;
 HashSet<ControllerId> s_connected;
 HashMap<ControllerId, GamepadConsoleFamily> s_deviceFamily;
+HashMap<ControllerId, String> s_deviceName;
 Maybe<ControllerId> s_primary;
 unsigned s_framesSincePrimaryInput = 0;
 bool s_agentStickInjectLatch = false;
@@ -37,10 +38,12 @@ enum : int {
 
 void clearDeviceFamily(ControllerId id) {
   s_deviceFamily.remove(id);
+  s_deviceName.remove(id);
 }
 
 void clearAllDeviceFamilies() {
   s_deviceFamily.clear();
+  s_deviceName.clear();
 }
 
 float configFloat(char const* key, float fallback) {
@@ -142,11 +145,13 @@ size_t GamepadExtra::connectedDeviceCount() {
 void GamepadExtra::notifyDeviceAdded(ControllerId id) {
   s_connected.add(id);
   s_deviceFamily.set(id, GamepadConsoleFamily::Unknown);
+  s_deviceName.set(id, String());
 }
 
 void GamepadExtra::notifyDeviceAdded(ControllerId id, int sdlGamepadType, String const& name) {
   s_connected.add(id);
   s_deviceFamily.set(id, classifyDevice(sdlGamepadType, name));
+  s_deviceName.set(id, name);
 }
 
 void GamepadExtra::notifyDeviceRemoved(ControllerId id) {
@@ -217,7 +222,43 @@ GamepadConsoleFamily GamepadExtra::classifyFromName(String const& name) {
       || name.contains("joycon", ci))
     return GamepadConsoleFamily::Nintendo;
 
+  // Steam Deck / Neptune / Steam Virtual Gamepad → Generic family + Deck glyph sheet.
+  if (looksLikeSteamDeckName(name))
+    return GamepadConsoleFamily::Generic;
+
   return GamepadConsoleFamily::Generic;
+}
+
+bool GamepadExtra::looksLikeSteamDeckName(String const& name) {
+  if (name.empty())
+    return false;
+  auto ci = String::CaseInsensitive;
+  return name.contains("steam deck", ci) || name.contains("steamdeck", ci)
+      || name.contains("neptune", ci) || name.contains("steam virtual gamepad", ci)
+      || (name.contains("steam", ci) && name.contains("controller", ci));
+}
+
+bool GamepadExtra::primaryLooksLikeSteamDeck() {
+  if (!s_primary)
+    return false;
+  return looksLikeSteamDeckName(deviceName(*s_primary));
+}
+
+String GamepadExtra::deviceName(ControllerId id) {
+  if (auto* name = s_deviceName.ptr(id))
+    return *name;
+  return {};
+}
+
+String GamepadExtra::primaryDeviceName() {
+  if (s_primary)
+    return deviceName(*s_primary);
+  return {};
+}
+
+bool GamepadExtra::steamInputApiActive() {
+  // Residual: first-party Hybrid uses SDL + trackpad soft pointer; ¬ISteamInput.
+  return false;
 }
 
 GamepadConsoleFamily GamepadExtra::classifyDevice(int sdlGamepadType, String const& name) {

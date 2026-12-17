@@ -1111,10 +1111,12 @@ ADD_TEST(NAME gamepad_extra
     --gtest_filter=GamepadExtraTest.*)
 SET_TESTS_PROPERTIES(gamepad_extra PROPERTIES LABELS "NoAssets" TIMEOUT 60)
 
-# Extra5 — DualSense Options map catalog (NoAssets; Halo-style label set).
+# Extra5 — controller Map glyphs catalog + Steam Deck sheet (NoAssets; OT-522).
 ADD_EXECUTABLE(controller_map_extra_tests
   $<TARGET_OBJECTS:star_extern> $<TARGET_OBJECTS:star_core> $<TARGET_OBJECTS:star_base>
   ../game/StarControllerMapExtra.cpp
+  ../game/StarGamepadExtra.cpp
+  gamepad_extra_root_stub.cpp
   gtest/gtest-all.cc
   core_tests_main.cpp
   controller_map_extra_test.cpp)

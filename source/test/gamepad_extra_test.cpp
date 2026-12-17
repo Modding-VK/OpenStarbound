@@ -664,6 +664,21 @@ TEST_F(GamepadExtraTest, IdentityPlayerFacingUnknownToGeneric) {
   EXPECT_STREQ(GamepadExtra::familyLabel(GamepadConsoleFamily::Generic), "Generic");
 }
 
+TEST_F(GamepadExtraTest, Ot522SteamDeckNameAndSteamInputResidual) {
+  EXPECT_TRUE(GamepadExtra::looksLikeSteamDeckName("Steam Deck Controller"));
+  EXPECT_TRUE(GamepadExtra::looksLikeSteamDeckName("Steam Virtual Gamepad"));
+  EXPECT_FALSE(GamepadExtra::looksLikeSteamDeckName("Xbox 360 Controller"));
+  EXPECT_FALSE(GamepadExtra::steamInputApiActive());
+
+  ControllerId id = 42;
+  GamepadExtra::notifyDeviceAdded(id, /*Standard*/ 1, "Steam Virtual Gamepad");
+  EXPECT_EQ(GamepadExtra::deviceFamily(id), GamepadConsoleFamily::Generic);
+  EXPECT_EQ(GamepadExtra::deviceName(id), "Steam Virtual Gamepad");
+  EXPECT_TRUE(GamepadExtra::acceptAxisFrom(id, 0.5f));
+  EXPECT_TRUE(GamepadExtra::primaryLooksLikeSteamDeck());
+  EXPECT_EQ(GamepadExtra::primaryDeviceName(), "Steam Virtual Gamepad");
+}
+
 TEST_F(GamepadExtraTest, Ot383AimControlModeDefaultBolinha) {
   // OT-383: default Bolinha preserves OT-351 Hybrid stick path.
   EXPECT_EQ(GamepadExtra::aimControlMode(), GamepadExtra::AimControlMode::Bolinha);
