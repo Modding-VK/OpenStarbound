@@ -22,6 +22,7 @@
 #include "StarParticleDatabase.hpp"
 #include "StarMaterialDatabase.hpp"
 #include "StarScriptedAnimatorLuaBindings.hpp"
+#include "StarSectorLateOutput.hpp"
 
 namespace Star {
 
@@ -779,6 +780,11 @@ Json Object::writeStoredData() const {
 }
 
 void Object::breakObject(bool smash) {
+  // W-object-spawn: admitted+on → BreakObject intent; barrier applies later.
+  if (tryEnqueueSpawnBinding(SpawnIntentKind::BreakObject, tilePosition(), String(), 1,
+          JsonObject{{"smash", smash}, {"targetEntityId", entityId()}}))
+    return;
+
   m_broken = true;
   if (smash)
     m_health.set(0.0f);
@@ -880,6 +886,115 @@ void Object::evaluate(WireCoordinator* coordinator) {
         });
     }
   }
+}
+
+void Object::applyInputNodeChange(size_t nodeIndex, bool level) {
+  if (nodeIndex >= m_inputNodes.size())
+    return;
+  auto& in = m_inputNodes[nodeIndex];
+  if (in.state.get() == level)
+    return;
+  in.state.set(level);
+  m_scriptComponent.invoke("onInputNodeChange", JsonObject{
+      {"node", nodeIndex},
+      {"level", level}
+    });
+}
+
+void Object::setSectorNodeReadContext(SectorNodeRead const* read, bool active) {
+  m_sectorNodeRead = read;
+  m_sectorNodeReadActive = active && read;
+}
+
+void Object::clearSectorNodeReadContext() {
+  m_sectorNodeRead = nullptr;
+  m_sectorNodeReadActive = false;
+}
+
+void Object::setSectorSpawnIntentContext(IntentQueue* queue, uint64_t step, SectorIndex sector, bool active) {
+  m_sectorSpawnIntentQueue = queue;
+  m_sectorSpawnIntentStep = step;
+  m_sectorSpawnIntentSector = sector;
+  m_sectorSpawnIntentActive = active && queue;
+}
+
+void Object::clearSectorSpawnIntentContext() {
+  m_sectorSpawnIntentQueue = nullptr;
+  m_sectorSpawnIntentStep = 0;
+  m_sectorSpawnIntentSector = {};
+  m_sectorSpawnIntentActive = false;
+}
+
+bool Object::sectorSpawnIntentActive() const {
+  return m_sectorSpawnIntentActive && m_sectorSpawnIntentQueue;
+}
+
+bool Object::tryEnqueueSpawnBinding(
+    SpawnIntentKind kind, Vec2I tile, String itemName, uint32_t count, Json options) {
+  if (!sectorSpawnIntentActive())
+    return false;
+
+  SectorSpawnIntent intent;
+  intent.step = m_sectorSpawnIntentStep;
+  intent.sourceEntityId = entityId();
+  intent.sourceSector = m_sectorSpawnIntentSector;
+  intent.kind = kind;
+  intent.tile = tile;
+  intent.itemName = std::move(itemName);
+  intent.count = count;
+  intent.options = std::move(options);
+  enqueueSpawnIntent(*m_sectorSpawnIntentQueue, std::move(intent));
+  return true;
+}
+
+void Object::setSectorWirePeerContext(SectorWirePublish const* publish, bool active) {
+  m_sectorWirePublish = publish;
+  m_sectorWirePeerActive = active && publish;
+}
+
+void Object::clearSectorWirePeerContext() {
+  m_sectorWirePublish = nullptr;
+  m_sectorWirePeerActive = false;
+}
+
+void Object::setSectorWireMutateContext(WireMutateQueue* queue, uint64_t step, SectorIndex sector, bool active) {
+  m_sectorWireMutateQueue = queue;
+  m_sectorWireMutateStep = step;
+  m_sectorWireMutateSector = sector;
+  m_sectorWireMutateActive = active && queue;
+}
+
+void Object::clearSectorWireMutateContext() {
+  m_sectorWireMutateQueue = nullptr;
+  m_sectorWireMutateStep = 0;
+  m_sectorWireMutateSector = {};
+  m_sectorWireMutateActive = false;
+}
+
+bool Object::sectorWireMutateActive() const {
+  return m_sectorWireMutateActive && m_sectorWireMutateQueue;
+}
+
+bool Object::tryEnqueueWireMutate(WireMutateIntent intent) {
+  if (!sectorWireMutateActive())
+    return false;
+  intent.step = m_sectorWireMutateStep;
+  intent.sourceEntityId = entityId();
+  intent.sourceSector = m_sectorWireMutateSector;
+  enqueueWire(*m_sectorWireMutateQueue, std::move(intent));
+  return true;
+}
+
+void Object::exportPublicFields(JsonObject fields) {
+  m_exportedPublicFields = std::move(fields);
+}
+
+void Object::clearExportedPublicFields() {
+  m_exportedPublicFields = JsonObject{};
+}
+
+JsonObject const& Object::exportedPublicFields() const {
+  return m_exportedPublicFields;
 }
 
 void Object::setImageKey(String const& name, String const& value) {
@@ -1038,8 +1153,18 @@ LuaCallbacks Object::makeObjectCallbacks() {
       return m_outputNodes.at(i).position;
     });
 
+  // W-object-5: mode off / not admitted → legacy nodeState. On+admitted → prior
+  // Fase B map, with cold-start fallback to local when the tile/node was never
+  // published (legacy wired Objects after sector runtime without a re-wire).
+  // Output level callback stays local (invariant 2). Ids callbacks are a later window.
   callbacks.registerCallback("getInputNodeLevel", [this](size_t i) {
-      return m_inputNodes.at(i).state.get();
+      return selectInput(!m_sectorNodeReadActive || !m_sectorNodeRead,
+          [&]() { return m_inputNodes.at(i).state.get(); },
+          [&]() {
+            bool stale = false;
+            return readInputColdStart(*m_sectorNodeRead, tilePosition(), (uint16_t)i,
+                m_inputNodes.at(i).state.get(), &stale);
+          });
     });
 
   callbacks.registerCallback("getOutputNodeLevel", [this](size_t i) {
@@ -1054,7 +1179,32 @@ LuaCallbacks Object::makeObjectCallbacks() {
       return !m_outputNodes.at(i).connections.get().empty();
     });
 
+  // W-object-6: mode off / not admitted → legacy atTile. On+admitted → prior Fase A peers.
   callbacks.registerCallback("getInputNodeIds", [this](LuaEngine& engine, size_t i) {
+      if (m_sectorWirePeerActive && m_sectorWirePublish) {
+        List<WirePeerSlot> slots;
+        if (auto const* peers = m_sectorWirePublish->inputPeers.ptr(tilePosition())) {
+          for (auto const& slot : *peers) {
+            if (slot.localNode == (uint16_t)i)
+              slots.append(slot);
+          }
+        }
+        // Readable peers keep a real id even when Fase B marked the bool stale.
+        auto idTable = idsReadableForLua(slots);
+        auto result = engine.createTable();
+        for (auto const& idJson : idTable.ids) {
+          int64_t eid = idJson.toInt();
+          uint16_t remoteNode = 0;
+          for (auto const& s : slots) {
+            if (s.entityId == eid) {
+              remoteNode = s.nodeIndex;
+              break;
+            }
+          }
+          result.set(eid, remoteNode);
+        }
+        return result;
+      }
       auto result = engine.createTable();
       for (auto const& conn : m_inputNodes.at(i).connections.get()) {
         for (auto const& entity : worldPtr()->atTile<WireEntity>(conn.entityLocation))
@@ -1064,6 +1214,29 @@ LuaCallbacks Object::makeObjectCallbacks() {
     });
 
   callbacks.registerCallback("getOutputNodeIds", [this](LuaEngine& engine, size_t i) {
+      if (m_sectorWirePeerActive && m_sectorWirePublish) {
+        List<WirePeerSlot> slots;
+        if (auto const* peers = m_sectorWirePublish->outputPeers.ptr(tilePosition())) {
+          for (auto const& slot : *peers) {
+            if (slot.localNode == (uint16_t)i)
+              slots.append(slot);
+          }
+        }
+        auto idTable = idsReadableForLua(slots);
+        auto result = engine.createTable();
+        for (auto const& idJson : idTable.ids) {
+          int64_t eid = idJson.toInt();
+          uint16_t remoteNode = 0;
+          for (auto const& s : slots) {
+            if (s.entityId == eid) {
+              remoteNode = s.nodeIndex;
+              break;
+            }
+          }
+          result.set(eid, remoteNode);
+        }
+        return result;
+      }
       auto result = engine.createTable();
       for (auto const& conn : m_outputNodes.at(i).connections.get()) {
         for (auto const& entity : worldPtr()->atTile<WireEntity>(conn.entityLocation))
@@ -1073,12 +1246,32 @@ LuaCallbacks Object::makeObjectCallbacks() {
     });
 
   callbacks.registerCallback("setOutputNodeLevel", [this](size_t i, bool l) {
-      m_outputNodes.at(i).state.set(l);
+      auto& state = m_outputNodes.at(i).state;
+      if (state.get() == l)
+        return;
+      state.set(l);
+      // OT-502 A: mark sector-owned output written after owner Fase A/B.
+      noteLateOutputChange(entityId());
     });
 
   callbacks.registerCallback("setAllOutputNodes", [this](bool l) {
-      for (auto& out : m_outputNodes)
+      bool changed = false;
+      for (auto& out : m_outputNodes) {
+        if (out.state.get() == l)
+          continue;
         out.state.set(l);
+        changed = true;
+      }
+      if (changed)
+        noteLateOutputChange(entityId());
+    });
+
+  // W-object-export: opaque string→Json map for census; no LocalWorldApi kind.
+  callbacks.registerCallback("exportPublicFields", [this](Json const& fields) {
+      if (fields.isType(Json::Type::Object))
+        exportPublicFields(fields.toObject());
+      else
+        clearExportedPublicFields();
     });
 
   callbacks.registerCallback("setOfferedQuests", [this](Maybe<JsonArray> const& offeredQuests) {

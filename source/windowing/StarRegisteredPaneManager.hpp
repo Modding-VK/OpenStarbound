@@ -33,6 +33,9 @@ public:
   // Returns whether the pane is now displayed.
   bool toggleRegisteredPane(KeyT const& paneId);
 
+  // Extra 4 — stable pane ids for agent/UI automation.
+  List<KeyT> registeredPaneIds() const;
+
 private:
   struct PaneInfo {
     PaneLayer layer;
@@ -129,5 +132,10 @@ typename RegisteredPaneManager<KeyT>::PaneInfo const& RegisteredPaneManager<KeyT
   if (auto p = m_registeredPanes.ptr(paneId))
     return *p;
   throw GuiException(strf("No registered pane with name '{}' found in  RegisteredPaneManager", outputAny(paneId)));
+}
+
+template <typename KeyT>
+List<KeyT> RegisteredPaneManager<KeyT>::registeredPaneIds() const {
+  return m_registeredPanes.keys();
 }
 }

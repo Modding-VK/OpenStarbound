@@ -1,4 +1,5 @@
 name: CI Linux Tracy Diagnostic
+# re-arm marker: force path-filter CI on tip
 permissions:
   actions: read
   contents: read

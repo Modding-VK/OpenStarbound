@@ -25,6 +25,19 @@ public:
 
   Maybe<String> cursorOverride(Vec2I const& screenPosition) override;
 
+  // Extra 4 — agent-stable ActionBar (no mouse coords).
+  // G19: select / swap group / deselect / cycle.
+  void agentSwapGroup();
+  bool agentSelectCustom(uint8_t index);
+  bool agentSelectEssential(uint8_t index);
+  void agentDeselect();
+  // Interleaved ActionBar ±1 (custom halves + essentials mid). Same-frame
+  // coalesce so pad+MCP cannot double-step.
+  bool agentCycle(int delta);
+  // G20: link swap-slot → custom bar / clear unlink (no Inventory pane gate).
+  bool agentLink(uint8_t index, bool primary = true);
+  bool agentClear(uint8_t index, bool primary = true);
+
 private:
   struct CustomBarEntry {
     ItemSlotWidgetPtr left;
@@ -53,6 +66,8 @@ private:
 
   SelectedActionBarLocation m_emptyHandsPreviousActionBarLocation;
   Maybe<pair<CustomBarIndex, bool>> m_customBarHover;
+  // Cleared in update(); set after the first agentCycle in a frame.
+  bool m_cycleConsumedThisFrame = false;
 };
 
 }

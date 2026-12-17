@@ -1,4 +1,6 @@
 #include "StarChat.hpp"
+#include "StarChatCommandAutocomplete.hpp"
+#include "StarConfiguration.hpp"
 #include "StarGuiReader.hpp"
 #include "StarRoot.hpp"
 #include "StarUniverseClient.hpp"
@@ -90,6 +92,14 @@ Chat::Chat(UniverseClientPtr client, Json const& baseConfig) : BaseScriptPane(ba
       m_chatLogPadding = Vec2I();
 
     m_chatHistory.appendAll(m_client->playerStorage()->getMetadata("chatHistory").opt().apply(jsonToStringList).value());
+
+    // E3-R1: native match preview label (created in code — no chat.config dependency).
+    m_acPreviewLabel = make_shared<LabelWidget>("", Color::rgbf(0.85f, 0.85f, 0.85f),
+        HorizontalAnchor::LeftAnchor, VerticalAnchor::BottomAnchor, (unsigned)m_textBox->size()[0], 1.05f);
+    m_acPreviewLabel->setFontSize(8);
+    m_acPreviewLabel->hide();
+    addChild("acCommandPreview", m_acPreviewLabel);
+    layoutAcPreview();
   } else {
     m_script.addCallbacks("player", LuaBindings::makePlayerCallbacks(m_client->mainPlayer().get()));
     m_script.addCallbacks("status", LuaBindings::makeStatusControllerCallbacks(m_client->mainPlayer()->statusController()));
@@ -113,6 +123,12 @@ void Chat::update(float dt) {
 
   if (m_scripted)
     return;
+
+  if (m_acPreviewVisible) {
+    String text = currentChat();
+    if (!hasFocus() || !text.beginsWith("/") || text.find(' ') != NPos || text.find('\t') != NPos)
+      clearAcPreview();
+  }
 
   auto team = m_client->teamClient()->currentTeam();
   for (auto button : fetchChild<ButtonGroup>("filterGroup")->buttons()) {
@@ -141,20 +157,91 @@ void Chat::startCommand() {
     m_textBox->setText("/");
     m_textBox->focus();
     m_commandAutocompleteCycle = 0;
+    m_commandAutocompletePrefix = "";
+    clearAcPreview();
   }
 }
 
-void Chat::setCommandAutocomplete(function<Maybe<String>(String const& text, size_t& cycle)> completer) {
+void Chat::setCommandAutocomplete(
+    function<Maybe<String>(String const& text, size_t& cycle, StringList& matchedOut, size_t& selectedOut, bool reverse)> completer) {
   m_commandAutocomplete = std::move(completer);
 }
 
-Maybe<String> Chat::tryAutocompleteCommand() {
+Maybe<String> Chat::tryAutocompleteCommand(StringList& matchedOut, size_t& selectedOut, bool reverse) {
+  matchedOut.clear();
+  selectedOut = 0;
   if (!m_commandAutocomplete || m_scripted)
     return {};
+  // Extra 7 toggle — Options → Extras `opensbChatCommandAutocomplete` (default ON).
+  // OFF = zero autocomplete (Extra 3 Tab path disabled) and zero preview.
+  if (!Root::singleton().configuration()->get("opensbChatCommandAutocomplete").optBool().value(true)) {
+    clearAcPreview();
+    return {};
+  }
   String text = currentChat();
   if (!text.beginsWith("/"))
     return {};
-  return m_commandAutocomplete(text, m_commandAutocompleteCycle);
+  String rest = text.substr(1);
+  if (rest.find(' ') != NPos) {
+    rest = rest.substr(0, rest.find(' '));
+  } else if (rest.find('\t') != NPos) {
+    rest = rest.substr(0, rest.find('\t'));
+  }
+  // E3-R9: editing the command token mid-cycle resets the Tab index.
+  if (!rest.equalsIgnoreCase(m_commandAutocompletePrefix)) {
+    m_commandAutocompleteCycle = 0;
+    m_commandAutocompletePrefix = rest;
+  }
+  return m_commandAutocomplete(text, m_commandAutocompleteCycle, matchedOut, selectedOut, reverse);
+}
+
+void Chat::layoutAcPreview() {
+  if (!m_acPreviewLabel || !m_textBox)
+    return;
+  Vec2I tb = m_textBox->position();
+  Vec2I tbs = m_textBox->size();
+  m_acPreviewLabel->setPosition(Vec2I(tb[0], tb[1] + tbs[1] + 2));
+  m_acPreviewLabel->setWrapWidth((unsigned)max(1, tbs[0]));
+}
+
+void Chat::refreshAcPreview(StringList const& matched, size_t selectedIndex) {
+  if (m_scripted || !m_acPreviewLabel)
+    return;
+  if (matched.size() <= 1) {
+    clearAcPreview();
+    return;
+  }
+  size_t highlight = 0;
+  bool capped = false;
+  auto rows = ChatCommandAutocomplete::previewSlice(
+      matched, selectedIndex, ChatCommandAutocomplete::MaxPreviewRows, highlight, capped);
+  if (rows.empty()) {
+    clearAcPreview();
+    return;
+  }
+  String text;
+  for (size_t i = 0; i < rows.size(); ++i) {
+    if (i)
+      text += "\n";
+    if (i == highlight)
+      text += strf("^yellow;> /{}^reset;", rows[i]);
+    else
+      text += strf("^lightgray;  /{}", rows[i]);
+  }
+  if (capped)
+    text += strf("\n^darkgray;... +{} more", matched.size() - rows.size());
+  layoutAcPreview();
+  m_acPreviewLabel->setText(std::move(text));
+  m_acPreviewLabel->show();
+  m_acPreviewVisible = true;
+}
+
+void Chat::clearAcPreview() {
+  m_acPreviewVisible = false;
+  if (m_acPreviewLabel) {
+    m_acPreviewLabel->setText("");
+    m_acPreviewLabel->hide();
+  }
 }
 
 bool Chat::hasFocus() const {
@@ -170,6 +257,9 @@ void Chat::stopChat() {
     m_textBox->setText("");
     m_textBox->blur();
     m_timeChatLastActive = Time::monotonicMilliseconds();
+    m_commandAutocompleteCycle = 0;
+    m_commandAutocompletePrefix = "";
+    clearAcPreview();
   }
 }
 
@@ -191,6 +281,9 @@ void Chat::clearCurrentChat() {
   else {
     m_textBox->setText("");
     m_chatPrevIndex = 0;
+    m_commandAutocompleteCycle = 0;
+    m_commandAutocompletePrefix = "";
+    clearAcPreview();
   }
 }
 
@@ -292,6 +385,20 @@ void Chat::clear(size_t count) {
     m_receivedMessages.erase(m_receivedMessages.begin(), m_receivedMessages.begin() + count);
 }
 
+JsonArray Chat::recentTail(size_t limit) const {
+  JsonArray out;
+  if (limit == 0 || m_receivedMessages.empty())
+    return out;
+  size_t n = min(limit, m_receivedMessages.size());
+  size_t start = m_receivedMessages.size() - n;
+  for (size_t i = start; i < m_receivedMessages.size(); ++i) {
+    auto const& msg = m_receivedMessages[i];
+    out.append(JsonObject{{"mode", MessageContextModeNames.getRight(msg.mode)}, {"text", msg.text},
+        {"portrait", msg.portrait}});
+  }
+  return out;
+}
+
 void Chat::renderImpl() {
   Pane::renderImpl();
   if (m_scripted)
@@ -386,14 +493,30 @@ bool Chat::sendEvent(InputEvent const& event) {
     if (hasFocus()) {
       if (event.is<KeyDownEvent>()) {
         auto keyDown = event.ptr<KeyDownEvent>();
-        // Extra 3: Tab completes `/` commands filtered by privilege (before focus-cycle).
+        // Extra 3: Tab / Shift+Tab completes `/` commands (before focus-cycle).
         if (keyDown && keyDown->key == Key::Tab
-            && (keyDown->mods & (KeyMod::LShift | KeyMod::RShift | KeyMod::LCtrl | KeyMod::RCtrl | KeyMod::LAlt | KeyMod::RAlt))
-                == KeyMod::NoMod) {
-          if (auto completed = tryAutocompleteCommand()) {
-            setCurrentChat(*completed, true);
-            m_timeChatLastActive = Time::monotonicMilliseconds();
-            return true;
+            && (keyDown->mods & (KeyMod::LCtrl | KeyMod::RCtrl | KeyMod::LAlt | KeyMod::RAlt)) == KeyMod::NoMod) {
+          bool shift = (keyDown->mods & (KeyMod::LShift | KeyMod::RShift)) != KeyMod::NoMod;
+          bool otherShiftOnly = (keyDown->mods & ~(KeyMod::LShift | KeyMod::RShift)) == KeyMod::NoMod;
+          if (!shift || otherShiftOnly) {
+            StringList matched;
+            size_t selected = 0;
+            if (auto completed = tryAutocompleteCommand(matched, selected, shift)) {
+              setCurrentChat(*completed, true);
+              // After completion the token includes trailing space or full name —
+              // keep cycle prefix aligned to the completed command name.
+              String done = *completed;
+              if (done.beginsWith("/") && done.size() > 1) {
+                String token = done.substr(1);
+                if (token.endsWith(" "))
+                  token = token.substr(0, token.size() - 1);
+                m_commandAutocompletePrefix = token;
+              }
+              refreshAcPreview(matched, selected);
+              m_timeChatLastActive = Time::monotonicMilliseconds();
+              return true;
+            }
+            clearAcPreview();
           }
         }
         auto actions = context()->actions(event);

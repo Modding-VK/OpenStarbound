@@ -226,6 +226,62 @@ void GuiContext::drawInterfaceQuad(AssetPath const& texName, RectF const& texCoo
   drawQuad(texName, texCoords, screenCoords.scaled(interfaceScale()), color);
 }
 
+void GuiContext::drawInterfaceNineSliceQuad(AssetPath const& texName, RectF const& screenCoords, Vec4I const& border, Vec4B const& color) {
+  Vec2F texture = Vec2F(textureSize(texName));
+  float left = clamp<float>(border[0], 0, texture[0]);
+  float top = clamp<float>(border[1], 0, texture[1]);
+  float right = clamp<float>(border[2], 0, texture[0] - left);
+  float bottom = clamp<float>(border[3], 0, texture[1] - top);
+
+  float width = screenCoords.width();
+  float height = screenCoords.height();
+  if (width <= 0 || height <= 0)
+    return;
+
+  float leftW = min(left, width);
+  float rightW = min(right, max(0.0f, width - leftW));
+  float bottomH = min(bottom, height);
+  float topH = min(top, max(0.0f, height - bottomH));
+
+  float x0 = screenCoords.xMin();
+  float x1 = x0 + leftW;
+  float x2 = screenCoords.xMax() - rightW;
+  float x3 = screenCoords.xMax();
+
+  float y0 = screenCoords.yMin();
+  float y1 = y0 + bottomH;
+  float y2 = screenCoords.yMax() - topH;
+  float y3 = screenCoords.yMax();
+
+  float tx0 = 0.0f;
+  float tx1 = left;
+  float tx2 = texture[0] - right;
+  float tx3 = texture[0];
+
+  float ty0 = 0.0f;
+  float ty1 = bottom;
+  float ty2 = texture[1] - top;
+  float ty3 = texture[1];
+
+  auto drawSlice = [&](float sx0, float sy0, float sx1, float sy1, float ux0, float uy0, float ux1, float uy1) {
+    if (sx1 <= sx0 || sy1 <= sy0 || ux1 <= ux0 || uy1 <= uy0)
+      return;
+    drawInterfaceQuad(texName, RectF::withSize({ux0, uy0}, {ux1 - ux0, uy1 - uy0}), RectF::withSize({sx0, sy0}, {sx1 - sx0, sy1 - sy0}), color);
+  };
+
+  drawSlice(x0, y0, x1, y1, tx0, ty0, tx1, ty1);
+  drawSlice(x1, y0, x2, y1, tx1, ty0, tx2, ty1);
+  drawSlice(x2, y0, x3, y1, tx2, ty0, tx3, ty1);
+
+  drawSlice(x0, y1, x1, y2, tx0, ty1, tx1, ty2);
+  drawSlice(x1, y1, x2, y2, tx1, ty1, tx2, ty2);
+  drawSlice(x2, y1, x3, y2, tx2, ty1, tx3, ty2);
+
+  drawSlice(x0, y2, x1, y3, tx0, ty2, tx1, ty3);
+  drawSlice(x1, y2, x2, y3, tx1, ty2, tx2, ty3);
+  drawSlice(x2, y2, x3, y3, tx2, ty2, tx3, ty3);
+}
+
 void GuiContext::drawInterfaceTriangles(List<tuple<Vec2F, Vec2F, Vec2F>> const& triangles, Vec4B const& color) {
   drawTriangles(triangles.transformed([this](tuple<Vec2F, Vec2F, Vec2F> const& poly) {
     return tuple<Vec2F, Vec2F, Vec2F>(get<0>(poly) * interfaceScale(), get<1>(poly) * interfaceScale(), get<2>(poly) * interfaceScale());

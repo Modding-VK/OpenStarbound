@@ -933,6 +933,21 @@ bool WorldStorage::setSectorTimeToLive(Sector sector, float newTimeToLive) {
   return false;
 }
 
+void WorldStorage::noteWireInterest(WireInterest const& interest) {
+  // Sector map keys are Vec2S (non-negative world sector coords).
+  Sector sector((size_t)interest.sector.sx, (size_t)interest.sector.sy);
+  auto* meta = m_sectorMetadata.ptr(sector);
+  if (!meta)
+    return; // do not create
+
+  // Never call loadSectorToLevel here (even when loadLevel == None).
+  float desired = (float)interest.desiredTtl;
+  float randomizedCap = randomizedSectorTTL();
+  float capped = desired < randomizedCap ? desired : randomizedCap;
+  float next = meta->timeToLive > capped ? meta->timeToLive : capped;
+  setSectorTimeToLive(sector, next);
+}
+
 Maybe<Vec2F> WorldStorage::findUniqueEntity(String const& uniqueId) {
   if (auto entity = m_entityMap->entity(m_entityMap->uniqueEntityId(uniqueId)))
     return entity->position();

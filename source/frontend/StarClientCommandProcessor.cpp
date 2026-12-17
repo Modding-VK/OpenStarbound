@@ -18,7 +18,9 @@
 #include "StarWorldGenerationComputeGl.hpp"
 #include "StarWorldGenerationComputeRuntime.hpp"
 #include "StarSectorHeatMapExtra.hpp"
+#include "StarGamepadExtra.hpp"
 #include "StarChatCommandAutocomplete.hpp"
+#include "StarAgentUi.hpp"
 #include "StarRoot.hpp"
 
 namespace Star {
@@ -35,6 +37,11 @@ ClientCommandProcessor::ClientCommandProcessor(UniverseClientPtr universeClient,
     {"debug", bind(&ClientCommandProcessor::debug, this, _1)},
     {"boxes", bind(&ClientCommandProcessor::boxes, this)},
     {"sectors", bind(&ClientCommandProcessor::sectors, this)},
+    {"gamepad", bind(&ClientCommandProcessor::gamepad, this)},
+    {"gamepadsmart", bind(&ClientCommandProcessor::gamepadsmart, this)},
+    {"gamepadaim", bind(&ClientCommandProcessor::gamepadaim, this, _1)},
+    {"ui", bind(&ClientCommandProcessor::ui, this, _1)},
+    {"input", bind(&ClientCommandProcessor::input, this, _1)},
     {"fullbright", bind(&ClientCommandProcessor::fullbright, this)},
     {"asyncLighting", bind(&ClientCommandProcessor::asyncLighting, this)},
     {"setGravity", bind(&ClientCommandProcessor::setGravity, this, _1)},
@@ -182,11 +189,11 @@ bool ClientCommandProcessor::sectorHeatMapEnabled() const {
 
 StringList ClientCommandProcessor::allowedAutocompleteCommands() const {
   bool isAdmin = adminCommandAllowed();
-  // Client builtins: public always; remainder only when admin.
+  // E3-R6: public extras align with openSbCommands / always-safe identity cmds.
+  // Power-user + debug (`debug`, lighting, reload, …) arrive only via admin
+  // builtins or help admin/debug tiers — not forced onto non-admin AC.
   static StringList const publicBuiltins = {
-    "whoami", "played", "deaths", "debug", "boxes", "sectors",
-    "fullbright", "asyncLighting", "fixedCamera", "monochromeLighting",
-    "reload", "hotReload", "worldgenShareSync"
+    "whoami", "played", "deaths", "sectors", "gamepad", "gamepadsmart", "gamepadaim", "ui", "input"
   };
   StringList extras = publicBuiltins;
   if (isAdmin) {
@@ -194,9 +201,7 @@ StringList ClientCommandProcessor::allowedAutocompleteCommands() const {
       if (!extras.contains(pair.first.toLower()))
         extras.append(pair.first.toLower());
     }
-    for (auto const& pair : m_macroCommands)
-      extras.append(pair.first.toLower());
-  } else {
+    // E3-R5 Sketch A: macros are admin-only in Tab AC (drop non-admin else-append).
     for (auto const& pair : m_macroCommands)
       extras.append(pair.first.toLower());
   }
@@ -210,8 +215,10 @@ StringList ClientCommandProcessor::allowedAutocompleteCommands() const {
   return ChatCommandAutocomplete::allowedCommands(help, isAdmin, extras);
 }
 
-Maybe<String> ClientCommandProcessor::autocompleteCommand(String const& chatText, size_t& cycleIndex) const {
-  return ChatCommandAutocomplete::complete(chatText, allowedAutocompleteCommands(), cycleIndex);
+Maybe<String> ClientCommandProcessor::autocompleteCommand(String const& chatText, size_t& cycleIndex,
+    StringList* matchedOut, size_t* selectedOut, bool reverse) const {
+  return ChatCommandAutocomplete::complete(
+      chatText, allowedAutocompleteCommands(), cycleIndex, matchedOut, selectedOut, reverse);
 }
 
 void ClientCommandProcessor::setHudVisible(bool visible) {
@@ -270,8 +277,24 @@ String ClientCommandProcessor::debug(String const& argumentsString) {
   if (!arguments.empty() && (arguments.at(0).equalsIgnoreCase("heatmap")
           || arguments.at(0).equalsIgnoreCase("sectorheatmap"))) {
     // Extra 1: Sector heat map — ON opens panel; OFF closes + clears Extra state.
-    // Subcommands: cpu | queue|fila switch the grid view without reopening.
+    // Subcommands: cpu | queue|fila | n|grid <N> (viewport side; default StubGridN).
     if (arguments.size() > 1) {
+      if (arguments.at(1).equalsIgnoreCase("n") || arguments.at(1).equalsIgnoreCase("grid")
+          || arguments.at(1).equalsIgnoreCase("gridn")) {
+        if (arguments.size() < 3)
+          return strf("Usage: /debug heatmap n <{}-{}> (current {})",
+              SectorHeatMapExtra::MinGridN, SectorHeatMapExtra::MaxGridN, SectorHeatMapExtra::gridN());
+        try {
+          int raw = lexicalCast<int>(arguments.at(2));
+          if (raw < 0)
+            return "Sector heat map gridN must be non-negative";
+          SectorHeatMapExtra::setGridN(static_cast<size_t>(raw));
+          return strf("Sector heat map gridN: {}", SectorHeatMapExtra::gridN());
+        } catch (...) {
+          return strf("Usage: /debug heatmap n <{}-{}>",
+              SectorHeatMapExtra::MinGridN, SectorHeatMapExtra::MaxGridN);
+        }
+      }
       if (!m_sectorHeatMapEnabled) {
         m_sectorHeatMapEnabled = true;
         SectorHeatMapExtra::setEnabled(true);
@@ -284,7 +307,7 @@ String ClientCommandProcessor::debug(String const& argumentsString) {
         SectorHeatMapExtra::setView(SectorHeatMapView::Queue);
         return "Sector heat map view: Fila";
       }
-      return "Usage: /debug heatmap [cpu|queue]";
+      return "Usage: /debug heatmap [cpu|queue|n <N>]";
     }
     m_sectorHeatMapEnabled = !m_sectorHeatMapEnabled;
     SectorHeatMapExtra::setEnabled(m_sectorHeatMapEnabled);
@@ -319,6 +342,227 @@ String ClientCommandProcessor::sectors() {
   bool state = !worldClient->sectorGridDebug();
   worldClient->setSectorGridDebug(state);
   return strf("Sector boundary grid {}", state ? "enabled" : "disabled");
+}
+
+String ClientCommandProcessor::gamepad() {
+  // Extra 5: chat alias for Options→Extras Gamepad Extra (default ON). Off ↔ HybridDeck.
+  bool state = !GamepadExtra::enabled();
+  GamepadExtra::setEnabled(state);
+  if (!state)
+    return "Gamepad Extra OFF (mode Off — HUD normal; Options→Extras or /gamepad)";
+  if (GamepadExtra::deviceConnected())
+    return "Gamepad Extra HybridDeck ON (pad connected — stick aim ≠ UI trackpad; R3=camera)";
+  return "Gamepad Extra HybridDeck ON (no pad — HUD stays normal until connect)";
+}
+
+String ClientCommandProcessor::gamepadsmart() {
+  // Extra 5 G-T4 UX C: /gamepadsmart toggles Assist (PlaceSurface) only.
+  // PreferSolid is config key controllerAimSmartPreferSolid (explicit; never implied by Assist).
+  bool state = !GamepadExtra::aimSmartAssist();
+  GamepadExtra::setAimSmartAssist(state);
+  if (GamepadExtra::aimSmartPreferSolid())
+    return state
+        ? "Gamepad Smart-ish Assist ON (PreferSolid still wins while controllerAimSmartPreferSolid=true)"
+        : "Gamepad Smart-ish Assist OFF (PreferSolid still active via controllerAimSmartPreferSolid)";
+  return state
+      ? "Gamepad Smart-ish PlaceSurface ON (HybridDeck stick → surface empty tile)"
+      : "Gamepad Smart-ish PlaceSurface OFF";
+}
+
+String ClientCommandProcessor::gamepadaim(String const& argumentsString) {
+  // OT-383: /gamepadaim [mouse|bolinha|toggle|status] — Mouse ↔ Bolinha (¬trackpad).
+  auto arguments = m_parser.tokenizeToStringList(argumentsString);
+  if (arguments.empty() || arguments.at(0).equalsIgnoreCase("status") || arguments.at(0).equalsIgnoreCase("help")) {
+    return strf("Aim control mode: {} (Hybrid stick bolinha {}; /gamepadaim mouse|bolinha|toggle; bind aimModeToggle=DPadLeft)",
+        GamepadExtra::aimControlModeLabel(GamepadExtra::aimControlMode()),
+        GamepadExtra::stickBolinhaAimActive() ? "active" : "gated");
+  }
+  String a = arguments.at(0).toLower();
+  if (a == "toggle" || a == "swap") {
+    GamepadExtra::toggleAimControlMode();
+  } else if (a == "mouse" || a == "kbm" || a == "cursor") {
+    GamepadExtra::setAimControlMode(GamepadExtra::AimControlMode::Mouse);
+  } else if (a == "bolinha" || a == "joystick" || a == "stick" || a == "pad") {
+    GamepadExtra::setAimControlMode(GamepadExtra::AimControlMode::Bolinha);
+  } else {
+    return "Usage: /gamepadaim mouse|bolinha|toggle|status";
+  }
+  return strf("Aim control mode → {} (stick bolinha {})",
+      GamepadExtra::aimControlModeLabel(GamepadExtra::aimControlMode()),
+      GamepadExtra::stickBolinhaAimActive() ? "active" : "gated");
+}
+
+String ClientCommandProcessor::input(String const& argumentsString) {
+  // OT-382: /input events|osd — mirror MCP input.events / input.osd (Game Bar sync).
+  auto arguments = m_parser.tokenizeToStringList(argumentsString);
+  if (arguments.empty() || arguments.at(0).equalsIgnoreCase("help")) {
+    return "Usage: /input events <enable|disable|status|clear|tail> [limit] | /input osd <off|compact|debug>";
+  }
+  if (arguments.at(0).equalsIgnoreCase("events")) {
+    AgentUi::bindInputEventLogBridge(Root::singleton().toStoragePath(AgentUi::BridgeDirName));
+    JsonObject params{{"action", "status"}};
+    if (arguments.size() > 1) {
+      String a = arguments.at(1);
+      if (a.equalsIgnoreCase("on"))
+        a = "enable";
+      else if (a.equalsIgnoreCase("off"))
+        a = "disable";
+      else if (a.equalsIgnoreCase("read"))
+        a = "tail";
+      params["action"] = a;
+    }
+    if (arguments.size() > 2) {
+      try {
+        params["limit"] = lexicalCast<int>(arguments.at(2));
+      } catch (...) {
+      }
+    }
+    auto res = AgentUi::handleInputEventsRequest(params);
+    if (!res.getBool("ok", false))
+      return strf("input.events error: {}", res.getString("error", "unknown"));
+    auto r = res.get("result");
+    // JsonObject has no getString — wrap as Json (Sector FAIL @b0a1a8de L400).
+    String action = Json(params).getString("action", "status");
+    if (action == "tail")
+      return strf("input.events tail enabled={} count={}", r.getBool("enabled"), r.getArray("events").size());
+    return strf("input.events enabled={} path={} default=off", r.getBool("enabled"), r.getString("path", ""));
+  }
+  if (arguments.at(0).equalsIgnoreCase("osd")) {
+    if (arguments.size() > 1) {
+      auto osd = AgentUi::parseInputOsdMode(arguments.at(1));
+      AgentUi::setInputOsdMode(osd);
+      // Persist outside StarAgentUi (agent_ui_tests protocol-only ¬Root).
+      Root::singleton().configuration()->set("agentInputOsd", String(AgentUi::inputOsdModeLabel(osd)));
+    }
+    return strf("input OSD → {} (config agentInputOsd)", AgentUi::inputOsdModeLabel(AgentUi::inputOsdMode()));
+  }
+  return "Usage: /input events <enable|disable|status|clear|tail> [limit] | /input osd <off|compact|debug>";
+}
+
+void ClientCommandProcessor::setAgentUiHandlers(
+    function<Json(Maybe<String>, Maybe<String>)> listHandler,
+    function<Json(String const&, Maybe<String>, Json const&)> invokeHandler) {
+  m_agentUiList = std::move(listHandler);
+  m_agentUiInvoke = std::move(invokeHandler);
+}
+
+Json ClientCommandProcessor::agentUiList(Maybe<String> context, Maybe<String> filter) const {
+  if (!m_agentUiList)
+    return JsonObject{{"ok", false}, {"error", "agent_ui_unavailable"}};
+  return m_agentUiList(context, filter);
+}
+
+Json ClientCommandProcessor::agentUiInvoke(String const& id, Maybe<String> action, Json const& args) const {
+  if (!m_agentUiInvoke)
+    return JsonObject{{"ok", false}, {"error", "agent_ui_unavailable"}};
+  return m_agentUiInvoke(id, action, args);
+}
+
+String ClientCommandProcessor::ui(String const& argumentsString) {
+  // Extra 4 — /ui list|invoke|events without mouse coords. Privilege: public (openSbCommands).
+  auto arguments = m_parser.tokenizeToStringList(argumentsString);
+  if (arguments.empty() || arguments.at(0).equalsIgnoreCase("help")) {
+    return "Usage: /ui list [context|filter] [filter] | /ui invoke <id> [action] [args...] | /ui events <enable|disable|status|clear|tail> [limit] | /ui sectors <grid|heatmap|open|close|dock left|dock right|cpu|queue>";
+  }
+
+  if (arguments.at(0).equalsIgnoreCase("events")) {
+    // G4: mirror bridge ui.events (focus/click/value log · default OFF)
+    AgentUi::bindEventLogBridge(Root::singleton().toStoragePath(AgentUi::BridgeDirName));
+    JsonObject params{{"action", "status"}};
+    if (arguments.size() > 1) {
+      String a = arguments.at(1);
+      if (a.equalsIgnoreCase("on"))
+        a = "enable";
+      else if (a.equalsIgnoreCase("off"))
+        a = "disable";
+      else if (a.equalsIgnoreCase("read"))
+        a = "tail";
+      params["action"] = a;
+    }
+    if (arguments.size() > 2) {
+      try {
+        params["limit"] = lexicalCast<int>(arguments.at(2));
+      } catch (...) {
+      }
+    }
+    return AgentUi::handleEventsRequest(params).printJson(0, true);
+  }
+
+  if (arguments.at(0).equalsIgnoreCase("list")) {
+    // F9: /ui list [context] [filter] — context=title|world|options|widgets|error|all
+    Maybe<String> context = String("world");
+    Maybe<String> filter;
+    if (arguments.size() > 1) {
+      String a1 = arguments.at(1);
+      if (a1.equalsIgnoreCase("title") || a1.equalsIgnoreCase("world") || a1.equalsIgnoreCase("options")
+          || a1.equalsIgnoreCase("widgets") || a1.equalsIgnoreCase("error") || a1.equalsIgnoreCase("all")
+          || a1.equalsIgnoreCase("cinematic")) {
+        context = a1;
+        if (arguments.size() > 2)
+          filter = arguments.at(2);
+      } else {
+        filter = a1;
+      }
+    }
+    auto result = agentUiList(context, filter);
+    return result.printJson(0, true);
+  }
+
+  if (arguments.at(0).equalsIgnoreCase("sectors")) {
+    if (arguments.size() < 2)
+      return "Usage: /ui sectors <grid|heatmap|open|close|dock left|dock right|cpu|queue|n <N>>";
+    String sub = arguments.at(1).toLower();
+    if (sub == "grid")
+      return agentUiInvoke("action.sectors.grid", {}, {}).printJson(0, true);
+    if (sub == "heatmap")
+      return agentUiInvoke("action.sectors.heatmap", {}, {}).printJson(0, true);
+    if (sub == "open")
+      return agentUiInvoke("action.sectors.heatmap.open", {}, {}).printJson(0, true);
+    if (sub == "close")
+      return agentUiInvoke("action.sectors.heatmap.close", {}, {}).printJson(0, true);
+    if (sub == "cpu")
+      return agentUiInvoke("action.sectors.view.cpu", {}, {}).printJson(0, true);
+    if (sub == "queue" || sub == "fila")
+      return agentUiInvoke("action.sectors.view.queue", {}, {}).printJson(0, true);
+    if (sub == "dock") {
+      String side = arguments.size() > 2 ? arguments.at(2).toLower() : "right";
+      return agentUiInvoke(side == "left" ? "action.sectors.dock.left" : "action.sectors.dock.right", {}, {})
+          .printJson(0, true);
+    }
+    if (sub == "n" || sub == "gridn") {
+      if (arguments.size() < 3)
+        return strf("Usage: /ui sectors n <{}-{}> (current {})",
+            SectorHeatMapExtra::MinGridN, SectorHeatMapExtra::MaxGridN, SectorHeatMapExtra::gridN());
+      try {
+        int raw = lexicalCast<int>(arguments.at(2));
+        return agentUiInvoke("action.sectors.heatmap.gridn", {}, JsonObject{{"n", raw}}).printJson(0, true);
+      } catch (...) {
+        return strf("Usage: /ui sectors n <{}-{}>", SectorHeatMapExtra::MinGridN, SectorHeatMapExtra::MaxGridN);
+      }
+    }
+    return "Usage: /ui sectors <grid|heatmap|open|close|dock left|dock right|cpu|queue|n <N>>";
+  }
+
+  if (arguments.at(0).equalsIgnoreCase("invoke") || arguments.at(0).equalsIgnoreCase("click")) {
+    if (arguments.size() < 2)
+      return "Usage: /ui invoke <id> [action] [key=value...]";
+    String id = arguments.at(1);
+    Maybe<String> action;
+    JsonObject args;
+    size_t i = 2;
+    if (arguments.size() > 2 && !arguments.at(2).contains("=")) {
+      action = arguments.at(2);
+      i = 3;
+    }
+    for (; i < arguments.size(); ++i) {
+      auto kv = arguments.at(i).split("=", 1);
+      if (kv.size() == 2)
+        args[kv.get(0)] = kv.get(1);
+    }
+    return agentUiInvoke(id, action, args).printJson(0, true);
+  }
+
+  return "Usage: /ui list [context|filter] [filter] | /ui invoke <id> [action] | /ui events <enable|disable|status|clear|tail> [limit] | /ui sectors ...";
 }
 
 String ClientCommandProcessor::fullbright() {

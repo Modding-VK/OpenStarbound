@@ -114,6 +114,23 @@ jobs:
         run: |
           scripts/ci/windows/assemble.bat --skip-archives
 
+      # Extra 8 OT-408 / draw.io UX — embed app-owned public OAuth Client ID (no client secret)
+      # next to boot for All-DevOnly (dist\) + Client/Installer (win\). Secret → file; never echo value.
+      - name: Write Sync Cloud OAuth clients (Extra 8)
+        working-directory: ${{ github.workspace }}
+        shell: pwsh
+        env:
+          OPENSB_OAUTH_GOOGLE_CLIENT_ID: ${{ secrets.OPENSB_OAUTH_GOOGLE_CLIENT_ID }}
+          OPENSB_OAUTH_ONEDRIVE_CLIENT_ID: ${{ secrets.OPENSB_OAUTH_ONEDRIVE_CLIENT_ID }}
+          OPENSB_OAUTH_ONEDRIVE_TENANT: ${{ secrets.OPENSB_OAUTH_ONEDRIVE_TENANT }}
+        run: |
+          ./scripts/ci/windows/write-oauth-clients.ps1 -OutDirs @(
+            'dist',
+            'client_distribution/win',
+            'server_distribution/win',
+            'windows/win'
+          )
+
       - name: Label Tracy distributions
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.tracy == true }}
         shell: pwsh
@@ -122,7 +139,7 @@ jobs:
             "commit=$env:GITHUB_SHA",
             "preset=windows-tracy-ci",
             "STAR_ENABLE_TRACY=ON",
-            "tracy_revision=b8c2e25c3d02009059e09f623072921677dd6bb4"
+            "tracy_revision=f2a4f2529e7e71844c9e434b877770a21ecf7587"
           )
           $buildInfo | Set-Content client_distribution/win/tracy-build.txt
           $buildInfo | Set-Content server_distribution/win/tracy-build.txt

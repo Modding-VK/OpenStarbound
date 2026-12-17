@@ -1,0 +1,121 @@
+{
+  "gamepad": {
+    "name": "Gamepad (Extra 5)",
+    "groups": {
+      "play": { "name": "Play" },
+      "menus": { "name": "Menus" }
+    },
+    "binds": {
+      "jump": {
+        "name": "Jump / Confirm",
+        "group": "play",
+        "default": [{ "type": "controller", "value": "A" }]
+      },
+      "interact": {
+        "name": "Interact",
+        "group": "play",
+        "default": [{ "type": "controller", "value": "X" }]
+      },
+      "shift": {
+        "name": "Shift / Crouch",
+        "group": "play",
+        "default": [{ "type": "controller", "value": "B" }]
+      },
+      "primaryFire": {
+        "name": "Primary Fire (RT Extra axis; remap optional)",
+        "group": "play",
+        "default": []
+      },
+      "altFire": {
+        "name": "Alt Fire (LT Extra axis; remap optional)",
+        "group": "play",
+        "default": []
+      },
+      "tech1": {
+        "name": "Tech 1",
+        "group": "play",
+        "default": [{ "type": "controller", "value": "LeftStick" }]
+      },
+      "tech2": {
+        "name": "Tech 2",
+        "group": "play",
+        "default": [{ "type": "controller", "value": "DPadUp" }]
+      },
+      "cameraClick": {
+        "name": "Camera Look (R3 / Control)",
+        "group": "play",
+        "default": [{ "type": "controller", "value": "RightStick" }]
+      },
+      "hotbarPrev": {
+        "name": "Hotbar Previous",
+        "group": "play",
+        "default": [{ "type": "controller", "value": "LeftShoulder" }]
+      },
+      "hotbarNext": {
+        "name": "Hotbar Next",
+        "group": "play",
+        "default": [{ "type": "controller", "value": "RightShoulder" }]
+      },
+      "chat": {
+        "name": "Chat Toggle",
+        "group": "play",
+        "default": [{ "type": "controller", "value": "DPadDown" }]
+      },
+      "aimModeToggle": {
+        "name": "Aim Mode Toggle (Mouse ↔ Bolinha)",
+        "group": "play",
+        "default": [{ "type": "controller", "value": "DPadLeft" }]
+      },
+      "vehicleHorn": {
+        "name": "Vehicle Horn (while seated)",
+        "group": "play",
+        "default": [{ "type": "controller", "value": "DPadRight" }]
+      },
+      "essentialCycle": {
+        "name": "Cycle Essential Tools",
+        "group": "play",
+        "default": []
+      },
+      "menuUp": {
+        "name": "Menu Up",
+        "group": "menus",
+        "default": [{ "type": "controller", "value": "DPadUp" }]
+      },
+      "menuDown": {
+        "name": "Menu Down",
+        "group": "menus",
+        "default": [{ "type": "controller", "value": "DPadDown" }]
+      },
+      "menuLeft": {
+        "name": "Menu Left",
+        "group": "menus",
+        "default": [{ "type": "controller", "value": "DPadLeft" }]
+      },
+      "menuRight": {
+        "name": "Menu Right",
+        "group": "menus",
+        "default": [{ "type": "controller", "value": "DPadRight" }]
+      },
+      "inventory": {
+        "name": "Inventory",
+        "group": "menus",
+        "default": [{ "type": "controller", "value": "Y" }]
+      },
+      "menu": {
+        "name": "Escape Menu",
+        "group": "menus",
+        "default": [{ "type": "controller", "value": "Start" }]
+      },
+      "close": {
+        "name": "Close / Esc (Back / Select)",
+        "group": "menus",
+        "default": [{ "type": "controller", "value": "Back" }]
+      },
+      "menuCancel": {
+        "name": "Menu Cancel / Esc (Circle / B)",
+        "group": "menus",
+        "default": [{ "type": "controller", "value": "B" }]
+      }
+    }
+  }
+}

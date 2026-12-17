@@ -106,7 +106,8 @@ Vec2I ItemGridWidget::positionOfSlot(size_t slotNumber) {
 bool ItemGridWidget::sendEvent(InputEvent const& event) {
   if (m_visible) {
     if (auto mouseButton = event.ptr<MouseButtonDownEvent>()) {
-      if (mouseButton->mouseButton == MouseButton::Left
+      // Same emptiness gate as ItemSlotWidget::sendEvent / firePrimaryAt.
+      if ((m_callback && mouseButton->mouseButton == MouseButton::Left)
         || (m_rightClickCallback && mouseButton->mouseButton == MouseButton::Right)
         || (m_middleClickCallback && mouseButton->mouseButton == MouseButton::Middle)) {
         Vec2I mousePos = *context()->mousePosition(event);
@@ -151,6 +152,36 @@ void ItemGridWidget::setRightClickCallback(WidgetCallbackFunc callback) {
 
 void ItemGridWidget::setMiddleClickCallback(WidgetCallbackFunc callback) {
   m_middleClickCallback = callback;
+}
+
+bool ItemGridWidget::firePrimaryAt(size_t index) {
+  if (!m_visible || !m_callback || !m_bag)
+    return false;
+  if (index >= m_slots.size() || index >= (m_bag->size() - m_bagOffset))
+    return false;
+  m_selectedIndex = index;
+  m_callback(this);
+  return true;
+}
+
+bool ItemGridWidget::fireRightAt(size_t index) {
+  if (!m_visible || !m_rightClickCallback || !m_bag)
+    return false;
+  if (index >= m_slots.size() || index >= (m_bag->size() - m_bagOffset))
+    return false;
+  m_selectedIndex = index;
+  m_rightClickCallback(this);
+  return true;
+}
+
+bool ItemGridWidget::fireMiddleAt(size_t index) {
+  if (!m_visible || !m_middleClickCallback || !m_bag)
+    return false;
+  if (index >= m_slots.size() || index >= (m_bag->size() - m_bagOffset))
+    return false;
+  m_selectedIndex = index;
+  m_middleClickCallback(this);
+  return true;
 }
 
 void ItemGridWidget::setItemBag(ItemBagConstPtr bag) {

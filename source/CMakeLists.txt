@@ -158,8 +158,8 @@ if(STAR_ENABLE_TRACY)
   set(TRACY_NO_BROADCAST ON CACHE BOOL "Disable Tracy LAN discovery" FORCE)
   set(TRACY_STATIC ON CACHE BOOL "Link Tracy statically" FORCE)
   FetchContent_Declare(star_tracy
-    URL https://github.com/wolfpld/tracy/archive/b8c2e25c3d02009059e09f623072921677dd6bb4.tar.gz
-    URL_HASH SHA256=f425f5006cf83159fb0b05e1540e865593e340460e295459a23790785d4a7410
+    URL https://github.com/wolfpld/tracy/archive/f2a4f2529e7e71844c9e434b877770a21ecf7587.tar.gz
+    URL_HASH SHA256=12e847c3a50e4dba3f7d05d3b0abce4c8d635fec979b6ba9395ce8e863d96dec
     DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
   FetchContent_MakeAvailable(star_tracy)
 endif()

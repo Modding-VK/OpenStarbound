@@ -7,9 +7,15 @@
 #include "StarBiome.hpp"
 #include "StarWireProcessor.hpp"
 #include "StarWireEntity.hpp"
+#include "StarEntityMap.hpp"
+#include "StarRegionalSim.hpp"
+#include "StarSectorObjectTick.hpp"
+#include "StarSectorSpawnIntent.hpp"
+#include "StarSectorWireMutate.hpp"
 #include "StarWorldImpl.hpp"
 #include "StarWorldGeneration.hpp"
 #include "StarWorldRegionCoordinator.hpp"
+#include "StarWorldRegionRuntime.hpp"
 #include "StarItemDescriptor.hpp"
 #include "StarItemDrop.hpp"
 #include "StarObjectDatabase.hpp"
@@ -31,6 +37,12 @@
 #include "StarStoryTrace.hpp"
 #include "StarCelestialLuaBindings.hpp"
 #include "StarSectorHeatMapExtra.hpp"
+#include "StarSectorStepDriver.hpp"
+#include "StarSectorWirePhase.hpp"
+#include "StarSectorWirePeer.hpp"
+#include "StarSectorWireBorder.hpp"
+#include "StarSectorLateOutput.hpp"
+#include "StarWorldRegionPartition.hpp"
 
 #include <atomic>
 #include <cmath>
@@ -45,6 +57,110 @@ char const* const UpdateProfileStageNames[] = {
   "sky", "weather", "liquids", "fallingBlocks", "blockDamage",
   "worldStorageTick", "worldStorageGeneration", "cleanupAndNetworking"
 };
+
+// F4: WirePeerFill over a region's sectorOwned batch (Active inside batch, stale outside).
+class OwnerRegionWirePeerFill : public WirePeerFill {
+public:
+  OwnerRegionWirePeerFill(HashSet<SectorIndex> batchSectors,
+      HashMap<Vec2I, List<List<WireConnection>>> outputsByTile,
+      EntityMap const* entities)
+    : m_batchSectors(std::move(batchSectors)), m_outputsByTile(std::move(outputsByTile)), m_entities(entities) {}
+
+  void fill(SectorWirePublish& publish, List<PhaseInput> const& nodes) override {
+    List<PeerEntityRef> refs;
+    for (auto const& n : nodes) {
+      PeerEntityRef r;
+      r.entityId = n.entityId;
+      r.tile = n.tile;
+      r.sector = n.sector;
+      refs.append(r);
+    }
+    // Loaded peers outside this 2×2 region are absent from the batch index.
+    // Index them so discovery can keep the real entity id.
+    HashSet<SectorIndex> loadedRemoteSectors;
+    if (m_entities) {
+      auto noteRemote = [&](Vec2I const& tile) {
+        for (auto const& entity : m_entities->atTile<WireEntity>(tile)) {
+          PeerEntityRef r;
+          r.entityId = entity->entityId();
+          r.tile = tile;
+          r.sector = sectorIndexForTile(tile);
+          refs.append(r);
+          if (!m_batchSectors.contains(r.sector))
+            loadedRemoteSectors.add(r.sector);
+        }
+      };
+      for (auto const& n : nodes) {
+        for (auto const& row : n.inputsByNode) {
+          for (auto const& conn : row)
+            noteRemote(conn.entityLocation);
+        }
+        if (auto const* outs = m_outputsByTile.ptr(n.tile)) {
+          for (auto const& row : *outs) {
+            for (auto const& conn : row)
+              noteRemote(conn.entityLocation);
+          }
+        }
+      }
+    }
+    PeerIndex index = indexEntities(refs);
+    BorderFn border = [&](SectorIndex s) {
+      SectorPresenceView view;
+      view.sector = s;
+      view.presence = peerPresenceForDiscovery(m_batchSectors.contains(s), loadedRemoteSectors.contains(s));
+      view.timeToLive = 0;
+      return decide(view, false);
+    };
+    for (auto const& n : nodes) {
+      PeerFillInput in;
+      in.localTile = n.tile;
+      in.localSector = n.sector;
+      in.inputsByNode = n.inputsByNode;
+      if (auto const* outs = m_outputsByTile.ptr(n.tile))
+        in.outputsByNode = *outs;
+      PeerFillOutput filled = Star::fill(in, index, border);
+      publish.inputPeers[n.tile] = publishConnections(filled.inputPeers);
+      publish.outputPeers[n.tile] = publishConnections(filled.outputPeers);
+    }
+  }
+
+private:
+  static List<WirePeerSlot> publishConnections(List<List<WirePeerSlot>> const& byNode) {
+    List<WirePeerSlot> flat;
+    for (size_t node = 0; node < byNode.size(); ++node) {
+      auto const& row = byNode[node];
+      if (row.empty()) {
+        WirePeerSlot empty;
+        empty.localNode = (uint16_t)node;
+        flat.append(empty);
+        continue;
+      }
+      for (auto slot : row) {
+        slot.localNode = (uint16_t)node;
+        flat.append(slot);
+      }
+    }
+    return flat;
+  }
+
+  HashSet<SectorIndex> m_batchSectors;
+  HashMap<Vec2I, List<List<WireConnection>>> m_outputsByTile;
+  EntityMap const* m_entities = nullptr;
+};
+
+void mergePhasePublishInto(SectorWirePublish& dst, SectorWirePublish const& src) {
+  for (auto const& p : src.outputs.pairs())
+    dst.outputs[p.first] = p.second;
+  for (auto const& p : src.inputPeers.pairs())
+    dst.inputPeers[p.first] = p.second;
+  for (auto const& p : src.outputPeers.pairs())
+    dst.outputPeers[p.first] = p.second;
+}
+
+void mergeNodeReadFromChanges(SectorNodeRead& dst, List<InputChange> const& changes) {
+  for (auto const& ch : changes)
+    writeNodeLevel(dst, ch.tile, ch.nodeIndex, ch.level, ch.stale);
+}
 }
 
 EnumMap<WorldServerFidelity> const WorldServerFidelityNames{
@@ -101,6 +217,10 @@ WorldServer::~WorldServer() {
     m_regionTurns.clear();
     m_worldStorage->clearRegionalObservations();
   }
+  // Cap KEEP: clear tipFIRE LocalShadow handoff before tearing down runtime.
+  setWiringRegionStepHandoff({});
+  setWiringRegionStepHandoffEnabled(false);
+  m_wiringLocalShadowRuntime.reset();
   if (m_explorationProfile)
     m_explorationProfile->report(true);
   for (auto& p : m_scriptContexts)
@@ -1224,10 +1344,63 @@ void WorldServer::update(float dt) {
 
   recordProfileStage(UpdateProfileStage::SetupAndActions);
 
+  // Shared by W-ws-3 (sector object tick) and W-ws-spawn (intent barrier).
+  auto threadingJson = Root::singleton().configuration()->get("worldThreading", JsonObject());
+  auto regionalSim = RegionalSimConfig::fromWorldThreadingJson(threadingJson);
+  // OT-493 Cap flip: packaged omitted keys default ON. Explicit false opts out.
+  // tipFIRE plate may still set gates explicitly; LocalShadow handoff below.
+  syncWiringGatesFromConfig(threadingJson);
+
+  // W-ws-4 / W-ws-3 skip set — lives past the entities zone for spawn + process.
+  HashSet<EntityId> sectorOwnedSkip;
+  // OT-502 A: sector-owned outputs written after owner Fase A/B (entities/messages).
+  LateOutputDirtySet lateOutputDirty;
+  // W-ws-4 residual: this-step captures flushed into m_wiringBindingUsePrior after entities.
+  HashMap<EntityId, ScriptBindingUse> wiringBindingUseCurrent;
+  // F2/F3: owner async ticks + residual may write captures concurrently.
+  Mutex wiringBindingUseMutex;
+  bool wiringAdmissionPath = false;
+  bool spawnAppliedInDriver = false;
+  // F4: merge Fase A/B results from owner regions; commit after sector-step barrier.
+  bool wiringOwnerPhaseABPath = false;
+  // Fase B lists only changed inputs. Start from the last committed levels so
+  // an unchanged true input stays in the next prior. Peer publish is unchanged.
+  SectorNodeRead phaseNodeReadAccum;
+  seedNodeReadFromPrior(phaseNodeReadAccum, m_wiringNodeReadPrior);
+  SectorWirePublish phasePublishAccum;
+  Mutex phaseMergeMutex;
+  // F5 Cap KEEP: when async fences pending, liquids/falling may run before join
+  // (overlap with owners). Skip the later identical passes if already done.
+  bool orchestratorOverlapLiquidsDone = false;
+  bool orchestratorOverlapFallingDone = false;
+
   List<EntityId> toRemove;
   m_performanceEntitySecondsThisTick = 0;
   {
-    STAR_TRACE_ZONE("WorldServer entities");
+    // OT-489 Cap KEEP: open/close entities around Object Lua fence waits so the
+    // barrier zone is a sibling of "WorldServer entities" (F5 r_entities gate).
+    // Softcite @d0c53528: nested barrier was ~55% of T_entities with ¬AV.
+#ifdef STAR_ENABLE_TRACY
+    TracyCZoneCtx wsEntitiesCtx{};
+    bool wsEntitiesZoneOn = false;
+    auto openWsEntitiesZone = [&]() {
+      if (wsEntitiesZoneOn)
+        return;
+      STAR_TRACE_ZONE_BEGIN(ctx, "WorldServer entities");
+      wsEntitiesCtx = ctx;
+      wsEntitiesZoneOn = true;
+    };
+    auto closeWsEntitiesZone = [&]() {
+      if (!wsEntitiesZoneOn)
+        return;
+      STAR_TRACE_ZONE_END(wsEntitiesCtx);
+      wsEntitiesZoneOn = false;
+    };
+#else
+    auto openWsEntitiesZone = []() {};
+    auto closeWsEntitiesZone = []() {};
+#endif
+    openWsEntitiesZone();
     TileRevisionScope revisionScope(TileRevisionCause::Entity, m_tileArray->revisionTrackingEnabled());
     bool npcDetails = m_explorationProfile && m_explorationProfile->npcDetailsEnabled();
     uint64_t updatedNpcs = 0;
@@ -1241,7 +1414,456 @@ void WorldServer::update(float dt) {
         m_performanceWindow.seconds[static_cast<size_t>(entityGroup)] += elapsed;
       }
     };
+
+    // OT-493 Cap flip: packaged regionalSim default on → admit/planTicks path.
+    // Explicit off never admit/planTicks / empty skip (oráculo).
+    // W-ws-4 (wiringAdmissionEnabled): admitOpen BindingId + runStep caller.
+    // Else W-ws-3: allowlist name path (unchanged when admission flag off).
+    auto tickSectorObject = [&](ObjectPtr const& object) {
+      if (!object)
+        return;
+      ExplorationProfile::EntityScope entityProfile(m_explorationProfile.get(), *object);
+      object->update(dt, m_currentStep);
+      if (doBreakChecks
+          && regionActive(RectI::integral(object->metaBoundBox().translated(object->position())).padded(WorldSectorSize)))
+        object->checkBroken();
+      updateTileEntityTiles(object);
+      if (object->shouldDestroy() && object->entityMode() == EntityMode::Master)
+        toRemove.append(object->entityId());
+    };
+
+    if (regionalSim.mode != RegionalSimMode::Off && wiringAdmissionEnabled()) {
+      wiringAdmissionPath = true;
+      List<AdmissionClassifyInput> admitInputs;
+      m_entityMap->forAllEntities([&](EntityPtr const& entity) {
+          if (entity->entityType() != EntityType::Object || !entity->isMaster())
+            return;
+          AdmissionClassifyInput in;
+          in.master = true;
+          in.type = EntityType::Object;
+          EntityId id = entity->entityId();
+          if (auto prior = m_wiringBindingUsePrior.ptr(id))
+            in.use = *prior;
+          else {
+            in.use.entityId = id;
+            // Empty used → first step counts as supported (admitOpen).
+          }
+          in.use.entityId = id;
+          admitInputs.append(std::move(in));
+        }, [](EntityPtr const& a, EntityPtr const& b) {
+          return a->entityType() < b->entityType();
+        });
+
+      auto part = classifyOpenAdmissions(true, admitInputs);
+      addWiringResidualDenied(part.residualDenied);
+      for (auto id : part.sectorOwnedIds)
+        sectorOwnedSkip.add((EntityId)id);
+
+      WireMutateQueue wireMutateQueue;
+      IntentQueue spawnIntentQueue;
+
+      auto storeWiringBindingUse = [&](EntityId id, ScriptBindingUse use) {
+        MutexLocker lock(wiringBindingUseMutex);
+        wiringBindingUseCurrent[id] = std::move(use);
+      };
+
+      // OT-492 / W-object-spawn: arm IntentHop queues around sectorOwned Object ticks.
+      // Cap KEEP: queues are step-local; mode off never reaches this path.
+      auto armSectorIntentContexts = [&](ObjectPtr const& object) {
+        auto sector = sectorIndexForTile(object->tilePosition());
+        object->setSectorSpawnIntentContext(&spawnIntentQueue, (uint64_t)m_currentStep, sector, true);
+        object->setSectorWireMutateContext(&wireMutateQueue, (uint64_t)m_currentStep, sector, true);
+      };
+      auto clearSectorIntentContexts = [](ObjectPtr const& object) {
+        object->clearSectorSpawnIntentContext();
+        object->clearSectorWireMutateContext();
+      };
+
+      SectorStepHooks hooks;
+      hooks.scripts = [&]() {
+        for (auto id : part.sectorOwnedIds) {
+          auto entity = m_entityMap->entity((EntityId)id);
+          if (!entity)
+            continue;
+          auto object = as<Object>(entity);
+          if (!object)
+            continue;
+          // Capture BindingId notes during sectorOwned scripts → next-step prior.
+          beginWiringBindingCapture(id);
+          armSectorIntentContexts(object);
+          tickSectorObject(object);
+          clearSectorIntentContexts(object);
+          storeWiringBindingUse((EntityId)id, endWiringBindingCapture());
+        }
+      };
+      hooks.applyWireMutate = [&]() {
+        auto wireIntents = drainWire(wireMutateQueue);
+        for (auto const& intent : wireIntents) {
+          WireNode localNode{intent.direction, intent.localNode};
+          WireConnection remoteConnection{intent.remoteTile, intent.remoteNode};
+          WireDirection remoteDirection = otherWireDirection(intent.direction);
+          WireNode remoteNode{remoteDirection, intent.remoteNode};
+          WireConnection localConnection{intent.localTile, intent.localNode};
+          for (auto source : atTile<WireEntity>(intent.localTile)) {
+            for (auto target : atTile<WireEntity>(intent.remoteTile)) {
+              if (intent.op == WireMutateOp::Connect) {
+                source->addNodeConnection(localNode, remoteConnection);
+                target->addNodeConnection(remoteNode, localConnection);
+              } else {
+                source->removeNodeConnection(localNode, remoteConnection);
+                target->removeNodeConnection(remoteNode, localConnection);
+              }
+            }
+          }
+        }
+      };
+      hooks.applySpawn = [&]() {
+        auto spawnIntents = drainSpawnIntent(spawnIntentQueue);
+        auto objectDatabase = Root::singleton().objectDatabase();
+        for (auto const& intent : spawnIntents) {
+          try {
+            if (intent.kind == SpawnIntentKind::SpawnItem) {
+              // OT-492: options may carry worldPosition / velocity / itemDescriptor meta.
+              Vec2F pos = Vec2F(intent.tile);
+              Maybe<Vec2F> velocity;
+              Maybe<float> intangible;
+              ItemDescriptor descriptor;
+              if (intent.options) {
+                if (intent.options.contains("worldPosition"))
+                  pos = jsonToVec2F(intent.options.get("worldPosition"));
+                if (intent.options.contains("initialVelocity"))
+                  velocity = jsonToVec2F(intent.options.get("initialVelocity"));
+                if (intent.options.contains("intangibleTime"))
+                  intangible = intent.options.getFloat("intangibleTime");
+                if (intent.options.contains("itemDescriptor")) {
+                  descriptor = ItemDescriptor(intent.options.get("itemDescriptor"));
+                } else {
+                  JsonObject params;
+                  for (auto const& p : intent.options.toObject()) {
+                    if (p.first == "worldPosition" || p.first == "initialVelocity"
+                        || p.first == "intangibleTime" || p.first == "itemDescriptor")
+                      continue;
+                    params[p.first] = p.second;
+                  }
+                  descriptor = ItemDescriptor(intent.itemName, intent.count, params);
+                }
+              } else {
+                descriptor = ItemDescriptor(intent.itemName, intent.count, JsonObject());
+              }
+              if (auto itemDrop = ItemDrop::createRandomizedDrop(descriptor, pos)) {
+                if (velocity)
+                  itemDrop->setVelocity(*velocity);
+                if (intangible)
+                  itemDrop->setIntangibleTime(*intangible);
+                addEntity(itemDrop);
+              }
+            } else if (intent.kind == SpawnIntentKind::PlaceObject) {
+              Direction direction = Direction::Right;
+              if (intent.options && intent.options.getInt("direction", 1) < 0)
+                direction = Direction::Left;
+              Json parameters = intent.options ? intent.options : JsonObject();
+              if (auto placed = objectDatabase->createForPlacement(this, intent.itemName, intent.tile, direction, parameters))
+                addEntity(placed);
+            } else if (intent.kind == SpawnIntentKind::BreakObject) {
+              bool smash = intent.options ? intent.options.getBool("smash", false) : false;
+              Maybe<EntityId> targetId;
+              if (intent.options && intent.options.contains("targetEntityId"))
+                targetId = (EntityId)intent.options.getInt("targetEntityId");
+              if (targetId) {
+                if (auto entity = m_entityMap->entity(*targetId)) {
+                  if (auto object = as<Object>(entity))
+                    object->breakObject(smash);
+                }
+              } else {
+                for (auto object : atTile<Object>(intent.tile)) {
+                  object->breakObject(smash);
+                  break;
+                }
+              }
+            }
+          } catch (StarException const& e) {
+            Logger::warn("W-ws-4: failed applying spawn intent kind {} from entity {}: {}",
+                (int)intent.kind, intent.sourceEntityId, outputException(e, false));
+          }
+        }
+      };
+      hooks.applyBatch = []() {};
+      hooks.batchEnqueuedWireMutate = []() { return false; };
+      hooks.inboxLocal = []() {};
+      hooks.schedule = []() {};
+      hooks.phaseA = []() {};
+      hooks.phaseB = []() {};
+      hooks.censusVisible = []() {};
+      hooks.censusPublish = []() {};
+      hooks.heat = []() {};
+
+      SectorStepInput stepIn;
+      // MSVC: Maybe<unsigned> has explicit operator bool — do not assign to bool raw.
+      stepIn.wiringUpdateThisStep = (bool)shouldRunThisStep("wiringUpdate");
+
+      // OT-484 F3/F4 Cap KEEP: with handoff on, Object ticks (+ optional Fase A/B)
+      // run on the owner of their logical region (2×2). Scripts hook only covers
+      // orphans. F2 async joins at end-entities barrier. Handoff off → legado WT.
+      auto runWiringStep = [&]() { runStepIfOn(/*regionalSimOff=*/false, stepIn, hooks); };
+
+      // F4 only arms processExcluding when handoff+ownerPhaseAB actually run
+      // Fase A/B on owners (OT-474: excluding without apply starves evaluate).
+      bool const ownerPhaseAB =
+          wiringOwnerPhaseABEnabled() && wiringRegionStepHandoffEnabled();
+
+      // Claimed for owner (or WT fallback) — scripts hook must skip even if F2
+      // async has not finished the owner tick yet (¬double update).
+      HashSet<EntityId> claimedOwnerIds;
+      if (wiringRegionStepHandoffEnabled()) {
+        if (auto const& handoff = wiringRegionStepHandoff()) {
+          if (ownerPhaseAB)
+            wiringOwnerPhaseABPath = true;
+          WorldRegionPartition partition(m_geometry);
+          HashMap<Vec2U, List<EntityId>> ownedByRegion;
+          List<EntityId> orphanIds;
+          for (auto id : part.sectorOwnedIds) {
+            auto entity = m_entityMap->entity((EntityId)id);
+            if (!entity) {
+              orphanIds.append((EntityId)id);
+              continue;
+            }
+            auto tile = Vec2I(entity->position().floor());
+            if (auto r = partition.regionForPosition(tile))
+              ownedByRegion[*r].append((EntityId)id);
+            else
+              orphanIds.append((EntityId)id);
+          }
+
+          for (auto const& regionPair : ownedByRegion.pairs()) {
+            Vec2U const region = regionPair.first;
+            List<EntityId> const regionIds = regionPair.second;
+            bool const wiringThisStep = stepIn.wiringUpdateThisStep;
+            auto tickRegionStep =
+                [this, regionIds, wiringThisStep, ownerPhaseAB, &tickSectorObject, &storeWiringBindingUse,
+                    &phaseNodeReadAccum, &phasePublishAccum, &phaseMergeMutex,
+                    &armSectorIntentContexts, &clearSectorIntentContexts]() {
+                  // OT-486b Cap KEEP: affinity only around Lua entry points so
+                  // phaseAB/C++ can overlap across owners; LuaEngine stays single-flight.
+                  for (auto id : regionIds) {
+                    auto entity = m_entityMap->entity(id);
+                    if (!entity)
+                      continue;
+                    auto object = as<Object>(entity);
+                    if (!object)
+                      continue;
+                    if (ownerPhaseAB) {
+                      object->setSectorNodeReadContext(&m_wiringNodeReadPrior, true);
+                      object->setSectorWirePeerContext(&m_wiringWirePublishPrior, true);
+                    }
+                    beginWiringBindingCapture(id);
+                    armSectorIntentContexts(object);
+                    {
+                      RecursiveMutexLocker luaAffinity(m_wiringLuaScriptAffinity);
+                      tickSectorObject(object);
+                    }
+                    clearSectorIntentContexts(object);
+                    storeWiringBindingUse(id, endWiringBindingCapture());
+                    if (ownerPhaseAB) {
+                      object->clearSectorNodeReadContext();
+                      object->clearSectorWirePeerContext();
+                    }
+                  }
+
+                  // F4: Fase A/B for this region's admitted WireEntities on owner.
+                  if (!(ownerPhaseAB && wiringThisStep))
+                    return;
+
+                  STAR_TRACE_ZONE("RegionOwner phaseAB");
+                  List<PhaseInput> phaseNodes;
+                  HashSet<SectorIndex> batchSectors;
+                  HashMap<Vec2I, List<List<WireConnection>>> outputsByTile;
+                  double phaseStart = Time::monotonicTime();
+                  for (auto id : regionIds) {
+                    auto entity = m_entityMap->entity(id);
+                    if (!entity)
+                      continue;
+                    auto* we = as<WireEntity>(entity.get());
+                    if (!we)
+                      continue;
+                    PhaseInput pin;
+                    pin.entityId = (int64_t)id;
+                    pin.tile = we->tilePosition();
+                    pin.sector = sectorIndexForTile(pin.tile);
+                    batchSectors.add(pin.sector);
+                    size_t inputCount = we->nodeCount(WireDirection::Input);
+                    for (size_t i = 0; i < inputCount; ++i) {
+                      pin.previousInputs.append(we->nodeState({WireDirection::Input, i}));
+                      pin.inputsByNode.append(we->connectionsForNode({WireDirection::Input, i}));
+                    }
+                    size_t outputCount = we->nodeCount(WireDirection::Output);
+                    List<List<WireConnection>> outByNode;
+                    for (size_t i = 0; i < outputCount; ++i) {
+                      pin.currentOutputs.append(we->nodeState({WireDirection::Output, i}));
+                      outByNode.append(we->connectionsForNode({WireDirection::Output, i}));
+                    }
+                    outputsByTile[pin.tile] = std::move(outByNode);
+                    phaseNodes.append(std::move(pin));
+                  }
+                  if (phaseNodes.empty())
+                    return;
+
+                  SectorWirePublish previous;
+                  PhaseBorderFn border = [&](SectorIndex s) { return batchSectors.contains(s); };
+                  OwnerRegionWirePeerFill peerFill(batchSectors, std::move(outputsByTile), m_entityMap.get());
+                  auto phase = runPhase(std::move(phaseNodes), previous, border, &peerFill);
+                  for (auto const& ch : phase.changes) {
+                    if (auto entity = m_entityMap->entity((EntityId)ch.entityId)) {
+                      if (auto object = as<Object>(entity)) {
+                        RecursiveMutexLocker luaAffinity(m_wiringLuaScriptAffinity);
+                        object->applyInputNodeChange(ch.nodeIndex, ch.level);
+                      }
+                    }
+                  }
+                  {
+                    MutexLocker lock(phaseMergeMutex);
+                    mergePhasePublishInto(phasePublishAccum, phase.publish);
+                    mergeNodeReadFromChanges(phaseNodeReadAccum, phase.changes);
+                  }
+                  for (auto const& s : batchSectors.values()) {
+                    SectorHeatMapExtra::noteSectorPhase(
+                        s.sx, s.sy, SectorPhaseKind::PhaseB, Time::monotonicTime() - phaseStart);
+                  }
+                };
+            if (handoff(region, tickRegionStep)) {
+              for (auto id : regionIds)
+                claimedOwnerIds.add(id);
+            } else {
+              // Handoff refused → WT ticks these Objects once (still skipped in
+              // updateAllEntities via sectorOwnedSkip).
+              tickRegionStep();
+              for (auto id : regionIds)
+                claimedOwnerIds.add(id);
+            }
+          }
+
+          // OT-486 / OT-485: join ALL owner fences once after fan-out, before
+          // orphan scripts / residual WT Lua (#321 ¬Object∥Monster). OT-486b:
+          // fence wait is CV-backed (¬sleep(1) poll). OT-489: un-nest from
+          // WorldServer entities so WT idle wait ¬counts in r_entities.
+          if (!m_pendingSectorStepFences.empty() && m_wiringLocalShadowRuntime) {
+            closeWsEntitiesZone();
+            {
+              STAR_TRACE_ZONE("WorldServer sector Object Lua barrier");
+              auto* runtime = m_wiringLocalShadowRuntime.get();
+              for (auto const& fence : m_pendingSectorStepFences)
+                runtime->waitAuthoritativeSectorStepFence(fence);
+              m_pendingSectorStepFences.clear();
+            }
+            openWsEntitiesZone();
+          }
+
+          // Scripts phase: only orphans never claimed (no valid region).
+          hooks.scripts = [&]() {
+            for (auto id : orphanIds) {
+              if (claimedOwnerIds.contains(id))
+                continue;
+              auto entity = m_entityMap->entity(id);
+              if (!entity)
+                continue;
+              auto object = as<Object>(entity);
+              if (!object)
+                continue;
+              beginWiringBindingCapture(id);
+              armSectorIntentContexts(object);
+              tickSectorObject(object);
+              clearSectorIntentContexts(object);
+              storeWiringBindingUse(id, endWiringBindingCapture());
+            }
+          };
+          // schedule/phaseA/B stay empty here — F4 runs them inside owner step.
+          runWiringStep();
+        } else {
+          runWiringStep();
+        }
+      } else {
+        runWiringStep();
+      }
+      spawnAppliedInDriver = true;
+    } else if (regionalSim.mode != RegionalSimMode::Off) {
+      // W-ws-3 — sector-owned Object masters (allowlist) update before updateAllEntities.
+      ObjectSimAllowlist allowlist(regionalSim.allowlistNames);
+      AllowlistView allow;
+      allow.listed = [&allowlist](String const& n) { return allowlist.isAllowed(n); };
+      allow.denied = [](String const& n) { return ObjectSimAllowlist::isHardDenied(n); };
+
+      List<SectorObjectTickInput> objectInputs;
+      m_entityMap->forAllEntities([&](EntityPtr const& entity) {
+          if (entity->entityType() != EntityType::Object || !entity->isMaster())
+            return;
+          auto object = as<Object>(entity);
+          if (!object)
+            return;
+          SectorObjectTickInput in;
+          in.entityId = entity->entityId();
+          in.type = EntityType::Object;
+          in.master = true;
+          in.tile = object->tilePosition();
+          auto pos = entity->position();
+          in.tileFinite = std::isfinite(pos[0]) && std::isfinite(pos[1])
+              && std::abs(pos[0]) < 100000000 && std::abs(pos[1]) < 100000000;
+          in.name = object->name();
+          in.worldStep = m_currentStep;
+          objectInputs.append(std::move(in));
+        }, [](EntityPtr const& a, EntityPtr const& b) {
+          return a->entityType() < b->entityType();
+        });
+
+      auto plan = planTicks(objectInputs, allow);
+      for (auto id : plan.skip.admittedThisStep)
+        sectorOwnedSkip.add((EntityId)id);
+
+      for (auto const& batch : plan.batches) {
+        for (auto id : batch.ids) {
+          auto entity = m_entityMap->entity(id);
+          if (!entity)
+            continue;
+          tickSectorObject(as<Object>(entity));
+        }
+      }
+    }
+
+    // OT-485 / OT-486 Cap KEEP: drain any remaining owner fences before residual
+    // WT entity Lua (#321). Handoff path usually joined after fan-out above.
+    // F5 liquids∥owners deferred — EntityMap/objectQuery ¬safe during owner scripts.
+    // OT-489: same un-nest as Object Lua barrier (sibling of entities).
+    if (!m_pendingSectorStepFences.empty() && m_wiringLocalShadowRuntime) {
+      closeWsEntitiesZone();
+      {
+        STAR_TRACE_ZONE("WorldServer sector step barrier");
+        auto* runtime = m_wiringLocalShadowRuntime.get();
+        for (auto const& fence : m_pendingSectorStepFences)
+          runtime->waitAuthoritativeSectorStepFence(fence);
+        m_pendingSectorStepFences.clear();
+      }
+      openWsEntitiesZone();
+    }
+
+    // F4: after owners finish Fase A/B, publish snapshots for next-step scripts.
+    // Non-wiring steps skip Fase A/B and leave the accumulators untouched. Keep
+    // the previous publish so sector-owned discovery still sees loaded peers.
+    // The node-read accumulator was seeded from the last prior, so a wiring
+    // step that emits no change for a node still commits that node's last level.
+    if (shouldCommitOwnerPhasePriors(wiringOwnerPhaseABPath, (bool)shouldRunThisStep("wiringUpdate"))) {
+      MutexLocker lock(phaseMergeMutex);
+      m_wiringNodeReadPrior = std::move(phaseNodeReadAccum);
+      m_wiringWirePublishPrior = std::move(phasePublishAccum);
+    }
+
+    // OT-502 A: after owner Fase A/B commit, mark sector-owned setOutput that
+    // happens during entities / messages (railsensor tram, etc.).
+    if (wiringOwnerPhaseABPath && shouldRunThisStep("wiringUpdate"))
+      beginLateOutputMarking(&sectorOwnedSkip, &lateOutputDirty);
+
     m_entityMap->updateAllEntities([&](EntityPtr const& entity) {
+      // Already ticked as sector-owned Object master this step (W-ws-3 or W-ws-4).
+      if (sectorOwnedSkip.contains(entity->entityId()))
+        return;
+
       Maybe<WorldStorage::Sector> previousSector;
       if (m_explorationProfile) {
         auto previousPosition = entity->position();
@@ -1267,7 +1889,18 @@ void WorldServer::update(float dt) {
       }
       double entityStart = performanceSamplingThisTick && m_performanceDetailed ? Time::monotonicTime() : 0;
       ExplorationProfile::EntityScope entityProfile(m_explorationProfile.get(), *entity);
-      entity->update(dt, m_currentStep);
+      // W-ws-4 residual: Object masters on the global loop (incl. residual) capture BindingId use.
+      if (wiringAdmissionPath && entity->entityType() == EntityType::Object && entity->isMaster()) {
+        EntityId id = entity->entityId();
+        beginWiringBindingCapture(id);
+        entity->update(dt, m_currentStep);
+        {
+          MutexLocker lock(wiringBindingUseMutex);
+          wiringBindingUseCurrent[id] = endWiringBindingCapture();
+        }
+      } else {
+        entity->update(dt, m_currentStep);
+      }
 
       if (m_explorationProfile) {
         auto position = entity->position();
@@ -1323,8 +1956,10 @@ void WorldServer::update(float dt) {
           if (elapsed > ServerGlobalTimestep)
             ++m_performanceWindow.slowNpcUpdates;
         } else if (category == WorldPerformanceCategory::Object) {
-          if (elapsed > ServerGlobalTimestep)
+          if (elapsed > ServerGlobalTimestep) {
             ++m_performanceWindow.slowObjectUpdates;
+            worldPerformanceNoteSlowObject(m_performanceWindow, entity->entityId(), entity->name(), elapsed);
+          }
         }
       }
     }, [](EntityPtr const& a, EntityPtr const& b) {
@@ -1334,6 +1969,12 @@ void WorldServer::update(float dt) {
       flushEntityGroup(Time::monotonicTime());
     if (npcDetails)
       m_explorationProfile->recordNpcPopulation(updatedNpcs);
+
+    // W-ws-4: next admitOpen reads this step's captured BindingId sets (empty ⇒ supported).
+    // Cap KEEP: only written on harness admission path; packaged defaults leave prior untouched.
+    if (wiringAdmissionPath)
+      m_wiringBindingUsePrior = std::move(wiringBindingUseCurrent);
+    closeWsEntitiesZone();
   }
 
   recordProfileStage(UpdateProfileStage::Entities);
@@ -1351,8 +1992,164 @@ void WorldServer::update(float dt) {
   updateDamage(dt);
   recordProfileStage(UpdateProfileStage::Damage);
 
-  if (shouldRunThisStep("wiringUpdate"))
-    m_wireProcessor->process();
+  // W-ws-spawn — coordinator barrier after entity updates / before wiringUpdate.
+  // OT-493: packaged regionalSim on → allocate/drain/apply; explicit off skips.
+  // W-ws-4 admission path already applied mutate/spawn inside runStep hooks
+  // (OT-492 arms Object spawn/wire IntentHop context on sectorOwned ticks).
+  // Locked order: WireMutate first, then SpawnIntent.
+  if (regionalSim.mode != RegionalSimMode::Off && !spawnAppliedInDriver) {
+    WireMutateQueue wireMutateQueue;
+    IntentQueue spawnIntentQueue;
+
+    auto wireIntents = drainWire(wireMutateQueue);
+    for (auto const& intent : wireIntents) {
+      WireNode localNode{intent.direction, intent.localNode};
+      WireConnection remoteConnection{intent.remoteTile, intent.remoteNode};
+      WireDirection remoteDirection = otherWireDirection(intent.direction);
+      WireNode remoteNode{remoteDirection, intent.remoteNode};
+      WireConnection localConnection{intent.localTile, intent.localNode};
+      for (auto source : atTile<WireEntity>(intent.localTile)) {
+        for (auto target : atTile<WireEntity>(intent.remoteTile)) {
+          if (intent.op == WireMutateOp::Connect) {
+            source->addNodeConnection(localNode, remoteConnection);
+            target->addNodeConnection(remoteNode, localConnection);
+          } else {
+            source->removeNodeConnection(localNode, remoteConnection);
+            target->removeNodeConnection(remoteNode, localConnection);
+          }
+        }
+      }
+    }
+
+    auto spawnIntents = drainSpawnIntent(spawnIntentQueue);
+    auto objectDatabase = Root::singleton().objectDatabase();
+    for (auto const& intent : spawnIntents) {
+      try {
+        if (intent.kind == SpawnIntentKind::SpawnItem) {
+          ItemDescriptor descriptor(intent.itemName, intent.count, intent.options ? intent.options : JsonObject());
+          if (auto itemDrop = ItemDrop::createRandomizedDrop(descriptor, Vec2F(intent.tile)))
+            addEntity(itemDrop);
+        } else if (intent.kind == SpawnIntentKind::PlaceObject) {
+          Direction direction = Direction::Right;
+          if (intent.options && intent.options.getInt("direction", 1) < 0)
+            direction = Direction::Left;
+          Json parameters = intent.options ? intent.options : JsonObject();
+          if (auto placed = objectDatabase->createForPlacement(this, intent.itemName, intent.tile, direction, parameters))
+            addEntity(placed);
+        } else if (intent.kind == SpawnIntentKind::BreakObject) {
+          bool smash = intent.options ? intent.options.getBool("smash", false) : false;
+          Maybe<EntityId> targetId;
+          if (intent.options && intent.options.contains("targetEntityId"))
+            targetId = (EntityId)intent.options.getInt("targetEntityId");
+          if (targetId) {
+            if (auto entity = m_entityMap->entity(*targetId)) {
+              if (auto object = as<Object>(entity))
+                object->breakObject(smash);
+            }
+          } else {
+            for (auto object : atTile<Object>(intent.tile)) {
+              object->breakObject(smash);
+              break;
+            }
+          }
+        }
+      } catch (StarException const& e) {
+        Logger::warn("W-ws-spawn: failed applying spawn intent kind {} from entity {}: {}",
+            (int)intent.kind, intent.sourceEntityId, outputException(e, false));
+      }
+    }
+  }
+
+  if (shouldRunThisStep("wiringUpdate")) {
+    // OT-502 A: dirty late-output re-pass — same wiringUpdate, after entities.
+    // previousInputs = current input state (post early Fase B) → no double-fire
+    // for unchanged edges. Overlay writeNodeLevel keeps #331 seed intact.
+    if (shouldRunLateOutputRepass(wiringOwnerPhaseABPath, true, lateOutputDirty)) {
+      STAR_TRACE_ZONE("WorldServer lateOutputRepass");
+      WorldRegionPartition partition(m_geometry);
+      HashSet<Vec2U> dirtyRegions;
+      for (auto id : lateOutputDirty) {
+        auto entity = m_entityMap->entity(id);
+        if (!entity)
+          continue;
+        auto tile = Vec2I(entity->position().floor());
+        if (auto r = partition.regionForPosition(tile))
+          dirtyRegions.add(*r);
+      }
+      for (auto const& region : dirtyRegions.values()) {
+        List<EntityId> regionIds;
+        for (auto id : sectorOwnedSkip) {
+          auto entity = m_entityMap->entity(id);
+          if (!entity)
+            continue;
+          auto tile = Vec2I(entity->position().floor());
+          auto r = partition.regionForPosition(tile);
+          if (r && *r == region)
+            regionIds.append(id);
+        }
+        if (regionIds.empty())
+          continue;
+
+        List<PhaseInput> phaseNodes;
+        HashSet<SectorIndex> batchSectors;
+        HashMap<Vec2I, List<List<WireConnection>>> outputsByTile;
+        for (auto id : regionIds) {
+          auto entity = m_entityMap->entity(id);
+          if (!entity)
+            continue;
+          auto* we = as<WireEntity>(entity.get());
+          if (!we)
+            continue;
+          PhaseInput pin;
+          pin.entityId = (int64_t)id;
+          pin.tile = we->tilePosition();
+          pin.sector = sectorIndexForTile(pin.tile);
+          batchSectors.add(pin.sector);
+          size_t inputCount = we->nodeCount(WireDirection::Input);
+          for (size_t i = 0; i < inputCount; ++i) {
+            pin.previousInputs.append(we->nodeState({WireDirection::Input, i}));
+            pin.inputsByNode.append(we->connectionsForNode({WireDirection::Input, i}));
+          }
+          size_t outputCount = we->nodeCount(WireDirection::Output);
+          List<List<WireConnection>> outByNode;
+          for (size_t i = 0; i < outputCount; ++i) {
+            pin.currentOutputs.append(we->nodeState({WireDirection::Output, i}));
+            outByNode.append(we->connectionsForNode({WireDirection::Output, i}));
+          }
+          outputsByTile[pin.tile] = std::move(outByNode);
+          phaseNodes.append(std::move(pin));
+        }
+        if (phaseNodes.empty())
+          continue;
+
+        SectorWirePublish previous;
+        PhaseBorderFn border = [&](SectorIndex s) { return batchSectors.contains(s); };
+        OwnerRegionWirePeerFill peerFill(batchSectors, std::move(outputsByTile), m_entityMap.get());
+        auto phase = runPhase(std::move(phaseNodes), previous, border, &peerFill);
+        for (auto const& ch : phase.changes) {
+          if (auto entity = m_entityMap->entity((EntityId)ch.entityId)) {
+            if (auto object = as<Object>(entity)) {
+              RecursiveMutexLocker luaAffinity(m_wiringLuaScriptAffinity);
+              object->applyInputNodeChange(ch.nodeIndex, ch.level);
+            }
+          }
+        }
+        mergePhasePublishInto(m_wiringWirePublishPrior, phase.publish);
+        mergeNodeReadFromChanges(m_wiringNodeReadPrior, phase.changes);
+      }
+    }
+    endLateOutputMarking();
+
+    // OT-484 F4 Cap KEEP: with wiringOwnerPhaseAB, admitted network was evaluated
+    // on region owners (Fase A/B); WT only residual via processExcluding.
+    // Flag off → OT-474 H1 process() full (legado / tipFIRE without F4).
+    if (wiringOwnerPhaseABPath && !sectorOwnedSkip.empty())
+      m_wireProcessor->processExcluding(sectorOwnedSkip);
+    else
+      m_wireProcessor->process();
+  } else {
+    endLateOutputMarking();
+  }
 
   recordProfileStage(UpdateProfileStage::Wiring);
 
@@ -1387,7 +2184,7 @@ void WorldServer::update(float dt) {
 
   recordProfileStage(UpdateProfileStage::Weather);
 
-  if (shouldRunThisStep("liquidUpdate")) {
+  if (!orchestratorOverlapLiquidsDone && shouldRunThisStep("liquidUpdate")) {
     TileRevisionScope revisionScope(TileRevisionCause::Liquid, m_tileArray->revisionTrackingEnabled());
     if (m_explorationProfile) {
       auto active = m_liquidEngine->activeCells();
@@ -1404,7 +2201,7 @@ void WorldServer::update(float dt) {
 
   recordProfileStage(UpdateProfileStage::Liquids);
 
-  if (shouldRunThisStep("fallingBlocksUpdate"))
+  if (!orchestratorOverlapFallingDone && shouldRunThisStep("fallingBlocksUpdate"))
     m_fallingBlocksAgent->update();
 
   recordProfileStage(UpdateProfileStage::FallingBlocks);
@@ -1619,8 +2416,134 @@ void WorldServer::update(float dt) {
   LogMap::set(strf("server_{}_active_liquid", m_worldId), m_liquidEngine->activeCells());
   LogMap::set(strf("server_{}_lua_mem", m_worldId), m_luaRoot->luaMemoryUsage());
 
+  // sector-perf-parity / OT-479: opt-in LocalShadow owner metrics → overlay + LogMap.
+  // Cap KEEP: worldThreading.regionOwnerThreadMetrics defaults false.
+  if (threading.getBool("regionOwnerThreadMetrics", false) && m_wiringLocalShadowRuntime
+      && m_currentStep % 30 == 0) {
+    double now = Time::monotonicTime();
+    double windowSeconds = m_regionOwnerMetricsLastPublish > 0
+        ? max(0.001, now - m_regionOwnerMetricsLastPublish)
+        : 0.5;
+    auto samples = m_wiringLocalShadowRuntime->ownerThreadSamples();
+    std::vector<RegionOwnerThreadSnapshot> rows;
+    rows.reserve(samples.size());
+    HashMap<Vec2U, pair<uint64_t, uint64_t>> nextBaseline;
+    for (auto const& sample : samples) {
+      RegionOwnerThreadSnapshot row;
+      row.name = strf("RegionLocalShadow-{}-{}", sample.region[0], sample.region[1]);
+      row.worldId = m_worldId;
+      row.phase = worldRegionLocalShadowPhaseName(sample.phase);
+      row.regionX = sample.region[0];
+      row.regionY = sample.region[1];
+      row.stubThreadId = sample.stubThreadId;
+      row.appliedCommands = sample.appliedCommands;
+      row.busyMicroseconds = sample.busyMicroseconds;
+      row.waitMicroseconds = sample.waitMicroseconds;
+      row.tickCount = sample.tickCount;
+      row.capturedAt = now;
+      uint64_t busyDelta = sample.busyMicroseconds;
+      uint64_t waitDelta = sample.waitMicroseconds;
+      if (auto prior = m_regionOwnerMetricsBaseline.ptr(sample.region)) {
+        if (sample.busyMicroseconds >= prior->first)
+          busyDelta = sample.busyMicroseconds - prior->first;
+        if (sample.waitMicroseconds >= prior->second)
+          waitDelta = sample.waitMicroseconds - prior->second;
+      }
+      row.busySeconds = busyDelta / 1000000.0;
+      row.idleSeconds = waitDelta / 1000000.0;
+      // Cap window so HUD busyFraction stays in [0,1] even if wait spans long sleeps.
+      if (row.busySeconds + row.idleSeconds > windowSeconds && (row.busySeconds + row.idleSeconds) > 0) {
+        double scale = windowSeconds / (row.busySeconds + row.idleSeconds);
+        row.busySeconds *= scale;
+        row.idleSeconds *= scale;
+      }
+      nextBaseline[sample.region] = {sample.busyMicroseconds, sample.waitMicroseconds};
+      LogMap::set(strf("server_{}_region_{}_{}_busy_us", m_worldId, sample.region[0], sample.region[1]),
+          sample.busyMicroseconds);
+      LogMap::set(strf("server_{}_region_{}_{}_ticks", m_worldId, sample.region[0], sample.region[1]),
+          sample.tickCount);
+      LogMap::set(strf("server_{}_region_{}_{}_phase", m_worldId, sample.region[0], sample.region[1]),
+          row.phase);
+      rows.push_back(std::move(row));
+    }
+    LogMap::set(strf("server_{}_region_owner_threads", m_worldId), (unsigned)rows.size());
+    RegionOwnerThreadOverlay::publish(m_worldId, std::move(rows));
+    m_regionOwnerMetricsBaseline = std::move(nextBaseline);
+    m_regionOwnerMetricsLastPublish = now;
+    if (!samples.empty() && (m_currentStep == 30 || m_currentStep % 300 == 0)) {
+      auto const& first = samples[0];
+      Logger::info(
+          "Region owner thread metrics {}: count={} first=RegionLocalShadow-{}-{} phase={} busyUs={} ticks={} cmds={}",
+          m_worldId, samples.size(), first.region[0], first.region[1],
+          worldRegionLocalShadowPhaseName(first.phase), first.busyMicroseconds, first.tickCount,
+          first.appliedCommands);
+    }
+  }
+
   updateRegionalShadow();
   recordProfileStage(UpdateProfileStage::CleanupAndNetworking);
+}
+
+void WorldServer::syncWiringGatesFromConfig(Json const& threading) {
+  syncWiringGatesFromWorldThreadingJson(threading);
+
+  if (!wiringRegionStepHandoffEnabled()) {
+    // Cap KEEP / plate OFF: clear callback and drop LocalShadow runtime.
+    setWiringRegionStepHandoff({});
+    m_wiringLocalShadowRuntime.reset();
+    m_pendingSectorStepFences.clear();
+    return;
+  }
+
+  if (!m_wiringLocalShadowRuntime) {
+    m_wiringLocalShadowRuntime = make_unique<WorldRegionRuntimeCoordinator>(
+        m_instanceEpoch, WorldRegionPartition(m_geometry),
+        /*creationAllowed=*/true, /*regionalMode=*/true, /*requireInstalledSectors=*/false);
+  }
+
+  // Capture this so F2 async path can stash SectorStepFence for end-of-entities join.
+  setWiringRegionStepHandoff([this](Vec2U const& region, std::function<void()> step) {
+    auto* runtime = m_wiringLocalShadowRuntime.get();
+    if (!runtime)
+      return false;
+
+    // noteInterest takes a physical sector inside the logical region.
+    unsigned const spr = WorldRegionPartition::SectorsPerRegion;
+    Vec2U sector{region[0] * spr, region[1] * spr};
+    auto note = runtime->noteInterest(sector, WorldRegionMemberLevel::Entities);
+    if (note != WorldRegionRuntimeInterestResult::Noted
+        && !runtime->activeOwner(region)
+        && !runtime->isAuthoritative(region))
+      return false;
+
+    if (!runtime->isAuthoritative(region)) {
+      auto promote = runtime->promoteAuthoritative(region);
+      if (promote != WorldRegionAuthorityPromoteResult::Promoted
+          && promote != WorldRegionAuthorityPromoteResult::AlreadyAuthoritative
+          && !runtime->isAuthoritative(region))
+        return false;
+    }
+
+    // ensureLocalShadow is private; public start + enqueue/run on the owner mailbox.
+    auto started = runtime->startAuthoritativeLocalShadow(region);
+    if (started != WorldRegionLocalShadowStartResult::Started
+        && started != WorldRegionLocalShadowStartResult::AlreadyRunning)
+      return false;
+
+    // F2 OT-493: packaged asyncBarrier default on → enqueue without waiting;
+    // OT-486 joins once after fan-out. Explicit false → sync enqueueAndWait.
+    // (Lua affinity mutex serializes Object scripts.)
+    if (wiringRegionStepAsyncBarrierEnabled()) {
+      auto fence = runtime->enqueueAuthoritativeSectorStep(region, std::move(step));
+      if (!fence)
+        return false;
+      m_pendingSectorStepFences.append(*fence);
+      return true;
+    }
+
+    return runtime->runAuthoritativeSectorStep(region, std::move(step))
+        == WorldRegionSectorStepResult::Applied;
+  });
 }
 
 void WorldServer::updateRegionalShadow() {

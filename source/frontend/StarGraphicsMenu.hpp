@@ -18,6 +18,10 @@ public:
 
   void toggleFullscreen();
 
+  // Extra 4 Agent UI — shadersMenu() defined in .cpp (ShadersMenu:Pane visible there)
+  void displayShaders();
+  PanePtr shadersMenu() const;
+
 private:
   static StringList const ConfigKeys;
 
@@ -26,8 +30,6 @@ private:
 
   void apply();
   void applyWindowSettings();
-  
-  void displayShaders();
 
   List<Vec2U> m_resList;
   List<float> m_interfaceScaleList;

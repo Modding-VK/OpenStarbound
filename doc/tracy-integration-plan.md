@@ -23,7 +23,7 @@ como referência de arquitetura; o Tracy será obtido diretamente do projeto
 oficial que o mantém.
 
 Referência: xStarbound `b9b8c1a` fixa Tracy em
-`b8c2e25c3d02009059e09f623072921677dd6bb4`, com `TRACY_ON_DEMAND` e
+`f2a4f2529e7e71844c9e434b877770a21ecf7587`, com `TRACY_ON_DEMAND` e
 `TRACY_ONLY_LOCALHOST`. Suas zonas cobrem ticks de mundo, entidades, scripts,
 armazenamento, cliente e renderização. Copiar a seleção de pontos úteis, não as
 partes de Lua/Pluto nem a arquitetura de geração do xStarbound.
@@ -31,10 +31,10 @@ partes de Lua/Pluto nem a arquitetura de geração do xStarbound.
 ## 1. Dependência e build
 
 Estado da implementação: `STAR_ENABLE_TRACY` é opcional e desligado por
-padrão. A revisão oficial `wolfpld/tracy@b8c2e25c3d02009059e09f623072921677dd6bb4`
+padrão. A revisão oficial `wolfpld/tracy@f2a4f2529e7e71844c9e434b877770a21ecf7587`
 é baixada apenas na configuração diagnóstica. O arquivo
-`https://github.com/wolfpld/tracy/archive/b8c2e25c3d02009059e09f623072921677dd6bb4.tar.gz`
-tem SHA-256 `f425f5006cf83159fb0b05e1540e865593e340460e295459a23790785d4a7410`.
+`https://github.com/wolfpld/tracy/archive/f2a4f2529e7e71844c9e434b877770a21ecf7587.tar.gz`
+tem SHA-256 `12e847c3a50e4dba3f7d05d3b0abce4c8d635fec979b6ba9395ce8e863d96dec`.
 A licença oficial é BSD de três cláusulas; o workflow copia o arquivo
 `LICENSE` da distribuição fixada para cada pacote diagnóstico.
 
@@ -62,7 +62,7 @@ dados pessoais presentes no traço.
 
 O visualizador gráfico não é requisito para uma auditoria reprodutível. Para
 capturas recebidas por agentes, usar o `tracy-csvexport` oficial da **mesma
-revisão** fixada acima (`0.11.2`, `b8c2e25c3d02009059e09f623072921677dd6bb4`).
+revisão** fixada acima (`0.15.0`, `f2a4f2529e7e71844c9e434b877770a21ecf7587`).
 O exportador gera CSV agregado por zona e eventos individuais com `-u`.
 
 O ambiente de análise deve manter checkout e build fora da árvore do jogo.
@@ -70,7 +70,7 @@ Exemplo de preparação em Linux:
 
 ```bash
 git clone https://github.com/wolfpld/tracy.git /workspace/tools/tracy
-git -C /workspace/tools/tracy checkout --detach b8c2e25c3d02009059e09f623072921677dd6bb4
+git -C /workspace/tools/tracy checkout --detach f2a4f2529e7e71844c9e434b877770a21ecf7587
 cmake -S /workspace/tools/tracy/csvexport -B /workspace/tools/tracy-csvexport-build \
   -DNO_ISA_EXTENSIONS=ON -DNO_FILESELECTOR=ON -DCMAKE_BUILD_TYPE=Release
 cmake --build /workspace/tools/tracy-csvexport-build --parallel 2

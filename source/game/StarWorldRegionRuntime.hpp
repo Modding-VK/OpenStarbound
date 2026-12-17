@@ -105,6 +105,7 @@ public:
   WorldRegionLocalShadowStopResult forceStopLocalShadow(Vec2U const& region);
   WorldRegionLocalShadowPhase localShadowPhase(Vec2U const& region) const;
   Maybe<WorldRegionLocalShadowSnapshot> localShadow(Vec2U const& region) const;
+  List<WorldRegionOwnerThreadSample> ownerThreadSamples() const;
   void setLocalShadowCreationAllowed(bool allowed);
 
   WorldRegionBorderCaptureResult publishBorder(Vec2U const& region, List<WorldRegionBorderCell> cells);
@@ -118,6 +119,13 @@ public:
   WorldRegionLocalDeclareResult declareAuthoritativeLocalKinds(Vec2U const& region, uint8_t kinds);
   WorldRegionLocalShadowPayloadResult putAuthoritativeLocalPayload(Vec2U const& region, WorldRegionLocalKind kind,
       ByteArray contentToken);
+  // F3/OT-457: enqueue sector/wiring step onto the authoritative LocalShadow OS thread.
+  WorldRegionSectorStepResult runAuthoritativeSectorStep(Vec2U const& region, std::function<void()> stepFn);
+  // F2: async enqueue; join with waitAuthoritativeSectorStepFence (barrier).
+  Maybe<WorldRegionOwnerLocalShadowLedger::SectorStepFence> enqueueAuthoritativeSectorStep(Vec2U const& region,
+      std::function<void()> stepFn);
+  WorldRegionSectorStepResult waitAuthoritativeSectorStepFence(
+      WorldRegionOwnerLocalShadowLedger::SectorStepFence const& fence);
   // Pool auxiliar sombra: always reject writes — only owner thread applies.
   WorldRegionAuxiliaryRejectResult auxiliaryDeclareKinds(Vec2U const& region, uint8_t kinds);
   Maybe<WorldRegionLocalInventorySnapshot> localInventory(Vec2U const& region) const;

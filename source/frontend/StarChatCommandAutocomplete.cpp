@@ -4,6 +4,14 @@
 
 namespace Star {
 
+bool ChatCommandAutocomplete::enabledFromConfigValue(Json const& value) {
+  if (value.isNull())
+    return true;
+  if (auto b = value.optBool())
+    return *b;
+  return true;
+}
+
 namespace {
 
 void appendObjectKeys(Json const& object, HashSet<String>& into) {
@@ -27,6 +35,26 @@ String longestCommonPrefix(StringList const& names) {
       break;
   }
   return prefix;
+}
+
+// E3-R3: keep the player's typed letter-case for the overlap; remainder from canonical.
+String preserveTypedCase(String const& typedRest, String const& canonical) {
+  String out;
+  size_t n = min(typedRest.size(), canonical.size());
+  for (size_t i = 0; i < n; ++i) {
+    auto t = typedRest[i];
+    auto c = canonical[i];
+    auto tl = String::toLower(t);
+    auto tu = String::toUpper(t);
+    if (tl != tu) {
+      out += (t == tu) ? String::toUpper(c) : String::toLower(c);
+    } else {
+      out += c;
+    }
+  }
+  if (canonical.size() > n)
+    out += canonical.substr(n);
+  return out;
 }
 
 }
@@ -59,7 +87,8 @@ StringList ChatCommandAutocomplete::matches(String const& commandPrefix, StringL
   return out;
 }
 
-Maybe<String> ChatCommandAutocomplete::complete(String const& chatText, StringList const& allowedSorted, size_t& cycleIndex) {
+Maybe<String> ChatCommandAutocomplete::complete(String const& chatText, StringList const& allowedSorted, size_t& cycleIndex,
+    StringList* matchedOut, size_t* selectedOut, bool reverse) {
   if (!chatText.beginsWith("/"))
     return {};
 
@@ -68,25 +97,73 @@ Maybe<String> ChatCommandAutocomplete::complete(String const& chatText, StringLi
   if (rest.find(' ') != NPos || rest.find('\t') != NPos)
     return {};
 
+  // E3-R4: bare `/`+Tab is a no-op (avoid full-allowlist cycle / preview blast).
+  if (rest.empty()) {
+    if (matchedOut)
+      matchedOut->clear();
+    return {};
+  }
+
   auto matched = matches(rest, allowedSorted);
+  if (matchedOut)
+    *matchedOut = matched;
   if (matched.empty())
     return {};
 
   if (matched.size() == 1) {
     cycleIndex = 0;
-    return String("/") + matched[0] + " ";
+    if (selectedOut)
+      *selectedOut = 0;
+    return String("/") + preserveTypedCase(rest, matched[0]) + " ";
   }
 
   String common = longestCommonPrefix(matched);
   if (common.size() > rest.size()) {
     cycleIndex = 0;
-    return String("/") + common;
+    if (selectedOut)
+      *selectedOut = 0;
+    return String("/") + preserveTypedCase(rest, common);
   }
 
-  cycleIndex = cycleIndex % matched.size();
-  String pick = matched[cycleIndex];
-  ++cycleIndex;
-  return String("/") + pick + " ";
+  size_t n = matched.size();
+  size_t pickIndex;
+  if (reverse) {
+    // E3-R2: cycleIndex is next-forward; walk to the candidate before last shown.
+    // Initial Shift+Tab (cycle==0) starts at the last match.
+    pickIndex = (cycleIndex == 0) ? (n - 1) : ((cycleIndex + n - 2) % n);
+  } else {
+    pickIndex = cycleIndex % n;
+  }
+  if (selectedOut)
+    *selectedOut = pickIndex;
+  String pick = matched[pickIndex];
+  cycleIndex = pickIndex + 1;
+  return String("/") + preserveTypedCase(rest, pick) + " ";
+}
+
+StringList ChatCommandAutocomplete::previewSlice(StringList const& matched, size_t selectedIndex, size_t maxRows,
+    size_t& highlightOut, bool& cappedOut) {
+  highlightOut = 0;
+  cappedOut = false;
+  if (matched.empty() || maxRows == 0)
+    return {};
+
+  size_t n = matched.size();
+  cappedOut = n > maxRows;
+  size_t sel = selectedIndex % n;
+  size_t start = 0;
+  if (cappedOut) {
+    if (sel + 1 >= maxRows)
+      start = sel + 1 - maxRows;
+    if (start + maxRows > n)
+      start = n - maxRows;
+  }
+  highlightOut = sel - start;
+  StringList out;
+  size_t end = min(start + maxRows, n);
+  for (size_t i = start; i < end; ++i)
+    out.append(matched[i]);
+  return out;
 }
 
 }

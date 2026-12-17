@@ -1,5 +1,7 @@
 #pragma once
 
+#include <functional>
+
 #include "StarShellParser.hpp"
 #include "StarLuaComponents.hpp"
 #include "StarLuaRoot.hpp"
@@ -29,7 +31,16 @@ public:
 
   // Extra 3: command names the local player may autocomplete (privilege-filtered).
   StringList allowedAutocompleteCommands() const;
-  Maybe<String> autocompleteCommand(String const& chatText, size_t& cycleIndex) const;
+  // matchedOut / selectedOut optional for E3-R1 chat preview; reverse = Shift+Tab (E3-R2).
+  Maybe<String> autocompleteCommand(String const& chatText, size_t& cycleIndex,
+      StringList* matchedOut = nullptr, size_t* selectedOut = nullptr, bool reverse = false) const;
+
+  // Extra 4 — wire MainInterface agent UI handlers for /ui chat + MCP bridge.
+  void setAgentUiHandlers(
+      function<Json(Maybe<String>, Maybe<String>)> listHandler,
+      function<Json(String const&, Maybe<String>, Json const&)> invokeHandler);
+  Json agentUiList(Maybe<String> context = {}, Maybe<String> filter = {}) const;
+  Json agentUiInvoke(String const& id, Maybe<String> action = {}, Json const& args = JsonObject{}) const;
 
 private:
   void updatePerformanceOverlay();
@@ -43,6 +54,11 @@ private:
   String debug(String const& argumentsString);
   String boxes();
   String sectors();
+  String gamepad();
+  String gamepadsmart();
+  String gamepadaim(String const& argumentsString);
+  String ui(String const& argumentsString);
+  String input(String const& argumentsString);
   String fullbright();
   String asyncLighting();
   String setGravity(String const& argumentsString);
@@ -91,6 +107,8 @@ private:
   unsigned m_threadPanelPage = 0;
   bool m_sectorHeatMapEnabled = false;
   bool m_fixedCameraEnabled = false;
+  function<Json(Maybe<String>, Maybe<String>)> m_agentUiList;
+  function<Json(String const&, Maybe<String>, Json const&)> m_agentUiInvoke;
 };
 
 }

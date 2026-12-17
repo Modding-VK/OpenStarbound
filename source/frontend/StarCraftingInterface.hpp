@@ -28,6 +28,11 @@ public:
 
   EntityId sourceEntityId() const;
 
+  // Agent Play MCP G-M2 — zero-mouse list/start/craft (thin craft.*; keep-both surfaces).
+  Json agentListRecipes(size_t limit = 32);
+  Json agentStartCraft(size_t recipe, int count, bool dryRun);
+  Json agentCraft(size_t recipeIndex, int count, bool dryRun);
+
 private:
   void upgradeTable();
 

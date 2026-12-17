@@ -21,8 +21,12 @@ public:
 
   void dismissed() override;
 
+  // Extra4 G10 — Agent UI allow/deny without mouse (optional remember for Allow)
+  bool agentAccept(Maybe<bool> remember = {});
+  bool agentDeny();
+
 private:
-  void reply(HttpTrustReply replyType);
+  void reply(HttpTrustReply replyType, Maybe<bool> rememberOverride = {});
 
   String m_domain;
   bool m_confirmed;

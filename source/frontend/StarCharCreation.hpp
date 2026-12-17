@@ -22,6 +22,17 @@ public:
   void randomize();
   void randomizeName();
 
+  // Extra4 Agent UI (G5) — curated CharCreate without mouse.
+  StringList agentSpeciesList() const;
+  Json agentState() const;
+  bool agentSetSpecies(size_t index);
+  bool agentSetSpeciesByName(String const& name);
+  bool agentSetGender(size_t index);
+  bool agentSetMode(size_t index);
+  // spinner: mainSkinColor|alty|hairStyle|shirt|pants|heady|shirtColor|pantsColor|personality
+  // direction: +1 up / -1 down (also accepts "up"/"down" via host)
+  bool agentSpinner(String const& spinnerName, int direction);
+
   virtual void tick(float dt) override;
   virtual bool sendEvent(InputEvent const& event) override;
 

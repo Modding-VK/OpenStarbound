@@ -111,6 +111,27 @@ void Cinematic::update(float) {
   }
 }
 
+bool Cinematic::skippable() const {
+  return m_skippable && !completed();
+}
+
+bool Cinematic::agentSkip() {
+  if (completed() || !m_skippable)
+    return false;
+  stop();
+  return true;
+}
+
+bool Cinematic::agentSkipSegment() {
+  if (completed())
+    return false;
+  if (m_currentTimeSkip) {
+    setTime(m_currentTimeSkip.take().skipToTime);
+    return true;
+  }
+  return agentSkip();
+}
+
 bool Cinematic::completed() const {
   for (size_t i = 0; i < m_audioCues.size(); ++i) {
     if (m_activeAudio[i] && !m_activeAudio[i]->finished())

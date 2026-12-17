@@ -8,8 +8,10 @@
 #include "StarImage.hpp"
 #include "StarImageProcessing.hpp"
 #include "StarFile.hpp"
+#include "StarThread.hpp"
 
 #include "SDL3/SDL.h"
+#include "SDL3/SDL_dialog.h"
 #include "StarPlatformServices_pc.hpp"
 
 #ifdef STAR_SYSTEM_WINDOWS
@@ -763,6 +765,7 @@ public:
           if (i != 0)
             ImGui::EndFrame();
           ImGui::NewFrame();
+          drainOpenFolderDialog();
           m_application->update();
           m_updateRate = m_updateTicker.tick();
         }
@@ -1206,6 +1209,11 @@ private:
       return {};
     }
 
+    bool showOpenFolderDialog(Maybe<String> defaultLocation,
+        std::function<void(Maybe<String> path, bool cancelled, Maybe<String> error)> callback) override {
+      return parent->showOpenFolderDialog(std::move(defaultLocation), std::move(callback));
+    }
+
     void quit() override {
       parent->m_quitRequested = true;
     }
@@ -1262,15 +1270,19 @@ private:
       } else if (event.type == SDL_EVENT_TEXT_INPUT && !io.WantTextInput) {
         starEvent.set(TextInputEvent{String(event.text.text)});
       } else if (event.type == SDL_EVENT_MOUSE_MOTION) {
+        Vec2F pos{event.motion.x, (int)m_windowSize[1] - event.motion.y};
+        m_lastPointerPos = pos;
         starEvent.set(MouseMoveEvent{
           {event.motion.xrel, -event.motion.yrel},
-          {event.motion.x, (int)m_windowSize[1] - event.motion.y}});
+          pos});
       } else if (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN && !io.WantCaptureMouse) {
-        starEvent.set(MouseButtonDownEvent{mouseButtonFromSdlMouseButton(event.button.button),
-          {event.button.x, (int)m_windowSize[1] - event.button.y}});
+        Vec2F pos{event.button.x, (int)m_windowSize[1] - event.button.y};
+        m_lastPointerPos = pos;
+        starEvent.set(MouseButtonDownEvent{mouseButtonFromSdlMouseButton(event.button.button), pos});
       } else if (event.type == SDL_EVENT_MOUSE_BUTTON_UP && !io.WantCaptureMouse) {
-        starEvent.set(MouseButtonUpEvent{mouseButtonFromSdlMouseButton(event.button.button),
-          {event.button.x, (int)m_windowSize[1] - event.button.y}});
+        Vec2F pos{event.button.x, (int)m_windowSize[1] - event.button.y};
+        m_lastPointerPos = pos;
+        starEvent.set(MouseButtonUpEvent{mouseButtonFromSdlMouseButton(event.button.button), pos});
       } else if (event.type == SDL_EVENT_MOUSE_WHEEL && !io.WantCaptureMouse) {
         starEvent.set(MouseWheelEvent{event.wheel.y < 0 ? MouseWheel::Down : MouseWheel::Up,
           {event.wheel.mouse_x, (int)m_windowSize[1] - event.wheel.mouse_y}});
@@ -1281,13 +1293,42 @@ private:
           (float)event.gaxis.value / 32768.0f
         });
       } else if (event.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN) {
-        starEvent.set(ControllerButtonDownEvent{ (ControllerId)event.gbutton.which, controllerButtonFromSdlControllerButton(event.gbutton.button) });
+        auto cbtn = controllerButtonFromSdlControllerButton(event.gbutton.button);
+        // Extra5 OT-400+: DualSense trackpad click is SDL TOUCHPAD button, not a
+        // mouse button — synthesize LMB so UI/PrimaryFire work in Mouse mode.
+        // Soft-cursor idle latch still arms via MouseButtonDown (¬swallowed).
+        if (auto mouseBtn = mouseButtonFromControllerTouchpad(cbtn); mouseBtn && !io.WantCaptureMouse) {
+          starEvent.set(MouseButtonDownEvent{*mouseBtn, m_lastPointerPos});
+        } else {
+          starEvent.set(ControllerButtonDownEvent{(ControllerId)event.gbutton.which, cbtn});
+        }
       } else if (event.type == SDL_EVENT_GAMEPAD_BUTTON_UP) {
-        starEvent.set(ControllerButtonUpEvent{ (ControllerId)event.gbutton.which, controllerButtonFromSdlControllerButton(event.gbutton.button) });
+        auto cbtn = controllerButtonFromSdlControllerButton(event.gbutton.button);
+        if (auto mouseBtn = mouseButtonFromControllerTouchpad(cbtn); mouseBtn && !io.WantCaptureMouse) {
+          starEvent.set(MouseButtonUpEvent{*mouseBtn, m_lastPointerPos});
+        } else {
+          starEvent.set(ControllerButtonUpEvent{(ControllerId)event.gbutton.which, cbtn});
+        }
+      } else if (event.type == SDL_EVENT_GAMEPAD_TOUCHPAD_MOTION) {
+        Vec2F pos{event.gtouchpad.x * (float)m_windowSize[0],
+            (1.0f - event.gtouchpad.y) * (float)m_windowSize[1]};
+        m_lastPointerPos = pos;
+        starEvent.set(MouseMoveEvent{{0.0f, 0.0f}, pos});
       } else if (event.type == SDL_EVENT_GAMEPAD_ADDED) {
+        // OT-332 tip A: open → type+name → Client classifies family (G1). Failed open ¬emit (G1.6 ¬sticky).
         auto insertion = m_SdlControllers.insert_or_assign(event.gdevice.which, SDLGameControllerUPtr(SDL_OpenGamepad(event.gdevice.which), SDL_CloseGamepad));
-        if (SDL_Gamepad* controller = insertion.first->second.get())
-          Logger::info("Controller device '{}' added", SDL_GetGamepadName(controller));
+        if (SDL_Gamepad* controller = insertion.first->second.get()) {
+          ControllerAddedEvent added{(ControllerId)event.gdevice.which};
+          char const* name = SDL_GetGamepadName(controller);
+          added.controllerName = name ? name : "";
+          added.sdlGamepadType = (int)SDL_GetGamepadType(controller);
+          Logger::info("Controller device '{}' added (sdlType={})", added.controllerName, added.sdlGamepadType);
+          starEvent.set(std::move(added));
+        } else {
+          m_SdlControllers.erase(event.gdevice.which);
+          Logger::info("Controller device {} add open failed — no sticky family", event.gdevice.which);
+          starEvent.reset();
+        }
       } else if (event.type == SDL_EVENT_GAMEPAD_REMOVED) {
         auto find = m_SdlControllers.find(event.gdevice.which);
         if (find != m_SdlControllers.end()) {
@@ -1295,6 +1336,7 @@ private:
             Logger::info("Controller device '{}' removed", SDL_GetGamepadName(controller));
           m_SdlControllers.erase(event.gdevice.which);
         }
+        starEvent.set(ControllerRemovedEvent{(ControllerId)event.gdevice.which});
       } else if (event.type == SDL_EVENT_QUIT) {
         m_quitRequested = true;
         starEvent.reset();
@@ -1447,6 +1489,71 @@ private:
     #endif
   }
 
+  // Extra 8 P0-3 — SDL folder dialog; callback marshaled onto the main update thread.
+  struct OpenFolderResult {
+    Maybe<String> path;
+    bool cancelled = false;
+    Maybe<String> error;
+  };
+  using OpenFolderCallback = std::function<void(Maybe<String> path, bool cancelled, Maybe<String> error)>;
+
+  bool showOpenFolderDialog(Maybe<String> defaultLocation, OpenFolderCallback callback) {
+    if (!callback)
+      return false;
+    {
+      MutexLocker lock(m_openFolderMutex);
+      if (m_openFolderCallback)
+        return false;
+      m_openFolderCallback = std::move(callback);
+      m_openFolderReady = false;
+      m_openFolderResult = {};
+      // Keep default path UTF-8 alive until the async dialog finishes.
+      if (defaultLocation && !defaultLocation->empty())
+        m_openFolderDefaultLocation = *defaultLocation;
+      else
+        m_openFolderDefaultLocation = "";
+    }
+    char const* location = m_openFolderDefaultLocation.empty() ? nullptr : m_openFolderDefaultLocation.utf8Ptr();
+    SDL_ShowOpenFolderDialog(&SdlPlatform::openFolderDialogSdlCallback, this, m_sdlWindow, location, false);
+    return true;
+  }
+
+  void drainOpenFolderDialog() {
+    OpenFolderCallback callback;
+    OpenFolderResult result;
+    bool ready = false;
+    {
+      MutexLocker lock(m_openFolderMutex);
+      if (!m_openFolderReady)
+        return;
+      ready = true;
+      m_openFolderReady = false;
+      result = std::move(m_openFolderResult);
+      callback = std::move(m_openFolderCallback);
+      m_openFolderCallback = {};
+    }
+    if (ready && callback)
+      callback(result.path, result.cancelled, result.error);
+  }
+
+  static void SDLCALL openFolderDialogSdlCallback(void* userdata, char const* const* filelist, int) {
+    auto* self = static_cast<SdlPlatform*>(userdata);
+    OpenFolderResult result;
+    if (!filelist) {
+      String err = String(SDL_GetError());
+      if (err.empty())
+        err = String("Folder dialog failed");
+      result.error = std::move(err);
+    } else if (!*filelist) {
+      result.cancelled = true;
+    } else {
+      result.path = String(*filelist);
+    }
+    MutexLocker lock(self->m_openFolderMutex);
+    self->m_openFolderResult = std::move(result);
+    self->m_openFolderReady = true;
+  }
+
   SignalHandler m_signalHandler;
 
   TickRateApproacher m_updateTicker = TickRateApproacher(60.0f, 1.0f);
@@ -1491,6 +1598,8 @@ private:
   unsigned m_maxFrameSkip = 5;
   bool m_cursorVisible = true;
   bool m_cursorHardware = true;
+  // Last mouse / DualSense touchpad pointer (Star coords) for trackpad-click → LMB.
+  Vec2F m_lastPointerPos;
   bool m_acceptingTextInput = false;
   bool m_audioEnabled = false;
   bool m_quitRequested = false;
@@ -1501,6 +1610,12 @@ private:
   OpenGlRendererPtr m_renderer;
   ApplicationUPtr m_application;
   PcPlatformServicesUPtr m_platformServices;
+
+  Mutex m_openFolderMutex;
+  OpenFolderCallback m_openFolderCallback;
+  OpenFolderResult m_openFolderResult;
+  String m_openFolderDefaultLocation;
+  bool m_openFolderReady = false;
 };
 
 int runMainApplication(ApplicationUPtr application, StringList cmdLineArgs) {

@@ -26,11 +26,16 @@ public:
 
   bool completed() const;
   bool completable() const;
+  bool skippable() const;
 
   // this won't synchronize audio, so it should only be used for testing
   void setTime(float timecode);
 
   void stop();
+
+  // Extra4 G9 — Agent UI skip / segment-skip without mouse
+  bool agentSkip();
+  bool agentSkipSegment();
 
   bool handleInputEvent(InputEvent const& event);
   bool suppressInput() const;

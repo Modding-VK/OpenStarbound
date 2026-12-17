@@ -81,16 +81,31 @@ Maybe<EntityId> ConfirmationDialog::sourceEntityId() {
 }
 
 void ConfirmationDialog::dismissed() {
-  if (!m_confirmed)
+  if (!m_confirmed && m_cancelCallback)
     m_cancelCallback(this);
 
   Pane::dismissed();
 }
 
 void ConfirmationDialog::ok() {
-  m_okCallback(this);
+  if (m_okCallback)
+    m_okCallback(this);
   m_confirmed = true;
   dismiss();
+}
+
+bool ConfirmationDialog::agentAccept() {
+  if (!isDisplayed() || !m_okCallback)
+    return false;
+  ok();
+  return true;
+}
+
+bool ConfirmationDialog::agentDeny() {
+  if (!isDisplayed() || !m_cancelCallback)
+    return false;
+  dismiss();
+  return true;
 }
 
 }

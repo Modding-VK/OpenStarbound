@@ -1,4 +1,5 @@
 #include "StarActionBar.hpp"
+#include "StarActionBarCycle.hpp"
 #include "StarJsonExtra.hpp"
 #include "StarRoot.hpp"
 #include "StarGuiReader.hpp"
@@ -123,40 +124,8 @@ bool ActionBar::sendEvent(InputEvent const& event) {
 
   auto customBarIndexes = inventory->customBarIndexes();
   if (auto mouseWheel = event.ptr<MouseWheelEvent>()) {
-    auto abl = inventory->selectedActionBarLocation();
-
-    int index = 0;
-    if (!abl) {
-      if (mouseWheel->mouseWheel == MouseWheel::Down)
-        index = 0;
-      else
-        index = customBarIndexes + EssentialItemCount - 1;
-    } else {
-      if (auto cbi = abl.ptr<CustomBarIndex>()) {
-        if (*cbi < customBarIndexes / 2)
-          index = *cbi;
-        else
-          index = *cbi + EssentialItemCount;
-      } else {
-        index = customBarIndexes / 2 + (int)abl.get<EssentialItem>();
-      }
-
-      if (mouseWheel->mouseWheel == MouseWheel::Down)
-        index = pmod(index + 1, customBarIndexes + EssentialItemCount);
-      else
-        index = pmod(index - 1, customBarIndexes + EssentialItemCount);
-    }
-
-    if (index < customBarIndexes / 2)
-      abl = (CustomBarIndex)index;
-    else if (index < customBarIndexes / 2 + EssentialItemCount)
-      abl = (EssentialItem)(index - customBarIndexes / 2);
-    else
-      abl = (CustomBarIndex)(index - EssentialItemCount);
-
-    inventory->selectActionBarLocation(abl);
-    context()->playAudio(RandomSource().randFrom(m_switchSounds));
-
+    int delta = mouseWheel->mouseWheel == MouseWheel::Down ? 1 : -1;
+    agentCycle(delta);
     return true;
   }
 
@@ -298,6 +267,9 @@ void ActionBar::update(float) {
 
   fetchChild<ButtonWidget>("pickupToActionBar")->setChecked(Root::singleton().configuration()->getPath("inventory.pickupToActionBar").toBool());
   fetchChild<ButtonWidget>("swapCustomBar")->setChecked(m_player->inventory()->customBarGroup() != 0);
+
+  // End of pane tick: allow one cycle again next frame (pad → MCP → update order).
+  m_cycleConsumedThisFrame = false;
 }
 
 Maybe<String> ActionBar::cursorOverride(Vec2I const&) {
@@ -339,6 +311,84 @@ void ActionBar::essentialBarClick(uint8_t index) {
 
 void ActionBar::swapCustomBar() {
   m_player->inventory()->setCustomBarGroup((m_player->inventory()->customBarGroup() + 1) % m_player->inventory()->customBarGroups());
+}
+
+void ActionBar::agentSwapGroup() {
+  swapCustomBar();
+  context()->playAudio(RandomSource().randFrom(m_switchSounds));
+}
+
+bool ActionBar::agentSelectCustom(uint8_t index) {
+  auto inventory = m_player->inventory();
+  if (index >= inventory->customBarIndexes())
+    return false;
+  inventory->selectActionBarLocation((CustomBarIndex)index);
+  context()->playAudio(RandomSource().randFrom(m_switchSounds));
+  return true;
+}
+
+bool ActionBar::agentSelectEssential(uint8_t index) {
+  if (index >= EssentialItemCount)
+    return false;
+  m_player->inventory()->selectActionBarLocation((EssentialItem)index);
+  context()->playAudio(RandomSource().randFrom(m_switchSounds));
+  return true;
+}
+
+void ActionBar::agentDeselect() {
+  auto inventory = m_player->inventory();
+  if (auto previousSelectedLocation = inventory->selectedActionBarLocation()) {
+    m_emptyHandsPreviousActionBarLocation = inventory->selectedActionBarLocation();
+    inventory->selectActionBarLocation({});
+  } else {
+    inventory->selectActionBarLocation(take(m_emptyHandsPreviousActionBarLocation));
+  }
+  context()->playAudio(RandomSource().randFrom(m_switchSounds));
+}
+
+bool ActionBar::agentCycle(int delta) {
+  if (delta == 0)
+    return false;
+  // Pad LB/RB runs before MCP poll in the same world tick; without this guard a
+  // coincident hotbarNext edge + action.actionbar.next advances +2 (period-3 on N=6).
+  if (m_cycleConsumedThisFrame)
+    return true;
+  m_cycleConsumedThisFrame = true;
+
+  auto inventory = m_player->inventory();
+  auto customBarIndexes = inventory->customBarIndexes();
+  auto abl = cycleCustomBarIndexes(inventory->selectedActionBarLocation(), delta, customBarIndexes);
+
+  inventory->selectActionBarLocation(abl);
+  context()->playAudio(RandomSource().randFrom(m_switchSounds));
+  return true;
+}
+
+bool ActionBar::agentLink(uint8_t index, bool primary) {
+  auto inventory = m_player->inventory();
+  if (index >= inventory->customBarIndexes())
+    return false;
+  auto swapItem = inventory->swapSlotItem();
+  if (!swapItem)
+    return false;
+  if (primary || itemSafeTwoHanded(swapItem))
+    inventory->setCustomBarPrimarySlot(index, InventorySlot(SwapSlot()));
+  else
+    inventory->setCustomBarSecondarySlot(index, InventorySlot(SwapSlot()));
+  inventory->clearSwap();
+  return true;
+}
+
+bool ActionBar::agentClear(uint8_t index, bool primary) {
+  auto inventory = m_player->inventory();
+  if (index >= inventory->customBarIndexes())
+    return false;
+  auto primarySlot = inventory->customBarPrimarySlot(index);
+  if (primary || (primarySlot && itemSafeTwoHanded(inventory->itemsAt(*primarySlot))))
+    inventory->setCustomBarPrimarySlot(index, {});
+  else
+    inventory->setCustomBarSecondarySlot(index, {});
+  return true;
 }
 
 }

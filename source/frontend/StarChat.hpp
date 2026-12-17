@@ -1,4 +1,5 @@
 #pragma once
+#include <functional>
 
 #include "StarBaseScriptPane.hpp"
 #include "StarChatTypes.hpp"
@@ -32,6 +33,9 @@ public:
   void addHistory(String const& chat);
   void clear(size_t count = std::numeric_limits<size_t>::max());
 
+  // Agent Play G-W9 — read-only recent chat log (newest last).
+  JsonArray recentTail(size_t limit) const;
+
   String currentChat() const;
   bool setCurrentChat(String const& chat, bool moveCursor = false);
   void clearCurrentChat();
@@ -48,11 +52,17 @@ public:
   void scrollBottom();
 
   // Extra 3: privilege-filtered `/` command Tab-complete. Provider returns
-  // allowed command names; empty provider disables autocomplete.
-  void setCommandAutocomplete(function<Maybe<String>(String const& text, size_t& cycle)> completer);
+  // replacement text; optional matchedOut/selectedOut feed E3-R1 preview.
+  // reverse=true for Shift+Tab (E3-R2).
+  void setCommandAutocomplete(function<Maybe<String>(String const& text, size_t& cycle, StringList& matchedOut, size_t& selectedOut, bool reverse)> completer);
+
+  // E3-R1: short match list above the chat input (native chat only).
+  void refreshAcPreview(StringList const& matched, size_t selectedIndex);
+  void clearAcPreview();
 
 private:
-  Maybe<String> tryAutocompleteCommand();
+  Maybe<String> tryAutocompleteCommand(StringList& matchedOut, size_t& selectedOut, bool reverse = false);
+  void layoutAcPreview();
   struct LogMessage {
     MessageContext::Mode mode;
     String portrait;
@@ -101,8 +111,12 @@ private:
   Set<MessageContext::Mode> m_modeFilter;
   ChatSendMode m_sendMode;
 
-  function<Maybe<String>(String const& text, size_t& cycle)> m_commandAutocomplete;
+  function<Maybe<String>(String const& text, size_t& cycle, StringList& matchedOut, size_t& selectedOut, bool reverse)> m_commandAutocomplete;
   size_t m_commandAutocompleteCycle = 0;
+  String m_commandAutocompletePrefix; // E3-R9: reset cycle when token changes
+
+  LabelWidgetPtr m_acPreviewLabel;
+  bool m_acPreviewVisible = false;
 };
 
 }

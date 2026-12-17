@@ -1,5 +1,6 @@
 #pragma once
 
+#include "StarSet.hpp"
 #include "StarWiring.hpp"
 
 namespace Star {
@@ -16,6 +17,10 @@ public:
   WireProcessor(WorldStoragePtr worldStorage);
 
   void process();
+  // Harness/residual helper. Empty exclude ≡ process(). Live WorldServer tipFIRE
+  // Objects vivo uses process() full (OT-474 H1) so sectorOwned Object tick skip
+  // does not starve evaluate/loadNetwork. Cap KEEP packaged = process() only.
+  void processExcluding(HashSet<EntityId> const& excludeIds);
 
   bool readInputConnection(WireConnection const& connection) override;
 

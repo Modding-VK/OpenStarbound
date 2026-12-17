@@ -2,6 +2,7 @@
 
 #include "StarString.hpp"
 #include "StarBiMap.hpp"
+#include "StarMaybe.hpp"
 #include "StarVariant.hpp"
 #include "StarVector.hpp"
 
@@ -229,6 +230,10 @@ enum class ControllerButton : uint8_t {
 };
 extern EnumMap<ControllerButton> const ControllerButtonNames;
 
+// Extra5 OT-400+: DualSense trackpad physical click → Left mouse (LMB / PrimaryFire path).
+// Other controller buttons → none (callers keep ControllerButton events).
+Maybe<MouseButton> mouseButtonFromControllerTouchpad(ControllerButton button);
+
 struct KeyDownEvent {
   Key key;
   KeyMod mods;
@@ -278,6 +283,18 @@ struct ControllerButtonUpEvent {
   ControllerButton controllerButton;
 };
 
+// Extra 5: SDL gamepad plug/unplug. Lets the client gate HUD/play on a real device.
+// OT-332 tip A: optional SDL type (SDL_GamepadType as int) + name for family classify.
+struct ControllerAddedEvent {
+  ControllerId controller;
+  int sdlGamepadType = 0;
+  String controllerName;
+};
+
+struct ControllerRemovedEvent {
+  ControllerId controller;
+};
+
 typedef Variant<
     KeyDownEvent,
     KeyUpEvent,
@@ -288,7 +305,9 @@ typedef Variant<
     MouseWheelEvent,
     ControllerAxisEvent,
     ControllerButtonDownEvent,
-    ControllerButtonUpEvent>
+    ControllerButtonUpEvent,
+    ControllerAddedEvent,
+    ControllerRemovedEvent>
     InputEvent;
 
 inline KeyMod operator|(KeyMod a, KeyMod b) {

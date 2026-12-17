@@ -49,7 +49,7 @@ TEST_F(SectorHeatMapExtraTest, OnSamplesWorldAndCpuOffClears) {
   EXPECT_EQ(snap->gridN, SectorHeatMapExtra::StubGridN);
 
   bool foundLoaded = false;
-  for (size_t i = 0; i < SectorHeatMapExtra::MaxCells; ++i) {
+  for (size_t i = 0; i < snap->gridN * snap->gridN; ++i) {
     auto const& cell = snap->cells[i];
     if (cell.sx == 10 && cell.sy == 20) {
       EXPECT_EQ(cell.state, SectorHeatMapCellState::Loaded);
@@ -87,7 +87,7 @@ TEST_F(SectorHeatMapExtraTest, QueueLoadSamplesAndViewSwitch) {
   ASSERT_TRUE(snap);
   bool foundQueued = false;
   bool foundLoadedQueue = false;
-  for (size_t i = 0; i < SectorHeatMapExtra::MaxCells; ++i) {
+  for (size_t i = 0; i < snap->gridN * snap->gridN; ++i) {
     auto const& cell = snap->cells[i];
     if (cell.sx == 5 && cell.sy == 5) {
       EXPECT_EQ(cell.state, SectorHeatMapCellState::Loaded);
@@ -109,4 +109,77 @@ TEST_F(SectorHeatMapExtraTest, QueueLoadSamplesAndViewSwitch) {
   SectorHeatMapExtra::setEnabled(false);
   EXPECT_FALSE(SectorHeatMapExtra::latest());
   EXPECT_EQ(SectorHeatMapExtra::sampleCount(), 0u);
+}
+
+TEST_F(SectorHeatMapExtraTest, ConfigurableGridNPublishBounds) {
+  EXPECT_EQ(SectorHeatMapExtra::gridN(), SectorHeatMapExtra::StubGridN);
+  EXPECT_EQ(SectorHeatMapExtra::MaxCells, SectorHeatMapExtra::MaxGridN * SectorHeatMapExtra::MaxGridN);
+  EXPECT_GE(SectorHeatMapExtra::MaxCells, SectorHeatMapExtra::StubGridN * SectorHeatMapExtra::StubGridN);
+
+  SectorHeatMapExtra::setGridN(0);
+  EXPECT_EQ(SectorHeatMapExtra::gridN(), SectorHeatMapExtra::MinGridN);
+  SectorHeatMapExtra::setGridN(99);
+  EXPECT_EQ(SectorHeatMapExtra::gridN(), SectorHeatMapExtra::MaxGridN);
+
+  SectorHeatMapExtra::setEnabled(true);
+  SectorHeatMapExtra::setGridN(12);
+  EXPECT_EQ(SectorHeatMapExtra::gridN(), 12u);
+
+  SectorHeatMapExtra::noteWorldThreadLoad(0.3f);
+  SectorHeatMapExtra::noteSectorLoaded(0, 0);
+  SectorHeatMapExtra::noteSectorCpuTick(0, 0, 0.01f);
+  SectorHeatMapExtra::publishViewport(0, 0);
+
+  auto snap = SectorHeatMapExtra::latest();
+  ASSERT_TRUE(snap);
+  EXPECT_EQ(snap->gridN, 12u);
+  EXPECT_LE(snap->gridN * snap->gridN, SectorHeatMapExtra::MaxCells);
+
+  size_t filled = 0;
+  for (size_t i = 0; i < snap->gridN * snap->gridN; ++i) {
+    EXPECT_EQ(snap->cells[i].sx, snap->anchorX - static_cast<int32_t>(snap->gridN / 2) + static_cast<int32_t>(i % snap->gridN));
+    ++filled;
+  }
+  EXPECT_EQ(filled, 144u);
+
+  // View switch must not force StubGridN.
+  SectorHeatMapExtra::setView(SectorHeatMapView::Queue);
+  SectorHeatMapExtra::noteSectorQueueLoad(1, 0, 2.0f);
+  SectorHeatMapExtra::publishViewport(0, 0);
+  snap = SectorHeatMapExtra::latest();
+  ASSERT_TRUE(snap);
+  EXPECT_EQ(snap->gridN, 12u);
+
+  // OFF/clear resets N to StubGridN (D4).
+  SectorHeatMapExtra::setEnabled(false);
+  EXPECT_EQ(SectorHeatMapExtra::gridN(), SectorHeatMapExtra::StubGridN);
+}
+
+TEST_F(SectorHeatMapExtraTest, PaintPercentileSpanEmptyAndSingle) {
+  auto empty = SectorHeatMapExtra::paintPercentileSpan(nullptr, 0);
+  EXPECT_FALSE(empty.have);
+
+  float one[] = {0.42f};
+  auto single = SectorHeatMapExtra::paintPercentileSpan(one, 1);
+  ASSERT_TRUE(single.have);
+  EXPECT_FLOAT_EQ(single.lo, 0.42f);
+  EXPECT_FLOAT_EQ(single.hi, 0.42f);
+}
+
+TEST_F(SectorHeatMapExtraTest, PaintPercentileSpanRejectsOutliers) {
+  // Extra1 P3: p5–p95 ignores extreme min/max so one hot cell does not collapse contrast.
+  float values[] = {1.0f, 2.0f, 3.0f, 4.0f, 5.0f, 6.0f, 7.0f, 8.0f, 9.0f, 100.0f};
+  auto span = SectorHeatMapExtra::paintPercentileSpan(values, sizeof(values) / sizeof(values[0]));
+  ASSERT_TRUE(span.have);
+  EXPECT_LT(span.lo, span.hi);
+  EXPECT_GE(span.lo, 1.0f);
+  EXPECT_LE(span.hi, 9.0f); // p95 lands on 9 for n=10 (index floor(0.95*9)=8 → 9)
+  EXPECT_LT(span.hi, 100.0f);
+
+  // Outlier maps to saturated hot after clamp against hi.
+  float denom = span.hi - span.lo;
+  if (denom < 1e-9f)
+    denom = 1e-9f;
+  float tHot = (100.0f - span.lo) / denom;
+  EXPECT_GT(tHot, 1.0f);
 }

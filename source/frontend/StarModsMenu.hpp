@@ -14,9 +14,10 @@ public:
 
   void update(float dt) override;
 
-private:
+  // G-MOD0: shared display-name policy for MCP mods.list/info (friendlyName→name→basename).
   static String bestModName(JsonObject const& metadata, String const& sourcePath);
 
+private:
   void openLink();
   void openWorkshop();
 

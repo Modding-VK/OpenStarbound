@@ -21,6 +21,17 @@ public:
   void updateCharacterPlates();
   void setReadOnly(bool readOnly);
 
+  // Extra 4 — agent-stable CharSelect (no mouse coords).
+  void setSearchFilter(String const& search);
+  bool selectCharacterPlate(unsigned plateIndex1Based);
+  bool selectCharacterByName(String const& nameSubstring);
+  StringList visibleCharacterNames() const;
+
+  // Extra4 G12 — page / clearSearch without mouse
+  void agentShiftPage(int delta);
+  void agentClearSearch();
+  unsigned agentScrollOffset() const;
+
 private:
   void shiftCharacters(int movement);
   void selectCharacter(unsigned buttonIndex);

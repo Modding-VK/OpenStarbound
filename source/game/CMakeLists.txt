@@ -27,6 +27,9 @@ SET (star_game_HEADERS
     StarChatAction.hpp
     StarChatProcessor.hpp
     StarChatTypes.hpp
+    StarCloudStorageConfig.hpp
+    StarGamepadExtra.hpp
+    StarControllerMapExtra.hpp
     StarClientContext.hpp
     StarCodex.hpp
     StarCodexDatabase.hpp
@@ -160,6 +163,16 @@ SET (star_game_HEADERS
     StarUniverseConnection.hpp
     StarUniverseServer.hpp
     StarUniverseSettings.hpp
+    StarCloudStorageConfig.hpp
+    StarCloudOAuthTokens.hpp
+    StarCloudOAuthClients.hpp
+    StarCloudOAuthPkce.hpp
+    StarCloudOAuthFlow.hpp
+    StarCloudDriveApi.hpp
+    StarCloudGraphApi.hpp
+    StarCloudRemoteFs.hpp
+    StarCloudSyncIntegrity.hpp
+    StarConsistentStorage.hpp
     StarVehicle.hpp
     StarVehicleDatabase.hpp
     StarVersioningDatabase.hpp
@@ -168,6 +181,10 @@ SET (star_game_HEADERS
     StarWeatherTypes.hpp
     StarWireProcessor.hpp
     StarWiring.hpp
+    StarSectorWirePublish.hpp
+    StarSectorWirePhase.hpp
+    StarSectorComponentSchedule.hpp
+    StarSectorCrossRegionBatch.hpp
     StarWorldCamera.hpp
     StarWorldClient.hpp
     StarWorldClientThread.hpp
@@ -229,6 +246,7 @@ SET (star_game_HEADERS
     StarWorldGenerationTmxShadowAssets.hpp
     StarWorldGenerationTmxRootAssets.hpp
     StarWorldGenerationA2Md02VivoHarness.hpp
+    StarWorldGenerationA2Md03VivoHarness.hpp
     StarWorldGenerationTmxShadowCache.hpp
     StarWorldGenerationTmxBindingPlan.hpp
     StarWorldGenerationStructureCommandPlan.hpp
@@ -322,7 +340,27 @@ SET (star_game_HEADERS
     StarWorldLayout.hpp
     StarWorldParameters.hpp
     StarWorldPerformance.hpp
+    StarLocalWorldApi.hpp
+    StarRegionalSim.hpp
     StarSectorHeatMapExtra.hpp
+    StarSectorWireBorder.hpp
+    StarSectorWirePeer.hpp
+    StarSectorWireLedger.hpp
+    StarSectorCall.hpp
+    StarSectorMsgBinding.hpp
+    StarSectorCensus.hpp
+    StarSectorCensusBinder.hpp
+    StarSectorAgendaBinder.hpp
+    StarSectorBatchBinder.hpp
+    StarSectorObjectTickBinder.hpp
+    StarSectorCallBinder.hpp
+    StarSectorStepDriver.hpp
+    StarSectorObjectTick.hpp
+    StarSectorSpawnIntent.hpp
+    StarSectorWireMutate.hpp
+    StarSectorNodeRead.hpp
+    StarSectorLateOutput.hpp
+    StarSectorSpawnIntent.hpp
     StarWorldRenderData.hpp
     StarWorldServer.hpp
     StarWorldServerThread.hpp
@@ -455,6 +493,9 @@ SET (star_game_SOURCES
     StarChatAction.cpp
     StarChatProcessor.cpp
     StarChatTypes.cpp
+    StarCloudStorageConfig.cpp
+    StarGamepadExtra.cpp
+    StarControllerMapExtra.cpp
     StarClientContext.cpp
     StarCodex.cpp
     StarCodexDatabase.cpp
@@ -588,6 +629,16 @@ SET (star_game_SOURCES
     StarUniverseConnection.cpp
     StarUniverseServer.cpp
     StarUniverseSettings.cpp
+    StarCloudStorageConfig.cpp
+    StarCloudOAuthTokens.cpp
+    StarCloudOAuthClients.cpp
+    StarCloudOAuthPkce.cpp
+    StarCloudOAuthFlow.cpp
+    StarCloudDriveApi.cpp
+    StarCloudGraphApi.cpp
+    StarCloudRemoteFs.cpp
+    StarCloudSyncIntegrity.cpp
+    StarConsistentStorage.cpp
     StarVehicle.cpp
     StarVehicleDatabase.cpp
     StarVersioningDatabase.cpp
@@ -596,6 +647,9 @@ SET (star_game_SOURCES
     StarWeatherTypes.cpp
     StarWireProcessor.cpp
     StarWiring.cpp
+    StarSectorWirePhase.cpp
+    StarSectorComponentSchedule.cpp
+    StarSectorCrossRegionBatch.cpp
     StarWorldCamera.cpp
     StarWorldClient.cpp
     StarWorldClientThread.cpp
@@ -672,7 +726,27 @@ SET (star_game_SOURCES
     StarWorldLayout.cpp
     StarWorldParameters.cpp
     StarWorldPerformance.cpp
+    StarLocalWorldApi.cpp
+    StarRegionalSim.cpp
     StarSectorHeatMapExtra.cpp
+    StarSectorWireBorder.cpp
+    StarSectorWirePeer.cpp
+    StarSectorWireLedger.cpp
+    StarSectorCall.cpp
+    StarSectorMsgBinding.cpp
+    StarSectorCensus.cpp
+    StarSectorCensusBinder.cpp
+    StarSectorAgendaBinder.cpp
+    StarSectorBatchBinder.cpp
+    StarSectorObjectTickBinder.cpp
+    StarSectorCallBinder.cpp
+    StarSectorStepDriver.cpp
+    StarSectorObjectTick.cpp
+    StarSectorSpawnIntent.cpp
+    StarSectorWireMutate.cpp
+    StarSectorNodeRead.cpp
+    StarSectorLateOutput.cpp
+    StarSectorSpawnIntent.cpp
     StarWorldServer.cpp
     StarWorldServerThread.cpp
     StarWorldStorage.cpp

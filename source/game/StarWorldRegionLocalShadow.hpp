@@ -11,14 +11,16 @@
 #include "StarWorldRegionLocalState.hpp"
 
 #include <atomic>
+#include <functional>
 #include <memory>
 
 namespace Star {
 
 // REG-01/02 owner OS thread beyond the CPU-burn stub: exclusive local-shadow
-// mailbox. Applies kind inventory, opaque payloads, border snapshots and
-// checkpoint notes on the owner thread only. No WorldServerThread,
-// WorldStorage, Lua, or live tiles.
+// mailbox. Applies kind inventory, opaque payloads, border snapshots,
+// checkpoint notes, and (F3/OT-457) opt-in RunSectorStep callbacks on the
+// owner thread only. Cap KEEP: packaged callers never enqueue RunSectorStep.
+// No WorldServerThread / WorldStorage / Lua / live tiles inside the ledger.
 enum class WorldRegionLocalShadowPhase : uint8_t {
   Absent = 0,
   Running = 1,
@@ -56,6 +58,16 @@ enum class WorldRegionLocalShadowPayloadResult {
   RegionDraining
 };
 
+// F3 product G4 — enqueue a sector/wiring step to run on the owner OS thread.
+enum class WorldRegionSectorStepResult {
+  Applied,
+  EmptyStep,
+  OwnerMismatch,
+  OwnerThreadAbsent,
+  RegionDraining,
+  StepFailed
+};
+
 struct WorldRegionLocalShadowPayload {
   WorldRegionLocalKind kind = WorldRegionLocalKind::Tiles;
   ByteArray contentToken;
@@ -84,6 +96,19 @@ struct WorldRegionLocalShadowMetrics {
   uint64_t forceStops = 0;
 };
 
+// OT-479 / sector-perf-parity: wall-clock sample for one LocalShadow owner OS thread.
+struct WorldRegionOwnerThreadSample {
+  Vec2U region;
+  WorldRegionLocalShadowPhase phase = WorldRegionLocalShadowPhase::Absent;
+  uint64_t stubThreadId = 0;
+  uint64_t appliedCommands = 0;
+  uint64_t busyMicroseconds = 0;
+  uint64_t waitMicroseconds = 0;
+  uint64_t tickCount = 0;
+};
+
+char const* worldRegionLocalShadowPhaseName(WorldRegionLocalShadowPhase phase);
+
 class WorldRegionOwnerLocalShadowLedger {
 public:
   WorldRegionOwnerLocalShadowLedger(WorldRegionAuthoritativeOwnerLedger const& authority,
@@ -109,6 +134,20 @@ public:
   WorldRegionBorderCaptureResult submitPublishBorder(WorldRegionOwnerIdentity const& owner, uint64_t captureStep,
       uint64_t logicalAge, List<WorldRegionBorderCell> cells);
   WorldRegionCheckpointNoteResult submitConfirmCheckpoint(WorldRegionOwnerIdentity const& owner, uint64_t step);
+  // Runs stepFn on the owner OS thread (1 thread / região). Empty fn → EmptyStep.
+  // Blocks until the owner applies the command (legacy handoff / Cap KEEP default).
+  WorldRegionSectorStepResult submitRunSectorStep(WorldRegionOwnerIdentity const& owner, std::function<void()> stepFn);
+
+  // F2 tick-substituta: enqueue RunSectorStep without waiting. Caller joins via
+  // waitSectorStepFence (single barrier). Cap KEEP callers keep submitRunSectorStep.
+  struct SectorStepFence {
+    std::shared_ptr<std::atomic<bool>> done;
+    // Keeps the queued Command alive until wait observes stepResult.
+    std::shared_ptr<void> hold;
+  };
+  Maybe<SectorStepFence> submitRunSectorStepAsync(WorldRegionOwnerIdentity const& owner, std::function<void()> stepFn);
+  // Returns the step result (Applied / StepFailed / …). OT-486b: CV wake (¬sleep poll).
+  WorldRegionSectorStepResult waitSectorStepFence(SectorStepFence const& fence);
 
   WorldRegionLocalShadowPhase phase(Vec2U const& region) const;
   Maybe<WorldRegionLocalShadowSnapshot> snapshot(Vec2U const& region) const;
@@ -117,13 +156,16 @@ public:
   WorldRegionLocalShadowMetrics metrics() const;
   // Sum of appliedCommands across currently held workers (cost ledger m100).
   uint64_t liveAppliedCommands() const;
+  // Cumulative busy/wait/tick samples for /debug threads + LogMap (opt-in publisher).
+  List<WorldRegionOwnerThreadSample> ownerThreadSamples() const;
 
 private:
   enum class CommandKind : uint8_t {
     DeclareKinds = 1,
     PublishBorder = 2,
     ConfirmCheckpoint = 3,
-    PutPayload = 4
+    PutPayload = 4,
+    RunSectorStep = 5
   };
 
   struct Command {
@@ -136,11 +178,16 @@ private:
     uint64_t logicalAge = 0;
     List<WorldRegionBorderCell> cells;
     uint64_t checkpointStep = 0;
+    std::function<void()> stepFn;
     WorldRegionLocalDeclareResult declareResult = WorldRegionLocalDeclareResult::RegionAbsent;
     WorldRegionBorderCaptureResult borderResult = WorldRegionBorderCaptureResult::RegionAbsent;
     WorldRegionCheckpointNoteResult checkpointResult = WorldRegionCheckpointNoteResult::RegionAbsent;
     WorldRegionLocalShadowPayloadResult payloadResult = WorldRegionLocalShadowPayloadResult::OwnerThreadAbsent;
+    WorldRegionSectorStepResult stepResult = WorldRegionSectorStepResult::OwnerThreadAbsent;
     std::shared_ptr<std::atomic<bool>> done = std::make_shared<std::atomic<bool>>(false);
+    // OT-486b Cap KEEP: CV wake replaces sleep(1) poll in waitCommandDone.
+    Mutex doneMutex;
+    ConditionVariable doneCv;
   };
 
   struct Worker {
@@ -149,11 +196,18 @@ private:
     ConditionVariable wake;
     Deque<shared_ptr<Command>> queue;
     std::shared_ptr<std::atomic<bool>> stop = std::make_shared<std::atomic<bool>>(false);
+    // Cumulative owner-loop timing (Tracy zones are separate; these feed HUD/LogMap).
+    std::atomic<uint64_t> busyMicroseconds{0};
+    std::atomic<uint64_t> waitMicroseconds{0};
+    std::atomic<uint64_t> tickCount{0};
     ThreadFunction<void> thread;
   };
 
   static void applyCommand(Worker& worker, Command& command);
+  static void markCommandDone(Command& command);
   void joinWorker(Worker& worker, WorldRegionLocalShadowPhase terminalPhase);
+  bool enqueueCommand(Worker& worker, shared_ptr<Command> command);
+  bool waitCommandDone(shared_ptr<Command> const& command);
   bool enqueueAndWait(Worker& worker, shared_ptr<Command> command);
 
   WorldRegionAuthoritativeOwnerLedger const& m_authority;

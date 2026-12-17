@@ -253,6 +253,10 @@ Maybe<WorldRegionLocalShadowSnapshot> WorldRegionRuntimeCoordinator::localShadow
   return m_localShadows.snapshot(region);
 }
 
+List<WorldRegionOwnerThreadSample> WorldRegionRuntimeCoordinator::ownerThreadSamples() const {
+  return m_localShadows.ownerThreadSamples();
+}
+
 void WorldRegionRuntimeCoordinator::setLocalShadowCreationAllowed(bool allowed) {
   m_localShadows.setCreationAllowed(allowed);
 }
@@ -362,6 +366,43 @@ WorldRegionLocalShadowPayloadResult WorldRegionRuntimeCoordinator::putAuthoritat
       && started != WorldRegionLocalShadowStartResult::AlreadyRunning)
     return WorldRegionLocalShadowPayloadResult::OwnerThreadAbsent;
   return m_localShadows.submitPutPayload(*owner, kind, std::move(contentToken));
+}
+
+WorldRegionSectorStepResult WorldRegionRuntimeCoordinator::runAuthoritativeSectorStep(Vec2U const& region,
+    std::function<void()> stepFn) {
+  if (!m_regionalMode)
+    return WorldRegionSectorStepResult::OwnerThreadAbsent;
+  if (!m_authority.isAuthoritative(region))
+    return WorldRegionSectorStepResult::OwnerThreadAbsent;
+  auto owner = authoritativeOwner(region);
+  if (!owner)
+    return WorldRegionSectorStepResult::OwnerThreadAbsent;
+  auto started = ensureLocalShadow(region);
+  if (started != WorldRegionLocalShadowStartResult::Started
+      && started != WorldRegionLocalShadowStartResult::AlreadyRunning)
+    return WorldRegionSectorStepResult::OwnerThreadAbsent;
+  return m_localShadows.submitRunSectorStep(*owner, std::move(stepFn));
+}
+
+Maybe<WorldRegionOwnerLocalShadowLedger::SectorStepFence> WorldRegionRuntimeCoordinator::enqueueAuthoritativeSectorStep(
+    Vec2U const& region, std::function<void()> stepFn) {
+  if (!m_regionalMode)
+    return {};
+  if (!m_authority.isAuthoritative(region))
+    return {};
+  auto owner = authoritativeOwner(region);
+  if (!owner)
+    return {};
+  auto started = ensureLocalShadow(region);
+  if (started != WorldRegionLocalShadowStartResult::Started
+      && started != WorldRegionLocalShadowStartResult::AlreadyRunning)
+    return {};
+  return m_localShadows.submitRunSectorStepAsync(*owner, std::move(stepFn));
+}
+
+WorldRegionSectorStepResult WorldRegionRuntimeCoordinator::waitAuthoritativeSectorStepFence(
+    WorldRegionOwnerLocalShadowLedger::SectorStepFence const& fence) {
+  return m_localShadows.waitSectorStepFence(fence);
 }
 
 WorldRegionAuxiliaryRejectResult WorldRegionRuntimeCoordinator::auxiliaryDeclareKinds(Vec2U const& region,

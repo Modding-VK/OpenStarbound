@@ -1,0 +1,166 @@
+{
+  "id": "perf-T0-T14",
+  "character": "arrowspear",
+  "cwdPin": "Instalaveis-tip-9524ffbb",
+  "zeroMouse": true,
+  "denseUint32": "OFF",
+  "steps": [
+    {
+      "id": "T0",
+      "method": "perf.snapshot",
+      "params": {},
+      "assert": { "ok": true, "renderFps_gt": 0, "loadedSectors_gte": 1, "entities_gte": 1 }
+    },
+    { "id": "S1", "method": "world.query", "params": { "include": ["time", "planet", "counts"] } },
+    { "id": "S2", "method": "sectors.list", "params": { "detail": "metrics", "limit": 64 } },
+    { "id": "T1a", "method": "play.move", "params": { "dir": "right", "ticks": 15, "mode": "run" } },
+    { "id": "T1b", "method": "play.equip", "params": { "essential": "beamaxe" } },
+    {
+      "id": "T1c",
+      "method": "play.mine",
+      "params": { "dx": 2, "dy": 0, "holdTicks": 12 },
+      "repeat": 4
+    },
+    {
+      "id": "S3",
+      "method": "tile.damage",
+      "params": { "x": "$tileX", "y": "$tileY", "amount": 1.0, "type": "blockish" },
+      "optional": true
+    },
+    { "id": "S5", "method": "inventory.delta", "params": { "include": ["bags", "currency"] } },
+    {
+      "id": "T2",
+      "method": "perf.snapshot",
+      "params": {},
+      "compareDelta": ["client.renderFps", "counts.entities", "world.loadedSectors"]
+    },
+    {
+      "id": "T3",
+      "method": "heatmap.sample",
+      "params": { "view": "cpu" },
+      "accept": ["heatmap_off", "empty", "ok"]
+    },
+    {
+      "id": "T4",
+      "method": "perf.snapshot",
+      "params": { "worldOverlay": true },
+      "assert": { "overlay_null_or_omit_when_off": true }
+    },
+    {
+      "id": "T6",
+      "method": "play.goto",
+      "params": { "to": { "x": "$gotoX", "y": "$gotoY" }, "mode": "run", "budget": 40, "dryRun": false },
+      "optional": true
+    },
+    {
+      "id": "T7a",
+      "method": "entities.query",
+      "params": {
+        "radius": 24,
+        "types": ["monster", "npc"],
+        "include": ["health", "team", "hostile"],
+        "limit": 64
+      }
+    },
+    {
+      "id": "T7b",
+      "method": "play.use",
+      "params": { "hand": "primary", "action": "fire", "holdTicks": 20, "burst": 2 }
+    },
+    {
+      "id": "T8a",
+      "method": "tile.scan",
+      "params": {
+        "x0": "$scanX0",
+        "y0": "$scanY0",
+        "x1": "$scanX1",
+        "y1": "$scanY1",
+        "limit": 256,
+        "cursor": 0
+      },
+      "optional": true
+    },
+    { "id": "T8b", "method": "quest.list", "params": { "limit": 32 } },
+    {
+      "id": "T9",
+      "method": "play.goto",
+      "params": {
+        "to": { "x": "$gotoX", "y": "$gotoY" },
+        "mode": "run",
+        "budget": 40,
+        "follow": true
+      },
+      "optional": true
+    },
+    {
+      "id": "T10a",
+      "method": "play.target",
+      "params": { "preferHostile": true, "radius": 24 },
+      "optional": true
+    },
+    {
+      "id": "T10b",
+      "method": "play.use",
+      "params": { "hand": "primary", "action": "fire", "holdTicks": 12, "burst": 2 }
+    },
+    {
+      "id": "T11a",
+      "method": "inventory.drop",
+      "params": {},
+      "optional": true
+    },
+    {
+      "id": "T11b",
+      "method": "play.pickup",
+      "params": { "radius": 4, "limit": 1 },
+      "optional": true
+    },
+    {
+      "id": "T11c",
+      "method": "world.query",
+      "params": { "include": ["statusEffects", "liquidAt", "biome"] }
+    },
+    {
+      "id": "T11d",
+      "method": "quest.objectives",
+      "params": {},
+      "optional": true
+    },
+    {
+      "id": "T12a",
+      "method": "perf.mark",
+      "params": { "name": "combat-loop", "phase": "begin" }
+    },
+    { "id": "T12b", "method": "combat.tail", "params": { "limit": 32 } },
+    {
+      "id": "T12c",
+      "method": "perf.mark",
+      "params": { "name": "combat-loop", "phase": "end" }
+    },
+    {
+      "id": "T13a",
+      "method": "vehicle.query",
+      "params": { "radius": 16, "limit": 8 }
+    },
+    {
+      "id": "T13b",
+      "method": "play.mount",
+      "params": { "radius": 8 },
+      "optional": true
+    },
+    { "id": "T13c", "method": "play.dismount", "params": {}, "optional": true },
+    {
+      "id": "T14a",
+      "method": "warp.nearby",
+      "params": { "radius": 64, "limit": 16 }
+    },
+    { "id": "T14b", "method": "inventory.swap", "params": {}, "optional": true },
+    {
+      "id": "T14c",
+      "method": "play.equip",
+      "params": { "slot": 0, "hand": "alt" },
+      "optional": true
+    },
+    { "id": "T5", "phase": "dry", "note": "npm run smoke:dry" }
+  ]
+}

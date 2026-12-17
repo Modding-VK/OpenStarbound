@@ -12,6 +12,7 @@
 #include "StarWorkerPool.hpp"
 
 #include <array>
+#include <vector>
 
 namespace Star {
 
@@ -47,6 +48,7 @@ STAR_CLASS(ContainerInteractor);
 STAR_CLASS(ScriptPane);
 STAR_CLASS(ChatBubbleManager);
 STAR_CLASS(CanvasWidget);
+STAR_CLASS(ButtonWidget);
 
 STAR_STRUCT(GuiMessage);
 STAR_CLASS(MainInterface);
@@ -110,11 +112,21 @@ public:
   bool windowsOpen() const;
 
   MerchantPanePtr activeMerchantPane() const;
+  ContainerPanePtr activeContainerPane() const;
+  ContainerInteractorPtr containerInteractor() const;
+  CraftingPanePtr activeCraftingPane() const;
+  bool dismissMerchantPane();
+  bool dismissContainerPane();
+  bool dismissCraftingPane();
+  void openPlainCraftingWindow();
+  bool ensurePlainCraftingOpen();
 
   // Return true if this event was consumed or should be handled elsewhere.
   bool handleInputEvent(InputEvent const& event);
   // Return true if mouse / keyboard events are currently locked here
   bool inputFocus() const;
+  // Return true when menu/pane context should receive directional pad navigation.
+  bool menuNavigationContext() const;
   // If input is focused, should MainInterface also accept text input events?
   bool textInputActive() const;
   void handleInteractAction(InteractAction interactAction);
@@ -129,6 +141,15 @@ public:
   void render();
 
   Vec2F cursorWorldPosition() const;
+  Vec2F cursorScreenPosition() const;
+  void setCursorScreenPosition(Vec2F const& cursorPos, bool warpMouseCursor);
+  // OT-351: explicit on-screen bolinha while HybridDeck stick aims (≠ OS cursor only).
+  void setStickBolinhaScreenPos(Maybe<Vec2F> screenPos);
+  Maybe<Vec2F> stickBolinhaScreenPos() const;
+  // OT-382: optional Game Bar OSD lines (empty = Off / no draw).
+  void setInputOsdLines(StringList lines);
+  void setControllerLookActive(bool active);
+  void setVirtualKeyboardOpen(bool open);
 
   bool isDebugDisplayed();
 
@@ -151,6 +172,32 @@ public:
   CanvasWidgetPtr fetchCanvas(String const& canvasName, bool ignoreInterfaceScale = false);
 
   ClientCommandProcessorPtr commandProcessor() const;
+
+  // Extra 4 — agent UI surface (H4 IDs: world.pane.* / .widget.* / sectors actions).
+  Json agentUiList(Maybe<String> context = {}, Maybe<String> filter = {}) const;
+  Json agentUiInvoke(String const& id, Maybe<String> action = {}, Json const& args = JsonObject{});
+  String agentUiScreenId() const;
+
+  // Extra 5 — Window/Modal open (inventory, options, escape, etc.).
+  bool gamepadMenusOpen() const;
+  // Directional focus among ButtonWidgets + ItemSlotWidgets on the top Window/Modal.
+  // Used by gamepad (D-pad/stick) and keyboard (arrows). Caller gates pad.
+  bool gamepadNavigateButtons(Vec2F direction);
+  // Tab / Shift+Tab: cycle focus by focusable list order (delta +1 / -1).
+  bool menuCycleFocus(int delta);
+  bool gamepadConfirmFocusedButton();
+  // Extra5: synthesize real LMB Down+Up at window pointer (UI treats as mouse click).
+  bool gamepadPointerLeftClick(Vec2F windowPos);
+  // Esc / GuiClose / Back: dismiss top Window/Modal, else toggle escape dialog.
+  bool gamepadCloseOrEscape();
+  // Clear Extra focus/highlight (pad unplug or preference OFF).
+  void gamepadClearHudFocus();
+  // Toggle chat input (play; DPadDown default). Returns true if handled.
+  bool gamepadToggleChat();
+  // H-SWAP: LB+RB chord → custom bar group++ (≡ KBM X / InterfaceChangeBarGroup).
+  void gamepadSwapCustomBar();
+  // OT-404: LB/RB solo → cycle custom bar halves contiguously (skip essentials).
+  void gamepadCycleActionBar(int delta);
 
   struct ScriptPaneInfo {
     ScriptPanePtr scriptPane;
@@ -184,10 +231,13 @@ private:
   void renderSectorHeatMap();
 
   void updateCursor();
+  void updateChatVirtualKeyboardOffset();
   void renderCursor();
 
   bool overButton(PolyI const& buttonPoly, Vec2F const& mousePos) const;
   bool overHeatMapButton(RectF const& rect, Vec2F const& mousePos) const;
+  // Extra1 P2: invert pointer → grid cell using last renderSectorHeatMap geometry.
+  Maybe<Vec2I> heatMapCellAt(Vec2F const& mousePos) const;
 
   bool overlayClick(Vec2F const& mousePos, MouseButton mouseButton);
 
@@ -231,10 +281,20 @@ private:
   WirePanePtr m_wireInterface;
 
   ActionBarPtr m_actionBar;
+  bool m_controllerLookActive = false;
+  bool m_virtualKeyboardOpen = false;
+  bool m_chatRaisedForVirtualKeyboard = false;
+  bool m_chatBasePositionInitialized = false;
+  Vec2I m_chatBasePosition{};
   Vec2F m_cursorScreenPos{};
   Vec2I m_cursorScreenIPos{};
+  Maybe<Vec2F> m_stickBolinhaScreenPos;
+  StringList m_inputOsdLines;
   ItemSlotWidgetPtr m_cursorItem;
   Maybe<String> m_cursorTooltip;
+
+  // Extra 5 — weak focus for gamepad/keyboard menu navigation (Button or ItemSlot).
+  Widget* m_gamepadFocusWidget = nullptr;
 
   LabelWidgetPtr m_planetText;
   GameTimer m_planetNameTimer;
@@ -249,8 +309,18 @@ private:
   double m_threadPanelLastRead = 0;
   std::vector<WorkerPool::Snapshot> m_threadSnapshots;
   std::vector<float> m_threadUtilization;
+  std::vector<RegionOwnerThreadSnapshot> m_regionOwnerSnapshots;
+  std::vector<float> m_regionOwnerUtilization;
   RectF m_heatMapCpuButton{RectF::null()};
   RectF m_heatMapQueueButton{RectF::null()};
+  // Extra1 P2 hover: geometry cached each render for heatMapCellAt / readout.
+  size_t m_heatMapGridN = 0;
+  float m_heatMapGridLeft = 0;
+  float m_heatMapContentTop = 0;
+  float m_heatMapCellW = 0;
+  float m_heatMapCellH = 0;
+  float m_heatMapCellGap = 0;
+  Maybe<Vec2I> m_heatMapHoverCell;
 
   NameplatePainterPtr m_nameplatePainter;
   QuestIndicatorPainterPtr m_questIndicatorPainter;

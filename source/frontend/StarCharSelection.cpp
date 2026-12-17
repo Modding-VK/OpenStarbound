@@ -30,7 +30,10 @@ CharSelectionPane::CharSelectionPane(PlayerStoragePtr playerStorage,
   guiReader.registerCallback("charSelector2", [=](Widget*) { selectCharacter(1); });
   guiReader.registerCallback("charSelector3", [=](Widget*) { selectCharacter(2); });
   guiReader.registerCallback("charSelector4", [=](Widget*) { selectCharacter(3); });
-  guiReader.registerCallback("createCharButton", [=](Widget*) { m_createCallback(); });
+  guiReader.registerCallback("createCharButton", [=](Widget*) {
+    if (m_createCallback)
+      m_createCallback();
+  });
   guiReader.registerCallback("searchCharacter", [=](Widget* obj) { 
     m_downScroll = 0;
     m_search = convert<TextBoxWidget>(obj)->getText().trim().toLower();
@@ -85,10 +88,12 @@ void CharSelectionPane::selectCharacter(unsigned buttonIndex) {
                        .toString();
       if (!sound.empty())
         context()->playAudio(sound);
-    } else
+    } else if (m_selectCallback) {
       m_selectCallback(player);
-  } else
+    }
+  } else if (m_createCallback) {
     m_createCallback();
+  }
 }
 
 void CharSelectionPane::updateCharacterPlates() {
@@ -104,7 +109,10 @@ void CharSelectionPane::updateCharacterPlates() {
         player->humanoid()->setFacingDirection(Direction::Right);
         charSelector->setPlayer(player);
         if (!m_readOnly)
-          charSelector->enableDelete([this, playerUuid](Widget*) { m_deleteCallback(playerUuid); });
+          charSelector->enableDelete([this, playerUuid](Widget*) {
+            if (m_deleteCallback)
+              m_deleteCallback(playerUuid);
+          });
         return;
       }
     }
@@ -132,6 +140,72 @@ void CharSelectionPane::updateCharacterPlates() {
 
 void CharSelectionPane::setReadOnly(bool readOnly) {
   findChild("createCharButton")->setVisibility(!(m_readOnly = readOnly));
+}
+
+void CharSelectionPane::setSearchFilter(String const& search) {
+  m_downScroll = 0;
+  m_search = search.trim().toLower();
+  if (auto box = fetchChild<TextBoxWidget>("searchCharacter"))
+    box->setText(search, false, true);
+  updateCharacterPlates();
+}
+
+bool CharSelectionPane::selectCharacterPlate(unsigned plateIndex1Based) {
+  if (plateIndex1Based < 1 || plateIndex1Based > 4)
+    return false;
+  selectCharacter(plateIndex1Based - 1);
+  return true;
+}
+
+bool CharSelectionPane::selectCharacterByName(String const& nameSubstring) {
+  String needle = nameSubstring.trim().toLower();
+  if (needle.empty())
+    return false;
+
+  m_filteredList = m_playerStorage->playerUuidListByName(m_search);
+  for (size_t i = 0; i < m_filteredList.size(); ++i) {
+    auto player = m_playerStorage->loadPlayer(m_filteredList.get(i));
+    if (!player)
+      continue;
+    if (player->name().toLower().contains(needle)) {
+      // Scroll plate window so target is visible, then select by plate slot.
+      if (i + 1 <= 3)
+        m_downScroll = 0;
+      else
+        m_downScroll = (unsigned)std::max<int>(0, (int)i - 2);
+      updateCharacterPlates();
+      unsigned plate = (unsigned)(i - m_downScroll);
+      selectCharacter(plate);
+      return true;
+    }
+  }
+  return false;
+}
+
+StringList CharSelectionPane::visibleCharacterNames() const {
+  StringList names;
+  for (unsigned plate = 0; plate < 4; ++plate) {
+    size_t index = m_downScroll + plate;
+    if (index >= m_filteredList.size())
+      break;
+    if (auto player = m_playerStorage->loadPlayer(m_filteredList.get(index)))
+      names.append(player->name());
+  }
+  return names;
+}
+
+void CharSelectionPane::agentShiftPage(int delta) {
+  shiftCharacters(delta);
+}
+
+void CharSelectionPane::agentClearSearch() {
+  setSearchFilter("");
+  if (auto box = fetchChild<TextBoxWidget>("searchCharacter"))
+    box->setText("", false, true);
+}
+
+unsigned CharSelectionPane::agentScrollOffset() const {
+  return m_downScroll;
 }
 
 }

@@ -20,4 +20,9 @@ void BindingsMenu::dismissed() {
   BaseScriptPane::dismissed();
 }
 
+void BindingsMenu::reloadActiveCategory() {
+  if (isDisplayed())
+    m_script.invoke("reloadActiveCategory");
+}
+
 }

@@ -140,15 +140,21 @@ jobs:
         working-directory: ${{ github.workspace }}
         run: scripts\ci\windows\post_build.bat
 
-      - name: Verify GL probe binary
+      - name: Verify GL probe binaries
         shell: pwsh
         run: |
-          $probe = Join-Path $env:GITHUB_WORKSPACE 'dist\world_generation_gl_compute_probe.exe'
-          if (!(Test-Path $probe)) {
-            throw "Expected H4 probe at $probe after STAR_ENABLE_WORLDGEN_GL_COMPUTE=ON build"
+          $probes = @(
+            'dist\world_generation_gl_compute_probe.exe',
+            'dist\world_generation_a2_md03_vivo_probe.exe'
+          )
+          foreach ($rel in $probes) {
+            $probe = Join-Path $env:GITHUB_WORKSPACE $rel
+            if (!(Test-Path $probe)) {
+              throw "Expected probe at $probe after windows-release-ci + GL compute build"
+            }
+            Write-Host "Found probe: $probe"
+            Get-Item $probe | Format-List Name, Length, LastWriteTime
           }
-          Write-Host "Found probe: $probe"
-          Get-Item $probe | Format-List Name, Length, LastWriteTime
 
       - name: Upload GL-compute probe artifact
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
@@ -156,6 +162,7 @@ jobs:
           name: OpenStarbound-Windows-GLCompute-Probe
           path: |
             dist/world_generation_gl_compute_probe.exe
+            dist/world_generation_a2_md03_vivo_probe.exe
             dist/*.dll
           compression-level: 1
           if-no-files-found: error

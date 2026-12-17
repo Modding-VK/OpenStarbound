@@ -29,6 +29,9 @@
 #include "StarLabelWidget.hpp"
 #include "StarItemSlotWidget.hpp"
 #include "StarButtonWidget.hpp"
+#include "StarGamepadExtra.hpp"
+#include "StarConsistentStorage.hpp"
+#include "StarConfiguration.hpp"
 #include "StarPlayer.hpp"
 #include "StarPlayerLog.hpp"
 #include "StarMonster.hpp"
@@ -62,6 +65,7 @@
 #include "StarNpc.hpp"
 #include "StarCharSelection.hpp"
 #include "StarClientContext.hpp"
+#include "StarAgentUi.hpp"
 
 #include <cmath>
 
@@ -153,10 +157,16 @@ MainInterface::MainInterface(UniverseClientPtr client, WorldPainterPtr painter, 
   m_chat = make_shared<Chat>(m_client, Root::singleton().assets()->json("/interface/chat/chat.config"));
   m_paneManager.registerPane(MainInterfacePanes::Chat, PaneLayer::Hud, m_chat);
   m_clientCommandProcessor = make_shared<ClientCommandProcessor>(m_client, m_cinematicOverlay, &m_paneManager, m_config->macroCommands);
+  // Extra 4: agent UI handlers for /ui + Desktop MCP bridge (H4 IDs).
+  m_clientCommandProcessor->setAgentUiHandlers(
+      [this](Maybe<String> context, Maybe<String> filter) { return agentUiList(context, filter); },
+      [this](String const& id, Maybe<String> action, Json const& args) { return agentUiInvoke(id, action, args); });
   // Extra 3: Tab autocomplete for `/` commands filtered by local admin privilege.
-  m_chat->setCommandAutocomplete([this](String const& text, size_t& cycle) {
-    return m_clientCommandProcessor->autocompleteCommand(text, cycle);
-  });
+  // Extra 7: gated by Options → Extras `opensbChatCommandAutocomplete` (OFF = zero AC).
+  m_chat->setCommandAutocomplete(
+      [this](String const& text, size_t& cycle, StringList& matchedOut, size_t& selectedOut, bool reverse) {
+        return m_clientCommandProcessor->autocompleteCommand(text, cycle, &matchedOut, &selectedOut, reverse);
+      });
 
   m_radioMessagePopup = make_shared<RadioMessagePopup>();
   m_paneManager.registerPane(MainInterfacePanes::RadioMessagePopup, PaneLayer::Hud, m_radioMessagePopup);
@@ -274,8 +284,204 @@ void MainInterface::togglePlainCraftingWindow() {
   m_craftingWindow = m_plainCraftingWindow;
 }
 
+void MainInterface::openPlainCraftingWindow() {
+  if (m_craftingWindow && m_craftingWindow->isDisplayed()
+      && m_craftingWindow != m_paneManager.registeredPane(MainInterfacePanes::CraftingPlain))
+    m_paneManager.dismissPane(m_craftingWindow);
+
+  m_craftingWindow = m_plainCraftingWindow;
+  m_paneManager.displayRegisteredPane(MainInterfacePanes::CraftingPlain);
+}
+
 bool MainInterface::windowsOpen() const {
   return (bool)m_paneManager.topPane({PaneLayer::Window});
+}
+
+bool MainInterface::gamepadMenusOpen() const {
+  return (bool)m_paneManager.topPane({PaneLayer::Window, PaneLayer::ModalWindow});
+}
+
+namespace {
+bool isMenuFocusable(Widget* widget) {
+  if (!widget || !widget->active() || !widget->visibility() || widget->mouseTransparent())
+    return false;
+  if (widget->size()[0] <= 0 || widget->size()[1] <= 0)
+    return false;
+  return (bool)as<ButtonWidget>(widget) || (bool)as<ItemSlotWidget>(widget);
+}
+
+void collectFocusables(Widget* root, List<Widget*>& out) {
+  if (!root || !root->active() || !root->visibility())
+    return;
+  if (isMenuFocusable(root))
+    out.append(root);
+  for (size_t i = 0; i < root->numChildren(); ++i)
+    collectFocusables(root->getChildNum(i).get(), out);
+}
+
+size_t resolveMenuFocusIndex(List<Widget*> const& widgets, Widget* focus) {
+  size_t current = NPos;
+  for (size_t i = 0; i < widgets.size(); ++i) {
+    if (widgets[i] == focus) {
+      current = i;
+      break;
+    }
+  }
+  if (current == NPos) {
+    for (size_t i = 0; i < widgets.size(); ++i) {
+      if (auto button = as<ButtonWidget>(widgets[i])) {
+        if (button->isHovered() || button->isHighlighted() || button->hasFocus()) {
+          current = i;
+          break;
+        }
+      } else if (widgets[i]->hasFocus()) {
+        current = i;
+        break;
+      }
+    }
+    if (current == NPos)
+      current = 0;
+  }
+  return current;
+}
+
+void clearMenuFocusVisual(Widget* widget) {
+  if (!widget)
+    return;
+  if (auto button = as<ButtonWidget>(widget)) {
+    button->mouseOut();
+    button->setHighlighted(false);
+    button->blur();
+  } else if (auto slot = as<ItemSlotWidget>(widget)) {
+    slot->setHighlightEnabled(false);
+    slot->blur();
+  } else {
+    widget->blur();
+  }
+}
+
+void applyMenuFocus(Widget*& focusSlot, Widget* next) {
+  if (focusSlot && focusSlot != next)
+    clearMenuFocusVisual(focusSlot);
+  focusSlot = next;
+  if (auto button = as<ButtonWidget>(next)) {
+    button->focus();
+    button->setHighlighted(true);
+    button->mouseOver();
+  } else if (auto slot = as<ItemSlotWidget>(next)) {
+    slot->focus();
+    slot->setHighlightEnabled(true);
+  } else {
+    next->focus();
+  }
+}
+
+}
+
+bool MainInterface::gamepadNavigateButtons(Vec2F direction) {
+  // Shared by gamepad and keyboard arrows — no device gate here.
+  auto top = m_paneManager.topPane({PaneLayer::Window, PaneLayer::ModalWindow});
+  if (!top)
+    return false;
+
+  List<Widget*> focusables;
+  collectFocusables(top.get(), focusables);
+  if (focusables.empty())
+    return false;
+
+  size_t current = resolveMenuFocusIndex(focusables, m_gamepadFocusWidget);
+
+  List<Vec2F> centers;
+  centers.reserve(focusables.size());
+  for (auto* w : focusables) {
+    auto rect = w->screenBoundRect();
+    centers.append(Vec2F(rect.center()));
+  }
+
+  size_t next = current;
+  if (auto picked = GamepadExtra::pickNeighborButton(centers, current, direction))
+    next = *picked;
+
+  applyMenuFocus(m_gamepadFocusWidget, focusables[next]);
+  return true;
+}
+
+bool MainInterface::menuCycleFocus(int delta) {
+  if (delta == 0)
+    return false;
+  auto top = m_paneManager.topPane({PaneLayer::Window, PaneLayer::ModalWindow});
+  if (!top)
+    return false;
+
+  List<Widget*> focusables;
+  collectFocusables(top.get(), focusables);
+  if (focusables.empty())
+    return false;
+
+  size_t current = resolveMenuFocusIndex(focusables, m_gamepadFocusWidget);
+  int n = (int)focusables.size();
+  int next = ((int)current + delta) % n;
+  if (next < 0)
+    next += n;
+  applyMenuFocus(m_gamepadFocusWidget, focusables[(size_t)next]);
+  return true;
+}
+
+bool MainInterface::gamepadPointerLeftClick(Vec2F windowPos) {
+  // OT-400+: pad confirm / virtual cursor click = real MouseButton Down+Up (≠ activate()/trigger bind).
+  GamepadExtra::noteSoftPointerActivity();
+  bool hit = m_paneManager.sendInputEvent(MouseButtonDownEvent{MouseButton::Left, windowPos});
+  m_paneManager.sendInputEvent(MouseButtonUpEvent{MouseButton::Left, windowPos});
+  if (hit)
+    return true;
+  return overlayClick(windowPos, MouseButton::Left);
+}
+
+bool MainInterface::gamepadConfirmFocusedButton() {
+  if (!gamepadMenusOpen())
+    return false;
+  if (!m_gamepadFocusWidget) {
+    // Seed focus then confirm.
+    if (!gamepadNavigateButtons(Vec2F(0, -1)))
+      return false;
+  }
+  // Ensure the focused widget still belongs to the top pane.
+  auto top = m_paneManager.topPane({PaneLayer::Window, PaneLayer::ModalWindow});
+  if (!top || !m_gamepadFocusWidget)
+    return false;
+  List<Widget*> focusables;
+  collectFocusables(top.get(), focusables);
+  if (!focusables.contains(m_gamepadFocusWidget)) {
+    m_gamepadFocusWidget = nullptr;
+    return false;
+  }
+  Vec2F center = Vec2F(m_gamepadFocusWidget->screenBoundRect().center()) * interfaceScale();
+  return gamepadPointerLeftClick(center);
+}
+
+bool MainInterface::gamepadCloseOrEscape() {
+  if (auto top = m_paneManager.topPane({PaneLayer::Window, PaneLayer::ModalWindow})) {
+    m_paneManager.dismissPane(top);
+    gamepadClearHudFocus();
+    return true;
+  }
+  m_paneManager.toggleRegisteredPane(MainInterfacePanes::EscapeDialog);
+  gamepadClearHudFocus();
+  return true;
+}
+
+void MainInterface::gamepadClearHudFocus() {
+  clearMenuFocusVisual(m_gamepadFocusWidget);
+  m_gamepadFocusWidget = nullptr;
+}
+
+bool MainInterface::gamepadToggleChat() {
+  if (m_chat->hasFocus()) {
+    m_chat->stopChat();
+    return true;
+  }
+  m_chat->startChat();
+  return true;
 }
 
 MerchantPanePtr MainInterface::activeMerchantPane() const {
@@ -285,6 +491,70 @@ MerchantPanePtr MainInterface::activeMerchantPane() const {
     return {};
 }
 
+ContainerPanePtr MainInterface::activeContainerPane() const {
+  if (m_containerPane && m_paneManager.isDisplayed(m_containerPane))
+    return m_containerPane;
+  return {};
+}
+
+ContainerInteractorPtr MainInterface::containerInteractor() const {
+  return m_containerInteractor;
+}
+
+bool MainInterface::dismissMerchantPane() {
+  if (!m_merchantWindow || !m_paneManager.isDisplayed(m_merchantWindow))
+    return false;
+  m_paneManager.dismissPane(m_merchantWindow);
+  return true;
+}
+
+bool MainInterface::dismissContainerPane() {
+  if (!m_containerPane || !m_paneManager.isDisplayed(m_containerPane))
+    return false;
+  m_paneManager.dismissPane(m_containerPane);
+  return true;
+}
+
+CraftingPanePtr MainInterface::activeCraftingPane() const {
+  if (m_craftingWindow && m_paneManager.isDisplayed(m_craftingWindow))
+    return m_craftingWindow;
+  if (m_plainCraftingWindow
+      && (m_paneManager.registeredPaneIsDisplayed(MainInterfacePanes::CraftingPlain)
+          || m_paneManager.isDisplayed(m_plainCraftingWindow)))
+    return m_plainCraftingWindow;
+  return {};
+}
+
+bool MainInterface::dismissCraftingPane() {
+  // Keep-both: dismiss station pane and registered CraftingPlain independently.
+  bool closed = false;
+  if (m_craftingWindow && m_craftingWindow != m_plainCraftingWindow
+      && m_paneManager.isDisplayed(m_craftingWindow)) {
+    m_paneManager.dismissPane(m_craftingWindow);
+    closed = true;
+  }
+  if (m_plainCraftingWindow && m_paneManager.registeredPaneIsDisplayed(MainInterfacePanes::CraftingPlain)) {
+    m_paneManager.dismissRegisteredPane(MainInterfacePanes::CraftingPlain);
+    closed = true;
+  } else if (m_plainCraftingWindow && m_paneManager.isDisplayed(m_plainCraftingWindow)) {
+    m_paneManager.dismissPane(m_plainCraftingWindow);
+    closed = true;
+  }
+  return closed;
+}
+
+bool MainInterface::ensurePlainCraftingOpen() {
+  if (m_craftingWindow && m_craftingWindow != m_plainCraftingWindow
+      && m_paneManager.isDisplayed(m_craftingWindow))
+    m_paneManager.dismissPane(m_craftingWindow);
+
+  if (!m_paneManager.registeredPaneIsDisplayed(MainInterfacePanes::CraftingPlain))
+    m_paneManager.displayRegisteredPane(MainInterfacePanes::CraftingPlain);
+
+  m_craftingWindow = m_plainCraftingWindow;
+  return m_plainCraftingWindow && m_paneManager.isDisplayed(m_plainCraftingWindow);
+}
+
 bool MainInterface::handleInputEvent(InputEvent const& event) {
   auto player = m_client->mainPlayer();
   auto inv = player->inventory();
@@ -292,6 +562,53 @@ bool MainInterface::handleInputEvent(InputEvent const& event) {
 
   if (auto mouseMove = event.ptr<MouseMoveEvent>())
     m_cursorScreenIPos = Vec2I::round(m_cursorScreenPos = mouseMove->mousePosition);
+
+  // Extra 5: keyboard Extra menu nav (arrows / Tab / Enter) before panes eat keys.
+  // Single path: only when Extra preference ON and pad Extra path is inactive
+  // (avoid double-step with gamepad.binds D-pad; suppress Steam pad→key when Off).
+  // Esc / GuiClose still runs whenever menus are open (OT-285).
+  if (auto keyDown = event.ptr<KeyDownEvent>()) {
+    bool textCapture = m_chat->hasFocus() || (bool)m_paneManager.keyboardCapturedWidget()
+        || textInputActive();
+    if (!textCapture && gamepadMenusOpen()) {
+      Key key = keyDown->key;
+      bool keyboardExtraNav = GamepadExtra::enabled() && !GamepadExtra::active();
+      if (keyboardExtraNav) {
+        if (key == Key::Up) {
+          gamepadNavigateButtons(Vec2F(0, 1));
+          return true;
+        }
+        if (key == Key::Down) {
+          gamepadNavigateButtons(Vec2F(0, -1));
+          return true;
+        }
+        if (key == Key::Left) {
+          gamepadNavigateButtons(Vec2F(-1, 0));
+          return true;
+        }
+        if (key == Key::Right) {
+          gamepadNavigateButtons(Vec2F(1, 0));
+          return true;
+        }
+        if (key == Key::Tab) {
+          bool shift = (keyDown->mods & KeyMod::LShift) != KeyMod::NoMod
+              || (keyDown->mods & KeyMod::RShift) != KeyMod::NoMod
+              || m_guiContext->shiftHeld();
+          menuCycleFocus(shift ? -1 : 1);
+          return true;
+        }
+        if (key == Key::Return || key == Key::KeypadEnter) {
+          gamepadConfirmFocusedButton();
+          return true;
+        }
+      }
+      if (key == Key::Escape
+          || m_guiContext->actions(event).contains(InterfaceAction::GuiClose)) {
+        gamepadCloseOrEscape();
+        return true;
+      }
+    }
+  }
 
   if (m_paneManager.sendInputEvent(event)) {
     if (!event.is<MouseButtonUpEvent>() && !event.is<KeyUpEvent>())
@@ -346,7 +663,19 @@ bool MainInterface::handleInputEvent(InputEvent const& event) {
             break;
 
           case InterfaceAction::InterfaceEscapeMenu:
-            m_paneManager.toggleRegisteredPane(MainInterfacePanes::EscapeDialog);
+            // Prefer dismiss-top / Esc semantics when a Window is already open.
+            if (gamepadMenusOpen())
+              gamepadCloseOrEscape();
+            else
+              m_paneManager.toggleRegisteredPane(MainInterfacePanes::EscapeDialog);
+            break;
+
+          case InterfaceAction::GuiClose:
+            // Esc is also InterfaceEscapeMenu. GuiClose runs first (enum order);
+            // only dismiss when a Window/Modal is open — idle Esc must reach
+            // EscapeMenu to open pause (OT-285 / Extra5 double-fire).
+            if (gamepadMenusOpen())
+              gamepadCloseOrEscape();
             break;
 
           case InterfaceAction::InterfaceInventory:
@@ -410,8 +739,54 @@ bool MainInterface::inputFocus() const {
   return (bool)m_paneManager.keyboardCapturedWidget();
 }
 
+bool MainInterface::menuNavigationContext() const {
+  return inputFocus() || (bool)m_paneManager.topPane({PaneLayer::ModalWindow, PaneLayer::Window});
+}
+
+void MainInterface::gamepadSwapCustomBar() {
+  if (!m_client)
+    return;
+  auto player = m_client->mainPlayer();
+  if (!player)
+    return;
+  auto inventory = player->inventory();
+  if (!inventory || inventory->customBarGroups() == 0)
+    return;
+  inventory->setCustomBarGroup((uint8_t)((inventory->customBarGroup() + 1) % inventory->customBarGroups()));
+}
+
+void MainInterface::gamepadCycleActionBar(int delta) {
+  if (!m_actionBar || delta == 0)
+    return;
+  m_actionBar->agentCycle(delta);
+}
+
+
 bool MainInterface::textInputActive() const {
   return m_paneManager.keyboardCapturedForTextInput();
+}
+
+void MainInterface::updateChatVirtualKeyboardOffset() {
+  if (!m_chatBasePositionInitialized) {
+    m_chatBasePosition = m_chat->position();
+    m_chatBasePositionInitialized = true;
+  }
+
+  if (!m_chatRaisedForVirtualKeyboard && !m_virtualKeyboardOpen && m_chat->position() != m_chatBasePosition)
+    m_chatBasePosition = m_chat->position();
+
+  if (m_virtualKeyboardOpen && m_chat->hasFocus()) {
+    int interfaceWindowHeight = max<int>(1, (int)round((double)windowHeight() / interfaceScale()));
+    int targetY = max(m_chatBasePosition[1], interfaceWindowHeight / 2 - m_chat->size()[1] / 2);
+    Vec2I raisedPosition = m_chatBasePosition;
+    raisedPosition[1] = targetY;
+    if (m_chat->position() != raisedPosition)
+      m_chat->setPosition(raisedPosition);
+    m_chatRaisedForVirtualKeyboard = true;
+  } else if (m_chatRaisedForVirtualKeyboard) {
+    m_chat->setPosition(m_chatBasePosition);
+    m_chatRaisedForVirtualKeyboard = false;
+  }
 }
 
 void MainInterface::handleInteractAction(InteractAction interactAction) {
@@ -563,6 +938,7 @@ void MainInterface::preUpdate(float) {
 void MainInterface::update(float dt) {
   m_paneManager.update(dt);
   m_cursor.update(dt);
+  updateChatVirtualKeyboardOffset();
 
   m_questLogInterface->pollDialog(&m_paneManager);
 
@@ -902,18 +1278,77 @@ void MainInterface::render() {
   renderMonsterHealthBar();
   renderSpecialDamageBar();
   renderMainBar();
-  renderDebug();
+
+  // Extra 8 U1: non-modal "Saving..." at lower-left during consistent world→player flush.
+  bool showSaveIndicator = Root::singleton().configuration()->get("opensbShowSaveIndicator").optBool().value(true);
+  if (showSaveIndicator && ConsistentStorage::savingIndicatorActive()) {
+    m_guiContext->setFontSize(8, interfaceScale());
+    m_guiContext->setFontColor(Vec4B(220, 220, 180, 255));
+    // renderText scales by interfaceScale — pass interface-space coords.
+    m_guiContext->renderText(ConsistentStorage::savingIndicatorText(),
+        {Vec2F(8, 12), HorizontalAnchor::LeftAnchor, VerticalAnchor::BottomAnchor});
+  }
+
+  // OT-382: compact/debug input OSD (Game Bar soft) — top-left, ¬blocks ACEITA_MIN.
+  if (!m_inputOsdLines.empty()) {
+    m_guiContext->setFontSize(8, interfaceScale());
+    m_guiContext->setFontColor(Vec4B(180, 255, 200, 230));
+    float y = (float)m_guiContext->windowSize()[1] / interfaceScale() - 14.0f;
+    for (auto const& line : m_inputOsdLines) {
+      m_guiContext->renderInterfaceText(line, {Vec2F(8, y), HorizontalAnchor::LeftAnchor, VerticalAnchor::TopAnchor});
+      y -= 12.0f;
+    }
+  }
 
   RectI screenRect = RectI::withSize(Vec2I(), Vec2I(m_guiContext->windowSize()));
   for (auto& pair : m_canvases)
     pair.second->render(screenRect);
 
   renderWindows();
+  // OT-475: /debug world-thread pie+HUD must sit above panes/tooltips/canvases in overlap.
+  // Draw after windows; keep cursor above for pointing.
+  renderDebug();
   renderCursor();
 }
 
 Vec2F MainInterface::cursorWorldPosition() const {
   return m_worldPainter->camera().screenToWorld(m_cursorScreenPos);
+}
+
+Vec2F MainInterface::cursorScreenPosition() const {
+  return m_cursorScreenPos;
+}
+
+void MainInterface::setCursorScreenPosition(Vec2F const& cursorPos, bool warpMouseCursor) {
+  auto clamped = cursorPos.piecewiseClamp(Vec2F(), Vec2F(m_guiContext->windowSize()) - Vec2F(1, 1));
+  m_cursorScreenPos = clamped;
+  m_cursorScreenIPos = Vec2I::round(clamped);
+  if (warpMouseCursor)
+    m_guiContext->applicationController()->setCursorPosition(m_cursorScreenIPos);
+}
+
+void MainInterface::setStickBolinhaScreenPos(Maybe<Vec2F> screenPos) {
+  if (!screenPos) {
+    m_stickBolinhaScreenPos = {};
+    return;
+  }
+  m_stickBolinhaScreenPos = screenPos->piecewiseClamp(Vec2F(), Vec2F(m_guiContext->windowSize()) - Vec2F(1, 1));
+}
+
+Maybe<Vec2F> MainInterface::stickBolinhaScreenPos() const {
+  return m_stickBolinhaScreenPos;
+}
+
+void MainInterface::setInputOsdLines(StringList lines) {
+  m_inputOsdLines = std::move(lines);
+}
+
+void MainInterface::setControllerLookActive(bool active) {
+  m_controllerLookActive = active;
+}
+
+void MainInterface::setVirtualKeyboardOpen(bool open) {
+  m_virtualKeyboardOpen = open;
 }
 
 bool MainInterface::isDebugDisplayed() {
@@ -1461,9 +1896,16 @@ void MainInterface::renderDebug() {
   }
   SpatialLogger::setObserved(true);
 
-  if (m_clientCommandProcessor->debugHudEnabled() && m_clientCommandProcessor->debugDisplayEnabled()
-      && !m_clientCommandProcessor->threadPanelEnabled()) {
-    auto assets = Root::singleton().assets();
+  // Prepare LogMap + performance sample first; draw HUD overlays *after*
+  // SpatialLogger so /sectors grid (and other world/screen debug strokes)
+  // cannot cover World thread time / threads / heatmap panels.
+  bool drawDebugHud = m_clientCommandProcessor->debugHudEnabled()
+      && m_clientCommandProcessor->debugDisplayEnabled()
+      && !m_clientCommandProcessor->threadPanelEnabled();
+
+  List<String> formatted;
+  float debugVerticalShift = 0.0f;
+  if (drawDebugHud) {
     m_guiContext->setTextStyle(m_config->debugTextStyle);
     m_guiContext->setLineSpacing(0.5f);
 
@@ -1472,7 +1914,6 @@ void MainInterface::renderDebug() {
     if (clearMap)
       LogMap::clear();
 
-    List<String> formatted;
     formatted.reserve(logMapValues.size());
 
     int counter = 0;
@@ -1483,22 +1924,11 @@ void MainInterface::renderDebug() {
     }
 
     // Center the measured block, including font bounds and background padding.
-    float debugVerticalShift = m_debugTextRect.isNull() ? 0.0f
+    debugVerticalShift = m_debugTextRect.isNull() ? 0.0f
         : windowHeight() / 2.0f - m_debugTextRect.center()[1];
-    if (!m_debugTextRect.isNull()) {
+    if (!m_debugTextRect.isNull())
       m_debugTextRect.translate(Vec2F(0, debugVerticalShift));
-      RenderQuad& quad = m_guiContext->renderer()->immediatePrimitives()
-        .emplace_back(std::in_place_type_t<RenderQuad>(), m_debugTextRect, m_config->debugBackgroundColor.toRgba(), 0.0f).get<RenderQuad>();
 
-      quad.b.color[3] = quad.c.color[3] = 0;
-    };
-
-    m_debugTextRect = RectF::null();
-
-    for (size_t index = 0; index != formatted.size(); ++index) {
-      TextPositioning positioning = { Vec2F(m_config->debugOffset[0], windowHeight() - m_config->debugOffset[1] - m_config->textStyle.fontSize * interfaceScale() * index + debugVerticalShift) };
-      m_guiContext->renderText(formatted[index], positioning);
-    }
     auto worldId = printWorldId(m_client->clientContext()->playerWorldId());
     if (m_performanceSnapshot && m_performanceSnapshot->worldId != worldId) {
       m_performanceSnapshot = {};
@@ -1509,17 +1939,10 @@ void MainInterface::renderDebug() {
       m_performanceNextRead = now + 0.25;
       m_performanceSnapshot = WorldPerformanceOverlay::latest(worldId);
     }
-    renderPerformance();
   } else {
     m_performanceSnapshot = {};
     m_performanceNextRead = 0;
   }
-
-  if (m_clientCommandProcessor->threadPanelEnabled())
-    renderThreads();
-
-  if (m_clientCommandProcessor->sectorHeatMapEnabled())
-    renderSectorHeatMap();
 
   auto const& camera = m_worldPainter->camera();
 
@@ -1562,14 +1985,44 @@ void MainInterface::renderDebug() {
     m_guiContext->renderText(logText.text.utf8Ptr(), logText.position);
   }
   m_guiContext->clearTextStyle();
+
+  // HUD overlays above SpatialLogger (sector grid + other debug strokes).
+  if (drawDebugHud) {
+    m_guiContext->setTextStyle(m_config->debugTextStyle);
+    m_guiContext->setLineSpacing(0.5f);
+    if (!m_debugTextRect.isNull()) {
+      RenderQuad& quad = m_guiContext->renderer()->immediatePrimitives()
+        .emplace_back(std::in_place_type_t<RenderQuad>(), m_debugTextRect, m_config->debugBackgroundColor.toRgba(), 0.0f).get<RenderQuad>();
+
+      quad.b.color[3] = quad.c.color[3] = 0;
+    }
+    m_debugTextRect = RectF::null();
+
+    for (size_t index = 0; index != formatted.size(); ++index) {
+      TextPositioning positioning = { Vec2F(m_config->debugOffset[0], windowHeight() - m_config->debugOffset[1] - m_config->textStyle.fontSize * interfaceScale() * index + debugVerticalShift) };
+      m_guiContext->renderText(formatted[index], positioning);
+    }
+    renderPerformance();
+  }
+
+  if (m_clientCommandProcessor->threadPanelEnabled())
+    renderThreads();
+
+  if (m_clientCommandProcessor->sectorHeatMapEnabled())
+    renderSectorHeatMap();
 }
 
 void MainInterface::renderPerformance() {
-  // Soft-cite: bottom-right WorldPerformanceOverlay pie (Generation slice +
-  // queuedSectors text). Compact + honest labels — queue ≠ "loading entities".
-  float width = min(420.0f, max(1.0f, windowWidth() - 40.0f));
-  float panelHeight = 300.0f;
-  float left = max(0.0f, windowWidth() - width - 16.0f);
+  // Soft-cite: WorldPerformanceOverlay pie (Generation slice + queuedSectors).
+  // Focus ORDER: shift left + widen so Gen queue / tick bars are not clipped.
+  // DenseUint32 OFF. Compact + honest labels — queue ≠ "loading entities".
+  // sector-perf-parity: optional region-owner busy lines below WT pie (stubs Npc…).
+  auto regionOwners = m_performanceSnapshot
+      ? RegionOwnerThreadOverlay::latest(m_performanceSnapshot->worldId)
+      : std::vector<RegionOwnerThreadSnapshot>{};
+  float width = min(560.0f, max(1.0f, windowWidth() - 96.0f));
+  float panelHeight = 300.0f + (regionOwners.empty() ? 0.0f : 16.0f + min<size_t>(regionOwners.size(), 4) * 16.0f);
+  float left = max(16.0f, windowWidth() - width - 72.0f);
   float right = left + width;
   float top = min(panelHeight + 16.0f, windowHeight() - 10.0f);
   m_guiContext->drawQuad(RectF::withSize(Vec2F(left, top - panelHeight), Vec2F(width, panelHeight)),
@@ -1626,9 +2079,22 @@ void MainInterface::renderPerformance() {
     }
     cache.tickText = strf("Ticks: {} / {} over {:.1f} ms; peak {:.1f} ms",
         sample.overBudgetTicks, sample.ticks, ServerGlobalTimestep * 1000.0, sample.maximumTickMilliseconds);
-    cache.slowText = sample.detailed
-        ? strf("Slow updates: {} NPCs, {} objects", sample.slowNpcUpdates, sample.slowObjectUpdates)
-        : String("Slow updates: use /debug perf to measure");
+    if (sample.detailed) {
+      String topName;
+      double topTotal = 0;
+      for (auto const& entry : sample.slowObjects) {
+        if (entry.entityId != NullEntityId && entry.totalMilliseconds > topTotal) {
+          topTotal = entry.totalMilliseconds;
+          topName = entry.name.empty() ? strf("#{}", entry.entityId) : entry.name;
+        }
+      }
+      cache.slowText = topName.empty()
+          ? strf("Slow updates: {} NPCs, {} objects", sample.slowNpcUpdates, sample.slowObjectUpdates)
+          : strf("Slow updates: {} NPCs, {} objects; top {}",
+                sample.slowNpcUpdates, sample.slowObjectUpdates, topName);
+    } else {
+      cache.slowText = String("Slow updates: use /debug perf to measure");
+    }
     // Queue depth is gen/prefetch backlog — not entity count / "loading".
     cache.queueText = strf("Gen queue: {}  |  overdue>100ms: {}  |  oldest {:.0f} ms",
         sample.queuedSectors, sample.overdueSectors, sample.oldestQueuedMilliseconds);
@@ -1668,6 +2134,21 @@ void MainInterface::renderPerformance() {
   m_guiContext->renderText(cache.slowText, TextPositioning{Vec2F(left + 10, top - 192)});
   m_guiContext->renderText(cache.queueText, TextPositioning{Vec2F(left + 10, top - 208)});
   m_guiContext->renderText(cache.queuePeakText, TextPositioning{Vec2F(left + 10, top - 224)});
+  if (!regionOwners.empty()) {
+    m_guiContext->renderText(strf("Region owners (opt-in): {} — Npc/Object stubs until sector sim",
+            regionOwners.size()),
+        TextPositioning{Vec2F(left + 10, top - 244)});
+    size_t shown = min<size_t>(regionOwners.size(), 4);
+    for (size_t i = 0; i < shown; ++i) {
+      auto const& row = regionOwners[i];
+      double total = row.busySeconds + row.idleSeconds;
+      float busyPct = total > 0 ? (float)(row.busySeconds / total * 100.0) : 0.0f;
+      m_guiContext->renderText(
+          strf("{}  {}  busy {:.0f}%  ticks {}  cmds {}",
+              row.name, row.phase, busyPct, row.tickCount, row.appliedCommands),
+          TextPositioning{Vec2F(left + 10, top - 260.0f - i * 16.0f)});
+    }
+  }
   for (auto const& bar : cache.bars)
     m_guiContext->drawQuad(bar.rect, bar.color);
   m_guiContext->drawLine(Vec2F(left + 10.0f, top - panelHeight + 12.0f + 22.0f),
@@ -1676,10 +2157,13 @@ void MainInterface::renderPerformance() {
 
 void MainInterface::renderThreads() {
   double now = Time::monotonicTime();
+  auto worldId = printWorldId(m_client->clientContext()->playerWorldId());
   if (now >= m_threadPanelNextRead) {
     auto previous = std::move(m_threadSnapshots);
+    auto previousOwners = std::move(m_regionOwnerSnapshots);
     double elapsed = now - m_threadPanelLastRead;
     m_threadSnapshots = WorkerPool::snapshots();
+    m_regionOwnerSnapshots = RegionOwnerThreadOverlay::latest(worldId);
     m_threadUtilization.clear();
     for (auto const& current : m_threadSnapshots) {
       float utilization = 0;
@@ -1694,16 +2178,32 @@ void MainInterface::renderThreads() {
       }
       m_threadUtilization.push_back(utilization);
     }
+    m_regionOwnerUtilization.clear();
+    for (auto const& current : m_regionOwnerSnapshots) {
+      float utilization = 0;
+      if (elapsed > 0) {
+        for (auto const& old : previousOwners) {
+          if (old.name == current.name && current.busyMicroseconds >= old.busyMicroseconds) {
+            utilization = clamp((float)((current.busyMicroseconds - old.busyMicroseconds)
+                / (elapsed * 1000000.0)), 0.0f, 1.0f);
+            break;
+          }
+        }
+      }
+      m_regionOwnerUtilization.push_back(utilization);
+    }
     m_threadPanelLastRead = now;
     m_threadPanelNextRead = now + 0.5;
   }
 
   // Soft-cite: world-thread bar = row0 "Local world thread". Panel docks
   // RIGHT / mid-Y (was centered); tighter rows for readable density.
+  // sector-perf-parity: rows 1..R = RegionLocalShadow owners (when published).
   float width = min(520.0f, max(1.0f, windowWidth() - 32.0f));
   float left = max(0.0f, windowWidth() - width - 16.0f);
   float rowHeight = 64.0f;
-  size_t total = m_threadSnapshots.size() + 1; // The local world thread is the first row.
+  size_t regionCount = m_regionOwnerSnapshots.size();
+  size_t total = m_threadSnapshots.size() + 1 + regionCount;
   size_t rowsPerPage = max<size_t>(1, (size_t)max(1.0f, (windowHeight() - 80.0f) / rowHeight));
   size_t pages = (total + rowsPerPage - 1) / rowsPerPage;
   size_t page = m_clientCommandProcessor->threadPanelPage() % pages;
@@ -1727,9 +2227,9 @@ void MainInterface::renderThreads() {
         Vec4B{32, 42, 56, 225});
     String title, firstLine, secondLine, thirdLine;
     float busyFraction = 0, queueFraction = 0;
+    bool dedicatedBar = false;
     if (index == 0) {
       title = "Local world thread";
-      auto worldId = printWorldId(m_client->clientContext()->playerWorldId());
       if (auto sample = WorldPerformanceOverlay::latest(worldId)) {
         busyFraction = sample->windowSeconds > 0
             ? clamp((float)(sample->busySeconds / sample->windowSeconds), 0.0f, 1.0f) : 0;
@@ -1747,14 +2247,24 @@ void MainInterface::renderThreads() {
         secondLine = "Remote server threads unavailable here";
         thirdLine = "";
       }
+    } else if (index <= regionCount) {
+      auto const& owner = m_regionOwnerSnapshots[index - 1];
+      title = owner.name.replace("^", "_").replace("\n", " ").replace("\r", " ");
+      busyFraction = m_regionOwnerUtilization[index - 1];
+      dedicatedBar = true;
+      firstLine = strf("Busy {:.0f}%  ·  {}", busyFraction * 100, owner.phase);
+      secondLine = strf("Ticks {}  ·  cmds {}", owner.tickCount, owner.appliedCommands);
+      thirdLine = strf("Busy {:.0f} ms  ·  wait {:.0f} ms",
+          owner.busyMicroseconds / 1000.0, owner.waitMicroseconds / 1000.0);
     } else {
-      auto const& pool = m_threadSnapshots[index - 1];
+      auto const& pool = m_threadSnapshots[index - 1 - regionCount];
       // Pool names can originate in mod-defined script threads; avoid markup
       // and line breaks changing the layout of neighboring cards.
       title = pool.name.replace("^", "_").replace("\n", " ").replace("\r", " ");
-      busyFraction = m_threadUtilization[index - 1];
+      busyFraction = m_threadUtilization[index - 1 - regionCount];
       queueFraction = pool.peakQueued ? (float)pool.queued / pool.peakQueued
           : (pool.queued > 0 ? 1.0f : 0.0f);
+      dedicatedBar = pool.dedicated;
       firstLine = pool.dedicated
           ? strf("Work {:.0f}%  ·  dedicated", busyFraction * 100)
           : strf("Busy {:.0f}%  ·  active {}/{}",
@@ -1781,7 +2291,7 @@ void MainInterface::renderThreads() {
         Vec4B{75, 85, 100, 255});
     m_guiContext->drawQuad(RectF::withSize(Vec2F(graphX, rowTop - 24),
         Vec2F(graphWidth * busyFraction, 11)), Vec4B{75, 202, 186, 255});
-    m_guiContext->renderText(index > 0 && m_threadSnapshots[index - 1].dedicated ? "—" : "Queue",
+    m_guiContext->renderText(dedicatedBar ? "—" : "Queue",
         TextPositioning{Vec2F(graphX, rowTop - 36)});
     m_guiContext->drawQuad(RectF::withSize(Vec2F(graphX, rowTop - 50), Vec2F(graphWidth, 11)),
         Vec4B{75, 85, 100, 255});
@@ -1792,8 +2302,11 @@ void MainInterface::renderThreads() {
 
 void MainInterface::renderSectorHeatMap() {
   // Extra 1 S1: world-thread load + CPU-tick sector grid (OFF = zero Extra sampling).
-  if (!SectorHeatMapExtra::enabled())
+  if (!SectorHeatMapExtra::enabled()) {
+    m_heatMapGridN = 0;
+    m_heatMapHoverCell.reset();
     return;
+  }
 
   auto heatToColor = [](float t) -> Vec4B {
     t = clamp(t, 0.0f, 1.0f);
@@ -1803,12 +2316,16 @@ void MainInterface::renderSectorHeatMap() {
     float b = 200.0f - t * 160.0f;
     return Vec4B{(uint8_t)r, (uint8_t)g, (uint8_t)b, 255};
   };
-  Vec4B const gray{90, 98, 110, 255};
+  // Extra1 P4: Missing vs Unloaded share "no heat" paint but distinct gray cues.
+  Vec4B const grayMissing{90, 98, 110, 255};
+  Vec4B const grayUnloaded{70, 78, 95, 255};
 
-  // Sectors debug window: RIGHT edge + mid Y (was centered); tighter frame.
+  // Sectors debug window: dock left/right (Extra 4 agent-stable; default right).
   float width = min(480.0f, max(1.0f, windowWidth() - 32.0f));
   float height = min(280.0f, max(1.0f, windowHeight() - 64.0f));
-  float left = max(0.0f, windowWidth() - width - 16.0f);
+  float left = SectorHeatMapExtra::dock() == SectorHeatMapDock::Left
+      ? 16.0f
+      : max(0.0f, windowWidth() - width - 16.0f);
   float top = (windowHeight() + height) / 2.0f;
   m_guiContext->drawQuad(RectF::withSize(Vec2F(left, top - height), Vec2F(width, height)),
       Vec4B{12, 18, 28, 230});
@@ -1855,16 +2372,30 @@ void MainInterface::renderSectorHeatMap() {
   m_guiContext->renderText(snap ? "live" : "—",
       TextPositioning{Vec2F(left + 18.0f, contentTop - contentHeight + 14.0f)});
 
-  size_t n = SectorHeatMapExtra::StubGridN;
+  size_t n = snap && snap->gridN ? snap->gridN : SectorHeatMapExtra::gridN();
+  if (n < SectorHeatMapExtra::MinGridN)
+    n = SectorHeatMapExtra::MinGridN;
+  if (n > SectorHeatMapExtra::MaxGridN)
+    n = SectorHeatMapExtra::MaxGridN;
   float cellGap = 1.0f;
-  float cellW = (gridWidth - cellGap * (n - 1)) / n;
-  float cellH = (contentHeight - cellGap * (n - 1)) / n;
+  float cellW = (gridWidth - cellGap * (n - 1)) / max<size_t>(n, 1);
+  float cellH = (contentHeight - cellGap * (n - 1)) / max<size_t>(n, 1);
 
-  float metricMin = 0;
-  float metricMax = 0;
-  bool haveMetric = false;
+  // Extra1 P2: persist grid geometry so hover can invert mouse → (x,y).
+  m_heatMapGridN = n;
+  m_heatMapGridLeft = gridLeft;
+  m_heatMapContentTop = contentTop;
+  m_heatMapCellW = cellW;
+  m_heatMapCellH = cellH;
+  m_heatMapCellGap = cellGap;
+  m_heatMapHoverCell = heatMapCellAt(m_cursorScreenPos);
+
+  // Extra1 P3: paint scale = p5–p95 over usable metrics (anti-outlier vs raw min/max).
+  std::array<float, SectorHeatMapMaxCells> metricSamples{};
+  size_t metricSampleCount = 0;
+  size_t cellCount = min(n * n, snap ? snap->cells.size() : n * n);
   if (snap) {
-    for (size_t i = 0; i < n * n; ++i) {
+    for (size_t i = 0; i < cellCount; ++i) {
       auto const& cell = snap->cells[i];
       float value = 0;
       bool usable = false;
@@ -1877,41 +2408,85 @@ void MainInterface::renderSectorHeatMap() {
         value = cell.queueLoad;
         usable = cell.queueLoad > 0 || cell.state == SectorHeatMapCellState::Loaded;
       }
-      if (!usable)
+      if (!usable || metricSampleCount >= metricSamples.size())
         continue;
-      if (!haveMetric) {
-        metricMin = metricMax = value;
-        haveMetric = true;
-      } else {
-        metricMin = min(metricMin, value);
-        metricMax = max(metricMax, value);
-      }
+      metricSamples[metricSampleCount++] = value;
     }
   }
-  float metricSpan = haveMetric ? max(metricMax - metricMin, 1e-9f) : 1.0f;
+  auto paintSpan = SectorHeatMapExtra::paintPercentileSpan(
+      metricSamples.data(), metricSampleCount);
+  float metricLo = paintSpan.lo;
+  float metricHi = paintSpan.hi;
+  bool haveMetric = paintSpan.have;
+  float metricSpan = haveMetric ? max(metricHi - metricLo, 1e-9f) : 1.0f;
 
   for (size_t y = 0; y < n; ++y) {
     for (size_t x = 0; x < n; ++x) {
       float cx = gridLeft + x * (cellW + cellGap);
       float cy = contentTop - cellH - y * (cellH + cellGap);
-      Vec4B color = gray;
-      if (snap) {
-        auto const& cell = snap->cells[y * n + x];
+      Vec4B color = grayMissing;
+      size_t idx = y * n + x;
+      if (snap && idx < snap->cells.size()) {
+        auto const& cell = snap->cells[idx];
+        if (cell.state == SectorHeatMapCellState::Unloaded)
+          color = grayUnloaded;
         if (cpuSelected) {
           if (cell.state == SectorHeatMapCellState::Loaded && haveMetric)
-            color = heatToColor((cell.cpuTick - metricMin) / metricSpan);
+            color = heatToColor(clamp((cell.cpuTick - metricLo) / metricSpan, 0.0f, 1.0f));
         } else if (cell.queueLoad > 0 && haveMetric) {
-          color = heatToColor((cell.queueLoad - metricMin) / metricSpan);
+          color = heatToColor(clamp((cell.queueLoad - metricLo) / metricSpan, 0.0f, 1.0f));
         } else if (cell.state == SectorHeatMapCellState::Loaded) {
           color = heatToColor(0.0f);
         }
       }
-      m_guiContext->drawQuad(RectF::withSize(Vec2F(cx, cy), Vec2F(cellW, cellH)), color);
+      RectF cellRect = RectF::withSize(Vec2F(cx, cy), Vec2F(cellW, cellH));
+      m_guiContext->drawQuad(cellRect, color);
+      if (m_heatMapHoverCell && m_heatMapHoverCell->x() == (int)x && m_heatMapHoverCell->y() == (int)y) {
+        // Light inset outline for the hovered cell (hover-only; ¬click).
+        m_guiContext->drawQuad(RectF::withSize(Vec2F(cx, cy + cellH - 1.0f), Vec2F(cellW, 1.0f)),
+            Vec4B{235, 240, 245, 220});
+        m_guiContext->drawQuad(RectF::withSize(Vec2F(cx, cy), Vec2F(cellW, 1.0f)),
+            Vec4B{235, 240, 245, 220});
+        m_guiContext->drawQuad(RectF::withSize(Vec2F(cx, cy), Vec2F(1.0f, cellH)),
+            Vec4B{235, 240, 245, 220});
+        m_guiContext->drawQuad(RectF::withSize(Vec2F(cx + cellW - 1.0f, cy), Vec2F(1.0f, cellH)),
+            Vec4B{235, 240, 245, 220});
+      }
     }
   }
 
+  // Extra1 P2: readout from latest() for hovered cell (CPU vs Fila by current view).
+  String hoverLine = "hover: —";
+  if (m_heatMapHoverCell && snap) {
+    size_t hx = (size_t)m_heatMapHoverCell->x();
+    size_t hy = (size_t)m_heatMapHoverCell->y();
+    size_t idx = hy * n + hx;
+    if (idx < snap->cells.size()) {
+      auto const& cell = snap->cells[idx];
+      char const* stateName = "Missing";
+      if (cell.state == SectorHeatMapCellState::Loaded)
+        stateName = "Loaded";
+      else if (cell.state == SectorHeatMapCellState::Unloaded)
+        stateName = "Unloaded";
+      if (cpuSelected) {
+        if (cell.state == SectorHeatMapCellState::Loaded)
+          hoverLine = strf("hover: sx={} sy={} · {} · cpu={:.4f}", cell.sx, cell.sy, stateName, cell.cpuTick);
+        else
+          hoverLine = strf("hover: sx={} sy={} · {} · cpu=—", cell.sx, cell.sy, stateName);
+      } else {
+        hoverLine = strf("hover: sx={} sy={} · {} · fila={:.3f}", cell.sx, cell.sy, stateName, cell.queueLoad);
+      }
+    }
+  } else if (m_heatMapHoverCell && !snap) {
+    hoverLine = "hover: —";
+  }
+
+  m_guiContext->setFontColor(Vec4B{200, 210, 220, 255});
+  m_guiContext->renderText(hoverLine, TextPositioning{Vec2F(left + 10, top - height + 28)});
   m_guiContext->setFontColor(Vec4B{166, 177, 192, 255});
-  m_guiContext->renderText("cinza=nao gerado  ·  CPU/Fila  ·  min/max viewport",
+  // Extra1 P4: legend names Missing vs Unloaded (hover still shows stateName).
+  m_guiContext->renderText(
+      strf("cinza=missing · cinza-escuro=unloaded  ·  {}x{}  ·  CPU/Fila  ·  p5–p95 viewport", n, n),
       TextPositioning{Vec2F(left + 10, top - height + 14)});
 }
 
@@ -1956,6 +2531,27 @@ void MainInterface::renderCursor() {
   if (m_cinematicOverlay && !m_cinematicOverlay->completed())
     return m_guiContext->applicationController()->setCursorVisible(false);
 
+  // OT-351: explicit bolinha at stick screen-edge pos (always drawable — ¬rely on OS cursor).
+  if (m_stickBolinhaScreenPos && !inputFocus()) {
+    m_guiContext->applicationController()->setCursorVisible(false);
+    Vec2F c = *m_stickBolinhaScreenPos;
+    float s = max(1.0f, interfaceScale());
+    float outer = 10.0f * s;
+    float inner = 4.0f * s;
+    // Soft outer ring + bright core (readable on dark/light tiles).
+    m_guiContext->drawQuad(RectF::withCenter(c, Vec2F(outer * 2.0f, outer * 2.0f)), Vec4B(0, 0, 0, 160));
+    m_guiContext->drawQuad(RectF::withCenter(c, Vec2F((outer - s) * 2.0f, (outer - s) * 2.0f)), Vec4B(255, 255, 255, 220));
+    m_guiContext->drawQuad(RectF::withCenter(c, Vec2F(inner * 2.0f, inner * 2.0f)), Vec4B(80, 220, 255, 255));
+    return;
+  }
+
+  if (m_controllerLookActive && !inputFocus())
+    return m_guiContext->applicationController()->setCursorVisible(false);
+
+  // Extra 5 H-HIDE: R-stick aim yields cursor until mouse move (GamepadExtra latch).
+  if (GamepadExtra::aimCursorHidden())
+    return m_guiContext->applicationController()->setCursorVisible(false);
+
   Vec2I cursorPos = m_cursorScreenIPos;
   Vec2I cursorSize = m_cursor.size();
   Vec2I cursorOffset = m_cursor.offset();
@@ -1964,8 +2560,20 @@ void MainInterface::renderCursor() {
 
   cursorPos[0] -= cursorOffset[0] * cursorScale;
   cursorPos[1] -= (cursorSize[1] - cursorOffset[1]) * cursorScale;
-  if (!m_guiContext->trySetCursor(cursorDrawable, cursorOffset, cursorScale))
+  // OT-400: with hardwareCursor ON, soft-draw while recent trackpad/mouse use
+  // (OS cursor often invisible on Deck trackpad). Idle → soft off; ¬flip Settings.
+  bool hardwareCursorOn =
+      Root::singleton().configuration()->get("hardwareCursor").optBool().value(true);
+  if (GamepadExtra::softPointerActive(hardwareCursorOn)) {
+    m_guiContext->applicationController()->setCursorVisible(false);
     m_guiContext->drawDrawable(cursorDrawable, Vec2F(cursorPos), cursorScale);
+  } else if (!m_guiContext->trySetCursor(cursorDrawable, cursorOffset, cursorScale)) {
+    // After H-HIDE resume: hardware path must re-show OS cursor (FAIL @8378d53d C6).
+    m_guiContext->applicationController()->setCursorVisible(false);
+    m_guiContext->drawDrawable(cursorDrawable, Vec2F(cursorPos), cursorScale);
+  } else {
+    m_guiContext->applicationController()->setCursorVisible(true);
+  }
 
   if (m_cursorTooltip) {
     auto assets = Root::singleton().assets();
@@ -2014,6 +2622,39 @@ bool MainInterface::overButton(PolyI const& buttonPoly, Vec2F const& mousePos) c
 
 bool MainInterface::overHeatMapButton(RectF const& rect, Vec2F const& mousePos) const {
   return !rect.isNull() && rect.contains(mousePos);
+}
+
+Maybe<Vec2I> MainInterface::heatMapCellAt(Vec2F const& mousePos) const {
+  if (m_heatMapGridN == 0 || m_heatMapCellW <= 0.0f || m_heatMapCellH <= 0.0f)
+    return {};
+
+  size_t n = m_heatMapGridN;
+  float strideX = m_heatMapCellW + m_heatMapCellGap;
+  float strideY = m_heatMapCellH + m_heatMapCellGap;
+  float gridWidth = m_heatMapCellW * n + m_heatMapCellGap * (n > 0 ? n - 1 : 0);
+  float gridHeight = m_heatMapCellH * n + m_heatMapCellGap * (n > 0 ? n - 1 : 0);
+  RectF gridRect = RectF::withSize(
+      Vec2F(m_heatMapGridLeft, m_heatMapContentTop - gridHeight),
+      Vec2F(gridWidth, gridHeight));
+  if (!gridRect.contains(mousePos))
+    return {};
+
+  float localX = mousePos[0] - m_heatMapGridLeft;
+  float localY = m_heatMapContentTop - mousePos[1];
+  if (localX < 0.0f || localY < 0.0f)
+    return {};
+
+  size_t x = (size_t)(localX / strideX);
+  size_t y = (size_t)(localY / strideY);
+  if (x >= n || y >= n)
+    return {};
+
+  float ox = localX - x * strideX;
+  float oy = localY - y * strideY;
+  if (ox > m_heatMapCellW || oy > m_heatMapCellH)
+    return {}; // pointer in cellGap gutter
+
+  return Vec2I{(int)x, (int)y};
 }
 
 bool MainInterface::overlayClick(Vec2F const& mousePos, MouseButton) {
@@ -2107,6 +2748,1078 @@ void MainInterface::displayScriptPane(ScriptPanePtr& scriptPane, EntityId source
   } else {
     m_paneManager.displayPane(layer, scriptPane);
   }
+}
+
+String MainInterface::agentUiScreenId() const {
+  return "world";
+}
+
+Json MainInterface::agentUiList(Maybe<String> context, Maybe<String> filter) const {
+  String ctx = context.value("world");
+  if (!ctx.empty() && !ctx.equalsIgnoreCase("world") && !ctx.equalsIgnoreCase("all")
+      && !ctx.equalsIgnoreCase("widgets") && !ctx.equalsIgnoreCase("options")) {
+    return JsonObject{{"screen", agentUiScreenId()}, {"context", ctx}, {"items", JsonArray{}}};
+  }
+
+  JsonArray items;
+  List<AgentUi::WidgetInfo> widgets;
+  bool widgetsOnly = ctx.equalsIgnoreCase("widgets");
+
+  auto addItem = [&](String const& id, String const& type, String const& detail) {
+    if (AgentUi::idMatchesFilter(id, filter))
+      items.append(JsonObject{{"id", id}, {"type", type}, {"detail", detail}});
+  };
+
+  // G2: widget.type.* catalog
+  AgentUi::appendWidgetTypeCatalog(items, filter);
+  if (widgetsOnly) {
+    auto* panes = const_cast<MainInterface*>(this)->paneManager();
+    for (auto const& paneName : MainInterfacePanesNames.rightValues()) {
+      try {
+        auto paneId = MainInterfacePanesNames.getLeft(paneName);
+        if (auto pane = m_paneManager.maybeRegisteredPane(paneId))
+          AgentUi::collectWidgets(pane.get(), "world", paneName, widgets, filter);
+      } catch (...) {
+      }
+    }
+    JsonArray widgetJson;
+    for (auto const& w : widgets) {
+      JsonObject o{{"id", w.id}, {"type", w.type}, {"visible", w.visible}, {"interactive", w.interactive}};
+      if (w.text)
+        o["text"] = *w.text;
+      widgetJson.append(o);
+    }
+    return JsonObject{
+        {"screen", agentUiScreenId()},
+        {"context", "widgets"},
+        {"items", items},
+        {"widgets", widgetJson}};
+  }
+
+  addItem("action.sectors.grid", "action", "Toggle /sectors boundary grid");
+  addItem("action.sectors.heatmap", "action", "Toggle sector heat map panel");
+  addItem("action.sectors.heatmap.open", "action", "Open sector heat map panel");
+  addItem("action.sectors.heatmap.close", "action", "Close sector heat map panel");
+  addItem("action.sectors.view.cpu", "action", "Heat map view CPU");
+  addItem("action.sectors.view.queue", "action", "Heat map view Fila");
+  addItem("action.sectors.dock.right", "action", "Dock sectors panel right");
+  addItem("action.sectors.dock.left", "action", "Dock sectors panel left");
+  addItem("action.sectors.heatmap.gridn", "action", "Set heat map viewport gridN (args.n)");
+  addItem("action.char.plate.1", "action", "CharacterSwap plate 1");
+  addItem("action.char.plate.2", "action", "CharacterSwap plate 2");
+  addItem("action.char.plate.3", "action", "CharacterSwap plate 3");
+  addItem("action.char.plate.4", "action", "CharacterSwap plate 4");
+  addItem("action.char.selectByName", "action", "CharacterSwap args.name");
+  addItem("action.char.search", "action", "CharacterSwap search filter");
+  // G12 CharacterSwap deepen
+  String charSwapStatus =
+      m_paneManager.registeredPaneIsDisplayed(MainInterfacePanes::CharacterSwap) ? "displayed" : "hidden";
+  addItem("action.char.open", "action", strf("display CharacterSwap · {}", charSwapStatus));
+  addItem("action.char.close", "action", strf("dismiss CharacterSwap · {}", charSwapStatus));
+  addItem("action.char.toggle", "action", strf("toggle CharacterSwap · {}", charSwapStatus));
+  addItem("action.char.page.up", "action", "CharSelectionPane::agentShiftPage(-1)");
+  addItem("action.char.page.down", "action", "CharSelectionPane::agentShiftPage(+1)");
+  addItem("action.char.clearSearch", "action", "CharSelectionPane::agentClearSearch");
+  addItem("action.char.list", "action", "visible plate names + scroll offset");
+  addItem("action.chat.send", "action", "args.text → doChat");
+  addItem("action.chat.set", "action", "args.text → Chat::setCurrentChat");
+
+  // G10: Confirmation / JoinRequest / HttpTrust accept·deny (semantic, no mouse)
+  auto modalStatus = [&](MainInterfacePanes paneId) -> String {
+    try {
+      if (!m_paneManager.maybeRegisteredPane(paneId))
+        return "unregistered";
+      return m_paneManager.registeredPaneIsDisplayed(paneId) ? "displayed" : "hidden";
+    } catch (...) {
+      return "unavailable";
+    }
+  };
+  String confStatus = modalStatus(MainInterfacePanes::Confirmation);
+  String joinStatus = modalStatus(MainInterfacePanes::JoinRequest);
+  String httpStatus = modalStatus(MainInterfacePanes::HttpTrustDialog);
+  addItem("action.confirmation.accept", "action", strf("ConfirmationDialog::agentAccept · {}", confStatus));
+  addItem("action.confirmation.deny", "action", strf("ConfirmationDialog::agentDeny · {}", confStatus));
+  addItem("action.join.accept", "action", strf("JoinRequestDialog::agentAccept · {}", joinStatus));
+  addItem("action.join.deny", "action", strf("JoinRequestDialog::agentDeny · {}", joinStatus));
+  addItem("action.join.ignore", "action", strf("JoinRequestDialog::agentIgnore · {}", joinStatus));
+  addItem("action.httptrust.accept", "action", strf("HttpTrustDialog::agentAccept · {} · args.remember", httpStatus));
+  addItem("action.httptrust.deny", "action", strf("HttpTrustDialog::agentDeny · {}", httpStatus));
+
+  // G16: RadioMessagePopup interrupt / dismiss without mouse
+  String radioStatus = "unavailable";
+  if (m_radioMessagePopup) {
+    if (m_radioMessagePopup->messageActive())
+      radioStatus = "active";
+    else if (m_paneManager.registeredPaneIsDisplayed(MainInterfacePanes::RadioMessagePopup))
+      radioStatus = "displayed";
+    else
+      radioStatus = "idle";
+  }
+  addItem("action.radio.interrupt", "action", strf("RadioMessagePopup::interrupt · {}", radioStatus));
+  addItem("action.radio.dismiss", "action", strf("dismiss RadioMessagePopup · {}", radioStatus));
+  addItem("action.radio.skip", "action", strf("alias interrupt · {}", radioStatus));
+
+  // G11: EscapeDialog semantic actions (resume / options / quit) without mouse
+  String escStatus = m_paneManager.registeredPaneIsDisplayed(MainInterfacePanes::EscapeDialog) ? "displayed" : "hidden";
+  addItem("action.escape.toggle", "action", strf("toggle EscapeDialog · {}", escStatus));
+  addItem("action.escape.open", "action", strf("display EscapeDialog · {}", escStatus));
+  addItem("action.escape.resume", "action", strf("returnToGame · dismiss · {}", escStatus));
+  addItem("action.escape.options", "action", strf("showOptions · dismiss→Options · {}", escStatus));
+  addItem("action.escape.quit", "action", strf("saveAndQuit · ReturnToTitle · {}", escStatus));
+
+  // G17: PopupInterface ok / dismiss without mouse (ok+close callbacks both dismiss)
+  String popupStatus = "unavailable";
+  if (m_popupInterface) {
+    popupStatus = m_paneManager.registeredPaneIsDisplayed(MainInterfacePanes::Popup) ? "displayed" : "hidden";
+  }
+  addItem("action.popup.ok", "action", strf("PopupInterface ok → dismiss · {}", popupStatus));
+  addItem("action.popup.dismiss", "action", strf("PopupInterface dismiss · {}", popupStatus));
+  addItem("action.popup.accept", "action", strf("alias ok · {}", popupStatus));
+
+  // G18: Songbook agentPlay (was private play) without mouse
+  String songStatus = "unavailable";
+  if (auto songPane = m_paneManager.maybeRegisteredPane(MainInterfacePanes::Songbook)) {
+    songStatus = m_paneManager.registeredPaneIsDisplayed(MainInterfacePanes::Songbook) ? "displayed" : "hidden";
+  }
+  addItem("action.songbook.play", "action", strf("SongbookInterface::agentPlay · {} · args.index|group", songStatus));
+
+  // G19+G20: ActionBar select/swap/cycle + link/clear without mouse
+  String barStatus = m_actionBar ? "ready" : "unavailable";
+  addItem("action.actionbar.swap", "action", strf("ActionBar::agentSwapGroup · {}", barStatus));
+  addItem("action.actionbar.select", "action", strf("ActionBar::agentSelectCustom · {} · args.index", barStatus));
+  addItem("action.actionbar.essential", "action", strf("ActionBar::agentSelectEssential · {} · args.index", barStatus));
+  addItem("action.actionbar.deselect", "action", strf("ActionBar::agentDeselect · {}", barStatus));
+  addItem("action.actionbar.next", "action", strf("ActionBar::agentCycle(+1) · {}", barStatus));
+  addItem("action.actionbar.prev", "action", strf("ActionBar::agentCycle(-1) · {}", barStatus));
+  addItem("action.actionbar.link", "action", strf("ActionBar::agentLink · {} · args.index · primary", barStatus));
+  addItem("action.actionbar.clear", "action", strf("ActionBar::agentClear · {} · args.index · primary", barStatus));
+
+  auto addOptionsChild = [&](String const& name, String const& detail) {
+    String status = "closed";
+    if (m_optionsMenu && m_optionsMenu->agentChildDisplayed(name))
+      status = "open";
+    addItem(strf("options.child.{}", name), "options", strf("{} · {}", detail, status));
+  };
+  addOptionsChild("GraphicsMenu", "OptionsMenu::displayGraphics");
+  addOptionsChild("KeybindingsMenu", "OptionsMenu::displayControls");
+  addOptionsChild("VoiceSettingsMenu", "OptionsMenu::displayVoiceSettings");
+  addOptionsChild("BindingsMenu", "OptionsMenu::displayModBindings");
+  addOptionsChild("ExplorationProfilingMenu", "OptionsMenu::displayDiagnostics");
+  addOptionsChild("ExtrasMenu", "OptionsMenu::displayExtras");
+  addOptionsChild("ShadersMenu", "GraphicsMenu::displayShaders");
+
+  auto addTransient = [&](String const& className, PanePtr const& pane, String const& detail) {
+    String id = strf("world.transient.{}", className);
+    bool live = (bool)pane;
+    bool shown = live && m_paneManager.isDisplayed(pane);
+    String status = !live ? "absent" : (shown ? "displayed" : "hidden");
+    addItem(id, "transient", strf("{} · {}", detail, status));
+    if (shown)
+      AgentUi::collectWidgetsPrefixed(pane.get(), id, widgets, filter);
+  };
+  addTransient("MerchantPane", m_merchantWindow, "interact merchant");
+  addTransient("ContainerPane", m_containerPane, "interact container");
+  addTransient("CraftingPane", m_craftingWindow, "interact crafting");
+  addTransient("TeleportDialog", m_teleportDialog, "teleport dialog");
+
+  // G3: quest modal transients (pollDialog) — always catalog class IDs
+  PanePtr liveNewQuest;
+  PanePtr liveQuestComplete;
+  PanePtr liveQuestFailed;
+  for (auto const& pane : const_cast<MainInterface*>(this)->paneManager()->getAllPanes()) {
+    if (!pane || !m_paneManager.isDisplayed(pane))
+      continue;
+    if (as<NewQuestInterface>(pane.get()))
+      liveNewQuest = pane;
+    else if (as<QuestCompleteInterface>(pane.get()))
+      liveQuestComplete = pane;
+    else if (as<QuestFailedInterface>(pane.get()))
+      liveQuestFailed = pane;
+  }
+  addTransient("NewQuestInterface", liveNewQuest, "quest offer · accept/decline");
+  addTransient("QuestCompleteInterface", liveQuestComplete, "quest complete · close");
+  addTransient("QuestFailedInterface", liveQuestFailed, "quest failed · close");
+
+  // Script panes: list each live interaction script UI
+  if (m_interactionScriptPanes.size()) {
+    for (auto const& pair : m_interactionScriptPanes) {
+      auto const& pane = pair.second;
+      bool shown = pane && m_paneManager.isDisplayed(pane);
+      String id = strf("world.transient.ScriptPane.{}", pair.first);
+      addItem(id, "transient", shown ? "displayed" : "hidden");
+      if (shown)
+        AgentUi::collectWidgetsPrefixed(pane.get(), id, widgets, filter);
+    }
+  } else {
+    addItem("world.transient.ScriptPane", "transient", "script UI · absent");
+  }
+
+  // Also catalog remaining displayed non-registered panes (bookmark/team, etc.)
+  for (auto const& pane : const_cast<MainInterface*>(this)->paneManager()->getAllPanes()) {
+    if (!pane)
+      continue;
+    bool isRegistered = false;
+    for (auto const& paneId : m_paneManager.registeredPaneIds()) {
+      if (m_paneManager.maybeRegisteredPane(paneId) == pane) {
+        isRegistered = true;
+        break;
+      }
+    }
+    if (isRegistered)
+      continue;
+    if (pane == m_merchantWindow || pane == m_containerPane || pane == m_craftingWindow || pane == m_teleportDialog
+        || pane == m_optionsMenu)
+      continue;
+    if (as<NewQuestInterface>(pane.get()) || as<QuestCompleteInterface>(pane.get())
+        || as<QuestFailedInterface>(pane.get()))
+      continue;
+    bool knownChild = false;
+    if (m_optionsMenu) {
+      for (auto const& childName : StringList{"GraphicsMenu", "KeybindingsMenu", "VoiceSettingsMenu",
+               "BindingsMenu", "ExplorationProfilingMenu", "ExtrasMenu", "ShadersMenu"}) {
+        if (pane == m_optionsMenu->agentChildPane(childName)) {
+          knownChild = true;
+          break;
+        }
+      }
+    }
+    if (knownChild)
+      continue;
+    bool scripted = false;
+    for (auto const& pair : m_interactionScriptPanes) {
+      if (pair.second == pane) {
+        scripted = true;
+        break;
+      }
+    }
+    if (scripted)
+      continue;
+    String name = pane->name();
+    if (name.empty())
+      name = "Anonymous";
+    String id = strf("world.transient.{}", name);
+    addItem(id, "transient", "live displayed");
+    AgentUi::collectWidgetsPrefixed(pane.get(), id, widgets, filter);
+  }
+
+  // H4: all MainInterfacePanesNames (including reserved Cockpit/Tech)
+  for (auto const& paneName : MainInterfacePanesNames.rightValues()) {
+    bool registered = false;
+    bool displayed = false;
+    try {
+      auto paneId = MainInterfacePanesNames.getLeft(paneName);
+      registered = (bool)m_paneManager.maybeRegisteredPane(paneId);
+      displayed = registered && m_paneManager.registeredPaneIsDisplayed(paneId);
+    } catch (...) {
+    }
+    String detail = !registered ? "reserved_unregistered" : (displayed ? "displayed" : "hidden");
+    addItem(AgentUi::paneId("world", paneName), "pane", detail);
+  }
+
+  auto* panes = const_cast<MainInterface*>(this)->paneManager();
+  for (auto const& paneId : panes->registeredPaneIds()) {
+    if (auto pane = panes->maybeRegisteredPane(paneId)) {
+      String paneName = MainInterfacePanesNames.getRight(paneId);
+      AgentUi::collectWidgets(pane.get(), "world", paneName, widgets, filter);
+    }
+  }
+
+  if (m_optionsMenu) {
+    for (auto const& childName : StringList{"GraphicsMenu", "KeybindingsMenu", "VoiceSettingsMenu",
+             "BindingsMenu", "ExplorationProfilingMenu", "ExtrasMenu", "ShadersMenu"}) {
+      if (auto child = m_optionsMenu->agentChildPane(childName)) {
+        if (m_optionsMenu->agentChildDisplayed(childName))
+          AgentUi::collectWidgetsPrefixed(child.get(), strf("options.child.{}", childName), widgets, filter);
+      }
+    }
+  }
+
+  JsonArray widgetJson;
+  for (auto const& w : widgets) {
+    JsonObject o{{"id", w.id}, {"type", w.type}, {"visible", w.visible}, {"interactive", w.interactive}};
+    if (w.text)
+      o["text"] = *w.text;
+    widgetJson.append(o);
+  }
+
+  return JsonObject{
+      {"screen", agentUiScreenId()},
+      {"context", "world"},
+      {"heatmap", m_clientCommandProcessor->sectorHeatMapEnabled()},
+      {"heatmapDock", SectorHeatMapExtra::dock() == SectorHeatMapDock::Left ? "left" : "right"},
+      {"heatmapGridN", (int64_t)SectorHeatMapExtra::gridN()},
+      {"items", items},
+      {"widgets", widgetJson}};
+}
+
+Json MainInterface::agentUiInvoke(String const& id, Maybe<String> action, Json const& args) {
+  String t = id.trim();
+  String act = action.value("").trim();
+  if (act.empty())
+    act = "click";
+
+  auto fail = [&](String const& err) {
+    return JsonObject{{"ok", false}, {"error", err}};
+  };
+  auto ok = [&](String const& detail) {
+    return JsonObject{{"ok", true}, {"result", JsonObject{{"id", t}, {"action", act}, {"detail", detail}}}};
+  };
+
+  if (t.empty())
+    return fail("empty_id");
+
+  auto paneFromName = [&](String const& name) -> Maybe<MainInterfacePanes> {
+    try {
+      return MainInterfacePanesNames.getLeft(name);
+    } catch (...) {
+      return {};
+    }
+  };
+
+  if (t.equalsIgnoreCase("action.sectors.grid") || t.equalsIgnoreCase("action.sectors.toggleGrid")) {
+    auto msg = m_clientCommandProcessor->handleCommand("/sectors");
+    return ok(msg.size() ? msg.get(0) : "sectors");
+  }
+  if (t.equalsIgnoreCase("action.sectors.heatmap") || t.equalsIgnoreCase("action.sectors.heatmap.toggle")) {
+    auto msg = m_clientCommandProcessor->handleCommand("/debug heatmap");
+    return ok(msg.size() ? msg.get(0) : "heatmap");
+  }
+  if (t.equalsIgnoreCase("action.sectors.heatmap.open")) {
+    if (!m_clientCommandProcessor->sectorHeatMapEnabled())
+      m_clientCommandProcessor->handleCommand("/debug heatmap");
+    return ok("heatmap_open");
+  }
+  if (t.equalsIgnoreCase("action.sectors.heatmap.close")) {
+    if (m_clientCommandProcessor->sectorHeatMapEnabled())
+      m_clientCommandProcessor->handleCommand("/debug heatmap");
+    return ok("heatmap_close");
+  }
+  if (t.equalsIgnoreCase("action.sectors.view.cpu")) {
+    m_clientCommandProcessor->handleCommand("/debug heatmap cpu");
+    return ok("view_cpu");
+  }
+  if (t.equalsIgnoreCase("action.sectors.view.queue") || t.equalsIgnoreCase("action.sectors.view.fila")) {
+    m_clientCommandProcessor->handleCommand("/debug heatmap queue");
+    return ok("view_queue");
+  }
+  if (t.equalsIgnoreCase("action.sectors.dock.right")) {
+    SectorHeatMapExtra::setDock(SectorHeatMapDock::Right);
+    return ok("dock_right");
+  }
+  if (t.equalsIgnoreCase("action.sectors.dock.left")) {
+    SectorHeatMapExtra::setDock(SectorHeatMapDock::Left);
+    return ok("dock_left");
+  }
+  if (t.equalsIgnoreCase("action.sectors.heatmap.gridn") || t.equalsIgnoreCase("action.sectors.heatmap.n")) {
+    Maybe<int64_t> raw = args.optInt("n");
+    if (!raw)
+      raw = args.optInt("gridN");
+    if (!raw)
+      raw = args.optInt("value");
+    if (!raw)
+      return fail("missing_n");
+    if (*raw < 0)
+      return fail("invalid_n");
+    SectorHeatMapExtra::setGridN(static_cast<size_t>(*raw));
+    return ok(strf("gridN={}", SectorHeatMapExtra::gridN()));
+  }
+
+  if (t.equalsIgnoreCase("action.chat.send") || t.equalsIgnoreCase("action.chat.say")) {
+    String text = args.optString("text").value(args.optString("value").value(""));
+    if (text.empty() && m_chat)
+      text = m_chat->currentChat();
+    if (text.empty())
+      return fail("empty_chat");
+    doChat(text, true);
+    if (m_chat) {
+      m_chat->clearCurrentChat();
+      m_chat->stopChat();
+    }
+    return ok("chat_sent");
+  }
+  if (t.equalsIgnoreCase("action.chat.set")) {
+    if (!m_chat)
+      return fail("chat_unavailable");
+    String text = args.optString("text").value(args.optString("value").value(""));
+    m_chat->startChat();
+    m_chat->setCurrentChat(text, true);
+    return ok("chat_set");
+  }
+
+  // G10: Confirmation / JoinRequest / HttpTrust accept·deny without mouse
+  auto httpTrustDialog = [&]() -> HttpTrustDialogPtr {
+    return m_paneManager.maybeRegisteredPane<HttpTrustDialog>(MainInterfacePanes::HttpTrustDialog);
+  };
+  auto g10Accept = [&](String const& which) -> Json {
+    if (which == "confirmation") {
+      if (!m_confirmationDialog || !m_confirmationDialog->agentAccept())
+        return fail("confirmation_idle");
+      return ok("confirmation_accept");
+    }
+    if (which == "join") {
+      if (!m_joinRequestDialog || !m_joinRequestDialog->agentAccept())
+        return fail("join_idle");
+      return ok("join_accept");
+    }
+    if (which == "httptrust") {
+      auto dialog = httpTrustDialog();
+      if (!dialog)
+        return fail("httptrust_unavailable");
+      Maybe<bool> remember;
+      if (args.contains("remember"))
+        remember = args.getBool("remember");
+      else if (args.contains("trust"))
+        remember = args.getBool("trust");
+      if (!dialog->agentAccept(remember))
+        return fail("httptrust_idle");
+      return ok("httptrust_accept");
+    }
+    return fail("unknown_g10");
+  };
+  auto g10Deny = [&](String const& which) -> Json {
+    if (which == "confirmation") {
+      if (!m_confirmationDialog || !m_confirmationDialog->agentDeny())
+        return fail("confirmation_idle");
+      return ok("confirmation_deny");
+    }
+    if (which == "join") {
+      if (!m_joinRequestDialog || !m_joinRequestDialog->agentDeny())
+        return fail("join_idle");
+      return ok("join_deny");
+    }
+    if (which == "httptrust") {
+      auto dialog = httpTrustDialog();
+      if (!dialog)
+        return fail("httptrust_unavailable");
+      if (!dialog->agentDeny())
+        return fail("httptrust_idle");
+      return ok("httptrust_deny");
+    }
+    return fail("unknown_g10");
+  };
+
+  if (t.equalsIgnoreCase("action.confirmation.accept")
+      || (t.equalsIgnoreCase("world.pane.Confirmation")
+          && (act.equalsIgnoreCase("accept") || act.equalsIgnoreCase("ok") || act.equalsIgnoreCase("yes"))))
+    return g10Accept("confirmation");
+  if (t.equalsIgnoreCase("action.confirmation.deny")
+      || (t.equalsIgnoreCase("world.pane.Confirmation")
+          && (act.equalsIgnoreCase("deny") || act.equalsIgnoreCase("cancel") || act.equalsIgnoreCase("no")
+              || act.equalsIgnoreCase("reject"))))
+    return g10Deny("confirmation");
+
+  if (t.equalsIgnoreCase("action.join.accept")
+      || (t.equalsIgnoreCase("world.pane.JoinRequest")
+          && (act.equalsIgnoreCase("accept") || act.equalsIgnoreCase("yes") || act.equalsIgnoreCase("ok"))))
+    return g10Accept("join");
+  if (t.equalsIgnoreCase("action.join.deny")
+      || (t.equalsIgnoreCase("world.pane.JoinRequest")
+          && (act.equalsIgnoreCase("deny") || act.equalsIgnoreCase("no") || act.equalsIgnoreCase("reject"))))
+    return g10Deny("join");
+  if (t.equalsIgnoreCase("action.join.ignore")
+      || (t.equalsIgnoreCase("world.pane.JoinRequest") && act.equalsIgnoreCase("ignore"))) {
+    if (!m_joinRequestDialog || !m_joinRequestDialog->agentIgnore())
+      return fail("join_idle");
+    return ok("join_ignore");
+  }
+
+  if (t.equalsIgnoreCase("action.httptrust.accept")
+      || (t.equalsIgnoreCase("world.pane.HttpTrustDialog")
+          && (act.equalsIgnoreCase("accept") || act.equalsIgnoreCase("allow") || act.equalsIgnoreCase("yes")
+              || act.equalsIgnoreCase("ok"))))
+    return g10Accept("httptrust");
+  if (t.equalsIgnoreCase("action.httptrust.deny")
+      || (t.equalsIgnoreCase("world.pane.HttpTrustDialog")
+          && (act.equalsIgnoreCase("deny") || act.equalsIgnoreCase("no") || act.equalsIgnoreCase("reject")
+              || act.equalsIgnoreCase("cancel"))))
+    return g10Deny("httptrust");
+
+
+  // G16: RadioMessagePopup · interrupt (AnimateOut) / dismiss without mouse
+  auto isRadioPaneId = [&]() {
+    return t.equalsIgnoreCase("world.pane.RadioMessagePopup");
+  };
+  if (t.equalsIgnoreCase("action.radio.interrupt") || t.equalsIgnoreCase("action.radio.skip")
+      || (isRadioPaneId()
+          && (act.equalsIgnoreCase("interrupt") || act.equalsIgnoreCase("skip") || act.equalsIgnoreCase("next")))) {
+    if (!m_radioMessagePopup)
+      return fail("radio_unavailable");
+    if (!m_radioMessagePopup->messageActive())
+      return fail("radio_idle");
+    m_radioMessagePopup->interrupt();
+    return ok("radio_interrupt");
+  }
+  if (t.equalsIgnoreCase("action.radio.dismiss")
+      || (isRadioPaneId()
+          && (act.equalsIgnoreCase("dismiss") || act.equalsIgnoreCase("close") || act.equalsIgnoreCase("hide")
+              || act.equalsIgnoreCase("cancel")))) {
+    if (!m_radioMessagePopup)
+      return fail("radio_unavailable");
+    if (!m_paneManager.registeredPaneIsDisplayed(MainInterfacePanes::RadioMessagePopup)
+        && !m_radioMessagePopup->messageActive())
+      return fail("radio_idle");
+    m_paneManager.dismissRegisteredPane(MainInterfacePanes::RadioMessagePopup);
+    return ok("radio_dismiss");
+  }
+
+  // G11: EscapeDialog · mirrors returnToGame / showOptions / saveAndQuit
+  auto escapeDisplayed = [&]() {
+    return m_paneManager.registeredPaneIsDisplayed(MainInterfacePanes::EscapeDialog);
+  };
+  auto isEscapePaneId = [&]() {
+    return t.equalsIgnoreCase("world.pane.EscapeDialog");
+  };
+  if (t.equalsIgnoreCase("action.escape.toggle")
+      || (isEscapePaneId() && (act.equalsIgnoreCase("toggle") || act.equalsIgnoreCase("click")))) {
+    bool shown = m_paneManager.toggleRegisteredPane(MainInterfacePanes::EscapeDialog);
+    return ok(shown ? "escape_open" : "escape_closed");
+  }
+  if (t.equalsIgnoreCase("action.escape.open")
+      || (isEscapePaneId() && (act.equalsIgnoreCase("open") || act.equalsIgnoreCase("display") || act.equalsIgnoreCase("show")))) {
+    m_paneManager.displayRegisteredPane(MainInterfacePanes::EscapeDialog);
+    return ok("escape_open");
+  }
+  if (t.equalsIgnoreCase("action.escape.resume") || t.equalsIgnoreCase("action.escape.return")
+      || t.equalsIgnoreCase("action.escape.close")
+      || (isEscapePaneId()
+          && (act.equalsIgnoreCase("resume") || act.equalsIgnoreCase("return") || act.equalsIgnoreCase("returnToGame")
+              || act.equalsIgnoreCase("dismiss") || act.equalsIgnoreCase("close") || act.equalsIgnoreCase("cancel")))) {
+    if (!escapeDisplayed())
+      return fail("escape_idle");
+    m_paneManager.dismissRegisteredPane(MainInterfacePanes::EscapeDialog);
+    return ok("escape_resume");
+  }
+  if (t.equalsIgnoreCase("action.escape.options")
+      || (isEscapePaneId() && (act.equalsIgnoreCase("options") || act.equalsIgnoreCase("showOptions")))) {
+    if (!escapeDisplayed())
+      return fail("escape_idle");
+    m_paneManager.dismissRegisteredPane(MainInterfacePanes::EscapeDialog);
+    m_paneManager.displayRegisteredPane(MainInterfacePanes::Options);
+    return ok("escape_options");
+  }
+  if (t.equalsIgnoreCase("action.escape.quit") || t.equalsIgnoreCase("action.escape.saveAndQuit")
+      || (isEscapePaneId() && (act.equalsIgnoreCase("quit") || act.equalsIgnoreCase("saveAndQuit") || act.equalsIgnoreCase("exit")))) {
+    if (!escapeDisplayed())
+      return fail("escape_idle");
+    m_state = ReturnToTitle;
+    m_paneManager.dismissRegisteredPane(MainInterfacePanes::EscapeDialog);
+    return ok("escape_quit");
+  }
+
+  // G17: PopupInterface · ok/close both dismiss (mirrors pane callbacks)
+  auto isPopupPaneId = [&]() {
+    return t.equalsIgnoreCase("world.pane.Popup");
+  };
+  auto popupDisplayed = [&]() {
+    return m_popupInterface && m_paneManager.registeredPaneIsDisplayed(MainInterfacePanes::Popup);
+  };
+  if (t.equalsIgnoreCase("action.popup.ok") || t.equalsIgnoreCase("action.popup.accept")
+      || (isPopupPaneId()
+          && (act.equalsIgnoreCase("ok") || act.equalsIgnoreCase("accept") || act.equalsIgnoreCase("yes")
+              || act.equalsIgnoreCase("confirm")))) {
+    if (!popupDisplayed())
+      return fail("popup_idle");
+    m_paneManager.dismissRegisteredPane(MainInterfacePanes::Popup);
+    return ok("popup_ok");
+  }
+  if (t.equalsIgnoreCase("action.popup.dismiss")
+      || (isPopupPaneId()
+          && (act.equalsIgnoreCase("dismiss") || act.equalsIgnoreCase("close") || act.equalsIgnoreCase("hide")
+              || act.equalsIgnoreCase("cancel")))) {
+    if (!popupDisplayed())
+      return fail("popup_idle");
+    m_paneManager.dismissRegisteredPane(MainInterfacePanes::Popup);
+    return ok("popup_dismiss");
+  }
+
+  // G18: Songbook · agentPlay (mirrors btnPlay → play + dismiss)
+  auto isSongbookPaneId = [&]() {
+    return t.equalsIgnoreCase("world.pane.Songbook");
+  };
+  if (t.equalsIgnoreCase("action.songbook.play")
+      || (isSongbookPaneId()
+          && (act.equalsIgnoreCase("play") || act.equalsIgnoreCase("btnPlay") || act.equalsIgnoreCase("start")))) {
+    auto songPane = as<SongbookInterface>(m_paneManager.maybeRegisteredPane(MainInterfacePanes::Songbook));
+    if (!songPane)
+      return fail("songbook_unavailable");
+    if (!m_paneManager.registeredPaneIsDisplayed(MainInterfacePanes::Songbook))
+      m_paneManager.displayRegisteredPane(MainInterfacePanes::Songbook);
+    Maybe<size_t> index;
+    if (args.contains("index") || args.contains("song") || args.contains("slot"))
+      index = (size_t)args.getUInt("index", args.getUInt("song", args.getUInt("slot", 0)));
+    Maybe<String> group;
+    if (args.contains("group") && args.get("group").isType(Json::Type::String))
+      group = args.getString("group");
+    if (!songPane->agentPlay(index, group))
+      return fail("songbook_play_failed");
+    return ok("songbook_play");
+  }
+
+  // G19+G20: ActionBar · swap/select/cycle + link/clear without mouse
+  auto isActionBarPaneId = [&]() {
+    return t.equalsIgnoreCase("world.pane.ActionBar");
+  };
+  auto parseBarPrimary = [&]() -> bool {
+    if (args.contains("primary"))
+      return args.getBool("primary");
+    if (args.contains("side") && args.get("side").isType(Json::Type::String)) {
+      String side = args.getString("side").toLower();
+      return !(side == "right" || side == "r" || side == "secondary");
+    }
+    if (act.equalsIgnoreCase("linkRight") || act.equalsIgnoreCase("clearRight")
+        || act.equalsIgnoreCase("secondary"))
+      return false;
+    return true;
+  };
+  // Acceptance = CustomBarIndex / essential id, never held-item name alone.
+  auto okActionBar = [&](String const& detail) {
+    Json selected = Json();
+    uint8_t group = 0;
+    if (m_client && m_client->mainPlayer()) {
+      auto inv = m_client->mainPlayer()->inventory();
+      selected = jsonFromSelectedActionBarLocation(inv->selectedActionBarLocation());
+      group = inv->customBarGroup();
+    }
+    return JsonObject{{"ok", true},
+        {"result",
+            JsonObject{{"id", t}, {"action", act}, {"detail", detail}, {"selected", selected},
+                {"customBarGroup", (int)group}}}};
+  };
+  if (!m_actionBar && (t.beginsWith("action.actionbar.") || isActionBarPaneId()))
+    return fail("actionbar_unavailable");
+  if (t.equalsIgnoreCase("action.actionbar.swap") || t.equalsIgnoreCase("action.actionbar.swapGroup")
+      || (isActionBarPaneId()
+          && (act.equalsIgnoreCase("swap") || act.equalsIgnoreCase("swapCustomBar")
+              || act.equalsIgnoreCase("swapGroup")))) {
+    m_actionBar->agentSwapGroup();
+    return okActionBar("actionbar_swap");
+  }
+  if (t.equalsIgnoreCase("action.actionbar.select") || t.equalsIgnoreCase("action.actionbar.custom")
+      || (isActionBarPaneId()
+          && (act.equalsIgnoreCase("select") || act.equalsIgnoreCase("custom") || act.equalsIgnoreCase("slot")))) {
+    size_t index = (size_t)args.getUInt("index", args.getUInt("slot", args.getUInt("bar", 0)));
+    if (!m_actionBar->agentSelectCustom((uint8_t)index))
+      return fail("actionbar_bad_index");
+    return okActionBar("actionbar_select");
+  }
+  if (t.equalsIgnoreCase("action.actionbar.essential")
+      || (isActionBarPaneId() && act.equalsIgnoreCase("essential"))) {
+    size_t index = (size_t)args.getUInt("index", args.getUInt("slot", args.getUInt("essential", 0)));
+    if (!m_actionBar->agentSelectEssential((uint8_t)index))
+      return fail("actionbar_bad_essential");
+    return okActionBar("actionbar_essential");
+  }
+  if (t.equalsIgnoreCase("action.actionbar.deselect") || t.equalsIgnoreCase("action.actionbar.empty")
+      || (isActionBarPaneId()
+          && (act.equalsIgnoreCase("deselect") || act.equalsIgnoreCase("empty")
+              || act.equalsIgnoreCase("emptyHands")))) {
+    m_actionBar->agentDeselect();
+    return okActionBar("actionbar_deselect");
+  }
+  if (t.equalsIgnoreCase("action.actionbar.next")
+      || (isActionBarPaneId() && (act.equalsIgnoreCase("next") || act.equalsIgnoreCase("cycleNext")))) {
+    if (!m_actionBar->agentCycle(1))
+      return fail("actionbar_cycle_failed");
+    return okActionBar("actionbar_next");
+  }
+  if (t.equalsIgnoreCase("action.actionbar.prev") || t.equalsIgnoreCase("action.actionbar.previous")
+      || (isActionBarPaneId()
+          && (act.equalsIgnoreCase("prev") || act.equalsIgnoreCase("previous")
+              || act.equalsIgnoreCase("cyclePrev")))) {
+    if (!m_actionBar->agentCycle(-1))
+      return fail("actionbar_cycle_failed");
+    return okActionBar("actionbar_prev");
+  }
+  if (t.equalsIgnoreCase("action.actionbar.link")
+      || (isActionBarPaneId()
+          && (act.equalsIgnoreCase("link") || act.equalsIgnoreCase("linkRight")))) {
+    size_t index = (size_t)args.getUInt("index", args.getUInt("slot", args.getUInt("bar", 0)));
+    bool primary = parseBarPrimary();
+    if (!m_actionBar->agentLink((uint8_t)index, primary))
+      return fail("actionbar_link_failed");
+    return ok("actionbar_link");
+  }
+  if (t.equalsIgnoreCase("action.actionbar.clear")
+      || (isActionBarPaneId()
+          && (act.equalsIgnoreCase("clear") || act.equalsIgnoreCase("unlink")
+              || act.equalsIgnoreCase("clearRight")))) {
+    size_t index = (size_t)args.getUInt("index", args.getUInt("slot", args.getUInt("bar", 0)));
+    bool primary = parseBarPrimary();
+    if (!m_actionBar->agentClear((uint8_t)index, primary))
+      return fail("actionbar_clear_failed");
+    return ok("actionbar_clear");
+  }
+  // CharacterSwap reuses CharSelectionPane — support plate/name/search in-world
+
+  // CharacterSwap reuses CharSelectionPane — plate/name/search + G12 page/open/list
+  if (t.equalsIgnoreCase("action.char.open")
+      || (t.equalsIgnoreCase("world.pane.CharacterSwap")
+          && (act.equalsIgnoreCase("open") || act.equalsIgnoreCase("display") || act.equalsIgnoreCase("show")))) {
+    m_paneManager.displayRegisteredPane(MainInterfacePanes::CharacterSwap);
+    return ok("char_open");
+  }
+  if (t.equalsIgnoreCase("action.char.close")
+      || (t.equalsIgnoreCase("world.pane.CharacterSwap")
+          && (act.equalsIgnoreCase("close") || act.equalsIgnoreCase("dismiss") || act.equalsIgnoreCase("hide")))) {
+    m_paneManager.dismissRegisteredPane(MainInterfacePanes::CharacterSwap);
+    return ok("char_close");
+  }
+  if (t.equalsIgnoreCase("action.char.toggle")
+      || (t.equalsIgnoreCase("world.pane.CharacterSwap") && (act.equalsIgnoreCase("toggle") || act.equalsIgnoreCase("click")))) {
+    bool shown = m_paneManager.toggleRegisteredPane(MainInterfacePanes::CharacterSwap);
+    return ok(shown ? "char_open" : "char_closed");
+  }
+  if (t.beginsWith("action.char.") || t.contains("CharacterSwap.widget.charSelector")) {
+    auto swapPane = as<CharSelectionPane>(m_paneManager.maybeRegisteredPane(MainInterfacePanes::CharacterSwap));
+    if (!swapPane)
+      return fail("characterswap_unavailable");
+    if (t.equalsIgnoreCase("action.char.selectByName") || t.beginsWith("action.char.selectByName:")) {
+      String name = args.optString("name").value("");
+      if (name.empty() && t.contains(":"))
+        name = t.split(":", 1).get(1);
+      if (!swapPane->selectCharacterByName(name))
+        return fail("character_not_found");
+      return ok(strf("selected:{}", name));
+    }
+    if (t.equalsIgnoreCase("action.char.search") || t.beginsWith("action.char.search:")) {
+      String q = args.optString("text").value("");
+      if (q.empty() && t.contains(":"))
+        q = t.split(":", 1).get(1);
+      swapPane->setSearchFilter(q);
+      return ok(strf("search:{}", q));
+    }
+    if (t.equalsIgnoreCase("action.char.clearSearch")) {
+      swapPane->agentClearSearch();
+      return ok("clearSearch");
+    }
+    if (t.equalsIgnoreCase("action.char.page.up") || t.equalsIgnoreCase("action.char.pageUp")
+        || t.equalsIgnoreCase("action.char.shift.up")) {
+      swapPane->agentShiftPage(-1);
+      return ok(strf("page_up:{}", swapPane->agentScrollOffset()));
+    }
+    if (t.equalsIgnoreCase("action.char.page.down") || t.equalsIgnoreCase("action.char.pageDown")
+        || t.equalsIgnoreCase("action.char.shift.down")) {
+      int delta = 1;
+      if (args.contains("delta"))
+        delta = args.getInt("delta");
+      swapPane->agentShiftPage(delta);
+      return ok(strf("page_down:{}", swapPane->agentScrollOffset()));
+    }
+    if (t.equalsIgnoreCase("action.char.list")) {
+      JsonArray names;
+      for (auto const& n : swapPane->visibleCharacterNames())
+        names.append(n);
+      return JsonObject{{"ok", true},
+          {"result",
+              JsonObject{{"id", t}, {"action", act}, {"detail", "char_list"}, {"scroll", swapPane->agentScrollOffset()},
+                  {"names", names}}}};
+    }
+    for (unsigned plate = 1; plate <= 4; ++plate) {
+      if (t.equalsIgnoreCase(strf("action.char.plate.{}", plate))
+          || t.equalsIgnoreCase(strf("world.pane.CharacterSwap.widget.charSelector{}", plate))) {
+        if (!swapPane->selectCharacterPlate(plate))
+          return fail("bad_plate");
+        return ok(strf("plate:{}", plate));
+      }
+    }
+  }
+
+  auto parsed = AgentUi::parseId(t);
+  if (!parsed)
+    return fail("bad_id");
+
+  auto runWidgetActions = [&](Widget* root) -> Json {
+    if (!root || !parsed->widgetPath)
+      return fail("widget_path_missing");
+    Maybe<String> eid = t;
+    if (act.equalsIgnoreCase("setText") || act.equalsIgnoreCase("set")) {
+      String text = args.optString("text").value(args.optString("value").value(""));
+      if (!AgentUi::setWidgetText(root, *parsed->widgetPath, text, eid))
+        return fail("setText_failed");
+      return ok("setText");
+    }
+    if (act.equalsIgnoreCase("focus")) {
+      if (!AgentUi::focusWidget(root, *parsed->widgetPath, eid))
+        return fail("focus_failed");
+      return ok("focus");
+    }
+    if (act.equalsIgnoreCase("setVal") || act.equalsIgnoreCase("setValue") || act.equalsIgnoreCase("setSelected")
+        || act.equalsIgnoreCase("setChecked")) {
+      Json value = args.get("value", args.get("index", args.get("checked", Json())));
+      if (value.isNull())
+        return fail("missing_value");
+      if (!AgentUi::setWidgetValue(root, *parsed->widgetPath, value, eid))
+        return fail("setValue_failed");
+      return ok("setValue");
+    }
+    if (!AgentUi::invokeWidget(root, *parsed->widgetPath, eid, act, args))
+      return fail("widget_invoke_failed");
+    return ok("widget_click");
+  };
+
+  auto resolveTransientPane = [&](String const& name) -> PanePtr {
+    if (name.equalsIgnoreCase("MerchantPane"))
+      return m_merchantWindow;
+    if (name.equalsIgnoreCase("ContainerPane"))
+      return m_containerPane;
+    if (name.equalsIgnoreCase("CraftingPane"))
+      return m_craftingWindow;
+    if (name.equalsIgnoreCase("TeleportDialog"))
+      return m_teleportDialog;
+    // G3 quest modals — resolve by class among displayed panes
+    if (name.equalsIgnoreCase("NewQuestInterface") || name.equalsIgnoreCase("NewQuest")
+        || name.equalsIgnoreCase("QuestOffer")) {
+      for (auto const& pane : m_paneManager.getAllPanes()) {
+        if (pane && m_paneManager.isDisplayed(pane) && as<NewQuestInterface>(pane.get()))
+          return pane;
+      }
+      return {};
+    }
+    if (name.equalsIgnoreCase("QuestCompleteInterface") || name.equalsIgnoreCase("QuestComplete")) {
+      for (auto const& pane : m_paneManager.getAllPanes()) {
+        if (pane && m_paneManager.isDisplayed(pane) && as<QuestCompleteInterface>(pane.get()))
+          return pane;
+      }
+      return {};
+    }
+    if (name.equalsIgnoreCase("QuestFailedInterface") || name.equalsIgnoreCase("QuestFailed")) {
+      for (auto const& pane : m_paneManager.getAllPanes()) {
+        if (pane && m_paneManager.isDisplayed(pane) && as<QuestFailedInterface>(pane.get()))
+          return pane;
+      }
+      return {};
+    }
+    if (name.beginsWith("ScriptPane.")) {
+      String idStr = name.substr(String("ScriptPane.").size());
+      try {
+        EntityId eid = lexicalCast<EntityId>(idStr);
+        if (auto p = m_interactionScriptPanes.maybe(eid))
+          return *p;
+      } catch (...) {
+      }
+      return {};
+    }
+    if (name.equalsIgnoreCase("ScriptPane")) {
+      for (auto const& pair : m_interactionScriptPanes) {
+        if (pair.second && m_paneManager.isDisplayed(pair.second))
+          return pair.second;
+      }
+      return {};
+    }
+    // Fallback: match displayed pane by widget name
+    for (auto const& pane : m_paneManager.getAllPanes()) {
+      if (pane && pane->name().equalsIgnoreCase(name))
+        return pane;
+    }
+    return {};
+  };
+
+  // options.child.*
+  if ((parsed->context == "options" && parsed->kind == "child") || t.beginsWith("options.child.")) {
+    String childName = (parsed->context == "options" && parsed->kind == "child") ? parsed->name
+                                                                                 : t.substr(String("options.child.").size());
+    if (childName.contains(".widget."))
+      childName = childName.split(".widget.").get(0);
+    if (!m_optionsMenu)
+      return fail("options_unavailable");
+    if (parsed->widgetPath) {
+      auto child = m_optionsMenu->agentChildPane(childName);
+      if (!child)
+        return fail("options_child_not_found");
+      return runWidgetActions(child.get());
+    }
+    if (act.equalsIgnoreCase("dismiss") || act.equalsIgnoreCase("close") || act.equalsIgnoreCase("hide")) {
+      if (!m_optionsMenu->agentDismissChild(childName))
+        return fail("options_child_not_displayed");
+      return ok("dismiss");
+    }
+    // Ensure Options pane is up, then open child
+    m_paneManager.displayRegisteredPane(MainInterfacePanes::Options);
+    if (!m_optionsMenu->agentOpenChild(childName))
+      return fail("unknown_options_child");
+    return ok(strf("open:{}", childName));
+  }
+
+  // world.transient.*
+  if (parsed->context == "world" && parsed->kind == "transient") {
+    auto pane = resolveTransientPane(parsed->name);
+    if (!pane)
+      return fail("transient_not_found");
+    if (parsed->widgetPath)
+      return runWidgetActions(pane.get());
+
+    // G3 quest typed actions → button callbacks (accept/decline/close)
+    bool isQuestTransient = as<NewQuestInterface>(pane.get()) || as<QuestCompleteInterface>(pane.get())
+        || as<QuestFailedInterface>(pane.get());
+    if (isQuestTransient) {
+      Maybe<String> eid = t;
+      if (act.equalsIgnoreCase("accept") || act.equalsIgnoreCase("yes") || act.equalsIgnoreCase("ok")) {
+        if (!AgentUi::invokeWidget(pane.get(), "btnAccept", eid, String("click")))
+          return fail("quest_accept_missing");
+        return ok("quest_accept");
+      }
+      if (act.equalsIgnoreCase("decline") || act.equalsIgnoreCase("no") || act.equalsIgnoreCase("reject")) {
+        if (!AgentUi::invokeWidget(pane.get(), "btnDecline", eid, String("click")))
+          return fail("quest_decline_missing");
+        return ok("quest_decline");
+      }
+      if (act.equalsIgnoreCase("close") || act.equalsIgnoreCase("cancel") || act.equalsIgnoreCase("dismiss")
+          || act.equalsIgnoreCase("hide")) {
+        // Prefer titled close control; fall back to dismissPane
+        if (AgentUi::invokeWidget(pane.get(), "close", eid, String("click"))
+            || AgentUi::invokeWidget(pane.get(), "btnClose", eid, String("click")))
+          return ok("quest_close");
+        if (!m_paneManager.isDisplayed(pane))
+          return fail("transient_not_displayed");
+        m_paneManager.dismissPane(pane);
+        return ok("dismiss");
+      }
+    }
+
+    if (act.equalsIgnoreCase("dismiss") || act.equalsIgnoreCase("close") || act.equalsIgnoreCase("hide")) {
+      if (!m_paneManager.isDisplayed(pane))
+        return fail("transient_not_displayed");
+      m_paneManager.dismissPane(pane);
+      return ok("dismiss");
+    }
+    if (act.equalsIgnoreCase("focus") || act.equalsIgnoreCase("display") || act.equalsIgnoreCase("open")
+        || act.equalsIgnoreCase("show") || act.equalsIgnoreCase("click") || act.equalsIgnoreCase("invoke")) {
+      if (!m_paneManager.isDisplayed(pane))
+        return fail("transient_not_displayed");
+      m_paneManager.bringToTop(pane);
+      return ok("focus");
+    }
+
+    // G-M0 MerchantPane typed actions (prefer thin merchant.*; ui.invoke fallback).
+    if (auto merchant = as<MerchantPane>(pane.get())) {
+      if (act.equalsIgnoreCase("list") || act.equalsIgnoreCase("items")) {
+        size_t limit = (size_t)clamp(args.getInt("limit", 32), (int64_t)1, (int64_t)128);
+        return JsonObject{{"ok", true}, {"result", merchant->agentListItems(limit)}};
+      }
+      if (act.equalsIgnoreCase("buy")) {
+        size_t slot = (size_t)max<int64_t>(0, args.getInt("slot", 0));
+        int count = (int)max<int64_t>(1, args.getInt("count", 1));
+        bool dryRun = args.getBool("dryRun", false);
+        return merchant->agentBuy(slot, count, dryRun);
+      }
+      if (act.equalsIgnoreCase("sell")) {
+        int count = (int)max<int64_t>(1, args.getInt("count", 1));
+        bool dryRun = args.getBool("dryRun", false);
+        return merchant->agentSell(count, dryRun);
+      }
+    }
+
+    // G-M2 CraftingPane typed actions (prefer thin craft.*; ui.invoke fallback).
+    if (auto crafting = as<CraftingPane>(pane.get())) {
+      if (act.equalsIgnoreCase("list") || act.equalsIgnoreCase("recipes")) {
+        size_t limit = (size_t)clamp(args.getInt("limit", 32), (int64_t)1, (int64_t)128);
+        return JsonObject{{"ok", true}, {"result", crafting->agentListRecipes(limit)}};
+      }
+      if (act.equalsIgnoreCase("craft") || act.equalsIgnoreCase("start") || act.equalsIgnoreCase("make")) {
+        size_t recipe = (size_t)max<int64_t>(0, args.getInt("recipe", args.getInt("slot", 0)));
+        int count = (int)max<int64_t>(1, args.getInt("count", 1));
+        bool dryRun = args.getBool("dryRun", false);
+        // Keep-both: instant/make → agentCraft (¬timer); start/craft → agentStartCraft (timed-aware).
+        if (act.equalsIgnoreCase("make") || args.getBool("instant", false))
+          return crafting->agentCraft(recipe, count, dryRun);
+        return crafting->agentStartCraft(recipe, count, dryRun);
+      }
+    }
+
+    // G-M1 ContainerPane typed actions (prefer thin container.*; ui.invoke fallback).
+    if (as<ContainerPane>(pane.get()) && m_containerInteractor) {
+      if (act.equalsIgnoreCase("take")) {
+        if (!m_containerInteractor->containerOpen())
+          return fail("container_not_open");
+        size_t slot = (size_t)max<int64_t>(0, args.getInt("slot", 0));
+        size_t count = (size_t)max<int64_t>(1, args.getInt("count", 1));
+        bool dryRun = args.getBool("dryRun", false);
+        auto container = m_containerInteractor->openContainer();
+        if (!container)
+          return fail("container_not_open");
+        if (slot >= container->containerSize())
+          return fail("out_of_range");
+        if (dryRun) {
+          auto items = container->containerItems();
+          String name;
+          int64_t have = 0;
+          if (slot < items.size() && items[slot]) {
+            name = items[slot]->name();
+            have = (int64_t)items[slot]->count();
+          }
+          return JsonObject{{"ok", true},
+              {"result",
+                  JsonObject{{"slot", (int64_t)slot}, {"count", (int64_t)count}, {"have", have},
+                      {"name", name}, {"dryRun", true}}}};
+        }
+        m_containerInteractor->takeFromContainerSlot(slot, count);
+        return ok("container_take");
+      }
+      if (act.equalsIgnoreCase("put")) {
+        if (!m_containerInteractor->containerOpen())
+          return fail("container_not_open");
+        size_t slot = (size_t)max<int64_t>(0, args.getInt("slot", 0));
+        size_t count = (size_t)max<int64_t>(1, args.getInt("count", 1));
+        bool dryRun = args.getBool("dryRun", false);
+        auto inv = m_client->mainPlayer()->inventory();
+        if (!inv)
+          return fail("no_inventory");
+        ItemPtr src = inv->swapSlotItem();
+        if (!src || src->empty())
+          return fail("not_found");
+        if (dryRun) {
+          return JsonObject{{"ok", true},
+              {"result",
+                  JsonObject{{"slot", (int64_t)slot}, {"count", (int64_t)min(count, (size_t)src->count())},
+                      {"name", src->name()}, {"dryRun", true}}}};
+        }
+        auto toPut = src->take(min(count, (size_t)src->count()));
+        if (!src->count())
+          inv->setSwapSlotItem({});
+        m_containerInteractor->addToContainer(toPut);
+        return ok("container_put");
+      }
+    }
+
+    return fail("unsupported_transient_action");
+  }
+
+  if (parsed->context == "world" && parsed->kind == "pane") {
+    auto paneId = paneFromName(parsed->name);
+    if (!paneId)
+      return fail("unknown_pane");
+    // F6: Cockpit/Tech stay unregistered while DenseUint32 OFF — typed refuse.
+    if (parsed->name.equalsIgnoreCase("Cockpit") || parsed->name.equalsIgnoreCase("Tech")) {
+      auto pane = m_paneManager.maybeRegisteredPane(*paneId);
+      if (!pane) {
+        return JsonObject{{"ok", false}, {"error", "pane_reserved_dense_uint32_off"},
+            {"hint", "Cockpit/Tech are reserved_unregistered; DenseUint32 stays OFF"}};
+      }
+    }
+    auto pane = m_paneManager.maybeRegisteredPane(*paneId);
+    if (!pane)
+      return fail("pane_unregistered");
+
+    if (parsed->widgetPath)
+      return runWidgetActions(pane.get());
+
+    if (act.equalsIgnoreCase("display") || act.equalsIgnoreCase("open") || act.equalsIgnoreCase("show")
+        || act.equalsIgnoreCase("click") || act.equalsIgnoreCase("invoke")) {
+      m_paneManager.displayRegisteredPane(*paneId);
+      return ok("display");
+    }
+    if (act.equalsIgnoreCase("dismiss") || act.equalsIgnoreCase("close") || act.equalsIgnoreCase("hide")) {
+      m_paneManager.dismissRegisteredPane(*paneId);
+      return ok("dismiss");
+    }
+    if (act.equalsIgnoreCase("toggle")) {
+      bool shown = m_paneManager.toggleRegisteredPane(*paneId);
+      return ok(shown ? "open" : "closed");
+    }
+    return fail("unsupported_pane_action");
+  }
+
+  return fail("unknown_target");
 }
 
 }

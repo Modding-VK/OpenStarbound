@@ -14,6 +14,7 @@ STAR_CLASS(VoiceSettingsMenu);
 STAR_CLASS(KeybindingsMenu);
 STAR_CLASS(GraphicsMenu);
 STAR_CLASS(ExplorationProfilingMenu);
+STAR_CLASS(ExtrasMenu);
 STAR_CLASS(BindingsMenu);
 STAR_CLASS(OptionsMenu);
 
@@ -24,6 +25,14 @@ public:
   virtual void show() override;
 
   void toggleFullscreen();
+
+  // Extra 4 Agent UI — open/dismiss options children without mouse.
+  // Names: GraphicsMenu | KeybindingsMenu | VoiceSettingsMenu | BindingsMenu |
+  // ExplorationProfilingMenu | ExtrasMenu | ShadersMenu
+  bool agentOpenChild(String const& childName);
+  bool agentDismissChild(String const& childName);
+  bool agentChildDisplayed(String const& childName) const;
+  PanePtr agentChildPane(String const& childName) const;
 
 private:
   static StringList const ConfigKeys;
@@ -46,6 +55,7 @@ private:
   void displayModBindings();
   void displayGraphics();
   void displayDiagnostics();
+  void displayExtras();
 
   SliderBarWidgetPtr m_instrumentSlider;
   SliderBarWidgetPtr m_sfxSlider;
@@ -74,6 +84,7 @@ private:
   KeybindingsMenuPtr m_keybindingsMenu;
   GraphicsMenuPtr m_graphicsMenu;
   ExplorationProfilingMenuPtr m_explorationProfilingMenu;
+  ExtrasMenuPtr m_extrasMenu;
   PaneManager* m_paneManager;
 };
 

@@ -4,37 +4,229 @@
 #include "StarWireEntity.hpp"
 #include "StarLogging.hpp"
 #include "StarExplorationProfile.hpp"
+#include "StarSectorWireLedger.hpp"
+#include "StarSectorWirePhase.hpp"
+#include "StarSectorWirePeer.hpp"
+#include "StarSectorWireBorder.hpp"
+#include "StarWorldGeometry.hpp"
+#include "StarRoot.hpp"
+#include "StarSet.hpp"
 
 namespace Star {
+
+namespace {
+
+bool wiringPhaseConfigFlag(char const* key, bool defaultValue) {
+  try {
+    auto threading = Root::singleton().configuration()->get("worldThreading", JsonObject());
+    return threading.getBool(key, defaultValue);
+  } catch (StarException const&) {
+    return defaultValue;
+  }
+}
+
+SectorPresence presenceFromStorage(WorldStoragePtr const& storage, WorldStorage::Sector sector) {
+  auto level = storage->sectorLoadLevel(sector);
+  if (level == SectorLoadLevel::None)
+    return SectorPresence::None;
+  if (level == SectorLoadLevel::Tiles)
+    return SectorPresence::Tiles;
+  // Entities / Loaded but generation incomplete → not Active for wiring.
+  if (!storage->sectorActive(sector))
+    return SectorPresence::EntitiesIncomplete;
+  return SectorPresence::Active;
+}
+
+// W-wp-2b: WirePeerFill adapter over working-set index + border decide().
+// Peers filled on the WT shadow path are NOT sector ownership — fill only
+// enables etapa 6 id reads on-path; live migration needs sector-owner Fase A/B
+// (W-driver), not only this shadow in WireProcessor::process.
+class ShadowWirePeerFill : public WirePeerFill {
+public:
+  ShadowWirePeerFill(HashSet<SectorIndex> batchSectors,
+      HashMap<Vec2I, List<List<WireConnection>>> outputsByTile,
+      EntityMap const* entities)
+    : m_batchSectors(std::move(batchSectors)), m_outputsByTile(std::move(outputsByTile)), m_entities(entities) {}
+
+  void fill(SectorWirePublish& publish, List<PhaseInput> const& nodes) override {
+    List<PeerEntityRef> refs;
+    for (auto const& n : nodes) {
+      PeerEntityRef r;
+      r.entityId = n.entityId;
+      r.tile = n.tile;
+      r.sector = n.sector;
+      refs.append(r);
+    }
+    HashSet<SectorIndex> loadedRemoteSectors;
+    if (m_entities) {
+      auto noteRemote = [&](Vec2I const& tile) {
+        for (auto const& entity : m_entities->atTile<WireEntity>(tile)) {
+          PeerEntityRef r;
+          r.entityId = entity->entityId();
+          r.tile = tile;
+          r.sector = sectorIndexForTile(tile);
+          refs.append(r);
+          if (!m_batchSectors.contains(r.sector))
+            loadedRemoteSectors.add(r.sector);
+        }
+      };
+      for (auto const& n : nodes) {
+        for (auto const& row : n.inputsByNode) {
+          for (auto const& conn : row)
+            noteRemote(conn.entityLocation);
+        }
+        if (auto const* outs = m_outputsByTile.ptr(n.tile)) {
+          for (auto const& row : *outs) {
+            for (auto const& conn : row)
+              noteRemote(conn.entityLocation);
+          }
+        }
+      }
+    }
+    PeerIndex index = indexEntities(refs);
+
+    BorderFn border = [&](SectorIndex s) {
+      SectorPresenceView view;
+      view.sector = s;
+      view.presence = peerPresenceForDiscovery(m_batchSectors.contains(s), loadedRemoteSectors.contains(s));
+      view.timeToLive = 0;
+      return decide(view, false);
+    };
+
+    for (auto const& n : nodes) {
+      PeerFillInput in;
+      in.localTile = n.tile;
+      in.localSector = n.sector;
+      in.inputsByNode = n.inputsByNode;
+      if (auto const* outs = m_outputsByTile.ptr(n.tile))
+        in.outputsByNode = *outs;
+
+      PeerFillOutput filled = Star::fill(in, index, border);
+      publish.inputPeers[n.tile] = publishConnections(filled.inputPeers);
+      publish.outputPeers[n.tile] = publishConnections(filled.outputPeers);
+    }
+  }
+
+private:
+  static List<WirePeerSlot> publishConnections(List<List<WirePeerSlot>> const& byNode) {
+    List<WirePeerSlot> flat;
+    for (size_t node = 0; node < byNode.size(); ++node) {
+      auto const& row = byNode[node];
+      if (row.empty()) {
+        WirePeerSlot empty;
+        empty.localNode = (uint16_t)node;
+        flat.append(empty);
+        continue;
+      }
+      for (auto slot : row) {
+        slot.localNode = (uint16_t)node;
+        flat.append(slot);
+      }
+    }
+    return flat;
+  }
+
+  HashSet<SectorIndex> m_batchSectors;
+  HashMap<Vec2I, List<List<WireConnection>>> m_outputsByTile;
+  EntityMap const* m_entities = nullptr;
+};
+
+} // namespace
+
 
 WireProcessor::WireProcessor(WorldStoragePtr worldStorage) {
   m_worldStorage = worldStorage;
 }
 
 void WireProcessor::process() {
+  processExcluding(HashSet<EntityId>{});
+}
+
+void WireProcessor::processExcluding(HashSet<EntityId> const& excludeIds) {
   auto profile = m_worldStorage->explorationProfile();
   ExplorationProfile::Scope timing(profile, "wiring.process");
   // First, populate all the working entities that are already live
   m_worldStorage->entityMap()->forAllEntities([&](EntityPtr const& entity) {
-    if (auto wireEntity = as<WireEntity>(entity.get()))
+    if (auto wireEntity = as<WireEntity>(entity.get())) {
+      if (!excludeIds.empty() && excludeIds.contains(wireEntity->entityId()))
+        return;
       populateWorking(wireEntity);
-  });
-
-  // Then, scan the network of each entity in the working set.  This may, as a
-  // side effect, load further unconnected wire entities. Because our policy is
-  // to try as hard as possible to make sure that the entire wire entity
-  // network to be loaded at once or not at all, we need to make sure that each
-  // new disconnected entity also has its network loaded and so on.  Thus, if
-  // the working entities size changes during scanning, simply scan the whole
-  // thing again until the size stops changing.
-  while (true) {
-    size_t oldWorkingSize = m_workingWireEntities.size();
-    for (auto const& p : m_workingWireEntities.keys()) {
-      if (!m_workingWireEntities.get(p).networkLoaded)
-        loadNetwork(p);
     }
-    if (m_workingWireEntities.size() == oldWorkingSize)
-      break;
+  });
+  // W-ws-4: residual empty after excluding sectorOwned → no evaluate / loadNetwork.
+  if (m_workingWireEntities.empty())
+    return;
+
+  // W-wp-3: wiringPhaseApply (default false) skips loadNetwork and consults
+  // border decide() instead. Off path = legacy loadNetwork (Cap KEEP).
+  bool const phaseApply = wiringPhaseConfigFlag("wiringPhaseApply", wiringPhaseApplyDefault());
+  bool const borderInterest =
+      wiringPhaseConfigFlag("wiringBorderInterest", WiringBorderInterestDefault);
+  List<WireInterest> wireTickets;
+
+  if (!phaseApply) {
+    // Legacy: scan the network of each entity in the working set.  This may, as
+    // a side effect, load further unconnected wire entities. Because our policy
+    // is to try as hard as possible to make sure that the entire wire entity
+    // network to be loaded at once or not at all, we need to make sure that each
+    // new disconnected entity also has its network loaded and so on.  Thus, if
+    // the working entities size changes during scanning, simply scan the whole
+    // thing again until the size stops changing.
+    while (true) {
+      size_t oldWorkingSize = m_workingWireEntities.size();
+      for (auto const& p : m_workingWireEntities.keys()) {
+        if (!m_workingWireEntities.get(p).networkLoaded)
+          loadNetwork(p);
+      }
+      if (m_workingWireEntities.size() == oldWorkingSize)
+        break;
+    }
+  } else {
+    ExplorationProfile::Scope borderScope(profile, "wiring.borderDecide");
+    // Photograph presence once; do not loadSector / removeNodeConnection / TTL copy.
+    for (auto const& key : m_workingWireEntities.keys())
+      m_workingWireEntities.get(key).networkLoaded = true;
+
+    HashSet<SectorIndex> ticketSeen;
+    auto considerRemote = [&](Vec2I const& remoteTile) {
+      auto sectorMaybe = m_worldStorage->sectorForPosition(remoteTile);
+      SectorPresenceView view;
+      if (!sectorMaybe) {
+        view.sector = sectorIndexForTile(remoteTile);
+        view.presence = SectorPresence::None;
+        view.timeToLive = 0;
+      } else {
+        view.sector = SectorIndex{(int32_t)(*sectorMaybe)[0], (int32_t)(*sectorMaybe)[1]};
+        view.presence = presenceFromStorage(m_worldStorage, *sectorMaybe);
+        if (auto ttl = m_worldStorage->sectorTimeToLive(*sectorMaybe))
+          view.timeToLive = (uint64_t)(*ttl);
+        else
+          view.timeToLive = 0;
+      }
+      auto decision = decide(view, borderInterest);
+      if (decision.ticket && ticketSeen.add(view.sector)) {
+        // Ask for the TTL ceiling; noteWireInterest (W-st) clamps with its
+        // private randomizedSectorTTL() — WireProcessor must not call that.
+        if (auto interest = wireInterestFrom(decision, view, UINT64_MAX))
+          wireTickets.append(*interest);
+      }
+    };
+
+    for (auto const& p : m_workingWireEntities) {
+      auto* we = p.second.wireEntity;
+      if (!we)
+        continue;
+      size_t inCount = we->nodeCount(WireDirection::Input);
+      for (size_t i = 0; i < inCount; ++i) {
+        for (auto const& c : we->connectionsForNode({WireDirection::Input, i}))
+          considerRemote(c.entityLocation);
+      }
+      size_t outCount = we->nodeCount(WireDirection::Output);
+      for (size_t i = 0; i < outCount; ++i) {
+        for (auto const& c : we->connectionsForNode({WireDirection::Output, i}))
+          considerRemote(c.entityLocation);
+      }
+    }
   }
 
   if (profile) {
@@ -45,6 +237,96 @@ void WireProcessor::process() {
     ExplorationProfile::Scope evaluation(profile, "wiring.evaluate");
     for (auto const& p : m_workingWireEntities)
       p.second.wireEntity->evaluate(this);
+  }
+
+  // W-wp-1: ledger sombra — observe the stable working set after evaluate.
+  // Pure build; discard the result. Off-path bools unchanged (no mutate).
+  {
+    WorldGeometry geometry(m_worldStorage->tileArray()->size());
+    List<LedgerNodeView> nodes;
+    for (auto const& p : m_workingWireEntities) {
+      auto* we = p.second.wireEntity;
+      if (!we)
+        continue;
+      LedgerNodeView view;
+      view.entityId = (int64_t)we->entityId();
+      view.tile = p.first;
+      size_t inputCount = we->nodeCount(WireDirection::Input);
+      for (size_t i = 0; i < inputCount; ++i) {
+        for (auto const& c : we->connectionsForNode({WireDirection::Input, i}))
+          view.inputs.append(c);
+      }
+      size_t outputCount = we->nodeCount(WireDirection::Output);
+      for (size_t i = 0; i < outputCount; ++i) {
+        for (auto const& c : we->connectionsForNode({WireDirection::Output, i}))
+          view.outputs.append(c);
+      }
+      nodes.append(std::move(view));
+    }
+
+    auto ledger = buildSectorWireLedger(geometry, nodes, 0);
+    if (profile) {
+      profile->count("wiring.borderEdges", ledger.borderEdges);
+      profile->count("wiring.borderPairs", ledger.borderPairs);
+    }
+  }
+
+  // W-wp-2: Fase A/B sombra — runPhase on the same stable working set; compare only.
+  // Flag wiringPhaseShadow default false → this block is a no-op (off path identical).
+  // wiringPhaseApply stays default false; apply/replace-evaluate is not armed here.
+  // W-wp-2b: when shadow is on, pass ShadowWirePeerFill (not null).
+  if (wiringPhaseConfigFlag("wiringPhaseShadow", wiringPhaseShadowDefault())) {
+    ExplorationProfile::Scope shadowScope(profile, "wiring.phaseShadow");
+    List<PhaseInput> phaseNodes;
+    HashSet<SectorIndex> batchSectors;
+    HashMap<Vec2I, List<List<WireConnection>>> outputsByTile;
+    for (auto const& p : m_workingWireEntities) {
+      auto* we = p.second.wireEntity;
+      if (!we)
+        continue;
+      PhaseInput pin;
+      pin.entityId = (int64_t)we->entityId();
+      pin.tile = p.first;
+      pin.sector = sectorIndexForTile(p.first);
+      batchSectors.add(pin.sector);
+
+      size_t inputCount = we->nodeCount(WireDirection::Input);
+      for (size_t i = 0; i < inputCount; ++i) {
+        pin.previousInputs.append(we->nodeState({WireDirection::Input, i}));
+        pin.inputsByNode.append(we->connectionsForNode({WireDirection::Input, i}));
+      }
+
+      // Prefer the Phase-A copy already taken in populateWorking.
+      for (bool level : p.second.outputStates)
+        pin.currentOutputs.append(level);
+
+      List<List<WireConnection>> outByNode;
+      size_t outputCount = we->nodeCount(WireDirection::Output);
+      for (size_t i = 0; i < outputCount; ++i)
+        outByNode.append(we->connectionsForNode({WireDirection::Output, i}));
+      outputsByTile[p.first] = std::move(outByNode);
+
+      phaseNodes.append(std::move(pin));
+    }
+
+    SectorWirePublish previous;
+    PhaseBorderFn border = [&](SectorIndex s) { return batchSectors.contains(s); };
+    ShadowWirePeerFill peerFill(batchSectors, std::move(outputsByTile), m_worldStorage->entityMap().get());
+    auto phase = runPhase(std::move(phaseNodes), previous, border, &peerFill);
+    if (profile) {
+      profile->count("wiring.phaseShadow.changes", phase.changes.size());
+      profile->count("wiring.phaseShadow.duplicateTile", phase.duplicateTile);
+    }
+    // Shadow: do not apply InputChange / do not call onInputNodeChange.
+  }
+
+  // W-wp-3: apply border interest tickets via W-st (no setSectorTimeToLive here).
+  if (!wireTickets.empty()) {
+    ExplorationProfile::Scope interestScope(profile, "wiring.noteWireInterest");
+    for (auto const& interest : wireTickets)
+      m_worldStorage->noteWireInterest(interest);
+    if (profile)
+      profile->count("wiring.interestTickets", wireTickets.size());
   }
 
   m_workingWireEntities.clear();

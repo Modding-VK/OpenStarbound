@@ -14,8 +14,8 @@ public:
   void displayed() override;
   void dismissed() override;
 
-private:
-
+  // Re-render the active category rows after C++ restore/reset of input binds.
+  void reloadActiveCategory();
 };
 
 }

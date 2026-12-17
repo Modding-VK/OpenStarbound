@@ -15,10 +15,10 @@ namespace Star {
 struct WorldGenerationH5Td04CsvExportCiteCatalog {
   static constexpr unsigned ModelVersion = 1;
   static constexpr uint32_t FilterCount = 5;
-  static constexpr char const* TracyVersion = "0.11.2";
+  static constexpr char const* TracyVersion = "0.15.0";
   // Same revision as source/CMakeLists.txt FetchContent + windows-tracy-ci.
   static constexpr char const* TracyRevision =
-      "b8c2e25c3d02009059e09f623072921677dd6bb4";
+      "f2a4f2529e7e71844c9e434b877770a21ecf7587";
   static constexpr char const* OptionLabel = "B";
   static constexpr char const* ToolName = "tracy-csvexport";
 
@@ -35,7 +35,7 @@ struct WorldGenerationH5Td04CsvExportCiteCatalog {
   static constexpr uint64_t GoldenFilterSetFingerprint = 0xa2d6413d62eb6cd7ull;
 
   // FNV-1a 64 of TracyRevision NUL + Z1..Z5 NUL (TD-04 cite identity).
-  static constexpr uint64_t GoldenCiteFingerprint = 0x5313cdcf98e5692full;
+  static constexpr uint64_t GoldenCiteFingerprint = 0x7a4ad3047ee5ff68ull;
 };
 
 inline char const* worldGenerationH5Td04CsvExportFilterLiteral(uint32_t index) noexcept {

@@ -1,0 +1,48 @@
+{
+  "world": { "width": 256, "height": 128, "wrap": true },
+  "wiringEveryTick": true,
+  "objects": [
+    {
+      "id": 1,
+      "role": "source",
+      "name": "source_a",
+      "tile": [10, 10],
+      "outputs": [false],
+      "inputs": [],
+      "public": {},
+      "script": [
+        {"op": "setOutput", "node": 0, "value": true},
+        {"op": "export", "fields": {"charge": 1}}
+      ]
+    },
+    {
+      "id": 2,
+      "role": "sink",
+      "name": "sink_a",
+      "tile": [20, 10],
+      "outputs": [false],
+      "inputs": [false],
+      "public": {},
+      "script": [
+        {"op": "onCall", "name": "echo", "reply": "args"}
+      ]
+    },
+    {
+      "id": 3,
+      "role": "relay",
+      "name": "relay_a",
+      "tile": [40, 10],
+      "outputs": [false],
+      "inputs": [false],
+      "public": {},
+      "script": [
+        {"op": "call", "toRole": "sink", "name": "echo", "args": [1]},
+        {"op": "onCall", "name": "echo", "reply": "args"}
+      ]
+    }
+  ],
+  "wires": [
+    {"fromId": 1, "fromNode": 0, "toId": 3, "toNode": 0},
+    {"fromId": 3, "fromNode": 0, "toId": 2, "toNode": 0}
+  ]
+}

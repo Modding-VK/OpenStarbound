@@ -3,6 +3,8 @@
 #include "StarCasting.hpp"
 #include "StarLogging.hpp"
 
+#include <cstring>
+
 namespace Star {
 
 size_t const MultiTextureCount = 4;
@@ -880,6 +882,25 @@ void OpenGlRenderer::startFrame() {
 
   if (m_scissorRect)
     glEnable(GL_SCISSOR_TEST);
+}
+
+ImagePtr OpenGlRenderer::captureScreenshot() const {
+  auto size = m_screenSize;
+  if (size[0] == 0 || size[1] == 0)
+    return {};
+
+  glBindFramebuffer(GL_FRAMEBUFFER, 0);
+  glPixelStorei(GL_PACK_ALIGNMENT, 1);
+  // Star::Image is bottom-up (y=0 = lower-left), matching glReadPixels.
+  // Image::writePng / readPng already flip for PNG top-down — do NOT flip here
+  // or MCP/agent-ui screenshots end up upside-down (double flip).
+  auto image = make_shared<Image>(size, PixelFormat::RGBA32);
+  glReadPixels(0, 0, (GLsizei)size[0], (GLsizei)size[1], GL_RGBA, GL_UNSIGNED_BYTE, image->data());
+  GLenum err = glGetError();
+  if (err != GL_NO_ERROR)
+    return {};
+
+  return image;
 }
 
 void OpenGlRenderer::finishFrame() {

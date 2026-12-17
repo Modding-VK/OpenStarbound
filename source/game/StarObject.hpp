@@ -16,6 +16,10 @@
 #include "StarNetworkedAnimator.hpp"
 #include "StarDamageTypes.hpp"
 #include "StarEntityRendering.hpp"
+#include "StarSectorNodeRead.hpp"
+#include "StarSectorSpawnIntent.hpp"
+#include "StarSectorWireMutate.hpp"
+#include "StarSectorWirePublish.hpp"
 
 namespace Star {
 
@@ -135,6 +139,39 @@ public:
   virtual void removeNodeConnection(WireNode wireNode, WireConnection nodeConnection) override;
 
   virtual void evaluate(WireCoordinator* coordinator) override;
+
+  // OT-484 F4 / etapa 5 — apply one Fase B InputChange (mirrors evaluate's
+  // onInputNodeChange path). Cap KEEP callers leave this unused.
+  void applyInputNodeChange(size_t nodeIndex, bool level);
+
+  // W-object-5 — integrator sets previous Fase B snapshot + admitted/on flag.
+  // Default inactive → getInputNodeLevel stays legacy (Cap KEEP / mode off).
+  void setSectorNodeReadContext(SectorNodeRead const* read, bool active);
+  void clearSectorNodeReadContext();
+
+  // W-object-spawn — integrator sets IntentQueue + admitted/on. Default inactive →
+  // smash / world.spawnItem|placeObject|breakObject stay direct (Cap KEEP / mode off).
+  void setSectorSpawnIntentContext(IntentQueue* queue, uint64_t step, SectorIndex sector, bool active);
+  void clearSectorSpawnIntentContext();
+  bool sectorSpawnIntentActive() const;
+  // true → binding handled via queue (even if cap-rejected); false → caller runs legacy worldFn.
+  bool tryEnqueueSpawnBinding(
+      SpawnIntentKind kind, Vec2I tile, String itemName, uint32_t count, Json options);
+
+  // W-object-6 — previous Fase A publish for peer ids; WireMutateQueue for world.wire.
+  // Default inactive → get*NodeIds stays atTile; wire stays direct (Cap KEEP / mode off).
+  void setSectorWirePeerContext(SectorWirePublish const* publish, bool active);
+  void clearSectorWirePeerContext();
+  void setSectorWireMutateContext(WireMutateQueue* queue, uint64_t step, SectorIndex sector, bool active);
+  void clearSectorWireMutateContext();
+  bool sectorWireMutateActive() const;
+  bool tryEnqueueWireMutate(WireMutateIntent intent);
+
+  // W-object-export — script copies opaque JsonObject into object buffer for census.
+  // Default empty → off/snapshot collectors see no public fields (Cap KEEP). ¬LocalWorldApi.
+  void exportPublicFields(JsonObject fields);
+  void clearExportedPublicFields();
+  JsonObject const& exportedPublicFields() const;
 
   virtual List<QuestArcDescriptor> offeredQuests() const override;
   virtual StringSet turnInQuests() const override;
@@ -275,6 +312,27 @@ private:
 
   List<InputNode> m_inputNodes;
   List<OutputNode> m_outputNodes;
+
+  // W-object-5: non-owning; integrator/driver publishes the map between steps.
+  SectorNodeRead const* m_sectorNodeRead = nullptr;
+  bool m_sectorNodeReadActive = false;
+
+  // W-object-spawn: non-owning queue; barrier (W-ws-spawn) drains and applies.
+  IntentQueue* m_sectorSpawnIntentQueue = nullptr;
+  uint64_t m_sectorSpawnIntentStep = 0;
+  SectorIndex m_sectorSpawnIntentSector;
+  bool m_sectorSpawnIntentActive = false;
+
+  // W-object-6: non-owning publish + WireMutate queue.
+  SectorWirePublish const* m_sectorWirePublish = nullptr;
+  bool m_sectorWirePeerActive = false;
+  WireMutateQueue* m_sectorWireMutateQueue = nullptr;
+  uint64_t m_sectorWireMutateStep = 0;
+  SectorIndex m_sectorWireMutateSector;
+  bool m_sectorWireMutateActive = false;
+
+  // W-object-export: sticky until next exportPublicFields / clear; census copies at barrier.
+  JsonObject m_exportedPublicFields;
 
   NetElementData<List<QuestArcDescriptor>> m_offeredQuests;
   NetElementData<StringSet> m_turnInQuests;

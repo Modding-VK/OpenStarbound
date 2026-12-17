@@ -23,10 +23,11 @@
       "hover" : "/interface/optionsmenu/duocontrolsbuttonhover.png"
     },
     "showVoicePlayers" : null,
-    "showDiagnostics" : {
+    "showDiagnostics" : null,
+    "showExtras" : {
       "type" : "button",
       "position" : [133, 185],
-      "caption" : "Diagnostics",
+      "caption" : "Extras",
       "base" : "/interface/optionsmenu/duocontrolsbutton.png",
       "hover" : "/interface/optionsmenu/duocontrolsbuttonhover.png"
     },
@@ -53,14 +54,17 @@
     },
 
     "volumeLabel" : { "position" : [119, 173] },
-    "musicSlider" : { "position" : [62, 126] },
-
-    "sfxLabel" : { "position" : [32, 142], "value" : "Sound" },
-    "sfxValueLabel" : { "position" : [192, 142] },
 
     "instrumentSlider" : { "type" : "slider", "position" : [62, 158], "gridImage" : "/interface/optionsmenu/largeselection.png" },
     "instrumentLabel" : { "type" : "label", "position" : [32, 158], "value" : "Tunes" },
     "instrumentValueLabel" : { "type" : "label", "position" : [192, 158], "hAnchor" : "mid", "value" : "Replace Me" },
+
+    "sfxSlider" : { "position" : [62, 142] },
+    "sfxLabel" : { "position" : [32, 142], "value" : "Sound" },
+    "sfxValueLabel" : { "position" : [192, 142] },
+
+    "musicSlider" : { "position" : [62, 126] },
+    "musicValueLabel" : { "position" : [192, 126] },
 
     "headRotationLabel" : {
       "type" : "label",

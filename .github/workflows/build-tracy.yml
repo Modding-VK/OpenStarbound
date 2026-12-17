@@ -75,7 +75,7 @@ jobs:
             "commit=$env:GITHUB_SHA",
             "preset=windows-tracy-ci",
             "STAR_ENABLE_TRACY=ON",
-            "tracy_revision=b8c2e25c3d02009059e09f623072921677dd6bb4"
+            "tracy_revision=f2a4f2529e7e71844c9e434b877770a21ecf7587"
           )
           $buildInfo | Set-Content client_distribution/win/tracy-build.txt
           $buildInfo | Set-Content server_distribution/win/tracy-build.txt

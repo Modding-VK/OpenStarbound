@@ -162,6 +162,9 @@ WidgetConstructResult WidgetParser::buttonHandler(String const& name, Json const
   if (config.contains("textOffset"))
     button->setTextOffset(jsonToVec2I(config.get("textOffset")));
 
+  if (config.contains("nineSliceBorder"))
+    button->setNineSliceBorder(jsonToVec4I(config.get("nineSliceBorder")));
+
   if (config.contains("checkable"))
     button->setCheckable(config.getBool("checkable"));
 

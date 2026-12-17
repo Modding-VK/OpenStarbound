@@ -19,6 +19,11 @@
 #include "StarRpcPromise.hpp"
 #include "StarExplorationProfile.hpp"
 #include "StarWorldPerformance.hpp"
+#include "StarSectorObjectTick.hpp" // W-ws-4 ScriptBindingUse prior-step map
+#include "StarSectorNodeRead.hpp" // F4 prior Fase B snapshot
+#include "StarSectorWirePublish.hpp" // F4 prior Fase A peer publish
+#include "StarWorldRegionLocalShadow.hpp" // F2 SectorStepFence pending join list
+#include "StarThread.hpp" // OT-486 RecursiveMutex Lua script affinity
 
 namespace Star {
 
@@ -36,7 +41,9 @@ STAR_CLASS(WorldServer);
 STAR_CLASS(TileEntity);
 STAR_CLASS(UniverseSettings);
 STAR_CLASS(UniverseServer);
+
 class WorldRegionCoordinator;
+class WorldRegionRuntimeCoordinator;
 struct WorldRegionTurn;
 
 STAR_EXCEPTION(WorldServerException, StarException);
@@ -428,6 +435,9 @@ private:
   void dirtyCollision(RectI const& region);
   void freshenCollision(RectI const& region);
   void updateRegionalShadow();
+  // tipFIRE Objects vivo: sync JSON gates + install/clear LocalShadow handoff.
+  // Cap KEEP: omitted/false → clear callback and drop runtime.
+  void syncWiringGatesFromConfig(Json const& threading);
 
   Vec2F findPlayerStart(Maybe<Vec2F> firstTry = {});
   Vec2F findPlayerSpaceStart(float targetX);
@@ -467,6 +477,11 @@ private:
   HashSet<Vec2I> m_damagedBlocks;
   DamageManagerPtr m_damageManager;
   WireProcessorPtr m_wireProcessor;
+  // W-ws-4: prior-step BindingId uses for admitOpen (empty ⇒ first step supported).
+  HashMap<EntityId, ScriptBindingUse> m_wiringBindingUsePrior;
+  // F4 Cap KEEP: prior-step Fase B/A snapshots for admitted Object scripts (empty ⇒ false/stale).
+  SectorNodeRead m_wiringNodeReadPrior;
+  SectorWirePublish m_wiringWirePublishPrior;
   LuaRootPtr m_luaRoot;
 
   StringMap<ScriptComponentPtr> m_scriptContexts;
@@ -476,6 +491,13 @@ private:
   uint64_t m_currentStep;
   uint64_t m_instanceEpoch = 0;
   unique_ptr<WorldRegionCoordinator> m_regionCoordinator;
+  // tipFIRE plate ON only — LocalShadow owner mailbox for wiring step handoff.
+  unique_ptr<WorldRegionRuntimeCoordinator> m_wiringLocalShadowRuntime;
+  // F2 async barrier: fences from enqueueAuthoritativeSectorStep; joined end of entities.
+  List<WorldRegionOwnerLocalShadowLedger::SectorStepFence> m_pendingSectorStepFences;
+  // OT-486 Cap KEEP: LuaEngine ¬thread-safe — serialize Object/Container script
+  // work across LocalShadow owners so F2 can fan-out without per-region WT waits.
+  RecursiveMutex m_wiringLuaScriptAffinity;
   List<shared_ptr<WorldRegionTurn const>> m_regionTurns;
   double m_nextRegionShadowCapture = 0;
   bool m_updateProfilingEnabled = false;
@@ -487,6 +509,9 @@ private:
   double m_performanceWindowStart = 0;
   double m_performanceEntitySecondsThisTick = 0;
   WorldPerformanceSnapshot m_performanceWindow;
+  // sector-perf-parity: last cumulative busy/wait µs per region for window deltas.
+  HashMap<Vec2U, pair<uint64_t, uint64_t>> m_regionOwnerMetricsBaseline;
+  double m_regionOwnerMetricsLastPublish = 0;
   mutable CellularLightIntensityCalculator m_lightIntensityCalculator;
   SkyPtr m_sky;
 

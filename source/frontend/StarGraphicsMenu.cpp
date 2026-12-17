@@ -256,6 +256,10 @@ void GraphicsMenu::apply() {
   }
 }
 
+PanePtr GraphicsMenu::shadersMenu() const {
+  return m_shadersMenu;
+}
+
 void GraphicsMenu::displayShaders() {
   m_paneManager->displayPane(PaneLayer::ModalWindow, m_shadersMenu);
 }

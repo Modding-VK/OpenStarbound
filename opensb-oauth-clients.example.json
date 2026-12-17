@@ -1,0 +1,9 @@
+{
+  "googleDrive": {
+    "clientId": "YOUR_GOOGLE_PUBLIC_CLIENT_ID.apps.googleusercontent.com"
+  },
+  "oneDrive": {
+    "clientId": "YOUR_MS_PUBLIC_CLIENT_ID",
+    "tenant": "consumers"
+  }
+}

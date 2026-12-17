@@ -165,6 +165,15 @@ void PaneManager::dismissWhere(function<bool(PanePtr const&)> func) {
 }
 
 PanePtr PaneManager::keyboardCapturedPane() const {
+  auto const& modalPanes = m_displayedPanes.value(PaneLayer::ModalWindow);
+  if (!modalPanes.empty()) {
+    for (auto const& panePair : modalPanes) {
+      if (panePair.first->keyboardCapturer())
+        return panePair.first;
+    }
+    return {};
+  }
+
   for (auto const& layerPair : m_displayedPanes) {
     for (auto const& panePair : layerPair.second) {
       if (panePair.first->keyboardCapturer())
@@ -176,6 +185,15 @@ PanePtr PaneManager::keyboardCapturedPane() const {
 }
 
 WidgetPtr PaneManager::keyboardCapturedWidget() const {
+  auto const& modalPanes = m_displayedPanes.value(PaneLayer::ModalWindow);
+  if (!modalPanes.empty()) {
+    for (auto const& panePair : modalPanes) {
+      if (auto capturer = panePair.first->keyboardCapturer())
+        return capturer;
+    }
+    return {};
+  }
+
   for (auto const& layerPair : m_displayedPanes) {
     for (auto const& panePair : layerPair.second) {
       if (auto capturer = panePair.first->keyboardCapturer())

@@ -21,6 +21,9 @@ enum class KeyboardCaptureMode {
 
 typedef function<void(Widget*)> WidgetCallbackFunc;
 
+// Extra4 Agent UI (G8) — optional native focus/click hook (frontend registers; default unset/OFF).
+using UiNativeEventHook = void (*)(char const* kind, Widget* widget);
+
 class Widget {
 public:
   Widget();
@@ -28,6 +31,17 @@ public:
 
   Widget(Widget const& copy) = delete;
   Widget& operator=(Widget const&) = delete;
+
+  static void setUiNativeEventHook(UiNativeEventHook hook);
+  static UiNativeEventHook uiNativeEventHook();
+  static void suppressUiNativeEventHook(bool suppress);
+  static bool uiNativeEventHookSuppressed();
+  static void emitUiNativeEvent(char const* kind, Widget* widget);
+
+  struct SuppressUiNativeEventHook {
+    SuppressUiNativeEventHook() { Widget::suppressUiNativeEventHook(true); }
+    ~SuppressUiNativeEventHook() { Widget::suppressUiNativeEventHook(false); }
+  };
 
   virtual void render(RectI const& region) final;
   virtual void update(float dt);

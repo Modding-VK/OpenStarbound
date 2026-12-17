@@ -22,6 +22,7 @@ STAR_CLASS(Mixer);
 STAR_CLASS(EnvironmentPainter);
 STAR_CLASS(CelestialMasterDatabase);
 STAR_CLASS(ButtonWidget);
+STAR_CLASS(Widget);
 
 STAR_CLASS(TitleScreen);
 
@@ -51,6 +52,16 @@ public:
   void update(float dt);
 
   bool textInputActive() const;
+
+  // Extra 5 — title/menu focus (ButtonWidgets on top Hud/Modal panes).
+  bool gamepadNavigateButtons(Vec2F direction);
+  bool menuCycleFocus(int delta);
+  bool gamepadConfirmFocusedButton();
+  // Extra5: synthesize real LMB Down+Up at window pointer.
+  bool gamepadPointerLeftClick(Vec2F windowPos);
+  void gamepadClearHudFocus();
+  // Back / Esc equivalent for pad (reuses private back()).
+  void gamepadBack();
 
   typedef RegisteredPaneManager<String> TitlePaneManager;
   TitlePaneManager* paneManager();
@@ -82,6 +93,11 @@ public:
 
   bool multiPlayerForceLegacy() const;
   void setMultiPlayerForceLegacy(bool const& forceLegacy);
+
+  // Extra 4 — agent UI surface (H4 IDs: title.state.* / title.pane.* / .widget.*).
+  Json agentUiList(Maybe<String> context = {}, Maybe<String> filter = {}) const;
+  Json agentUiInvoke(String const& id, Maybe<String> action = {}, Json const& args = JsonObject{});
+  String agentUiScreenId() const;
 
 private:
   void initMainMenu();
@@ -145,6 +161,9 @@ private:
   AmbientNoisesDescriptionPtr m_musicTrack;
   AudioInstancePtr m_currentMusicTrack;
   AmbientManager m_musicTrackManager;
+
+  // Extra 5 — weak focus for title pad/keyboard nav.
+  Widget* m_gamepadFocusWidget = nullptr;
 };
 
 }

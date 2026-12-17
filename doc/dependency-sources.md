@@ -68,6 +68,8 @@ BSD de três cláusulas. O visualizador deve vir dos releases oficiais do mesmo
 projeto ou ser compilado da revisão oficial. Ver
 [tracy-integration-plan.md](tracy-integration-plan.md).
 
+Pin vigente (2026-12-06): `wolfpld/tracy@f2a4f2529e7e71844c9e434b877770a21ecf7587` (release **v0.15.0**), tarball SHA-256 `12e847c3a50e4dba3f7d05d3b0abce4c8d635fec979b6ba9395ce8e863d96dec`.
+
 ## Pendências identificadas na configuração atual
 
 - `source/vcpkg-configuration.json` fixa o baseline do registro oficial

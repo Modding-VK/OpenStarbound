@@ -12,6 +12,7 @@ INCLUDE_DIRECTORIES (
 
 SET (star_frontend_HEADERS
     StarActionBar.hpp
+    StarAgentUi.hpp
     StarAiInterface.hpp
     StarBaseScriptPane.hpp
     StarBindingsMenu.hpp
@@ -32,6 +33,7 @@ SET (star_frontend_HEADERS
     StarContainerInteractor.hpp
     StarCraftingInterface.hpp
     StarErrorScreen.hpp
+    StarExtrasMenu.hpp
     StarExplorationProfilingMenu.hpp
     StarGraphicsMenu.hpp
     StarInventory.hpp
@@ -68,6 +70,8 @@ SET (star_frontend_HEADERS
 
 SET (star_frontend_SOURCES
     StarActionBar.cpp
+    StarAgentUi.cpp
+    StarAgentUiWidgets.cpp
     StarAiInterface.cpp
     StarBaseScriptPane.cpp
     StarBindingsMenu.cpp
@@ -88,6 +92,7 @@ SET (star_frontend_SOURCES
     StarContainerInteractor.cpp
     StarCraftingInterface.cpp
     StarErrorScreen.cpp
+    StarExtrasMenu.cpp
     StarExplorationProfilingMenu.cpp
     StarGraphicsMenu.cpp
     StarInventory.cpp

@@ -189,6 +189,15 @@ void ButtonWidget::setCallback(WidgetCallbackFunc callback) {
   m_callback = callback;
 }
 
+void ButtonWidget::activate() {
+  if (!m_visible || m_disabled || !m_callback)
+    return;
+  // Reuse the human click release path (fires callback once).
+  if (!isPressed())
+    setPressed(true);
+  setPressed(false);
+}
+
 ButtonGroupPtr ButtonWidget::buttonGroup() const {
   return m_buttonGroup;
 }
@@ -230,6 +239,8 @@ void ButtonWidget::setPressed(bool pressed) {
       if (m_callback) {
         auto unlocker = Input::singleton().unlockClipboard();
         m_callback(this);
+        // G8: native/agent click path (covers mouse release + activate())
+        Widget::emitUiNativeEvent("click", this);
       }
     }
     m_pressed = pressed;
@@ -310,6 +321,18 @@ void ButtonWidget::setOverlayImage(String const& overlayImage) {
   m_overlayImage = overlayImage;
 }
 
+void ButtonWidget::setNineSliceBorder(Vec4I const& border) {
+  m_nineSliceBorder = border;
+  // Config `size` is applied in WidgetParser::common before nineSlice — bind draw size to it.
+  Vec2I cur = size();
+  if (cur[0] > 0 && cur[1] > 0)
+    m_buttonBoundSize = Vec2U(cur);
+}
+
+void ButtonWidget::clearNineSliceBorder() {
+  m_nineSliceBorder.reset();
+}
+
 Vec2I const& ButtonWidget::pressedOffset() const {
   return m_pressedOffset;
 }
@@ -386,8 +409,13 @@ RectI ButtonWidget::getScissorRect() const {
 
 void ButtonWidget::drawButtonPart(String const& image, Vec2F const& position) {
   auto& guiContext = GuiContext::singleton();
-  auto imageSize = guiContext.textureSize(image);
-  guiContext.drawInterfaceQuad(image, position + Vec2F(m_buttonBoundSize - imageSize) / 2);
+  if (m_nineSliceBorder) {
+    // Stretch to widget size (config `size`) so widened Extras/Options captions fit.
+    guiContext.drawInterfaceNineSliceQuad(image, RectF::withSize(position, Vec2F(size())), *m_nineSliceBorder);
+  } else {
+    auto imageSize = guiContext.textureSize(image);
+    guiContext.drawInterfaceQuad(image, position + Vec2F(m_buttonBoundSize - imageSize) / 2);
+  }
 }
 
 void ButtonWidget::updateSize() {
@@ -407,6 +435,15 @@ void ButtonWidget::updateSize() {
     m_buttonBoundSize = m_buttonBoundSize.piecewiseMax(guiContext.textureSize(m_pressedImageChecked));
   if (!m_disabledImageChecked.empty())
     m_buttonBoundSize = m_buttonBoundSize.piecewiseMax(guiContext.textureSize(m_disabledImageChecked));
+
+  // With 9-slice, keep any already-wider layout size from config `size`.
+  if (m_nineSliceBorder) {
+    Vec2I cur = size();
+    if (cur[0] > (int)m_buttonBoundSize[0])
+      m_buttonBoundSize[0] = (unsigned)cur[0];
+    if (cur[1] > (int)m_buttonBoundSize[1])
+      m_buttonBoundSize[1] = (unsigned)cur[1];
+  }
 
   setSize(Vec2I(m_buttonBoundSize));
 }

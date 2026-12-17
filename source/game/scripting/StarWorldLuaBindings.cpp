@@ -21,6 +21,7 @@
 #include "StarMaterialDatabase.hpp"
 #include "StarLogging.hpp"
 #include "StarObjectDatabase.hpp"
+#include "StarObject.hpp"
 #include "StarItemDatabase.hpp"
 #include "StarItem.hpp"
 #include "StarTreasure.hpp"
@@ -32,9 +33,49 @@
 #include "StarUtilityLuaBindings.hpp"
 #include "StarUniverseSettings.hpp"
 #include "StarBiome.hpp"
+#include "StarSectorMsgBinding.hpp"
+#include "StarSectorObjectTick.hpp"
 
 namespace Star {
 namespace LuaBindings {
+
+  namespace {
+    // OT-492: Query / Container BindingId notes for admitOpen prior-step.
+    // Cross-entity container writes → BindingId::Container (residual, WT even
+    // under wiringResidualSectorOwned). Same-entity inventory stays silent.
+    void noteQueryBinding() {
+      noteActiveBindingUse(BindingId::Query);
+    }
+
+    void noteContainerCrossEntity(WorldCaller caller, EntityId targetEntityId) {
+      if (!wiringBindingCaptureActive())
+        return;
+      if (caller) {
+        if (auto objectCaller = as<Object>(*caller)) {
+          if (objectCaller->entityId() == targetEntityId)
+            return;
+        }
+      }
+      noteActiveBindingUse(BindingId::Container);
+    }
+
+    Maybe<CallResult> tryRouteEntityMsg(World* world, CallKind kind, EntityId targetEntityId,
+        String const& message, Json args) {
+      if (!sectorMsgBindingActive())
+        return {};
+      auto entity = world->entity(targetEntityId);
+      if (!entity)
+        return {};
+      auto tile = Vec2I(entity->position().floor());
+      auto targetSector = sectorIndexForTile(tile);
+      int32_t trx = 0, try_ = 0;
+      regionCoordsForSector(targetSector, trx, try_);
+      // Cap KEEP: presence Active only when caller already set binding context
+      // during a sector-owner tick; Tiles/None drop without legacy side effects.
+      return routeSectorMsg(kind, (int64_t)targetEntityId, targetSector, trx, try_,
+          SectorPresence::Active, message, std::move(args));
+    }
+  }
 
   enum class EntityBoundMode { MetaBoundBox, CollisionArea, Position };
 
@@ -488,8 +529,26 @@ namespace LuaBindings {
       });
 
       callbacks.registerCallback("wire", [serverWorld,caller](Vec2I outputPosition, size_t outputIndex, Vec2I inputPosition, size_t inputIndex) {
-        if (serverWorld->connectionHasPermission(callerConnection(caller), WorldPermissionType::Build))
-          serverWorld->wire(outputPosition, outputIndex, inputPosition, inputIndex);
+        if (!serverWorld->connectionHasPermission(callerConnection(caller), WorldPermissionType::Build))
+          return;
+        // OT-492 / W-object-6: note + WireMutate IntentHop when sector context armed.
+        noteActiveBindingUse(BindingId::ConnectWire);
+        if (caller) {
+          if (auto objectCaller = as<Object>(*caller)) {
+            if (objectCaller->sectorWireMutateActive()) {
+              WireMutateIntent intent;
+              intent.op = WireMutateOp::Connect;
+              intent.localTile = outputPosition;
+              intent.localNode = (uint16_t)outputIndex;
+              intent.remoteTile = inputPosition;
+              intent.remoteNode = (uint16_t)inputIndex;
+              intent.direction = WireDirection::Output;
+              objectCaller->tryEnqueueWireMutate(std::move(intent));
+              return;
+            }
+          }
+        }
+        serverWorld->wire(outputPosition, outputIndex, inputPosition, inputIndex);
       });
 
       callbacks.registerCallback("flyingType", [serverWorld]() -> String { return FlyingTypeNames.getRight(serverWorld->sky()->flyingType()); });
@@ -1022,6 +1081,9 @@ namespace LuaBindings {
   }
 
   List<pair<Vec2I, LiquidLevel>> WorldEnvironmentCallbacks::liquidAlongLine(World* world, Vec2F const& start, Vec2F const& end) {
+    // W-ws-4 residual: harness maps liquidAlongLine → BindingId::Unsupported (etapa 12 D3).
+    // Cap KEEP: noteActiveBindingUse is a no-op unless WorldServer began capture (admission on).
+    noteActiveBindingUse(BindingId::Unsupported);
     List<pair<Vec2I, LiquidLevel>> levels;
     forBlocksAlongLine<float>(start, world->geometry().diff(end, start), [&](int x, int y) {
         auto liquidLevel = world->liquidLevel(RectF::withSize(Vec2F(x, y), Vec2F(1, 1)));
@@ -1050,6 +1112,22 @@ namespace LuaBindings {
       Json const& objectParameters) {
     if (!world->connectionHasPermission(callerConnection(caller), WorldPermissionType::Build))
       return false;
+
+    // OT-492 / W-object-spawn: note + IntentHop when sector context armed.
+    noteActiveBindingUse(BindingId::PlaceObject);
+    if (caller) {
+      if (auto objectCaller = as<Object>(*caller)) {
+        if (objectCaller->sectorSpawnIntentActive()) {
+          Json options = objectParameters ? objectParameters : JsonObject();
+          if (objectDirection)
+            options = options.set("direction", *objectDirection);
+          objectCaller->tryEnqueueSpawnBinding(
+              SpawnIntentKind::PlaceObject, worldPosition, objectType, 1, std::move(options));
+          return true;
+        }
+      }
+    }
+
     auto objectDatabase = Root::singleton().objectDatabase();
 
     try {
@@ -1081,6 +1159,35 @@ namespace LuaBindings {
       Maybe<Vec2F> const& initialVelocity,
       Maybe<float> const& intangibleTime) {
     Vec2F const position = worldPosition;
+
+    // OT-492 / W-object-spawn: note + IntentHop when sector context armed.
+    // Enqueue does not return entity id (05b); sync-id scripts stay residual/WT.
+    noteActiveBindingUse(BindingId::SpawnItem);
+    if (caller) {
+      if (auto objectCaller = as<Object>(*caller)) {
+        if (objectCaller->sectorSpawnIntentActive()) {
+          String itemName;
+          uint32_t count = (uint32_t)inputCount.value(1);
+          JsonObject options;
+          if (inputParameters)
+            options = inputParameters.toObject();
+          if (itemType.isType(Json::Type::String)) {
+            itemName = itemType.toString();
+          } else {
+            options["itemDescriptor"] = itemType;
+            itemName = itemType.optString("name").value("");
+          }
+          options["worldPosition"] = jsonFromVec2F(position);
+          if (initialVelocity)
+            options["initialVelocity"] = jsonFromVec2F(*initialVelocity);
+          if (intangibleTime)
+            options["intangibleTime"] = *intangibleTime;
+          objectCaller->tryEnqueueSpawnBinding(
+              SpawnIntentKind::SpawnItem, Vec2I::floor(position), std::move(itemName), count, std::move(options));
+          return {};
+        }
+      }
+    }
 
     try {
       ItemDescriptor descriptor;
@@ -1334,6 +1441,17 @@ namespace LuaBindings {
       return false;
     if (auto entity = world->get<Object>(arg1)) {
       bool smash = arg2;
+      // OT-492 / W-object-spawn: note + IntentHop when sector context armed.
+      noteActiveBindingUse(BindingId::BreakObject);
+      if (caller) {
+        if (auto objectCaller = as<Object>(*caller)) {
+          if (objectCaller->sectorSpawnIntentActive()) {
+            objectCaller->tryEnqueueSpawnBinding(SpawnIntentKind::BreakObject, entity->tilePosition(), String(), 1,
+                JsonObject{{"smash", smash}, {"targetEntityId", arg1}});
+            return true;
+          }
+        }
+      }
       entity->breakObject(smash);
       return true;
     }
@@ -1476,6 +1594,8 @@ namespace LuaBindings {
   }
 
   LuaTable WorldEntityCallbacks::objectQuery(World* world, LuaEngine& engine, Vec2F const& pos1, LuaValue const& pos2, Maybe<LuaTable> options) {
+    // OT-492: catalog IntentHop; note Query for admitOpen (protocol BindingId).
+    noteQueryBinding();
     String objectName;
     if (options)
       objectName = options->get<Maybe<String>>("name").value();
@@ -1782,6 +1902,7 @@ namespace LuaBindings {
 
   bool WorldEntityCallbacks::containerClose(World* world, WorldCaller caller, EntityId entityId) {
     ExplorationProfile::ObjectWorldCallScope profile("object.worldCall.containerWrite", entityId, "object.api.containerClose");
+    noteContainerCrossEntity(caller, entityId);
     if (!world->connectionHasPermission(callerConnection(caller), WorldPermissionType::Containers))
       return false;
     
@@ -1795,6 +1916,7 @@ namespace LuaBindings {
 
   bool WorldEntityCallbacks::containerOpen(World* world, WorldCaller caller, EntityId entityId) {
     ExplorationProfile::ObjectWorldCallScope profile("object.worldCall.containerWrite", entityId, "object.api.containerOpen");
+    noteContainerCrossEntity(caller, entityId);
     if (!world->connectionHasPermission(callerConnection(caller), WorldPermissionType::Containers))
       return false;
     
@@ -1834,6 +1956,7 @@ namespace LuaBindings {
 
   Maybe<bool> WorldEntityCallbacks::containerConsume(World* world, WorldCaller caller, EntityId entityId, Json const& items) {
     ExplorationProfile::ObjectWorldCallScope profile("object.worldCall.containerWrite", entityId, "object.api.containerConsume");
+    noteContainerCrossEntity(caller, entityId);
     if (!world->connectionHasPermission(callerConnection(caller), WorldPermissionType::Containers))
       return {};
     
@@ -1847,6 +1970,7 @@ namespace LuaBindings {
 
   Maybe<bool> WorldEntityCallbacks::containerConsumeAt(World* world, WorldCaller caller, EntityId entityId, size_t offset, int count) {
     ExplorationProfile::ObjectWorldCallScope profile("object.worldCall.containerWrite", entityId, "object.api.containerConsumeAt");
+    noteContainerCrossEntity(caller, entityId);
     if (!world->connectionHasPermission(callerConnection(caller), WorldPermissionType::Containers))
       return {};
     
@@ -1872,6 +1996,7 @@ namespace LuaBindings {
 
   Json WorldEntityCallbacks::containerTakeAll(World* world, WorldCaller caller, EntityId entityId) {
     ExplorationProfile::ObjectWorldCallScope profile("object.worldCall.containerWrite", entityId, "object.api.containerTakeAll");
+    noteContainerCrossEntity(caller, entityId);
     if (!world->connectionHasPermission(callerConnection(caller), WorldPermissionType::Containers))
       return Json();
     
@@ -1890,6 +2015,7 @@ namespace LuaBindings {
 
   Json WorldEntityCallbacks::containerTakeAt(World* world, WorldCaller caller, EntityId entityId, size_t offset) {
     ExplorationProfile::ObjectWorldCallScope profile("object.worldCall.containerWrite", entityId, "object.api.containerTakeAt");
+    noteContainerCrossEntity(caller, entityId);
     if (!world->connectionHasPermission(callerConnection(caller), WorldPermissionType::Containers))
       return Json();
     
@@ -1906,6 +2032,7 @@ namespace LuaBindings {
 
   Json WorldEntityCallbacks::containerTakeNumItemsAt(World* world, WorldCaller caller, EntityId entityId, size_t offset, int const& count) {
     ExplorationProfile::ObjectWorldCallScope profile("object.worldCall.containerWrite", entityId, "object.api.containerTakeNumItemsAt");
+    noteContainerCrossEntity(caller, entityId);
     if (!world->connectionHasPermission(callerConnection(caller), WorldPermissionType::Containers))
       return Json();
     
@@ -1950,6 +2077,7 @@ namespace LuaBindings {
 
   Json WorldEntityCallbacks::containerAddItems(World* world, WorldCaller caller, EntityId entityId, Json const& items) {
     ExplorationProfile::ObjectWorldCallScope profile("object.worldCall.containerWrite", entityId, "object.api.containerAddItems");
+    noteContainerCrossEntity(caller, entityId);
     if (!world->connectionHasPermission(callerConnection(caller), WorldPermissionType::Containers))
       return items;
     
@@ -1969,6 +2097,7 @@ namespace LuaBindings {
 
   Json WorldEntityCallbacks::containerStackItems(World* world, WorldCaller caller, EntityId entityId, Json const& items) {
     ExplorationProfile::ObjectWorldCallScope profile("object.worldCall.containerWrite", entityId, "object.api.containerStackItems");
+    noteContainerCrossEntity(caller, entityId);
     if (!world->connectionHasPermission(callerConnection(caller), WorldPermissionType::Containers))
       return items;
     
@@ -1988,6 +2117,7 @@ namespace LuaBindings {
 
   Json WorldEntityCallbacks::containerPutItemsAt(World* world, WorldCaller caller, EntityId entityId, Json const& items, size_t offset) {
     ExplorationProfile::ObjectWorldCallScope profile("object.worldCall.containerWrite", entityId, "object.api.containerPutItemsAt");
+    noteContainerCrossEntity(caller, entityId);
     if (!world->connectionHasPermission(callerConnection(caller), WorldPermissionType::Containers))
       return items;
     
@@ -2009,6 +2139,7 @@ namespace LuaBindings {
 
   Json WorldEntityCallbacks::containerSwapItems(World* world, WorldCaller caller, EntityId entityId, Json const& items, size_t offset) {
     ExplorationProfile::ObjectWorldCallScope profile("object.worldCall.containerWrite", entityId, "object.api.containerSwapItems");
+    noteContainerCrossEntity(caller, entityId);
     if (!world->connectionHasPermission(callerConnection(caller), WorldPermissionType::Containers))
       return items;
     
@@ -2030,6 +2161,7 @@ namespace LuaBindings {
 
   Json WorldEntityCallbacks::containerSwapItemsNoCombine(World* world, WorldCaller caller, EntityId entityId, Json const& items, size_t offset) {
     ExplorationProfile::ObjectWorldCallScope profile("object.worldCall.containerWrite", entityId, "object.api.containerSwapItemsNoCombine");
+    noteContainerCrossEntity(caller, entityId);
     if (!world->connectionHasPermission(callerConnection(caller), WorldPermissionType::Containers))
       return items;
     
@@ -2051,6 +2183,7 @@ namespace LuaBindings {
 
   Json WorldEntityCallbacks::containerItemApply(World* world, WorldCaller caller, EntityId entityId, Json const& items, size_t offset) {
     ExplorationProfile::ObjectWorldCallScope profile("object.worldCall.containerWrite", entityId, "object.api.containerItemApply");
+    noteContainerCrossEntity(caller, entityId);
     if (!world->connectionHasPermission(callerConnection(caller), WorldPermissionType::Containers))
       return items;
     
@@ -2073,6 +2206,13 @@ namespace LuaBindings {
   Maybe<LuaValue> WorldEntityCallbacks::callScriptedEntity(World* world, WorldCaller caller, EntityId entityId, String const& function, LuaVariadic<LuaValue> const& args) {
     ExplorationProfile::ObjectWorldCallScope objectProfile("object.worldCall.callScriptedEntity", entityId);
     ExplorationProfile::NpcScope profile(ExplorationProfile::NpcStage::ScriptedEntityCall);
+
+    // W-msg: Cap KEEP inactive → skip. Active → submit; only ran executes legacy.
+    if (auto routed = tryRouteEntityMsg(world, CallKind::CallScript, entityId, function, Json())) {
+      if (!routed->ran)
+        return {};
+    }
+
     auto entity = as<ScriptedEntity>(world->entity(entityId));
     if (!entity)
       throw StarException::format("Entity {} does not exist", entityId);
@@ -2107,7 +2247,20 @@ namespace LuaBindings {
         if (world->connectionHasPermission(targetEntity->originConnection(), WorldPermissionType::Interact))
           return RpcPromise<Json>::createFailed("No interact permissions.");
       }
-      return world->sendEntityMessage(targetEntityId, message, JsonArray::from(std::move(args)));
+
+      // W-msg: Cap KEEP inactive → legacy. Active → submit; ran falls through.
+      JsonArray argArr = JsonArray::from(args);
+      if (auto routed = tryRouteEntityMsg(world, CallKind::SendMessage, targetEntityId, message, argArr)) {
+        if (!routed->ran) {
+          if (routed->rejected || routed->dropped)
+            return RpcPromise<Json>::createFailed("sector msg dropped/rejected");
+          // queuedRemote / inbox: empty fulfill this step (reply via census/next step).
+          auto pair = RpcPromise<Json>::createPair();
+          pair.second.fulfill(Json());
+          return pair.first;
+        }
+      }
+      return world->sendEntityMessage(targetEntityId, message, std::move(argArr));
     }
   }
 
