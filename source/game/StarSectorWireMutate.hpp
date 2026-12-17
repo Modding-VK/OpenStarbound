@@ -42,6 +42,14 @@ IdTable idsForLua(List<WirePeerSlot> const& slots);
 // Discovery map for object.getInputNodeIds/getOutputNodeIds. A loaded peer may
 // be stale for Fase B and still be readable, so a real entity id is kept.
 IdTable idsReadableForLua(List<WirePeerSlot> const& slots);
+
+// Same-thread illusion for node ids (ORDER-B cold-start). A published tile
+// wins, including an empty node list. A tile that never entered the prior
+// falls back to the local connection list (legacy atTile).
+enum class PeerIdRead : uint8_t { Local, Published };
+
+PeerIdRead selectPeerIdRead(SectorWirePublish const* publish, bool active, Vec2I tile, bool inputSide);
+
 bool enqueueWire(WireMutateQueue& q, WireMutateIntent intent);
 List<WireMutateIntent> drainWire(WireMutateQueue& q);
 

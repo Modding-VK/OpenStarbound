@@ -26,6 +26,15 @@ IdTable idsReadableForLua(List<WirePeerSlot> const& slots) {
   return out;
 }
 
+PeerIdRead selectPeerIdRead(SectorWirePublish const* publish, bool active, Vec2I tile, bool inputSide) {
+  if (!active || !publish)
+    return PeerIdRead::Local;
+  auto const& side = inputSide ? publish->inputPeers : publish->outputPeers;
+  if (!side.contains(tile))
+    return PeerIdRead::Local;
+  return PeerIdRead::Published;
+}
+
 bool enqueueWire(WireMutateQueue& q, WireMutateIntent intent) {
   uint32_t countForSource = 0;
   for (auto const& it : q.items) {

@@ -35,6 +35,23 @@ TEST(SectorWireBindingTest, W2bReadableKeepsStaleRealId) {
   EXPECT_EQ(table.omitted, 1u);
 }
 
+TEST(SectorWireBindingTest, W2cColdStartMissingTileUsesLocal) {
+  SectorWirePublish pub;
+  EXPECT_EQ(selectPeerIdRead(nullptr, true, {1, 2}, true), PeerIdRead::Local);
+  EXPECT_EQ(selectPeerIdRead(&pub, false, {1, 2}, true), PeerIdRead::Local);
+  EXPECT_EQ(selectPeerIdRead(&pub, true, {1, 2}, true), PeerIdRead::Local);
+  EXPECT_EQ(selectPeerIdRead(&pub, true, {1, 2}, false), PeerIdRead::Local);
+}
+
+TEST(SectorWireBindingTest, W2dPublishedTileWinsEvenWhenEmpty) {
+  SectorWirePublish pub;
+  pub.inputPeers[{4, 5}] = {WirePeerSlot{0, 0, 0, 0, true, 0}};
+  EXPECT_EQ(selectPeerIdRead(&pub, true, {4, 5}, true), PeerIdRead::Published);
+  EXPECT_EQ(selectPeerIdRead(&pub, true, {4, 5}, false), PeerIdRead::Local);
+  auto table = idsReadableForLua(pub.inputPeers[{4, 5}]);
+  EXPECT_TRUE(table.ids.empty());
+}
+
 TEST(SectorWireBindingTest, W3EnqueueDoesNotTouchConnectionVector) {
   List<int> connections{1, 2, 3};
   WireMutateQueue q;
