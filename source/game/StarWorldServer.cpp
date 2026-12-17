@@ -7,6 +7,8 @@
 #include "StarBiome.hpp"
 #include "StarWireProcessor.hpp"
 #include "StarWireEntity.hpp"
+#include "StarWireDestroyDisconnect.hpp"
+#include "StarWiring.hpp"
 #include "StarEntityMap.hpp"
 #include "StarRegionalSim.hpp"
 #include "StarSectorObjectTick.hpp"
@@ -4171,6 +4173,17 @@ void WorldServer::removeEntity(EntityId entityId, bool andDie) {
 
   if (andDie)
     entity->destroy(nullptr);
+
+  // OT-527: after die(), clear reciprocal wire links on peers. Sector-owned
+  // Objects skip WireProcessor::loadNetwork orphan cleanup (processExcluding).
+  // Only andDie — unload must not tear down wiring that should return with the entity.
+  if (andDie) {
+    if (auto wireEntity = as<WireEntity>(entity)) {
+      disconnectWirePeersOnDestroy(wireEntity.get(), [this](Vec2I const& tile) {
+          return atTile<WireEntity>(tile);
+        });
+    }
+  }
 
   for (auto const& pair : m_clientInfo) {
     auto& clientInfo = pair.second;
