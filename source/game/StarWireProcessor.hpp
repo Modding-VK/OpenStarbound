@@ -37,7 +37,11 @@ private:
   // Scans a wire network, starting at an entity at the given position, while
   // also loading any unloaded entries in the network and marking each entry as
   // now having been 'networkLoaded'.
-  void loadNetwork(Vec2I tilePosition);
+  // excludeIds: sectorOwned peers already evaluated on the region owner.
+  // When a live peer is in excludeIds, photograph its outputs and keep the
+  // edge (¬removeNodeConnection) without recursing evaluate into the owner
+  // graph — restores the same-thread residual↔owner illusion.
+  void loadNetwork(Vec2I tilePosition, HashSet<EntityId> const& excludeIds);
 
   WorldStoragePtr m_worldStorage;
   StableHashMap<Vec2I, WireEntityState> m_workingWireEntities;

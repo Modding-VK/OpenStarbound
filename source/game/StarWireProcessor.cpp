@@ -157,6 +157,41 @@ void WireProcessor::processExcluding(HashSet<EntityId> const& excludeIds) {
   if (m_workingWireEntities.empty())
     return;
 
+  // Same-thread bridge: photograph live sectorOwned peers that residual wires
+  // still reference. Without this, readInputConnection returns false and
+  // loadNetwork treats the peer as missing → removeNodeConnection (breaks ITD /
+  // Container residual edges into owner-owned producers).
+  if (!excludeIds.empty()) {
+    List<Vec2I> seedTiles = m_workingWireEntities.keys();
+    auto photographExcludedPeer = [&](Vec2I const& remoteTile) {
+      if (m_workingWireEntities.contains(remoteTile))
+        return;
+      for (auto const& entity : m_worldStorage->entityMap()->atTile<WireEntity>(remoteTile)) {
+        if (!excludeIds.contains(entity->entityId()))
+          break;
+        populateWorking(entity.get());
+        if (auto wes = m_workingWireEntities.ptr(remoteTile))
+          wes->networkLoaded = true;
+        break;
+      }
+    };
+    for (auto const& tile : seedTiles) {
+      auto* we = m_workingWireEntities.get(tile).wireEntity;
+      if (!we)
+        continue;
+      size_t inCount = we->nodeCount(WireDirection::Input);
+      for (size_t i = 0; i < inCount; ++i) {
+        for (auto const& c : we->connectionsForNode({WireDirection::Input, i}))
+          photographExcludedPeer(c.entityLocation);
+      }
+      size_t outCount = we->nodeCount(WireDirection::Output);
+      for (size_t i = 0; i < outCount; ++i) {
+        for (auto const& c : we->connectionsForNode({WireDirection::Output, i}))
+          photographExcludedPeer(c.entityLocation);
+      }
+    }
+  }
+
   // W-wp-3: wiringPhaseApply (default false) skips loadNetwork and consults
   // border decide() instead. Off path = legacy loadNetwork (Cap KEEP).
   bool const phaseApply = wiringPhaseConfigFlag("wiringPhaseApply", wiringPhaseApplyDefault());
@@ -176,7 +211,7 @@ void WireProcessor::processExcluding(HashSet<EntityId> const& excludeIds) {
       size_t oldWorkingSize = m_workingWireEntities.size();
       for (auto const& p : m_workingWireEntities.keys()) {
         if (!m_workingWireEntities.get(p).networkLoaded)
-          loadNetwork(p);
+          loadNetwork(p, excludeIds);
       }
       if (m_workingWireEntities.size() == oldWorkingSize)
         break;
@@ -235,8 +270,13 @@ void WireProcessor::processExcluding(HashSet<EntityId> const& excludeIds) {
   }
   {
     ExplorationProfile::Scope evaluation(profile, "wiring.evaluate");
-    for (auto const& p : m_workingWireEntities)
+    for (auto const& p : m_workingWireEntities) {
+      // Snapshot-only peers (sectorOwned) already ran owner Fase A/B this step.
+      if (!excludeIds.empty() && p.second.wireEntity
+          && excludeIds.contains(p.second.wireEntity->entityId()))
+        continue;
       p.second.wireEntity->evaluate(this);
+    }
   }
 
   // W-wp-1: ledger sombra — observe the stable working set after evaluate.
@@ -353,7 +393,7 @@ void WireProcessor::populateWorking(WireEntity* wireEntity) {
     wes.outputStates[i] = wes.wireEntity->nodeState({WireDirection::Output, i});
 }
 
-void WireProcessor::loadNetwork(Vec2I tilePosition) {
+void WireProcessor::loadNetwork(Vec2I tilePosition, HashSet<EntityId> const& excludeIds) {
   auto profile = m_worldStorage->explorationProfile();
   ExplorationProfile::Scope timing(profile, "wiring.loadNetwork");
   HashSet<WorldStorage::Sector> networkSectors;
@@ -386,10 +426,33 @@ void WireProcessor::loadNetwork(Vec2I tilePosition) {
     }
 
     auto wes = m_workingWireEntities.ptr(pos);
-    if (!wes)
-      return false;
+    if (!wes) {
+      // Sector already Loaded: excluded sectorOwned peers were skipped in the
+      // processExcluding seed, so ptr is null even though the entity is live.
+      // Photograph and keep the edge instead of removeNodeConnection.
+      for (auto const& entity : m_worldStorage->entityMap()->atTile<WireEntity>(pos)) {
+        populateWorking(entity.get());
+        wes = m_workingWireEntities.ptr(pos);
+        if (!wes)
+          return false;
+        if (!excludeIds.empty() && excludeIds.contains(entity->entityId())) {
+          wes->networkLoaded = true;
+          return true;
+        }
+        break;
+      }
+      if (!wes)
+        return false;
+    }
     if (wes->networkLoaded)
       return true;
+
+    // Owner-owned peers: snapshot only — do not walk their graph from WT residual.
+    if (!excludeIds.empty() && wes->wireEntity
+        && excludeIds.contains(wes->wireEntity->entityId())) {
+      wes->networkLoaded = true;
+      return true;
+    }
 
     wes->networkLoaded = true;
     networkSectors.add(*sector);

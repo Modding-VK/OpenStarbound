@@ -1760,6 +1760,8 @@ void WorldServer::update(float dt) {
           }
 
           // Scripts phase: only orphans never claimed (no valid region).
+          // Same-thread illusion: when owner Fase A/B priors exist, arm the same
+          // node-read / WirePeer context used on region owners (cold-start path).
           hooks.scripts = [&]() {
             for (auto id : orphanIds) {
               if (claimedOwnerIds.contains(id))
@@ -1770,10 +1772,18 @@ void WorldServer::update(float dt) {
               auto object = as<Object>(entity);
               if (!object)
                 continue;
+              if (ownerPhaseAB) {
+                object->setSectorNodeReadContext(&m_wiringNodeReadPrior, true);
+                object->setSectorWirePeerContext(&m_wiringWirePublishPrior, true);
+              }
               beginWiringBindingCapture(id);
               armSectorIntentContexts(object);
               tickSectorObject(object);
               clearSectorIntentContexts(object);
+              if (ownerPhaseAB) {
+                object->clearSectorNodeReadContext();
+                object->clearSectorWirePeerContext();
+              }
               storeWiringBindingUse(id, endWiringBindingCapture());
             }
           };
