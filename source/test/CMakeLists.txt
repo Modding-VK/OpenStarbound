@@ -1049,6 +1049,23 @@ ADD_TEST(NAME sector_wire_ledger
     --gtest_filter=SectorWireLedgerTest.*)
 SET_TESTS_PROPERTIES(sector_wire_ledger PROPERTIES LABELS "NoAssets" TIMEOUT 60)
 
+# OT-527 — destroy WireEntity clears reciprocal peer links (NoAssets; header-only).
+ADD_EXECUTABLE(sector_wire_destroy_disconnect_tests
+  $<TARGET_OBJECTS:star_extern> $<TARGET_OBJECTS:star_core> $<TARGET_OBJECTS:star_base>
+  ../game/StarWiring.cpp
+  gtest/gtest-all.cc
+  core_tests_main.cpp
+  sector_wire_destroy_disconnect_test.cpp)
+IF(STAR_ENABLE_TRACY)
+  TARGET_LINK_LIBRARIES(sector_wire_destroy_disconnect_tests PRIVATE ${STAR_EXT_LIBS} Tracy::TracyClient)
+ELSE()
+  TARGET_LINK_LIBRARIES(sector_wire_destroy_disconnect_tests PRIVATE ${STAR_EXT_LIBS})
+ENDIF()
+ADD_TEST(NAME sector_wire_destroy_disconnect
+  COMMAND $<TARGET_FILE:sector_wire_destroy_disconnect_tests>
+    --gtest_filter=SectorWireDestroyDisconnectTest.*)
+SET_TESTS_PROPERTIES(sector_wire_destroy_disconnect PROPERTIES LABELS "NoAssets" TIMEOUT 60)
+
 # OT-528 — processExcluding same-thread bridge (NoAssets doubles).
 ADD_EXECUTABLE(sector_wire_excluding_bridge_tests
   $<TARGET_OBJECTS:star_extern> $<TARGET_OBJECTS:star_core> $<TARGET_OBJECTS:star_base>
