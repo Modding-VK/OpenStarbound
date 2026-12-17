@@ -48,7 +48,7 @@ only; see project store Extra 5 docs):
 | **R stick hide cursor (H-HIDE)** | R stick out of deadzone → hide OS/UI cursor while aiming/placing. Cursor returns on **mouse/trackpad move** (Δrel ∨ absolute pos), **mouse button**, or UI force-show (inventory/menus/chat/unplug/Extra Off). Hardware `trySetCursor` success path **re-shows** OS cursor after resume. R idle alone does **not** auto-show. |
 | **Trackpad soft pointer (OT-400)** | When Settings **hardwareCursor** is **ON**, recent mouse/trackpad Δ/click arms a **soft drawable** cursor (title + play) that hides after ~45 frames idle. Does **not** flip hardwareCursor OFF. Bolinha / H-HIDE / Circle Esc paths untouched. |
 | **Select+R3 R-stick role (OT-405)** | **Select (Back) + R3** toggles right-stick **Aim/Cam** ↔ **Cursor** (session latch). Cursor = relative mouse + soft pointer (#262); Aim/Cam = tip `@1f82f21b` bolinha/pan. Release Select ¬clears. Back alone = Esc. Trackpad #262 intact. ¬OT-383 (DPadLeft still Mouse↔Bolinha). |
-| **DualSense visual map (Options)** | Options → Game Binds → **Controller** → nested **Map \| Binds** (`TabSet`, opt A). Map = Halo-style DualSense outline + L1/L2/R1/R2 · △○✕□ · Create/Options/Touchpad. DualSense-only first tip · ¬Xbox glyphs · DenseUint32 OFF. |
+| **Controller visual map + glyphs (Options)** | Options → Game Binds → **Controller** → nested **Map \| Binds**. Halo-style outline + **family face glyphs** (OT-522): PlayStation △○✕□ · Xbox Y/B/A/X · Nintendo X/A/B/Y · Steam Deck sheet (R-Pad trackpad UI). Title shows family / pad-off. First-party text glyphs · ¬fork PNG atlas · DenseUint32 OFF. |
 | **Trackpad press = LMB (OT-400+)** | DualSense **TOUCHPAD button** (physical click) synthesizes **Left mouse** at last pointer pos → UI hit + `beginPrimaryFire` (Mouse mode). Soft-idle latch still arms via that MouseButtonDown. ¬toggle aim (OT-383). |
 | **Pad confirm = LMB (OT-400+)** | Title/menus **A/Cross (`jump`)** → real **MouseButton Down+Up** at pointer, else focus-center. ¬`ButtonWidget::activate()` / ¬trigger-as-click. Soft-idle arms. |
 | **LT / RT (G-T3)** | Alt / primary fire via Extra axis threshold (`controllerTriggerThreshold`). Bind defaults for `primaryFire`/`altFire` are empty (triggers are axes, not `ControllerButton`); Mod Binds can still assign buttons |
@@ -62,7 +62,8 @@ only; see project store Extra 5 docs):
 | D-Pad Down (play) | Chat toggle |
 | Title screen | D-pad/stick + A confirm + Back **or Circle/B** leave when Extra active; keyboard always |
 | Unplug | Clears Extra stick/trigger state, primary lock, **console family**, gamepad HUD focus |
-| **Console family (OT-332 tip A)** | On SDL `GAMEPAD_ADDED`: `SDL_GetGamepadType` + `SDL_GetGamepadName` → `GamepadConsoleFamily` (`Unknown` / `Generic` / `Xbox` / `PlayStation` / `Nintendo`). Stored in `GamepadExtra` (`deviceFamily` / `primaryDeviceFamily`). Type wins when known; else name heuristic (ViGEm `Xbox 360 Controller` → **Xbox**). Player-facing set: Xbox / PlayStation / genérico (`playerFacingFamily` coerces Unknown→Generic). **¬glyphs · ¬Steam Input · ¬Options one-liner** in tip A. HybridDeck binds/aim unchanged by family. |
+| **Console family (OT-332 tip A)** | On SDL `GAMEPAD_ADDED`: `SDL_GetGamepadType` + `SDL_GetGamepadName` → `GamepadConsoleFamily` (`Unknown` / `Generic` / `Xbox` / `PlayStation` / `Nintendo`). Stored in `GamepadExtra` (`deviceFamily` / `primaryDeviceFamily` / `deviceName`). Type wins when known; else name heuristic (ViGEm `Xbox 360 Controller` → **Xbox**). Player-facing set: Xbox / PlayStation / genérico (`playerFacingFamily` coerces Unknown→Generic). HybridDeck binds/aim unchanged by family. |
+| **Glyphs + Steam residual (OT-522)** | Options Map face glyphs swap by family (above). Steam Deck / Neptune / Steam Virtual Gamepad name → `looksLikeSteamDeckName` + Deck trackpad sheet (`R-Pad`). **`steamInputApiActive()` = false** — ISteamInput not wired; Hybrid Deck uses SDL + soft trackpad/mouse UI (see `doc/extra5-steam-deck-trackpad-ui.md`). ¬fork glyph atlases. |
 
 Tunables: `controllerDeadzone` (0.20), `controllerAimRange` (**12**, G-T1),
 `controllerAimSensitivity` (1.0 power curve), `controllerAimAccel` (0 OFF),
@@ -110,22 +111,26 @@ OFF. See `doc/agent-play-mcp.md`.
 
 ## Files
 
-- `source/game/StarGamepadExtra.{hpp,cpp}` — modes Off/HybridDeck, primary lock, deadzone, aim/pan, neighbor pick, **OT-332 console family**
+- `source/game/StarGamepadExtra.{hpp,cpp}` — modes Off/HybridDeck, primary lock, deadzone, aim/pan, neighbor pick, **OT-332 console family**, **OT-522 Steam Deck name + steamInputApiActive residual**
+- `source/game/StarControllerMapExtra.{hpp,cpp}` — Options Map catalogs (PS/Xbox/Nintendo/Generic + Steam Deck sheet) + face glyph helpers
 - `source/core/StarInputEvent.hpp` — `ControllerAddedEvent` (+ `sdlGamepadType` / `controllerName`) / `ControllerRemovedEvent`
 - `source/application/StarMainApplication_sdl.cpp` — emit add/remove with SDL type+name
 - `source/client/StarClientApplication.*` — Hybrid aim, R3 camera B1, primary axis filter, menu wiring, family notify
+- `source/frontend/StarKeybindingsMenu.*` — Controller Map canvas redraw by family / Deck
 - `source/frontend/StarMainInterface.*` — menu focus / keyboard
 - `source/frontend/StarTitleScreen.cpp` — Title Extra focus nav; Prefer A cross-Hud union
 - `source/frontend/StarClientCommandProcessor.*` — `/gamepad`, `/gamepadsmart`, `/gamepadaim` (OT-383)
 - `assets/opensb/binds/gamepad.binds` — LB/RB hotbar; fire via LT/RT Extra; `cameraClick` = RightStick / R3; `aimModeToggle` = DPadLeft (OT-383); `essentialCycle` unbound
+- `doc/extra5-steam-deck-trackpad-ui.md` — Deck trackpad UI Aceita sheet (Hybrid B)
 - `source/test/gamepad_extra_test.cpp` — NoAssets unit tests (incl. identity E1–E10, OT-383 aim mode)
+- `source/test/controller_map_extra_test.cpp` — Map catalogs + glyphs + Steam Deck residual
 
 ## Settings UX (Extra 7)
 
 Canonical editor for `gamepad.binds`: **Options → Game Binds → Controller**
 (embed/filter of Mod Binds UI, `categoryFilter=gamepad`). **Mod Binds** still
 lists **Gamepad (Extra 5)** for mods/scripts (dual-path). HybridDeck toggle stays
-in **Options → Extras**. Glyphs (P9) remain parked.
+in **Options → Extras**. **OT-522:** Controller Map face glyphs follow pad family / Steam Deck sheet.
 
 ## Empty-callback crash guard (OT-326)
 
@@ -157,5 +162,6 @@ Dedicated close / Esc / `TitleBack` leave paths remain (`close`=Back,
 ## Validation
 
 - Unit: `gamepad_extra` (NoAssets) — mode, HybridDeck, primary lock, deadzone, aim/pan, sens/retain, floor snap, Smart surface path, PreferSolid N0–N8, neighbor pick, H-SWAP chord suppress, H-HIDE cursor latch, **OT-400 soft pointer idle**, **Touchpad→LMB**, **OT-332 identity E1–E10** (ViGEm X360→Xbox, replug clear, remove clear).
-- Manual: Desktop / Steam Deck — `/gamepad`, `/gamepadsmart`, PreferSolid under-fire (P1–P8) + Hybrid regress (H1–H8); Deck K* HOLD ok; dual-pad, stick aim + trackpad UI, R3 camera, LB/RB hotbar + **LB+RB group swap**, **R-stick hide cursor / mouse resume**, LT/RT fire (shoulders ¬fire), snap/smart ON/OFF place, menus, Esc, Off/KBM intact; **ViGEm soft-cite family==Xbox** (optional ACEITA soft).
-- DenseUint32: **OFF**. Glyphs / Steam Input: **parked**.
+- Unit: `controller_map_extra` (NoAssets) — DualSense legacy catalog + **family glyph catalogs** + Steam Deck sheet + `steamInputApiActive==false`.
+- Manual: Desktop / Steam Deck — `/gamepad`, `/gamepadsmart`, PreferSolid under-fire (P1–P8) + Hybrid regress (H1–H8); Deck K* HOLD ok; dual-pad, stick aim + trackpad UI, R3 camera, LB/RB hotbar + **LB+RB group swap**, **R-stick hide cursor / mouse resume**, LT/RT fire (shoulders ¬fire), snap/smart ON/OFF place, menus, Esc, Off/KBM intact; **ViGEm soft-cite family==Xbox** (optional ACEITA soft); Options Map title/glyphs swap by family.
+- DenseUint32: **OFF**. Glyphs: **OT-522 tip**. Steam Input API: **residual off** (SDL Hybrid path).

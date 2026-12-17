@@ -38,7 +38,7 @@ private:
   void onTopTabChanged();
   void onPadTabChanged();
   void ensureControllerPane();
-  void redrawDualSenseMap();
+  void redrawDualSenseMap(); // family-aware controller Map (glyphs / Steam Deck sheet)
   void snapshotGamepadBinds();
   void restoreGamepadSnapshot();
   void resetGamepadDefaults();

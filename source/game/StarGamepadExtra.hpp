@@ -23,7 +23,8 @@ enum class GamepadExtraMode : uint8_t {
   HybridDeck = 1
 };
 
-// OT-332 tip A — console family detect/expose (¬glyphs · ¬Steam Input).
+// OT-332 tip A — console family detect/expose.
+// OT-522 Glyphs/Steam: family drives Options Map face glyphs; Steam Input API still residual.
 // Player-facing set: Xbox / PlayStation / genérico (Generic). Nintendo classify OK internal.
 enum class GamepadConsoleFamily : uint8_t {
   Unknown = 0,
@@ -59,6 +60,14 @@ public:
   // Unknown → Generic for Options/UI copy; keep Unknown in deviceFamily API.
   static GamepadConsoleFamily playerFacingFamily(GamepadConsoleFamily family);
   static char const* familyLabel(GamepadConsoleFamily family);
+
+  // OT-522: Steam Deck / Steam Virtual Gamepad name heuristic (SDL path).
+  static bool looksLikeSteamDeckName(String const& name);
+  static bool primaryLooksLikeSteamDeck();
+  static String deviceName(ControllerId id);
+  static String primaryDeviceName();
+  // ISteamInput first-party path: not wired — residual false until ORDER.
+  static bool steamInputApiActive();
 
   // mode≠Off and (≥1 pad connected OR agent stick-inject latch).
   static bool active();

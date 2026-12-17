@@ -13,6 +13,7 @@
 #include "StarInput.hpp"
 #include "StarCanvasWidget.hpp"
 #include "StarControllerMapExtra.hpp"
+#include "StarGamepadExtra.hpp"
 #include "StarTextPainter.hpp"
 
 namespace Star {
@@ -400,11 +401,24 @@ void KeybindingsMenu::redrawDualSenseMap() {
   float bodyH = dim[1] * 0.62f;
   drawRoundedBody(m_controllerMapCanvas, center, bodyW, bodyH);
 
-  m_controllerMapCanvas->drawText("DualSense",
+  // OT-522 Glyphs: face labels follow OT-332 family; Steam Deck → trackpad sheet.
+  auto family = GamepadExtra::primaryDeviceFamily();
+  bool steamDeck = GamepadExtra::primaryLooksLikeSteamDeck();
+  auto facing = GamepadExtra::playerFacingFamily(family);
+  String title = ControllerMapExtra::mapTitle(facing, steamDeck);
+  if (GamepadExtra::deviceConnected()) {
+    title = strf("{} · {}", title, GamepadExtra::familyLabel(facing));
+  } else {
+    title = strf("{} · pad off", title);
+  }
+
+  m_controllerMapCanvas->drawText(title,
       TextPositioning(Vec2F(dim[0] * 0.5f, dim[1] - 10.f), HorizontalAnchor::HMidAnchor, VerticalAnchor::TopAnchor),
       7, kCyanColor);
 
-  for (auto const& e : ControllerMapExtra::dualSenseEntries()) {
+  auto entries = steamDeck ? ControllerMapExtra::steamDeckMapEntries()
+                           : ControllerMapExtra::mapEntries(facing);
+  for (auto const& e : entries) {
     Vec2F anchor(e.anchor[0] * dim[0], e.anchor[1] * dim[1]);
     Vec2F label(e.label[0] * dim[0], e.label[1] * dim[1]);
     // Elbow connector (Halo-style)
@@ -413,7 +427,8 @@ void KeybindingsMenu::redrawDualSenseMap() {
     m_controllerMapCanvas->drawLine(Vec2F(midX, anchor[1]), Vec2F(midX, label[1]), kDimCyan, 1.0f);
     m_controllerMapCanvas->drawLine(Vec2F(midX, label[1]), label, kDimCyan, 1.0f);
 
-    String text = strf("{}  {}", e.face, e.action);
+    String face = e.face.empty() ? ControllerMapExtra::faceOrFallback(facing, e.id) : e.face;
+    String text = strf("{}  {}", face, e.action);
     auto hAnchor = e.leftColumn ? HorizontalAnchor::LeftAnchor : HorizontalAnchor::RightAnchor;
     m_controllerMapCanvas->drawText(text,
         TextPositioning(label, hAnchor, VerticalAnchor::VMidAnchor),
