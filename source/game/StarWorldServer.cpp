@@ -40,6 +40,7 @@
 #include "StarCelestialLuaBindings.hpp"
 #include "StarSectorHeatMapExtra.hpp"
 #include "StarSectorStepDriver.hpp"
+#include "StarSectorCallBinder.hpp"
 #include "StarSectorWirePhase.hpp"
 #include "StarSectorWirePeer.hpp"
 #include "StarSectorWireBorder.hpp"
@@ -1493,7 +1494,12 @@ void WorldServer::update(float dt) {
           // Capture BindingId notes during sectorOwned scripts → next-step prior.
           beginWiringBindingCapture(id);
           armSectorIntentContexts(object);
-          tickSectorObject(object);
+          {
+            // Same-region callScriptedEntity stays inline. Cross-region queues
+            // on this guard and is not applied.
+            ObjectScriptCallGuard callGuard((int64_t)object->entityId(), object->tilePosition(), (uint64_t)m_currentStep);
+            tickSectorObject(object);
+          }
           clearSectorIntentContexts(object);
           storeWiringBindingUse((EntityId)id, endWiringBindingCapture());
         }
@@ -1660,6 +1666,7 @@ void WorldServer::update(float dt) {
                     beginWiringBindingCapture(id);
                     armSectorIntentContexts(object);
                     {
+                      ObjectScriptCallGuard callGuard((int64_t)object->entityId(), object->tilePosition(), (uint64_t)m_currentStep);
                       RecursiveMutexLocker luaAffinity(m_wiringLuaScriptAffinity);
                       tickSectorObject(object);
                     }
@@ -1778,7 +1785,10 @@ void WorldServer::update(float dt) {
               }
               beginWiringBindingCapture(id);
               armSectorIntentContexts(object);
-              tickSectorObject(object);
+              {
+                ObjectScriptCallGuard callGuard((int64_t)object->entityId(), object->tilePosition(), (uint64_t)m_currentStep);
+                tickSectorObject(object);
+              }
               clearSectorIntentContexts(object);
               if (ownerPhaseAB) {
                 object->clearSectorNodeReadContext();
@@ -1905,7 +1915,13 @@ void WorldServer::update(float dt) {
       if (wiringAdmissionPath && entity->entityType() == EntityType::Object && entity->isMaster()) {
         EntityId id = entity->entityId();
         beginWiringBindingCapture(id);
-        entity->update(dt, m_currentStep);
+        {
+          Vec2I tile = Vec2I(entity->position().floor());
+          if (auto object = as<Object>(entity))
+            tile = object->tilePosition();
+          ObjectScriptCallGuard callGuard((int64_t)id, tile, (uint64_t)m_currentStep);
+          entity->update(dt, m_currentStep);
+        }
         {
           MutexLocker lock(wiringBindingUseMutex);
           wiringBindingUseCurrent[id] = endWiringBindingCapture();
