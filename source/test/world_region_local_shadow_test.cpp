@@ -1,6 +1,7 @@
 #include "StarWorldRegionRuntime.hpp"
 #include "StarWorldPerformance.hpp"
 #include "StarGameTypes.hpp"
+#include "StarSectorObjectTick.hpp"
 
 #include "gtest/gtest.h"
 
@@ -312,4 +313,43 @@ TEST(WorldRegionLocalShadowTest, AsyncStepSurvivesDroppingCallerFunctor) {
 
   EXPECT_EQ(runtime.beginAuthoritativeLocalShadowJoin({0, 0}), WorldRegionLocalShadowStopResult::Joining);
   EXPECT_EQ(runtime.completeAuthoritativeLocalShadowJoin({0, 0}), WorldRegionLocalShadowStopResult::Stopped);
+}
+
+// A throwing step is caught in applyCommand. The fence stays readable.
+TEST(WorldRegionLocalShadowTest, AsyncThrowingStepFenceStillWaits) {
+  WorldRegionRuntimeCoordinator runtime(14, partition());
+  ASSERT_EQ(runtime.noteInterest({0, 0}, WorldRegionMemberLevel::Entities), WorldRegionRuntimeInterestResult::Noted);
+  ASSERT_EQ(runtime.promoteAuthoritative({0, 0}), WorldRegionAuthorityPromoteResult::Promoted);
+  ASSERT_EQ(runtime.startAuthoritativeLocalShadow({0, 0}), WorldRegionLocalShadowStartResult::Started);
+
+  auto fence = runtime.enqueueAuthoritativeSectorStep({0, 0}, [] { throw std::runtime_error("lua"); });
+  ASSERT_TRUE(fence);
+  EXPECT_EQ(runtime.waitAuthoritativeSectorStepFence(*fence), WorldRegionSectorStepResult::StepFailed);
+
+  EXPECT_EQ(runtime.beginAuthoritativeLocalShadowJoin({0, 0}), WorldRegionLocalShadowStopResult::Joining);
+  EXPECT_EQ(runtime.completeAuthoritativeLocalShadowJoin({0, 0}), WorldRegionLocalShadowStopResult::Stopped);
+}
+
+// Two worlds must keep two callbacks. The process-global setter is one slot.
+TEST(WorldRegionLocalShadowTest, TwoHandoffSlotsDoNotShareCalls) {
+  WiringRegionStepHandoffFn ship;
+  WiringRegionStepHandoffFn protectorate;
+  int shipCalls = 0;
+  int protectorateCalls = 0;
+  ship = [&](Vec2U const&, std::function<void()>) {
+    ++shipCalls;
+    return true;
+  };
+  protectorate = [&](Vec2U const&, std::function<void()>) {
+    ++protectorateCalls;
+    return true;
+  };
+  ASSERT_TRUE((bool)ship);
+  ASSERT_TRUE((bool)protectorate);
+  EXPECT_TRUE(ship(Vec2U(0, 0), [] {}));
+  EXPECT_EQ(shipCalls, 1);
+  EXPECT_EQ(protectorateCalls, 0);
+  EXPECT_TRUE(protectorate(Vec2U(1, 0), [] {}));
+  EXPECT_EQ(shipCalls, 1);
+  EXPECT_EQ(protectorateCalls, 1);
 }

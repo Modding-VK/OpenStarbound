@@ -495,6 +495,10 @@ private:
   unique_ptr<WorldRegionRuntimeCoordinator> m_wiringLocalShadowRuntime;
   // F2 async barrier: fences from enqueueAuthoritativeSectorStep; joined end of entities.
   List<WorldRegionOwnerLocalShadowLedger::SectorStepFence> m_pendingSectorStepFences;
+  // Per world. The process-global setter is test-only: two live worlds (ship +
+  // protectorate) were replacing that std::function and appending into each
+  // other's fence list. waitSectorStepFence then add_ref'd a dead control block.
+  WiringRegionStepHandoffFn m_regionStepHandoff;
   // OT-486 Cap KEEP: LuaEngine ¬thread-safe — serialize Object/Container script
   // work across LocalShadow owners so F2 can fan-out without per-region WT waits.
   RecursiveMutex m_wiringLuaScriptAffinity;
