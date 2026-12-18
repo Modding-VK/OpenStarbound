@@ -1650,8 +1650,14 @@ void WorldServer::update(float dt) {
                 [this, regionIds, wiringThisStep, ownerPhaseAB, &tickSectorObject, &storeWiringBindingUse,
                     &phaseNodeReadAccum, &phasePublishAccum, &phaseMergeMutex,
                     &armSectorIntentContexts, &clearSectorIntentContexts]() {
-                  // OT-486b Cap KEEP: affinity only around Lua entry points so
-                  // phaseAB/C++ can overlap across owners; LuaEngine stays single-flight.
+                  // EntityMap is not concurrent. Owners used to copy EntityPtr
+                  // outside the Lua lock while another owner's Object::update
+                  // mutated the map. The torn shared_ptr segfaulted in
+                  // setSectorSpawnIntentContext (applyCommand → stepFn) on the
+                  // first tick of a multi-region world, including the protectorate
+                  // intro. Lua was already single-flight; lookup, intent arm and
+                  // Fase A/B map reads share that lock for the whole step.
+                  RecursiveMutexLocker entityMapAffinity(m_wiringLuaScriptAffinity);
                   for (auto id : regionIds) {
                     auto entity = m_entityMap->entity(id);
                     if (!entity)

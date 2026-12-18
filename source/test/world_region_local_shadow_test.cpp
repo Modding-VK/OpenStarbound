@@ -6,6 +6,7 @@
 
 #include <atomic>
 #include <chrono>
+#include <stdexcept>
 #include <thread>
 
 using namespace Star;
@@ -230,4 +231,58 @@ TEST(WorldRegionLocalShadowTest, F2AsyncSectorStepBarrierOverlapsCaller) {
 
   EXPECT_EQ(runtime.beginAuthoritativeLocalShadowJoin({0, 0}), WorldRegionLocalShadowStopResult::Joining);
   EXPECT_EQ(runtime.completeAuthoritativeLocalShadowJoin({0, 0}), WorldRegionLocalShadowStopResult::Stopped);
+}
+
+// applyCommand catches a throwing stepFn and leaves the owner able to run the next command.
+TEST(WorldRegionLocalShadowTest, ThrowingStepBecomesStepFailedAndOwnerStaysUp) {
+  WorldRegionRuntimeCoordinator runtime(11, partition());
+  ASSERT_EQ(runtime.noteInterest({0, 0}, WorldRegionMemberLevel::Entities), WorldRegionRuntimeInterestResult::Noted);
+  ASSERT_EQ(runtime.promoteAuthoritative({0, 0}), WorldRegionAuthorityPromoteResult::Promoted);
+  ASSERT_EQ(runtime.startAuthoritativeLocalShadow({0, 0}), WorldRegionLocalShadowStartResult::Started);
+
+  EXPECT_EQ(runtime.runAuthoritativeSectorStep({0, 0}, [] { throw std::runtime_error("step"); }),
+      WorldRegionSectorStepResult::StepFailed);
+
+  int saw = 0;
+  auto alive = std::make_shared<int>(7);
+  EXPECT_EQ(runtime.runAuthoritativeSectorStep({0, 0}, [&] {
+    ASSERT_TRUE(alive);
+    saw = *alive;
+  }), WorldRegionSectorStepResult::Applied);
+  EXPECT_EQ(saw, 7);
+
+  EXPECT_EQ(runtime.beginAuthoritativeLocalShadowJoin({0, 0}), WorldRegionLocalShadowStopResult::Joining);
+  EXPECT_EQ(runtime.completeAuthoritativeLocalShadowJoin({0, 0}), WorldRegionLocalShadowStopResult::Stopped);
+}
+
+// Two region owners run at once. Caller state captured by the step stays live
+// until both fences return — applyCommand does not drop the stepFn early.
+TEST(WorldRegionLocalShadowTest, AsyncStepsOnTwoRegionsKeepCallerStateUntilFence) {
+  WorldRegionRuntimeCoordinator runtime(12, partition());
+  ASSERT_EQ(runtime.noteInterest({0, 0}, WorldRegionMemberLevel::Entities), WorldRegionRuntimeInterestResult::Noted);
+  ASSERT_EQ(runtime.noteInterest({2, 0}, WorldRegionMemberLevel::Entities), WorldRegionRuntimeInterestResult::Noted);
+  ASSERT_EQ(runtime.promoteAuthoritative({0, 0}), WorldRegionAuthorityPromoteResult::Promoted);
+  ASSERT_EQ(runtime.promoteAuthoritative({1, 0}), WorldRegionAuthorityPromoteResult::Promoted);
+  ASSERT_EQ(runtime.startAuthoritativeLocalShadow({0, 0}), WorldRegionLocalShadowStartResult::Started);
+  ASSERT_EQ(runtime.startAuthoritativeLocalShadow({1, 0}), WorldRegionLocalShadowStartResult::Started);
+
+  auto kept = std::make_shared<int>(3);
+  std::atomic<int> reads{0};
+  auto step = [&] {
+    if (kept && *kept == 3)
+      reads.fetch_add(1, std::memory_order_relaxed);
+  };
+  auto left = runtime.enqueueAuthoritativeSectorStep({0, 0}, step);
+  auto right = runtime.enqueueAuthoritativeSectorStep({1, 0}, step);
+  ASSERT_TRUE(left);
+  ASSERT_TRUE(right);
+  EXPECT_EQ(runtime.waitAuthoritativeSectorStepFence(*left), WorldRegionSectorStepResult::Applied);
+  EXPECT_EQ(runtime.waitAuthoritativeSectorStepFence(*right), WorldRegionSectorStepResult::Applied);
+  EXPECT_EQ(reads.load(std::memory_order_relaxed), 2);
+  EXPECT_EQ(*kept, 3);
+
+  EXPECT_EQ(runtime.beginAuthoritativeLocalShadowJoin({0, 0}), WorldRegionLocalShadowStopResult::Joining);
+  EXPECT_EQ(runtime.completeAuthoritativeLocalShadowJoin({0, 0}), WorldRegionLocalShadowStopResult::Stopped);
+  EXPECT_EQ(runtime.beginAuthoritativeLocalShadowJoin({1, 0}), WorldRegionLocalShadowStopResult::Joining);
+  EXPECT_EQ(runtime.completeAuthoritativeLocalShadowJoin({1, 0}), WorldRegionLocalShadowStopResult::Stopped);
 }
