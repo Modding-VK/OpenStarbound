@@ -1179,9 +1179,12 @@ LuaCallbacks Object::makeObjectCallbacks() {
       return !m_outputNodes.at(i).connections.get().empty();
     });
 
-  // W-object-6: mode off / not admitted → legacy atTile. On+admitted → prior Fase A peers.
+  // W-object-6: mode off / not admitted → legacy atTile. On+admitted → prior
+  // Fase A peers. A tile never published (cold-start) stays on atTile so
+  // legacy wired Objects keep their ids without a re-wire.
   callbacks.registerCallback("getInputNodeIds", [this](LuaEngine& engine, size_t i) {
-      if (m_sectorWirePeerActive && m_sectorWirePublish) {
+      if (selectPeerIdRead(m_sectorWirePublish, m_sectorWirePeerActive, tilePosition(), true)
+          == PeerIdRead::Published) {
         List<WirePeerSlot> slots;
         if (auto const* peers = m_sectorWirePublish->inputPeers.ptr(tilePosition())) {
           for (auto const& slot : *peers) {
@@ -1214,7 +1217,8 @@ LuaCallbacks Object::makeObjectCallbacks() {
     });
 
   callbacks.registerCallback("getOutputNodeIds", [this](LuaEngine& engine, size_t i) {
-      if (m_sectorWirePeerActive && m_sectorWirePublish) {
+      if (selectPeerIdRead(m_sectorWirePublish, m_sectorWirePeerActive, tilePosition(), false)
+          == PeerIdRead::Published) {
         List<WirePeerSlot> slots;
         if (auto const* peers = m_sectorWirePublish->outputPeers.ptr(tilePosition())) {
           for (auto const& slot : *peers) {
