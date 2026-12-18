@@ -220,9 +220,9 @@ WorldServer::~WorldServer() {
     m_regionTurns.clear();
     m_worldStorage->clearRegionalObservations();
   }
-  // Cap KEEP: clear tipFIRE LocalShadow handoff before tearing down runtime.
-  setWiringRegionStepHandoff({});
-  setWiringRegionStepHandoffEnabled(false);
+  // Cap KEEP: drop this world's handoff before tearing down its runtime.
+  // Do not clear the process-global setter: another live world may own it.
+  m_regionStepHandoff = {};
   m_wiringLocalShadowRuntime.reset();
   if (m_explorationProfile)
     m_explorationProfile->report(true);
@@ -1633,7 +1633,8 @@ void WorldServer::update(float dt) {
       // async has not finished the owner tick yet (¬double update).
       HashSet<EntityId> claimedOwnerIds;
       if (wiringRegionStepHandoffEnabled()) {
-        if (auto const& handoff = wiringRegionStepHandoff()) {
+        if (m_regionStepHandoff) {
+          auto const& handoff = m_regionStepHandoff;
           if (ownerPhaseAB)
             wiringOwnerPhaseABPath = true;
           WorldRegionPartition partition(m_geometry);
@@ -2576,8 +2577,8 @@ void WorldServer::syncWiringGatesFromConfig(Json const& threading) {
   syncWiringGatesFromWorldThreadingJson(threading);
 
   if (!wiringRegionStepHandoffEnabled()) {
-    // Cap KEEP / plate OFF: clear callback and drop LocalShadow runtime.
-    setWiringRegionStepHandoff({});
+    // Cap KEEP / plate OFF: clear this world's callback and drop its runtime.
+    m_regionStepHandoff = {};
     m_wiringLocalShadowRuntime.reset();
     m_pendingSectorStepFences.clear();
     return;
@@ -2589,8 +2590,10 @@ void WorldServer::syncWiringGatesFromConfig(Json const& threading) {
         /*creationAllowed=*/true, /*regionalMode=*/true, /*requireInstalledSectors=*/false);
   }
 
-  // Capture this so F2 async path can stash SectorStepFence for end-of-entities join.
-  setWiringRegionStepHandoff([this](Vec2U const& region, std::function<void()> step) {
+  // Per-world callback. Do not publish this on the process-global setter:
+  // every world's update() would replace it, and ~WorldServer would destroy it
+  // under another world's thread. F2 appends fences only on this instance.
+  m_regionStepHandoff = [this](Vec2U const& region, std::function<void()> step) {
     auto* runtime = m_wiringLocalShadowRuntime.get();
     if (!runtime)
       return false;
@@ -2631,7 +2634,7 @@ void WorldServer::syncWiringGatesFromConfig(Json const& threading) {
 
     return runtime->runAuthoritativeSectorStep(region, std::move(step))
         == WorldRegionSectorStepResult::Applied;
-  });
+  };
 }
 
 void WorldServer::updateRegionalShadow() {

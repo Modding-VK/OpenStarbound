@@ -154,6 +154,9 @@ void setWiringResidualSectorOwnedEnabled(bool enabled);
 // Returns true if the step was accepted/executed by the owner path (caller must
 // not also run it on WT). Empty handoff fn ⇒ WorldServer keeps WT path for step.
 using WiringRegionStepHandoffFn = std::function<bool(Vec2U const& region, std::function<void()> step)>;
+// Test injection. One process-wide slot: live worlds must not install here.
+// Two WorldServer threads replacing it race the std::function and each other's
+// fence lists (waitSectorStepFence add_ref on a dead control block).
 void setWiringRegionStepHandoff(WiringRegionStepHandoffFn fn);
 WiringRegionStepHandoffFn const& wiringRegionStepHandoff();
 
