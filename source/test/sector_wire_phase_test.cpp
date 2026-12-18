@@ -104,6 +104,29 @@ TEST(SectorWirePhase, F4AbsentSectorKeepsPrevious) {
   // Accept: stale hold of previous true, no change.
 }
 
+TEST(SectorWirePhase, ResidualOutputSnapshotUnsticksConsumer) {
+  // Consumer only: remote tile is outside the batch, so the input stays at
+  // the previous level. A WT residual snapshot (outputs only) publishes that
+  // tile and the consumer follows it. The residual itself gets no InputChange.
+  SectorIndex s{0, 0};
+  List<List<WireConnection>> bIn;
+  bIn.append(List<WireConnection>{WireConnection{{0, 0}, 0}});
+  auto consumer = makeNode(2, {1, 0}, s, {false}, bIn, {});
+
+  SectorWirePublish prev;
+  auto stuck = runPhase({consumer}, prev, allInBatchEvaluable());
+  EXPECT_EQ(stuck.changes.size(), 0u);
+
+  auto residual = makeNode(9, {0, 0}, s, {true}, bIn, {true});
+  List<PhaseInput> nodes = {consumer};
+  mergeResidualOutputSnapshots(nodes, {residual});
+  auto live = runPhase(std::move(nodes), prev, allInBatchEvaluable());
+  ASSERT_EQ(live.changes.size(), 1u);
+  EXPECT_EQ(live.changes[0].entityId, 2);
+  EXPECT_TRUE(live.changes[0].level);
+  EXPECT_FALSE(live.changes[0].stale);
+}
+
 TEST(SectorWirePhase, F5AbsentNoPrevious) {
   List<List<WireConnection>> bIn;
   bIn.append(List<WireConnection>{WireConnection{{0, 0}, 0}});

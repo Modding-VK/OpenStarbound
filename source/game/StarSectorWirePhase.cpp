@@ -123,4 +123,20 @@ PhaseResult runPhase(
   return result;
 }
 
+void mergeResidualOutputSnapshots(List<PhaseInput>& nodes, List<PhaseInput> const& residualOutputs) {
+  HashSet<Vec2I> tiles;
+  for (auto const& n : nodes)
+    tiles.add(n.tile);
+  for (auto extra : residualOutputs) {
+    if (extra.currentOutputs.empty())
+      continue;
+    if (tiles.contains(extra.tile))
+      continue;
+    tiles.add(extra.tile);
+    extra.inputsByNode.clear();
+    extra.previousInputs.clear();
+    nodes.append(std::move(extra));
+  }
+}
+
 }
