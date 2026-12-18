@@ -286,3 +286,30 @@ TEST(WorldRegionLocalShadowTest, AsyncStepsOnTwoRegionsKeepCallerStateUntilFence
   EXPECT_EQ(runtime.beginAuthoritativeLocalShadowJoin({1, 0}), WorldRegionLocalShadowStopResult::Joining);
   EXPECT_EQ(runtime.completeAuthoritativeLocalShadowJoin({1, 0}), WorldRegionLocalShadowStopResult::Stopped);
 }
+
+// applyCommand keeps the queued std::function, not the caller's object.
+// Dropping the caller copy after enqueue must not clear the step.
+TEST(WorldRegionLocalShadowTest, AsyncStepSurvivesDroppingCallerFunctor) {
+  WorldRegionRuntimeCoordinator runtime(13, partition());
+  ASSERT_EQ(runtime.noteInterest({0, 0}, WorldRegionMemberLevel::Entities), WorldRegionRuntimeInterestResult::Noted);
+  ASSERT_EQ(runtime.promoteAuthoritative({0, 0}), WorldRegionAuthorityPromoteResult::Promoted);
+  ASSERT_EQ(runtime.startAuthoritativeLocalShadow({0, 0}), WorldRegionLocalShadowStartResult::Started);
+
+  std::atomic<int> saw{0};
+  std::function<void()> caller;
+  {
+    auto owned = std::make_shared<int>(4);
+    caller = [owned, &saw] {
+      if (owned && *owned == 4)
+        saw.fetch_add(1, std::memory_order_relaxed);
+    };
+  }
+  auto fence = runtime.enqueueAuthoritativeSectorStep({0, 0}, caller);
+  ASSERT_TRUE(fence);
+  caller = {};
+  EXPECT_EQ(runtime.waitAuthoritativeSectorStepFence(*fence), WorldRegionSectorStepResult::Applied);
+  EXPECT_EQ(saw.load(std::memory_order_relaxed), 1);
+
+  EXPECT_EQ(runtime.beginAuthoritativeLocalShadowJoin({0, 0}), WorldRegionLocalShadowStopResult::Joining);
+  EXPECT_EQ(runtime.completeAuthoritativeLocalShadowJoin({0, 0}), WorldRegionLocalShadowStopResult::Stopped);
+}
