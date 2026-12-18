@@ -139,6 +139,57 @@ TEST(SectorCallBinderTest, CrossRegionQueuesOutbox) {
   EXPECT_EQ(b.inboxDrained, 0u);
 }
 
+TEST(SectorCallBinderTest, SameSectorCallScriptRunsInline) {
+  clearSectorMsgBinding();
+  ObjectScriptCallGuard guard(11, Vec2I(1, 1), 4);
+  EXPECT_TRUE(sectorMsgBindingActive());
+  auto target = sectorIndexForTile(Vec2I(2, 2));
+  int32_t rx = 0, ry = 0;
+  regionCoordsForSector(target, rx, ry);
+  auto r = routeSectorMsg(CallKind::CallScript, 22, target, rx, ry, SectorPresence::Active,
+      "transferUtil.sendContainerInputs", Json());
+  ASSERT_TRUE(r.isValid());
+  EXPECT_TRUE(r->ran);
+  EXPECT_FALSE(r->queuedRemote);
+  EXPECT_EQ(guard.binder().outbox.items.size(), 0u);
+  EXPECT_EQ(sectorMsgBindingContext().depth, 1u);
+}
+
+TEST(SectorCallBinderTest, SameRegionOtherSectorStillInline) {
+  clearSectorMsgBinding();
+  ObjectScriptCallGuard guard(11, Vec2I(1, 1), 4);
+  auto target = sectorIndexForTile(Vec2I(32, 0));
+  int32_t rx = 0, ry = 0;
+  regionCoordsForSector(target, rx, ry);
+  auto r = routeSectorMsg(CallKind::CallScript, 22, target, rx, ry, SectorPresence::Active, "fn", Json());
+  ASSERT_TRUE(r.isValid());
+  EXPECT_TRUE(r->ran);
+  EXPECT_FALSE(r->queuedRemote);
+}
+
+TEST(SectorCallBinderTest, CrossRegionCallScriptDoesNotRun) {
+  clearSectorMsgBinding();
+  ObjectScriptCallGuard guard(11, Vec2I(1, 1), 4);
+  auto target = sectorIndexForTile(Vec2I(64, 0));
+  int32_t rx = 0, ry = 0;
+  regionCoordsForSector(target, rx, ry);
+  auto r = routeSectorMsg(CallKind::CallScript, 22, target, rx, ry, SectorPresence::Active, "fn", Json());
+  ASSERT_TRUE(r.isValid());
+  EXPECT_FALSE(r->ran);
+  EXPECT_TRUE(r->queuedRemote);
+  EXPECT_EQ(guard.binder().outbox.items.size(), 1u);
+  EXPECT_EQ(guard.binder().outbox.items[0].messageName, String("fn"));
+}
+
+TEST(SectorCallBinderTest, GuardClearsTls) {
+  clearSectorMsgBinding();
+  {
+    ObjectScriptCallGuard guard(11, Vec2I(0, 0), 1);
+    EXPECT_TRUE(sectorMsgBindingActive());
+  }
+  EXPECT_FALSE(sectorMsgBindingActive());
+}
+
 TEST(SectorCallBinderTest, OffPathRunStepIfOnSkipsBinder) {
   clearSectorMsgBinding();
   SectorCallBinder b;

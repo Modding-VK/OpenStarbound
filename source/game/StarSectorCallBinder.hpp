@@ -8,8 +8,10 @@
 namespace Star {
 
 // F5d / W-call-binder — SectorCall/msg drain on owner step (etapa 7).
-// Cap KEEP: keepInactive / never bind ⇒ TLS stays off (oracle identical).
-// ¬WorldServer · ¬edit SectorCall / MsgBinding / StepDriver algorithms.
+// keepInactive ⇒ TLS stays off (tests and any caller that opts out).
+// ObjectScriptCallGuard is the packaged object-script arm: same-region
+// depth 1 stays inline. Cross-region queues on the guard outbox and is
+// not applied in this cut.
 
 using CallBinderHandler = std::function<void(SectorCall const&)>;
 
@@ -21,7 +23,7 @@ struct SectorCallBinder {
   CallBinderHandler handler;
   // Runs while Msg TLS is active (after optional wrapped hooks.scripts).
   std::function<void()> scriptsBody;
-  // Cap KEEP: true ⇒ never setSectorMsgBinding (packaged/default path).
+  // true ⇒ this binder does not arm TLS (tests / opt-out).
   bool keepInactive = false;
 
   uint32_t scriptsBoundActivations = 0;
@@ -36,5 +38,21 @@ void callBinderDrainInbox(SectorCallBinder& b);
 
 // Wire scripts (TLS Msg) + inboxLocal (drainLocalInbox). Other hooks stay caller-owned.
 void callBindStepHooks(SectorStepHooks& hooks, SectorCallBinder& binder);
+
+// One object script tick. Depth stays 1, so a nested same-region
+// callScriptedEntity still runs inline and returns. Destructor clears TLS.
+class ObjectScriptCallGuard {
+public:
+  ObjectScriptCallGuard(int64_t entityId, Vec2I tile, uint64_t step);
+  ~ObjectScriptCallGuard();
+
+  ObjectScriptCallGuard(ObjectScriptCallGuard const&) = delete;
+  ObjectScriptCallGuard& operator=(ObjectScriptCallGuard const&) = delete;
+
+  SectorCallBinder& binder();
+
+private:
+  SectorCallBinder m_binder;
+};
 
 }

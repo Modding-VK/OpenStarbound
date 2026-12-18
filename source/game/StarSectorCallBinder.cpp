@@ -33,6 +33,25 @@ void callBinderDrainInbox(SectorCallBinder& b) {
   }
 }
 
+ObjectScriptCallGuard::ObjectScriptCallGuard(int64_t entityId, Vec2I tile, uint64_t step) {
+  m_binder.keepInactive = false;
+  m_binder.base.step = step;
+  m_binder.base.sourceId = entityId;
+  m_binder.base.sourceSector = sectorIndexForTile(tile);
+  regionCoordsForSector(m_binder.base.sourceSector, m_binder.base.sourceRegionX, m_binder.base.sourceRegionY);
+  m_binder.base.depth = 1;
+  m_binder.base.cap = SectorCallCapProduction;
+  callBinderActivateForScripts(m_binder);
+}
+
+ObjectScriptCallGuard::~ObjectScriptCallGuard() {
+  callBinderClear(m_binder);
+}
+
+SectorCallBinder& ObjectScriptCallGuard::binder() {
+  return m_binder;
+}
+
 void callBindStepHooks(SectorStepHooks& hooks, SectorCallBinder& binder) {
   auto prevScripts = hooks.scripts;
   hooks.scripts = [&binder, prevScripts]() {
