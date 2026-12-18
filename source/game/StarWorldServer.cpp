@@ -2073,14 +2073,17 @@ void WorldServer::update(float dt) {
   }
 
   if (shouldRunThisStep("wiringUpdate")) {
-    // OT-502 A: dirty late-output re-pass — same wiringUpdate, after entities.
+    // OT-502 A: post-entity re-pass — same wiringUpdate, after entities.
     // previousInputs = current input state (post early Fase B) → no double-fire
     // for unchanged edges. Overlay writeNodeLevel keeps #331 seed intact.
-    if (shouldRunLateOutputRepass(wiringOwnerPhaseABPath, true, lateOutputDirty)) {
-      STAR_TRACE_ZONE("WorldServer lateOutputRepass");
+    // ORDER-C: also every sector-owned region, so a WT residual (Container/ITD)
+    // output set during updateAllEntities is visible to same-region owners.
+    // The residual stays on WT; only its output pins join Phase A.
+    if (wiringOwnerPhaseABPath && !sectorOwnedSkip.empty()) {
+      STAR_TRACE_ZONE("WorldServer postEntityWireRepass");
       WorldRegionPartition partition(m_geometry);
       HashSet<Vec2U> dirtyRegions;
-      for (auto id : lateOutputDirty) {
+      for (auto id : sectorOwnedSkip) {
         auto entity = m_entityMap->entity(id);
         if (!entity)
           continue;
@@ -2134,11 +2137,50 @@ void WorldServer::update(float dt) {
         if (phaseNodes.empty())
           continue;
 
+        // Same-region WT producers (Container/ITD). Output pins only — Phase B
+        // must not callback the residual; processExcluding still owns its inputs.
+        HashSet<Vec2I> nodeTiles;
+        for (auto const& n : phaseNodes)
+          nodeTiles.add(n.tile);
+        List<PhaseInput> residualOutputs;
+        for (auto const& n : phaseNodes) {
+          for (auto const& row : n.inputsByNode) {
+            for (auto const& conn : row) {
+              if (nodeTiles.contains(conn.entityLocation))
+                continue;
+              for (auto const& ent : atTile<WireEntity>(conn.entityLocation)) {
+                if (sectorOwnedSkip.contains(ent->entityId()))
+                  break;
+                auto remoteTile = ent->tilePosition();
+                auto remoteRegion = partition.regionForPosition(remoteTile);
+                if (!remoteRegion || *remoteRegion != region)
+                  break;
+                PhaseInput snap;
+                snap.entityId = (int64_t)ent->entityId();
+                snap.tile = remoteTile;
+                snap.sector = sectorIndexForTile(remoteTile);
+                size_t remoteOut = ent->nodeCount(WireDirection::Output);
+                for (size_t oi = 0; oi < remoteOut; ++oi)
+                  snap.currentOutputs.append(ent->nodeState({WireDirection::Output, oi}));
+                residualOutputs.append(std::move(snap));
+                nodeTiles.add(remoteTile);
+                break;
+              }
+            }
+          }
+        }
+        mergeResidualOutputSnapshots(phaseNodes, residualOutputs);
+        for (auto const& n : phaseNodes)
+          batchSectors.add(n.sector);
+
         SectorWirePublish previous;
         PhaseBorderFn border = [&](SectorIndex s) { return batchSectors.contains(s); };
         OwnerRegionWirePeerFill peerFill(batchSectors, std::move(outputsByTile), m_entityMap.get());
         auto phase = runPhase(std::move(phaseNodes), previous, border, &peerFill);
         for (auto const& ch : phase.changes) {
+          // Residual snapshots are output-only. Never run their Lua from this pass.
+          if (!sectorOwnedSkip.contains((EntityId)ch.entityId))
+            continue;
           if (auto entity = m_entityMap->entity((EntityId)ch.entityId)) {
             if (auto object = as<Object>(entity)) {
               RecursiveMutexLocker luaAffinity(m_wiringLuaScriptAffinity);
