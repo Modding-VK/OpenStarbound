@@ -1425,14 +1425,24 @@ void WorldServer::update(float dt) {
     auto tickSectorObject = [&](ObjectPtr const& object) {
       if (!object)
         return;
-      ExplorationProfile::EntityScope entityProfile(m_explorationProfile.get(), *object);
-      object->update(dt, m_currentStep);
-      if (doBreakChecks
-          && regionActive(RectI::integral(object->metaBoundBox().translated(object->position())).padded(WorldSectorSize)))
-        object->checkBroken();
-      updateTileEntityTiles(object);
-      if (object->shouldDestroy() && object->entityMode() == EntityMode::Master)
-        toRemove.append(object->entityId());
+      auto run = [&] {
+        object->update(dt, m_currentStep);
+        if (doBreakChecks
+            && regionActive(RectI::integral(object->metaBoundBox().translated(object->position())).padded(WorldSectorSize)))
+          object->checkBroken();
+        updateTileEntityTiles(object);
+        if (object->shouldDestroy() && object->entityMode() == EntityMode::Master)
+          toRemove.append(object->entityId());
+      };
+      // EntityScope binds Entity& (virtual base). That cast is the fault at
+      // 1428:88 when the owner runs this lambda. Profiling is off by default,
+      // and then the reference is unused — do not form it.
+      if (auto* profile = m_explorationProfile.get()) {
+        ExplorationProfile::EntityScope entityProfile(profile, *object);
+        run();
+      } else {
+        run();
+      }
     };
 
     if (regionalSim.mode != RegionalSimMode::Off && wiringAdmissionEnabled()) {
@@ -1647,16 +1657,18 @@ void WorldServer::update(float dt) {
             List<EntityId> const regionIds = regionPair.second;
             bool const wiringThisStep = stepIn.wiringUpdateThisStep;
             auto tickRegionStep =
-                [this, regionIds, wiringThisStep, ownerPhaseAB, &tickSectorObject, &storeWiringBindingUse,
+                [this, regionIds, wiringThisStep, ownerPhaseAB, tickSectorObject, storeWiringBindingUse,
                     &phaseNodeReadAccum, &phasePublishAccum, &phaseMergeMutex,
-                    &armSectorIntentContexts, &clearSectorIntentContexts]() {
+                    armSectorIntentContexts, clearSectorIntentContexts]() {
+                  // Copy the tick/arm lambdas. A by-ref capture points at the
+                  // world thread's stack; applyCommand runs this step on the
+                  // owner, and that stack slot is not part of the entity-map
+                  // lock. The 3356edff retest faulted in the copied call at
+                  // StarWorldServer.cpp:1428:88 (EntityScope / profile load).
                   // EntityMap is not concurrent. Owners used to copy EntityPtr
                   // outside the Lua lock while another owner's Object::update
-                  // mutated the map. The torn shared_ptr segfaulted in
-                  // setSectorSpawnIntentContext (applyCommand → stepFn) on the
-                  // first tick of a multi-region world, including the protectorate
-                  // intro. Lua was already single-flight; lookup, intent arm and
-                  // Fase A/B map reads share that lock for the whole step.
+                  // mutated the map. Lookup, intent arm and Fase A/B map reads
+                  // share that lock for the whole step.
                   RecursiveMutexLocker entityMapAffinity(m_wiringLuaScriptAffinity);
                   for (auto id : regionIds) {
                     auto entity = m_entityMap->entity(id);
