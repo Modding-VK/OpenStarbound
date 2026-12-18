@@ -2077,8 +2077,8 @@ void WorldServer::update(float dt) {
     // previousInputs = current input state (post early Fase B) → no double-fire
     // for unchanged edges. Overlay writeNodeLevel keeps #331 seed intact.
     // ORDER-C: also every sector-owned region, so a WT residual (Container/ITD)
-    // output set during updateAllEntities is visible to same-region owners.
-    // The residual stays on WT; only its output pins join Phase A.
+    // output set during updateAllEntities is visible to owners in that region
+    // or another. The residual stays on WT; only its output pins join Phase A.
     if (wiringOwnerPhaseABPath && !sectorOwnedSkip.empty()) {
       STAR_TRACE_ZONE("WorldServer postEntityWireRepass");
       WorldRegionPartition partition(m_geometry);
@@ -2137,8 +2137,8 @@ void WorldServer::update(float dt) {
         if (phaseNodes.empty())
           continue;
 
-        // Same-region WT producers (Container/ITD). Output pins only — Phase B
-        // must not callback the residual; processExcluding still owns its inputs.
+        // WT producers (Container/ITD), same region or another. Output pins only —
+        // Phase B must not callback the residual; processExcluding still owns its inputs.
         HashSet<Vec2I> nodeTiles;
         for (auto const& n : phaseNodes)
           nodeTiles.add(n.tile);
@@ -2149,11 +2149,11 @@ void WorldServer::update(float dt) {
               if (nodeTiles.contains(conn.entityLocation))
                 continue;
               for (auto const& ent : atTile<WireEntity>(conn.entityLocation)) {
-                if (sectorOwnedSkip.contains(ent->entityId()))
-                  break;
                 auto remoteTile = ent->tilePosition();
                 auto remoteRegion = partition.regionForPosition(remoteTile);
-                if (!remoteRegion || *remoteRegion != region)
+                // Region equality is not a gate. Another 2×2 still snapshots.
+                if (!includeResidualOutputSnapshot(
+                        sectorOwnedSkip.contains(ent->entityId()), remoteRegion.isValid()))
                   break;
                 PhaseInput snap;
                 snap.entityId = (int64_t)ent->entityId();

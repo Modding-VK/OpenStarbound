@@ -127,6 +127,45 @@ TEST(SectorWirePhase, ResidualOutputSnapshotUnsticksConsumer) {
   EXPECT_FALSE(live.changes[0].stale);
 }
 
+TEST(SectorWirePhase, ResidualSnapshotIgnoresRegionIdentity) {
+  // Sector-owned producers stay out. An unknown region stays out.
+  // A known region snapshots whether or not it matches the consumer 2×2.
+  EXPECT_FALSE(includeResidualOutputSnapshot(true, true));
+  EXPECT_FALSE(includeResidualOutputSnapshot(true, false));
+  EXPECT_FALSE(includeResidualOutputSnapshot(false, false));
+  EXPECT_TRUE(includeResidualOutputSnapshot(false, true));
+}
+
+TEST(SectorWirePhase, CrossRegionResidualSectorUnsticksConsumer) {
+  // Tile x=64 is sector (2,0). With SectorsPerRegion = 2 that is the next
+  // region over from sector (0,0). The snapshot still feeds the consumer.
+  Vec2I residualTile{64, 0};
+  SectorIndex residualSector = sectorIndexForTile(residualTile);
+  EXPECT_EQ(residualSector.sx, 2);
+  EXPECT_EQ(residualSector.sy, 0);
+
+  List<List<WireConnection>> bIn;
+  bIn.append(List<WireConnection>{WireConnection{residualTile, 0}});
+  auto consumer = makeNode(2, {1, 0}, SectorIndex{0, 0}, {false}, bIn, {});
+  auto residual = makeNode(9, residualTile, residualSector, {}, {}, {true});
+
+  List<PhaseInput> nodes = {consumer};
+  mergeResidualOutputSnapshots(nodes, {residual});
+  SectorWirePublish prev;
+  auto live = runPhase(std::move(nodes), prev, allInBatchEvaluable());
+  ASSERT_EQ(live.changes.size(), 1u);
+  EXPECT_EQ(live.changes[0].entityId, 2);
+  EXPECT_TRUE(live.changes[0].level);
+  EXPECT_FALSE(live.changes[0].stale);
+
+  bool residualChanged = false;
+  for (auto const& ch : live.changes) {
+    if (ch.entityId == 9)
+      residualChanged = true;
+  }
+  EXPECT_FALSE(residualChanged);
+}
+
 TEST(SectorWirePhase, F5AbsentNoPrevious) {
   List<List<WireConnection>> bIn;
   bIn.append(List<WireConnection>{WireConnection{{0, 0}, 0}});

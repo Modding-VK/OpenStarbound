@@ -123,6 +123,10 @@ PhaseResult runPhase(
   return result;
 }
 
+bool includeResidualOutputSnapshot(bool producerSectorOwned, bool producerRegionKnown) {
+  return !producerSectorOwned && producerRegionKnown;
+}
+
 void mergeResidualOutputSnapshots(List<PhaseInput>& nodes, List<PhaseInput> const& residualOutputs) {
   HashSet<Vec2I> tiles;
   for (auto const& n : nodes)

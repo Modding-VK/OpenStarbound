@@ -28,4 +28,10 @@ PhaseResult runPhase(
 // Tiles already present, and residuals with no output pins, are skipped.
 void mergeResidualOutputSnapshots(List<PhaseInput>& nodes, List<PhaseInput> const& residualOutputs);
 
+// WT residual outputs join the consumer phase when the producer is not
+// sector-owned and its region is known. The 2×2 region is not compared:
+// a Container/ITD in another region still publishes output pins. Sector-owned
+// producers stay on their own phase.
+bool includeResidualOutputSnapshot(bool producerSectorOwned, bool producerRegionKnown);
+
 }
