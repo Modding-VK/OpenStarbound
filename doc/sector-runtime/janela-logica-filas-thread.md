@@ -110,6 +110,8 @@ A sector thread dessa região:
 
 Não encurtar TTL e não ignorar keep-alive para caber num número de threads. Setor lógico que saiu da janela, mas ainda tem TTL, continua com a thread até o unload.
 
+`unloadAll` e o destrutor do mundo juntam as sector threads antes de `uninit` de entidade ou de script. `LuaEngine` é compartilhado e não admite `Npc::init` numa sector thread enquanto outra thread destrói estado Lua. `stop()` espera o `loadSectorToLevel` em voo, inclusive a inicialização de entidade.
+
 ## Extras
 
 Aba THREAD:
@@ -164,6 +166,7 @@ Arquivos da entrada: `source/frontend/StarExtrasMenu.cpp`, `source/frontend/Star
 | `sectorWorkers` confundido com sector thread | Controles separados no Extras |
 | Caminho legado | Gate desligado mantém `m_generationQueue` |
 | Cache de `WorldTemplate` compartilhado | Sector thread amostra um template privado; o template vivo fica com a thread do mundo |
+| Save & Quit com sector thread ainda em `Npc::init` | `unloadAll` junta as sector threads antes de destruir entidade ou script Lua |
 
 ## Ordem do runtime
 

@@ -347,6 +347,9 @@ public:
   // Unload all sectors that can be unloaded (if force is specified, ALWAYS
   // unloads all sectors)
   void unloadAll(bool force = false);
+  // Join logical sector threads before Lua or entity teardown. stop() waits
+  // for an in-flight loadSectorToLevel, including Npc::init.
+  void stopLogicalWindowThreads();
 
   // Sync all active sectors without unloading them, and commits the underlying
   // database.

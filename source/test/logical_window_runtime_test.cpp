@@ -250,6 +250,34 @@ TEST(LogicalWindowRuntimeTest, TwoSectorThreadsAdvancePastBaseTilesAtTheSameTime
   runtime.stop();
 }
 
+TEST(LogicalWindowRuntimeTest, StopJoinsInFlightAdvanceBeforeUnload) {
+  FakeLogicalHost host;
+  host.overlapDelayMs = 80;
+  LogicalSectorRuntime runtime(host);
+  List<Vec2U> regions;
+  regions.append(Vec2U(1, 1));
+  runtime.publishLogicalRegions(regions, 1);
+  auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+  while (host.inFlight.load() == 0 && std::chrono::steady_clock::now() < deadline)
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+  EXPECT_GE(host.inFlight.load(), 1u);
+  // unloadAll must not tear Lua down while this advance is still inside init.
+  runtime.stop();
+  EXPECT_EQ(host.inFlight.load(), 0u);
+  EXPECT_EQ(runtime.threadCount(), 0u);
+  unsigned advancesAfterStop = 0;
+  {
+    std::lock_guard<std::mutex> lock(host.mutex);
+    advancesAfterStop = host.advanced.size();
+  }
+  std::this_thread::sleep_for(std::chrono::milliseconds(40));
+  {
+    std::lock_guard<std::mutex> lock(host.mutex);
+    EXPECT_EQ(host.advanced.size(), advancesAfterStop);
+  }
+  EXPECT_EQ(host.inFlight.load(), 0u);
+}
+
 TEST(LogicalWindowRuntimeTest, UnpublishedRegionDrainsAndStopsThread) {
   FakeLogicalHost host;
   LogicalSectorRuntime runtime(host);
