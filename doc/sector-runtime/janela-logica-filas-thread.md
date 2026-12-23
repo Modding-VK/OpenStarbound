@@ -4,7 +4,7 @@
 
 Plano e contrato do runtime. O gate `logicalWindowPreview` fica desligado por padrão e preserva `m_generationQueue`. Com o gate ligado, a thread do mundo só publica setores lógicos e as sector threads processam o terreno.
 
-**Tip lido:** `cursor/integration-sector-runtime-7342` @ `3219226b3eef5ecbc33b72498dde3a48bdb27e5a`
+**Tip lido:** `cursor/integration-sector-runtime-7342` @ `7e0cc0ed72f7edd0fa170d3dc770fe47dc35d2d8`
 
 ## Regra nova
 
@@ -14,17 +14,17 @@ O processamento de terreno fica integralmente paralelizado nas sector threads do
 
 A thread do mundo não escolhe o próximo setor físico e não executa a geração. Cada setor lógico da janela tem a própria thread, e essa thread processa o terreno da sua região. Vizinhos entre regiões lógicas se coordenam entre essas threads.
 
-## Restrição atual do código
+## Runtime na ponta atual
 
-No SHA `3219226b`, isso ainda não é o runtime.
+No SHA `7e0cc0ed`, o runtime da janela lógica já entrou na integração pelo PR #349.
 
-- `WorldServer::update` chama `WorldStorage::generateQueue`. Essa função escolhe o próximo setor físico em `m_generationQueue` e chama `generateSectorToLevel`.
-- `generateSectorToLevel` carrega o setor, espera vizinhos e pede cada etapa de geração na thread que está consumindo a fila, hoje a `WorldServerThread`.
-- O commit de BaseTiles instala tiles e suja colisão nessa mesma thread. Microdungeon, CaveLiquid, Finalize, entidades e Lua também escrevem o mundo vivo ali.
-- O pool `worldSectorWorkerPool` só prepara cópias privadas de BaseTiles. Ele não é a sector thread da região lógica.
-- O preview `WorldSectorThreads` só assina metadados. Não gera terreno.
+- `logicalWindowPreview` continua desligado por padrão. Com o gate desligado, `WorldServer::update` segue `generateQueue` e `m_generationQueue`.
+- Com o gate ligado, a thread do mundo publica a janela lógica e não escolhe o próximo setor físico.
+- Cada setor lógico publicado tem a própria sector thread. Essa thread processa BaseTiles, MicroDungeons, CaveLiquid e Finalize em cópia ou estado da região, sem o lock do mundo durante a etapa.
+- O lock fica no snapshot curto, no commit curto, no update vivo e nas consultas de fato, renovação e TTL.
+- O apply de microdungeon, a colocação de plantas e entidades e a ativação de líquido entram no commit curto, porque escrevem o mundo vivo.
 
-Essa escrita viva central é restrição do código atual. Não é a regra nova. Enquanto essa restrição existir, uma sector thread pode calcular, mas a instalação no `TileSectorArray` e nas entidades ainda cruza a `WorldServerThread`. O plano alvo segue a regra acima: o processamento do terreno da região fica na sector thread. A restrição atual precisa ser dita para a implementação não fingir que o código já publica em paralelo.
+O pool `worldSectorWorkerPool` continua auxiliar. Ele não substitui a sector thread da região lógica. O preview `WorldSectorThreads` continua observacional.
 
 ## Janela lógica
 
@@ -79,19 +79,19 @@ Dentro da mesma região lógica, a própria sector thread ordena os quatro setor
 
 ## Escrita no mundo vivo
 
-Regra alvo: a sector thread processa o terreno da sua região, inclusive as etapas que hoje ainda rodam na thread do mundo.
+A sector thread processa o terreno da sua região, inclusive MicroDungeons, CaveLiquid e Finalize.
 
-Restrição atual do código: a `WorldServerThread` é o único escritor de tiles, colisão, líquidos, entidades e Lua. Resultado velho de BaseTiles é recusado por revisão, template e identidade. Enquanto essa restrição permanecer, a sector thread não pode instalar sozinha no mundo vivo. Este plano registra isso como limite do SHA, não como desenho novo.
+O cálculo corre fora do lock. A publicação viva ainda passa pelo commit curto: snapshot e revisão são conferidos, e o resultado entra no mundo. Resultado velho é recusado por revisão. O apply de microdungeon, plantas, entidades e ativação de líquido ficam nesse commit.
 
-A implementação futura só pode tratar a escrita como local da sector thread depois que a propriedade da região estiver definida. Até lá, o processamento pode ser paralelo e a publicação viva continua sendo o ponto que o código atual centraliza.
+A propriedade plena da região para escrita local da sector thread ainda não substitui esse commit. O processamento já é paralelo. A publicação viva continua centralizada no commit curto.
 
 ## Orçamento do tick
 
-Hoje `WorldServer::update` calcula `generationTimeLimit` e `generateQueue` para quando o prazo ou `worldStorageGenerationLevelLimit` acaba. Esse corte existe porque a thread do mundo é quem gera.
+Com o gate desligado, `WorldServer::update` ainda calcula `generationTimeLimit` e `generateQueue` até o prazo ou `worldStorageGenerationLevelLimit`.
 
-Na regra nova, a thread do mundo não gasta esse orçamento escolhendo setor físico nem executando geração. O trabalho de terreno acontece nas sector threads, em paralelo.
+Com o gate ligado, a thread do mundo não gasta esse orçamento escolhendo setor físico nem executando geração. O trabalho de terreno acontece nas sector threads, em paralelo.
 
-Ainda assim cada sector thread precisa de um teto por passo: etapas concluídas, tempo ou memória. Esse teto é da própria thread e da região, não uma nova escolha central do próximo setor. Se a restrição atual de escrita viva ainda obrigar um commit na `WorldServerThread`, esse commit continua limitado pelo passo do mundo. Esse limite de publicação é consequência da restrição atual, não a volta da fila central como regra.
+Cada sector thread tem um teto por passo: etapas concluídas, tempo ou memória. Esse teto é da própria thread e da região. O commit curto da publicação viva continua limitado pelo passo do mundo. Esse limite de publicação não devolve `m_generationQueue` como regra.
 
 ## Unload e TTL
 
@@ -126,7 +126,6 @@ Arquivos da entrada: `source/frontend/StarExtrasMenu.cpp`, `source/frontend/Star
 
 ## O que fica de fora
 
-- Implementar, alterar código ou config, abrir o jogo.
 - GPU, DenseUint32, externalização de NPC.
 - Mudar `SectorsPerRegion` ou o tamanho do setor físico.
 - Trocar o pintor da câmera ou o zoom.
@@ -135,12 +134,12 @@ Arquivos da entrada: `source/frontend/StarExtrasMenu.cpp`, `source/frontend/Star
 
 ## Arquivos
 
-| Arquivo | Papel no plano |
+| Arquivo | Papel no runtime |
 | --- | --- |
 | `source/game/StarWorldRegionPartition.hpp` | setor lógico 2×2 e limites da região |
 | `source/game/StarWorldRegionPartition.cpp` | `regionForPosition`, `regionForSector`, `regionBounds` |
 | `source/game/StarWorldClientState.cpp` | interesse publicado pelo cliente |
-| `source/game/StarWorldServer.cpp` | hoje sinaliza setores físicos; no plano só define o conjunto lógico |
+| `source/game/StarWorldServer.cpp` | com o gate ligado, publica o conjunto lógico; com o gate desligado, segue `generateQueue` |
 | `source/game/StarWorldServerThread.cpp` | thread do mundo |
 | `source/game/StarWorldStorage.hpp` | filas atuais e preview de threads |
 | `source/game/StarWorldStorage.cpp` | fila central, vizinhos, TTL, unload, `WorldSectorThreads` |
@@ -155,8 +154,7 @@ Arquivos da entrada: `source/frontend/StarExtrasMenu.cpp`, `source/frontend/Star
 ## Riscos
 
 | Risco | Tratamento no plano |
-| --- | --- |
-| O código atual ainda gera e escreve na thread do mundo | Dito como restrição do SHA, não como regra nova |
+| Gate desligado | Caminho legado `m_generationQueue` permanece |
 | `N = 8` publica 64 sector threads | Teto do servidor e gate desligado por padrão |
 | Vários clientes com `N` diferente | A thread do mundo une os setores lógicos e o servidor limita `N` |
 | Vizinho em outra região | Coordenação só entre as duas sector threads |
@@ -165,7 +163,7 @@ Arquivos da entrada: `source/frontend/StarExtrasMenu.cpp`, `source/frontend/Star
 | `sectorWorkers` confundido com sector thread | Controles separados no Extras |
 | Caminho legado | Gate desligado mantém `m_generationQueue` |
 
-## Ordem, quando a implementação for pedida
+## Ordem do runtime
 
 1. Gate e conjunto de setores lógicos publicados pela thread do mundo.
 2. Uma thread e uma fila por setor lógico da janela.

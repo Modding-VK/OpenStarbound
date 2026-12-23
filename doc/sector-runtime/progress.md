@@ -1,9 +1,15 @@
 # Progressão do projeto — percentuais e ordem das tarefas
 
-Atualizado em **06/12/2026**. Branch de integração:
+Atualizado em **23/12/2026**. Branch de integração:
 `cursor/integration-sector-runtime-7342` (H0+H1+H2+H3+H4+H5+R1+R2; não `main`).
-Tip INT: `@d11e3aeb` (P0 top-N slow Objects absorvido). Programa painel **100%**
+Tip INT: `@7e0cc0ed` (merge do PR #349, janela lógica). Programa painel **100%**
 (196/196) inalterado. H0–H5/R1/R2 claim100; tip-final m75+m100 HOLD.
+**Janela lógica (fora-painel):** o runtime atrás de `logicalWindowPreview`
+entrou na INT pelo PR #349. A opção continua desligada por padrão e, com o
+gate desligado, `m_generationQueue` permanece o caminho de geração. Com o
+gate ligado, a thread do mundo publica a janela e as sector threads processam
+o terreno. Ver [janela lógica](janela-logica-filas-thread.md). Percentual do
+painel inalterado.
 **WT reestrutura (fora-painel):** W0/W1=P0 LIVE PASS_NAMED; P3b absorvido INT
 `@2762d749`; **P4 kickoff** tip `cursor/wt-p4-sim-owners-allowlist-bbcc` —
 `regionalSim` + allowlist (¬M7) + ≥2 owners LocalWorldApi ·
@@ -156,7 +162,7 @@ ordem de trabalho. Não é uma estimativa da conclusão de todo o OpenStarbound.
 
 | Indicador | Estado |
 | --- | --- |
-| Frente ativa | Integração — H0+H1+H2+H3+H4+H5+R1+R2 |
+| Frente ativa | Integração `@7e0cc0ed` — H0+H1+H2+H3+H4+H5+R1+R2; janela lógica no código, gate desligado por padrão |
 | Progresso de maturidade de H0 | **100%** — 24 marcos verificados de 24 |
 | Progresso de maturidade de H1 | **100%** — 40 marcos verificados de 40 (**claim100=true**, cloud-safe) |
 | Progresso de maturidade de H2 | **100%** — 24 marcos verificados de 24 |
@@ -236,10 +242,9 @@ autoritativa. GPU é opcional, com fallback CPU completo.
 
 ## Próximas ações — fila imediata
 
-0. **Integração:** H4 docs `8418c5f6` (multi-driver path;
-   code `85ab73ba`) idle; H5 standby.
-   `46067036173` @ `2d4b047f` intacto se in_progress; 1 Build tip final após
-   terminal — sem spam. Smoke só após base local.
+0. **Integração:** tip INT `@7e0cc0ed` depois do PR #349. Painel 196/196
+   inalterado. A janela lógica já está no runtime e `logicalWindowPreview`
+   continua desligada por padrão. Esta atualização é só documental; sem Build.
 1. **H0: DAG-01/RAM-01 com MOD-01/VAL-02:** catálogo compacto e binding de fontes
    reais, com clock/binding 1 e scope 2, agora comparados aos leitores reais de
    WorldTemplate/MaterialDatabase e corpo independente com metadata controlada.
@@ -984,6 +989,7 @@ painel junto com roadmap, relatório e checklist. A regra também consta no
 | 29/11/2026 | R1-BRIDGE P3 interest→LoadShadow | Harness auto-promote/demote SectorLoadLevel on note/release | 100% |
 | 29/11/2026 | H4 L7-D tip Equal→install | `installLiveAfterShadowEqual` + gtest; A/B/C ACEITA; tip absorb→Desktop; % inalterado | 100% |
 | 29/11/2026 | R1-BRIDGE BR-05-H m25 | FakeWST tick shadow (interest→load→snapshot→consume); sem .world/WST/MP vivo; base `2059decd` | 100% |
+| 23/12/2026 | INT `@7e0cc0ed` / PR #349 | Janela lógica absorvida. Runtime atrás de `logicalWindowPreview`, desligado por padrão. Painéis passam a citar a ponta atual. Percentual inalterado; fora do denominador 196 | 100% |
 
 Compatibilidade com mods/saves/multiplayer e fallback CPU são gates essenciais.
 Externalização de NPCs permanece suspensa; Linux Clang continua adiado.
