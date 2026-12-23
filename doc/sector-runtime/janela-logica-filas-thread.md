@@ -134,12 +134,12 @@ Arquivos da entrada: `source/frontend/StarExtrasMenu.cpp`, `source/frontend/Star
 
 ## Arquivos
 
-| Arquivo | Papel no plano |
+| Arquivo | Papel no runtime |
 | --- | --- |
 | `source/game/StarWorldRegionPartition.hpp` | setor lógico 2×2 e limites da região |
 | `source/game/StarWorldRegionPartition.cpp` | `regionForPosition`, `regionForSector`, `regionBounds` |
 | `source/game/StarWorldClientState.cpp` | interesse publicado pelo cliente |
-| `source/game/StarWorldServer.cpp` | hoje sinaliza setores físicos; no plano só define o conjunto lógico |
+| `source/game/StarWorldServer.cpp` | com o gate ligado, publica o conjunto lógico; com o gate desligado, segue `generateQueue` |
 | `source/game/StarWorldServerThread.cpp` | thread do mundo |
 | `source/game/StarWorldStorage.hpp` | filas atuais e preview de threads |
 | `source/game/StarWorldStorage.cpp` | fila central, vizinhos, TTL, unload, `WorldSectorThreads` |
@@ -163,7 +163,7 @@ Arquivos da entrada: `source/frontend/StarExtrasMenu.cpp`, `source/frontend/Star
 | `sectorWorkers` confundido com sector thread | Controles separados no Extras |
 | Caminho legado | Gate desligado mantém `m_generationQueue` |
 
-## Ordem, quando a implementação for pedida
+## Ordem do runtime
 
 1. Gate e conjunto de setores lógicos publicados pela thread do mundo.
 2. Uma thread e uma fila por setor lógico da janela.
