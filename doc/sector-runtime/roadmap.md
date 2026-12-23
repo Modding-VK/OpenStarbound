@@ -8,8 +8,11 @@ os critérios técnicos/dependências deste roadmap nem mede horas ou aceleraç�
 
 ## Estado e regra de progresso
 
-Este é o **plano principal de execução**, adotado em 08/11/2026. H0 é a frente
-ativa; listas anteriores não estabelecem uma sequência concorrente.
+Este é o **plano principal de execução**, adotado em 08/11/2026. A ponta
+atual da integração é `cursor/integration-sector-runtime-7342` @ `7e0cc0ed`,
+depois do PR #349. O painel marca H0–H5/R1/R2 em 100% cloud-safe. A janela
+lógica já entrou no runtime; `logicalWindowPreview` continua desligado por
+padrão. Listas anteriores não estabelecem uma sequência concorrente.
 
 Os itens abaixo estão **pendentes**, salvo quando o estado e um relatório
 informarem implementação e validação. Os fundamentos atuais
@@ -715,6 +718,7 @@ inteiro concluído ao concluir apenas uma tarefa H.
    painel de progressão; recalcular notas somente com evidência de novo marco.
 6. Informar commit e limitações; manter Actions manuais e revisão antes de main.
 
-Retomar pelo andamento de H0 e pelo relatório vinculado acima. A prioridade
+Retomar pelo [painel](progress.md) e pela ponta INT `@7e0cc0ed`. A janela
+lógica já está no runtime, com o gate desligado por padrão. A prioridade
 de entrega permanece setores comuns; uma coleta TMX inconclusiva não impede
 avançar essa sequência.

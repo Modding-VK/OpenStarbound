@@ -1,7 +1,10 @@
 # Programa de geração e runtime de setores
 
-Atualização: 10/11/2026. Branch: `Experimental`. Runtime de partida:
-`7ca7ed2a`; recortes de H0: `d72b7239`, `2131ead3`, `5c3c4c8f`, `65bae55c`,
+Atualização: 23/12/2026. Branch de integração:
+`cursor/integration-sector-runtime-7342` @ `7e0cc0ed` (merge do PR #349).
+O runtime da janela lógica já está nessa ponta. `logicalWindowPreview`
+continua desligado por padrão. Runtime de partida histórico: `7ca7ed2a`;
+recortes de H0: `d72b7239`, `2131ead3`, `5c3c4c8f`, `65bae55c`,
 `803d4cf7`, `739067b1`, `1bd348e6`, `34c76ea3`, `887149c0`, `cad311d1`, `25cecf95`,
 `c4d7ddb3`, `730e36ba`, `45db2402`, `49a12fbf`, `ada755bf`, `0915af25`, `4b5aed18`, `dd59f3b4`, `8b68ab6a`, `8e190742`, `f7785963`, `2ea41cf8`, `abfc3834`, `4e5cc6c1`, `5413e13a`, `061ce68c`, `571bb01e`, `7001ae6d`, `0871d13c`, `bfbbf403`, `e076d96a` e `b0caadce`;
 documentação de arquitetura de partida: `8d3b0ade`.
@@ -19,12 +22,14 @@ das 49 tarefas, fila imediata, evidências e regra de atualização. Percentuais
 medem marcos de maturidade do novo programa, não tempo restante ou ganho de CPU.
 
 O [roadmap H0–H5/R1–R2](roadmap.md) governa a sequência de implementação;
-planos anteriores permanecem como apoio e histórico. Nesta branch a frente
-ativa de implementação é H2 (`cursor/h2-products-prefetch-9f77`, 50% sombra);
-H0 segue
-em `Experimental`. O painel e o
+planos anteriores permanecem como apoio e histórico. A ponta atual da
+integração é `@7e0cc0ed`. O painel marca H0–H5/R1/R2 em 100% cloud-safe.
+A janela lógica entrou pelo PR #349: com `logicalWindowPreview` desligado,
+o caminho legado permanece; com o gate ligado, a thread do mundo publica a
+janela e as sector threads processam o terreno. Ver
+[janela lógica](janela-logica-filas-thread.md). O painel e o
 [relatório PreparedSector](../sector-runtime-h2-prepared-sector-2026-11-27.md)
-registram o estado atual. O primeiro recorte de DAG-01 troca índices de
+registram o histórico de H2. O primeiro recorte de DAG-01 troca índices de
 colocações por IDs monotônicos e possui
 [relatório próprio](../sector-runtime-h0-placement-identities-2026-11-08.md).
 O [recorte de streaming](../sector-runtime-h0-streaming-pass-2026-11-09.md)
@@ -229,8 +234,11 @@ Compatibilidade com mods, saves e multiplayer é requisito essencial.
 Setores físicos permanecem 32×32; regiões lógicas agrupam 2×2 setores. O alvo
 de simulação regional preserva uma thread dedicada por região carregada.
 Pools CPU/GPU executam preparação privada; não substituem as threads donas
-na execução da simulação regional. Hoje, o mundo vivo continua pertencendo
-à WorldThread central e os previews regionais são observacionais.
+na execução da simulação regional. Na ponta `@7e0cc0ed`, o runtime da janela
+lógica já publica regiões e processa terreno nas sector threads quando
+`logicalWindowPreview` está ligado. A opção continua desligada por padrão.
+O commit curto ainda publica no mundo vivo sob o lock. Os previews regionais
+observacionais continuam distintos dessa geração.
 
 ## Mapa de leitura
 
