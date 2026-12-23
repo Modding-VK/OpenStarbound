@@ -3,6 +3,7 @@
 #include "StarCloudOAuthTokens.hpp"
 #include "StarCloudSyncIntegrity.hpp"
 #include "StarPane.hpp"
+#include "StarWorldThreadingExtras.hpp"
 
 #include <functional>
 
@@ -10,7 +11,9 @@ namespace Star {
 
 STAR_CLASS(ButtonWidget);
 STAR_CLASS(LabelWidget);
+STAR_CLASS(ListWidget);
 STAR_CLASS(TextBoxWidget);
+STAR_CLASS(Widget);
 STAR_CLASS(ExtrasMenu);
 
 // Extra 7 — Options → Extras. First-party toggles + Reset defaults allowlist.
@@ -23,8 +26,17 @@ public:
 
   void show() override;
   void update(float dt) override;
+  bool sendEvent(InputEvent const& event) override;
 
 private:
+  enum class ThreadingChoice {
+    None,
+    PerformanceMode,
+    SectorWorkers,
+    RegionalSim,
+    NpcShadowWorkers
+  };
+
   void syncGuiFromConf();
   void updateSyncCloudControlsEnabled();
   void updateOAuthAccountLabel();
@@ -33,6 +45,19 @@ private:
   void applyChatCommandAutocomplete(bool enabled);
   void applySaveIndicator(bool enabled);
   void applySyncCloud(bool enabled);
+  void writeWorldThreading(JsonObject const& threading);
+  Json worldThreadingJson() const;
+  void applyPerformanceMode(String const& mode);
+  void applySectorWorkers(unsigned workers);
+  void applyRegionalSim(String const& mode);
+  void applyThreadingBool(String const& key, bool enabled);
+  void applyNpcShadowWorkers(unsigned workers);
+  void applyThreadingResetDefaults();
+  void openThreadingChoice(ThreadingChoice choice);
+  void closeChoiceMenu();
+  void populateChoiceMenu(StringList const& options, String const& current);
+  void applyChoiceValue(String const& value);
+  void setChoiceButtonText(ButtonWidgetPtr const& button, String const& value);
   void selectOAuthProvider(CloudOAuthProvider provider, bool enabled);
   void browseSyncCloudPath();
   void linkCloudFolder();
@@ -63,6 +88,17 @@ private:
   ButtonWidgetPtr m_controllerInputButton;
   ButtonWidgetPtr m_chatCommandAutocompleteButton;
   ButtonWidgetPtr m_saveIndicatorButton;
+  ButtonWidgetPtr m_performanceModeButton;
+  ButtonWidgetPtr m_sectorWorkersButton;
+  ButtonWidgetPtr m_regionalSimButton;
+  ButtonWidgetPtr m_wiringAdmissionButton;
+  ButtonWidgetPtr m_wiringRegionStepHandoffButton;
+  ButtonWidgetPtr m_wiringRegionStepAsyncBarrierButton;
+  ButtonWidgetPtr m_wiringOwnerPhaseABButton;
+  ButtonWidgetPtr m_wiringResidualSectorOwnedButton;
+  ButtonWidgetPtr m_regionShadowButton;
+  ButtonWidgetPtr m_regionOwnerThreadMetricsButton;
+  ButtonWidgetPtr m_npcShadowWorkersButton;
   ButtonWidgetPtr m_syncCloudButton;
   ButtonWidgetPtr m_oauthGoogleDriveButton;
   ButtonWidgetPtr m_oauthOneDriveButton;
@@ -82,6 +118,10 @@ private:
   ButtonWidgetPtr m_confirmResetButton;
   ButtonWidgetPtr m_cancelResetButton;
   LabelWidgetPtr m_resetConfirmLabel;
+  WidgetPtr m_choiceMenu;
+  LabelWidgetPtr m_choiceTitle;
+  ListWidgetPtr m_choiceList;
+  ThreadingChoice m_openChoice = ThreadingChoice::None;
 
   bool m_browseDialogOpen = false;
   // Guards async SDL folder-dialog callback if this pane is destroyed mid-pick.

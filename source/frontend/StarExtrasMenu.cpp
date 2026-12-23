@@ -15,8 +15,12 @@
 #include "StarGuiContext.hpp"
 #include "StarGuiReader.hpp"
 #include "StarLabelWidget.hpp"
+#include "StarLexicalCast.hpp"
+#include "StarListWidget.hpp"
 #include "StarRoot.hpp"
 #include "StarTextBoxWidget.hpp"
+#include "StarWidget.hpp"
+#include "StarWorldThreadingExtras.hpp"
 
 namespace Star {
 
@@ -45,6 +49,47 @@ ExtrasMenu::ExtrasMenu(std::function<void()> openDiagnostics)
   reader.registerCallback("saveIndicator", [=](Widget*) {
     if (m_saveIndicatorButton)
       applySaveIndicator(m_saveIndicatorButton->isChecked());
+  });
+  reader.registerCallback("openPerformanceMode", [=](Widget*) {
+    openThreadingChoice(ThreadingChoice::PerformanceMode);
+  });
+  reader.registerCallback("openSectorWorkers", [=](Widget*) {
+    openThreadingChoice(ThreadingChoice::SectorWorkers);
+  });
+  reader.registerCallback("openRegionalSim", [=](Widget*) {
+    openThreadingChoice(ThreadingChoice::RegionalSim);
+  });
+  reader.registerCallback("openNpcShadowWorkers", [=](Widget*) {
+    openThreadingChoice(ThreadingChoice::NpcShadowWorkers);
+  });
+  reader.registerCallback("closeChoiceMenu", [=](Widget*) { closeChoiceMenu(); });
+  reader.registerCallback("wiringAdmission", [=](Widget*) {
+    if (m_wiringAdmissionButton)
+      applyThreadingBool("wiringAdmission", m_wiringAdmissionButton->isChecked());
+  });
+  reader.registerCallback("wiringRegionStepHandoff", [=](Widget*) {
+    if (m_wiringRegionStepHandoffButton)
+      applyThreadingBool("wiringRegionStepHandoff", m_wiringRegionStepHandoffButton->isChecked());
+  });
+  reader.registerCallback("wiringRegionStepAsyncBarrier", [=](Widget*) {
+    if (m_wiringRegionStepAsyncBarrierButton)
+      applyThreadingBool("wiringRegionStepAsyncBarrier", m_wiringRegionStepAsyncBarrierButton->isChecked());
+  });
+  reader.registerCallback("wiringOwnerPhaseAB", [=](Widget*) {
+    if (m_wiringOwnerPhaseABButton)
+      applyThreadingBool("wiringOwnerPhaseAB", m_wiringOwnerPhaseABButton->isChecked());
+  });
+  reader.registerCallback("wiringResidualSectorOwned", [=](Widget*) {
+    if (m_wiringResidualSectorOwnedButton)
+      applyThreadingBool("wiringResidualSectorOwned", m_wiringResidualSectorOwnedButton->isChecked());
+  });
+  reader.registerCallback("regionShadow", [=](Widget*) {
+    if (m_regionShadowButton)
+      applyThreadingBool("regionShadow", m_regionShadowButton->isChecked());
+  });
+  reader.registerCallback("regionOwnerThreadMetrics", [=](Widget*) {
+    if (m_regionOwnerThreadMetricsButton)
+      applyThreadingBool("regionOwnerThreadMetrics", m_regionOwnerThreadMetricsButton->isChecked());
   });
   reader.registerCallback("syncCloud", [=](Widget*) {
     if (m_syncCloudButton)
@@ -77,25 +122,46 @@ ExtrasMenu::ExtrasMenu(std::function<void()> openDiagnostics)
   auto config = Root::singleton().assets()->json("/interface/opensb/extras/extras.config");
   reader.construct(config.get("paneLayout"), this);
 
-  m_logoOverwriteButton = fetchChild<ButtonWidget>("logoOverwriteCheckbox");
-  m_controllerInputButton = fetchChild<ButtonWidget>("controllerInputCheckbox");
-  m_chatCommandAutocompleteButton = fetchChild<ButtonWidget>("chatCommandAutocompleteCheckbox");
-  m_saveIndicatorButton = fetchChild<ButtonWidget>("saveIndicatorCheckbox");
-  m_syncCloudButton = fetchChild<ButtonWidget>("syncCloudCheckbox");
-  m_oauthGoogleDriveButton = fetchChild<ButtonWidget>("oauthGoogleDrive");
-  m_oauthOneDriveButton = fetchChild<ButtonWidget>("oauthOneDrive");
-  m_oauthAccountLabel = fetchChild<LabelWidget>("oauthAccountLabel");
-  m_syncCloudPathBox = fetchChild<TextBoxWidget>("syncCloudPath");
-  m_browseSyncCloudButton = fetchChild<ButtonWidget>("browseSyncCloudPath");
-  m_linkCloudFolderButton = fetchChild<ButtonWidget>("linkCloudFolder");
-  m_applySyncCloudButton = fetchChild<ButtonWidget>("applySyncCloud");
-  m_checkSyncCloudButton = fetchChild<ButtonWidget>("checkSyncCloud");
-  m_syncCloudStatusLabel = fetchChild<LabelWidget>("syncCloudStatus");
+  m_logoOverwriteButton = fetchChild<ButtonWidget>("extrasTabs.tabs.other.logoOverwriteCheckbox");
+  m_controllerInputButton = fetchChild<ButtonWidget>("extrasTabs.tabs.other.controllerInputCheckbox");
+  m_chatCommandAutocompleteButton = fetchChild<ButtonWidget>("extrasTabs.tabs.other.chatCommandAutocompleteCheckbox");
+  m_saveIndicatorButton = fetchChild<ButtonWidget>("extrasTabs.tabs.other.saveIndicatorCheckbox");
+  m_performanceModeButton = fetchChild<ButtonWidget>("extrasTabs.tabs.thread.threadScroll.performanceModeButton");
+  m_sectorWorkersButton = fetchChild<ButtonWidget>("extrasTabs.tabs.thread.threadScroll.sectorWorkersButton");
+  m_regionalSimButton = fetchChild<ButtonWidget>("extrasTabs.tabs.thread.threadScroll.regionalSimButton");
+  m_wiringAdmissionButton = fetchChild<ButtonWidget>("extrasTabs.tabs.thread.threadScroll.wiringAdmissionCheckbox");
+  m_wiringRegionStepHandoffButton = fetchChild<ButtonWidget>("extrasTabs.tabs.thread.threadScroll.wiringRegionStepHandoffCheckbox");
+  m_wiringRegionStepAsyncBarrierButton = fetchChild<ButtonWidget>("extrasTabs.tabs.thread.threadScroll.wiringRegionStepAsyncBarrierCheckbox");
+  m_wiringOwnerPhaseABButton = fetchChild<ButtonWidget>("extrasTabs.tabs.thread.threadScroll.wiringOwnerPhaseABCheckbox");
+  m_wiringResidualSectorOwnedButton = fetchChild<ButtonWidget>("extrasTabs.tabs.thread.threadScroll.wiringResidualSectorOwnedCheckbox");
+  m_regionShadowButton = fetchChild<ButtonWidget>("extrasTabs.tabs.thread.threadScroll.regionShadowCheckbox");
+  m_regionOwnerThreadMetricsButton = fetchChild<ButtonWidget>("extrasTabs.tabs.thread.threadScroll.regionOwnerThreadMetricsCheckbox");
+  m_npcShadowWorkersButton = fetchChild<ButtonWidget>("extrasTabs.tabs.thread.threadScroll.npcShadowWorkersButton");
+  m_choiceMenu = fetchChild("choiceMenu");
+  m_choiceTitle = fetchChild<LabelWidget>("choiceMenu.choiceTitle");
+  m_choiceList = fetchChild<ListWidget>("choiceMenu.choiceScroll.choiceList");
+  if (m_choiceList) {
+    m_choiceList->registerMemberCallback("selectChoice", [=](Widget* widget) {
+      if (widget && widget->parent())
+        applyChoiceValue(widget->parent()->data().toString());
+    });
+  }
+  closeChoiceMenu();
+  m_syncCloudButton = fetchChild<ButtonWidget>("extrasTabs.tabs.cloud.syncCloudCheckbox");
+  m_oauthGoogleDriveButton = fetchChild<ButtonWidget>("extrasTabs.tabs.cloud.oauthGoogleDrive");
+  m_oauthOneDriveButton = fetchChild<ButtonWidget>("extrasTabs.tabs.cloud.oauthOneDrive");
+  m_oauthAccountLabel = fetchChild<LabelWidget>("extrasTabs.tabs.cloud.oauthAccountLabel");
+  m_syncCloudPathBox = fetchChild<TextBoxWidget>("extrasTabs.tabs.cloud.syncCloudPath");
+  m_browseSyncCloudButton = fetchChild<ButtonWidget>("extrasTabs.tabs.cloud.browseSyncCloudPath");
+  m_linkCloudFolderButton = fetchChild<ButtonWidget>("extrasTabs.tabs.cloud.linkCloudFolder");
+  m_applySyncCloudButton = fetchChild<ButtonWidget>("extrasTabs.tabs.cloud.applySyncCloud");
+  m_checkSyncCloudButton = fetchChild<ButtonWidget>("extrasTabs.tabs.cloud.checkSyncCloud");
+  m_syncCloudStatusLabel = fetchChild<LabelWidget>("extrasTabs.tabs.cloud.syncCloudStatus");
   m_syncConflictLabel = fetchChild<LabelWidget>("syncConflictLabel");
   m_syncConflictLocalButton = fetchChild<ButtonWidget>("syncConflictLocal");
   m_syncConflictCloudButton = fetchChild<ButtonWidget>("syncConflictCloud");
   m_syncConflictIgnoreButton = fetchChild<ButtonWidget>("syncConflictIgnore");
-  m_showDiagnosticsButton = fetchChild<ButtonWidget>("showDiagnostics");
+  m_showDiagnosticsButton = fetchChild<ButtonWidget>("extrasTabs.tabs.other.showDiagnostics");
   m_resetExtrasButton = fetchChild<ButtonWidget>("resetExtras");
   m_confirmResetButton = fetchChild<ButtonWidget>("confirmReset");
   m_cancelResetButton = fetchChild<ButtonWidget>("cancelReset");
@@ -108,10 +174,24 @@ ExtrasMenu::ExtrasMenu(std::function<void()> openDiagnostics)
 
 void ExtrasMenu::show() {
   Pane::show();
+  closeChoiceMenu();
   setResetConfirmVisible(false);
   setSyncConflictVisible(false);
   CloudSyncIntegrity::cleanupTemp(m_sciSession);
   syncGuiFromConf();
+}
+
+bool ExtrasMenu::sendEvent(InputEvent const& event) {
+  if (m_choiceMenu && m_choiceMenu->active()) {
+    if (event.is<MouseButtonDownEvent>()) {
+      Vec2I mousePos = *context()->mousePosition(event);
+      if (!m_choiceMenu->inMember(mousePos)) {
+        closeChoiceMenu();
+        return true;
+      }
+    }
+  }
+  return Pane::sendEvent(event);
 }
 
 void ExtrasMenu::update(float dt) {
@@ -201,6 +281,26 @@ void ExtrasMenu::syncGuiFromConf() {
     m_saveIndicatorButton->setChecked(saveIndicator);
   if (m_syncCloudButton)
     m_syncCloudButton->setChecked(syncCloud);
+
+  Json threading = worldThreadingJson();
+  setChoiceButtonText(m_performanceModeButton, worldThreadingPerformanceMode(threading));
+  setChoiceButtonText(m_sectorWorkersButton, toString(worldThreadingSectorWorkers(threading)));
+  setChoiceButtonText(m_regionalSimButton, worldThreadingRegionalSim(threading));
+  setChoiceButtonText(m_npcShadowWorkersButton, toString(worldThreadingNpcShadowWorkers(threading)));
+  if (m_wiringAdmissionButton)
+    m_wiringAdmissionButton->setChecked(worldThreadingBool(threading, "wiringAdmission", true));
+  if (m_wiringRegionStepHandoffButton)
+    m_wiringRegionStepHandoffButton->setChecked(worldThreadingBool(threading, "wiringRegionStepHandoff", true));
+  if (m_wiringRegionStepAsyncBarrierButton)
+    m_wiringRegionStepAsyncBarrierButton->setChecked(worldThreadingBool(threading, "wiringRegionStepAsyncBarrier", true));
+  if (m_wiringOwnerPhaseABButton)
+    m_wiringOwnerPhaseABButton->setChecked(worldThreadingBool(threading, "wiringOwnerPhaseAB", true));
+  if (m_wiringResidualSectorOwnedButton)
+    m_wiringResidualSectorOwnedButton->setChecked(worldThreadingBool(threading, "wiringResidualSectorOwned", true));
+  if (m_regionShadowButton)
+    m_regionShadowButton->setChecked(worldThreadingBool(threading, "regionShadow", false));
+  if (m_regionOwnerThreadMetricsButton)
+    m_regionOwnerThreadMetricsButton->setChecked(worldThreadingBool(threading, "regionOwnerThreadMetrics", false));
 
   if (m_oauthGoogleDriveButton)
     m_oauthGoogleDriveButton->setChecked(syncCloud && provider == CloudOAuthProvider::GoogleDrive);
@@ -327,6 +427,110 @@ void ExtrasMenu::applyChatCommandAutocomplete(bool enabled) {
 
 void ExtrasMenu::applySaveIndicator(bool enabled) {
   Root::singleton().configuration()->set("opensbShowSaveIndicator", enabled);
+}
+
+Json ExtrasMenu::worldThreadingJson() const {
+  return Root::singleton().configuration()->get("worldThreading", JsonObject());
+}
+
+void ExtrasMenu::writeWorldThreading(JsonObject const& threading) {
+  Root::singleton().configuration()->set("worldThreading", threading);
+}
+
+void ExtrasMenu::setChoiceButtonText(ButtonWidgetPtr const& button, String const& value) {
+  if (button)
+    button->setText(value);
+}
+
+void ExtrasMenu::applyPerformanceMode(String const& mode) {
+  writeWorldThreading(worldThreadingSetPerformanceMode(worldThreadingJson(), mode));
+  setChoiceButtonText(m_performanceModeButton, worldThreadingPerformanceMode(worldThreadingJson()));
+}
+
+void ExtrasMenu::applySectorWorkers(unsigned workers) {
+  writeWorldThreading(worldThreadingSetSectorWorkers(worldThreadingJson(), workers));
+  setChoiceButtonText(m_sectorWorkersButton, toString(worldThreadingSectorWorkers(worldThreadingJson())));
+}
+
+void ExtrasMenu::applyRegionalSim(String const& mode) {
+  writeWorldThreading(worldThreadingSetRegionalSim(worldThreadingJson(), mode));
+  setChoiceButtonText(m_regionalSimButton, worldThreadingRegionalSim(worldThreadingJson()));
+}
+
+void ExtrasMenu::applyThreadingBool(String const& key, bool enabled) {
+  writeWorldThreading(worldThreadingSet(worldThreadingJson(), key, enabled));
+}
+
+void ExtrasMenu::applyNpcShadowWorkers(unsigned workers) {
+  writeWorldThreading(worldThreadingSetNpcShadowWorkers(worldThreadingJson(), workers));
+  setChoiceButtonText(m_npcShadowWorkersButton, toString(worldThreadingNpcShadowWorkers(worldThreadingJson())));
+}
+
+void ExtrasMenu::closeChoiceMenu() {
+  m_openChoice = ThreadingChoice::None;
+  if (m_choiceMenu)
+    m_choiceMenu->hide();
+}
+
+void ExtrasMenu::populateChoiceMenu(StringList const& options, String const& current) {
+  if (!m_choiceList)
+    return;
+  m_choiceList->clear();
+  size_t selected = NPos;
+  for (size_t i = 0; i < options.size(); ++i) {
+    auto item = m_choiceList->addItem();
+    item->setData(options[i]);
+    if (auto button = item->fetchChild<ButtonWidget>("button"))
+      button->setText(options[i]);
+    if (options[i] == current)
+      selected = i;
+  }
+  if (selected != NPos)
+    m_choiceList->setSelected(selected);
+}
+
+void ExtrasMenu::openThreadingChoice(ThreadingChoice choice) {
+  Json threading = worldThreadingJson();
+  m_openChoice = choice;
+  if (choice == ThreadingChoice::PerformanceMode) {
+    if (m_choiceTitle)
+      m_choiceTitle->setText("performanceMode");
+    populateChoiceMenu(worldThreadingPerformanceModeOptions(), worldThreadingPerformanceMode(threading));
+  } else if (choice == ThreadingChoice::SectorWorkers) {
+    if (m_choiceTitle)
+      m_choiceTitle->setText("sectorWorkers");
+    populateChoiceMenu(worldThreadingSectorWorkerOptions(), toString(worldThreadingSectorWorkers(threading)));
+  } else if (choice == ThreadingChoice::RegionalSim) {
+    if (m_choiceTitle)
+      m_choiceTitle->setText("regionalSim");
+    populateChoiceMenu(worldThreadingRegionalSimOptions(), worldThreadingRegionalSim(threading));
+  } else if (choice == ThreadingChoice::NpcShadowWorkers) {
+    if (m_choiceTitle)
+      m_choiceTitle->setText("npcShadowWorkers");
+    populateChoiceMenu(worldThreadingNpcShadowWorkerOptions(), toString(worldThreadingNpcShadowWorkers(threading)));
+  } else {
+    closeChoiceMenu();
+    return;
+  }
+  if (m_choiceMenu)
+    m_choiceMenu->show();
+}
+
+void ExtrasMenu::applyChoiceValue(String const& value) {
+  ThreadingChoice choice = m_openChoice;
+  closeChoiceMenu();
+  if (choice == ThreadingChoice::PerformanceMode)
+    applyPerformanceMode(value);
+  else if (choice == ThreadingChoice::SectorWorkers)
+    applySectorWorkers(lexicalCast<unsigned>(value));
+  else if (choice == ThreadingChoice::RegionalSim)
+    applyRegionalSim(value);
+  else if (choice == ThreadingChoice::NpcShadowWorkers)
+    applyNpcShadowWorkers(lexicalCast<unsigned>(value));
+}
+
+void ExtrasMenu::applyThreadingResetDefaults() {
+  writeWorldThreading(worldThreadingResetExtrasDefaults(worldThreadingJson()));
 }
 
 void ExtrasMenu::applySyncCloud(bool enabled) {
@@ -832,6 +1036,7 @@ void ExtrasMenu::setResetConfirmVisible(bool visible) {
 }
 
 void ExtrasMenu::beginResetConfirm() {
+  closeChoiceMenu();
   setResetConfirmVisible(true);
 }
 
@@ -845,6 +1050,7 @@ void ExtrasMenu::confirmResetExtras() {
   applyControllerInput(true); // Extra 5 default ON (HybridDeck preference)
   applyChatCommandAutocomplete(true);
   applySaveIndicator(true);
+  applyThreadingResetDefaults();
   applySyncCloud(false);
   Root::singleton().configuration()->set("opensbSyncCloudPath", "");
   Root::singleton().configuration()->set("opensbSyncCloudProvider", "");

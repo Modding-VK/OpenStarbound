@@ -34,6 +34,7 @@ SET (star_frontend_HEADERS
     StarCraftingInterface.hpp
     StarErrorScreen.hpp
     StarExtrasMenu.hpp
+    StarWorldThreadingExtras.hpp
     StarExplorationProfilingMenu.hpp
     StarGraphicsMenu.hpp
     StarInventory.hpp

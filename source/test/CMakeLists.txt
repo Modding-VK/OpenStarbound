@@ -1184,6 +1184,23 @@ ADD_TEST(NAME chat_command_autocomplete
     --gtest_filter=ChatCommandAutocompleteTest.*)
 SET_TESTS_PROPERTIES(chat_command_autocomplete PROPERTIES LABELS "NoAssets" TIMEOUT 60)
 
+# Extra Extras — worldThreading list/checkbox helpers (NoAssets).
+ADD_EXECUTABLE(world_threading_extras_tests
+  $<TARGET_OBJECTS:star_extern> $<TARGET_OBJECTS:star_core>
+  gtest/gtest-all.cc
+  core_tests_main.cpp
+  world_threading_extras_test.cpp)
+TARGET_INCLUDE_DIRECTORIES(world_threading_extras_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../frontend)
+IF(STAR_ENABLE_TRACY)
+  TARGET_LINK_LIBRARIES(world_threading_extras_tests PRIVATE ${STAR_EXT_LIBS} Tracy::TracyClient)
+ELSE()
+  TARGET_LINK_LIBRARIES(world_threading_extras_tests PRIVATE ${STAR_EXT_LIBS})
+ENDIF()
+ADD_TEST(NAME world_threading_extras
+  COMMAND $<TARGET_FILE:world_threading_extras_tests>
+    --gtest_filter=WorldThreadingExtrasTest.*)
+SET_TESTS_PROPERTIES(world_threading_extras PROPERTIES LABELS "NoAssets" TIMEOUT 60)
+
 # Extra 4 — Agent UI ids/protocol (NoAssets; H4 inventory scheme + MCP bridge).
 # Protocol-only TU (StarAgentUi.cpp); widget walk lives in StarAgentUiWidgets.cpp.
 ADD_EXECUTABLE(agent_ui_tests
