@@ -62,11 +62,14 @@ TEST(LogicalWindowRuntimeTest, WindowSizeEightPublishesSixtyFourRegions) {
 
 TEST(LogicalWindowRuntimeTest, WrapsHorizontalWindow) {
   WorldRegionPartition partition(WorldGeometry(64 * 4, 64 * 4));
-  auto regions = logicalWindowRegions(partition, Vec2I(0, 64), 2);
+  // Tile y=64 is logical region y=1. N=3 shifts one region left, so x=0 wraps
+  // to the last logical column.
+  auto regions = logicalWindowRegions(partition, Vec2I(0, 64), 3);
   std::set<std::pair<unsigned, unsigned>> seen;
   for (auto const& region : regions)
     seen.insert({region.x(), region.y()});
-  EXPECT_TRUE(seen.count({0, 0}) || seen.count({1, 0}));
+  EXPECT_TRUE(seen.count({0, 1}));
+  EXPECT_TRUE(seen.count({3, 1}));
   EXPECT_FALSE(regions.empty());
 }
 
