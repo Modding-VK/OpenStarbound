@@ -94,6 +94,27 @@ inline JsonObject worldThreadingSetNpcShadowWorkers(Json const& threading, unsig
   return worldThreadingSet(threading, "npcShadowWorkers", workers);
 }
 
+inline unsigned worldThreadingLogicalWindowSize(Json const& threading) {
+  unsigned value = (unsigned)worldThreadingObject(threading).value("logicalWindowSize", 2).optUInt().value(2);
+  if (value < 2)
+    return 2;
+  if (value > 8)
+    return 8;
+  return value;
+}
+
+inline StringList worldThreadingLogicalWindowSizeOptions() {
+  return {"2", "3", "4", "5", "6", "7", "8"};
+}
+
+inline JsonObject worldThreadingSetLogicalWindowSize(Json const& threading, unsigned size) {
+  if (size < 2)
+    size = 2;
+  if (size > 8)
+    size = 8;
+  return worldThreadingSet(threading, "logicalWindowSize", size);
+}
+
 inline JsonObject worldThreadingResetExtrasDefaults(Json const& threading) {
   JsonObject out = worldThreadingObject(threading);
   out["performanceMode"] = "legacy";
@@ -107,6 +128,8 @@ inline JsonObject worldThreadingResetExtrasDefaults(Json const& threading) {
   out["regionShadow"] = false;
   out["regionOwnerThreadMetrics"] = false;
   out["npcShadowWorkers"] = 0;
+  out["logicalWindowSize"] = 2;
+  out["logicalWindowPreview"] = false;
   return out;
 }
 

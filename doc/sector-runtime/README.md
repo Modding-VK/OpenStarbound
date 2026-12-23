@@ -245,6 +245,7 @@ na execução da simulação regional. Hoje, o mundo vivo continua pertencendo
 | [IO, persistência e rede](io-persistence-network.md) | Como entregar e salvar resultados sem perder integridade? |
 | [Microdungeons e TMX](microdungeons-and-tmx.md) | Como reduzir seleção, parsing e aplicação de estruturas? |
 | [Threads regionais](regional-threads.md) | Como migrar propriedade, entidades e interação entre regiões? |
+| [Janela lógica e filas por thread](janela-logica-filas-thread.md) | Como a thread do mundo define a janela e cada setor lógico processa o próprio terreno? |
 | [Compatibilidade](compatibility.md) | Quais invariantes bloqueiam a adoção de uma otimização? |
 | [Validação e telemetria](validation-and-telemetry.md) | Como provar ganho, equivalência e capacidade de recuperação? |
 | [Roadmap e retomada](roadmap.md) | Qual entrega vem primeiro, de que depende e quando termina? |

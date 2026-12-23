@@ -62,6 +62,13 @@ ExtrasMenu::ExtrasMenu(std::function<void()> openDiagnostics)
   reader.registerCallback("openNpcShadowWorkers", [=](Widget*) {
     openThreadingChoice(ThreadingChoice::NpcShadowWorkers);
   });
+  reader.registerCallback("openLogicalWindowSize", [=](Widget*) {
+    openThreadingChoice(ThreadingChoice::LogicalWindowSize);
+  });
+  reader.registerCallback("logicalWindowPreview", [=](Widget*) {
+    if (m_logicalWindowPreviewButton)
+      applyThreadingBool("logicalWindowPreview", m_logicalWindowPreviewButton->isChecked());
+  });
   reader.registerCallback("closeChoiceMenu", [=](Widget*) { closeChoiceMenu(); });
   reader.registerCallback("wiringAdmission", [=](Widget*) {
     if (m_wiringAdmissionButton)
@@ -137,6 +144,8 @@ ExtrasMenu::ExtrasMenu(std::function<void()> openDiagnostics)
   m_regionShadowButton = fetchChild<ButtonWidget>("extrasTabs.tabs.thread.threadScroll.regionShadowCheckbox");
   m_regionOwnerThreadMetricsButton = fetchChild<ButtonWidget>("extrasTabs.tabs.thread.threadScroll.regionOwnerThreadMetricsCheckbox");
   m_npcShadowWorkersButton = fetchChild<ButtonWidget>("extrasTabs.tabs.thread.threadScroll.npcShadowWorkersButton");
+  m_logicalWindowSizeButton = fetchChild<ButtonWidget>("extrasTabs.tabs.thread.threadScroll.logicalWindowSizeButton");
+  m_logicalWindowPreviewButton = fetchChild<ButtonWidget>("extrasTabs.tabs.thread.threadScroll.logicalWindowPreviewCheckbox");
   m_choiceMenu = fetchChild("choiceMenu");
   m_choiceTitle = fetchChild<LabelWidget>("choiceMenu.choiceTitle");
   m_choiceList = fetchChild<ListWidget>("choiceMenu.choiceScroll.choiceList");
@@ -287,6 +296,9 @@ void ExtrasMenu::syncGuiFromConf() {
   setChoiceButtonText(m_sectorWorkersButton, toString(worldThreadingSectorWorkers(threading)));
   setChoiceButtonText(m_regionalSimButton, worldThreadingRegionalSim(threading));
   setChoiceButtonText(m_npcShadowWorkersButton, toString(worldThreadingNpcShadowWorkers(threading)));
+  setChoiceButtonText(m_logicalWindowSizeButton, toString(worldThreadingLogicalWindowSize(threading)));
+  if (m_logicalWindowPreviewButton)
+    m_logicalWindowPreviewButton->setChecked(worldThreadingBool(threading, "logicalWindowPreview", false));
   if (m_wiringAdmissionButton)
     m_wiringAdmissionButton->setChecked(worldThreadingBool(threading, "wiringAdmission", true));
   if (m_wiringRegionStepHandoffButton)
@@ -466,6 +478,11 @@ void ExtrasMenu::applyNpcShadowWorkers(unsigned workers) {
   setChoiceButtonText(m_npcShadowWorkersButton, toString(worldThreadingNpcShadowWorkers(worldThreadingJson())));
 }
 
+void ExtrasMenu::applyLogicalWindowSize(unsigned size) {
+  writeWorldThreading(worldThreadingSetLogicalWindowSize(worldThreadingJson(), size));
+  setChoiceButtonText(m_logicalWindowSizeButton, toString(worldThreadingLogicalWindowSize(worldThreadingJson())));
+}
+
 void ExtrasMenu::closeChoiceMenu() {
   m_openChoice = ThreadingChoice::None;
   if (m_choiceMenu)
@@ -508,6 +525,10 @@ void ExtrasMenu::openThreadingChoice(ThreadingChoice choice) {
     if (m_choiceTitle)
       m_choiceTitle->setText("npcShadowWorkers");
     populateChoiceMenu(worldThreadingNpcShadowWorkerOptions(), toString(worldThreadingNpcShadowWorkers(threading)));
+  } else if (choice == ThreadingChoice::LogicalWindowSize) {
+    if (m_choiceTitle)
+      m_choiceTitle->setText("logicalWindowSize");
+    populateChoiceMenu(worldThreadingLogicalWindowSizeOptions(), toString(worldThreadingLogicalWindowSize(threading)));
   } else {
     closeChoiceMenu();
     return;
@@ -527,6 +548,8 @@ void ExtrasMenu::applyChoiceValue(String const& value) {
     applyRegionalSim(value);
   else if (choice == ThreadingChoice::NpcShadowWorkers)
     applyNpcShadowWorkers(lexicalCast<unsigned>(value));
+  else if (choice == ThreadingChoice::LogicalWindowSize)
+    applyLogicalWindowSize(lexicalCast<unsigned>(value));
 }
 
 void ExtrasMenu::applyThreadingResetDefaults() {

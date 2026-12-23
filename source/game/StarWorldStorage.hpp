@@ -13,6 +13,8 @@
 #include "StarWorldRegionCoordinator.hpp"
 #include "StarWorkerPool.hpp"
 #include "StarSectorWireBorder.hpp"
+#include "StarThread.hpp"
+#include "StarLogicalSectorRuntime.hpp"
 
 namespace Star {
 
@@ -215,6 +217,24 @@ public:
   // Optional immutable metadata round trip. Results are checked by the world
   // owner; workers never read WorldStorage or apply gameplay changes.
   void sampleSectorThreadMailbox();
+
+  // logicalWindowPreview: the world thread publishes logical regions only.
+  // Sector threads own generation. Gate off leaves m_generationQueue in charge.
+  void setLogicalWindowPreview(bool enabled);
+  bool logicalWindowPreviewEnabled() const;
+  void publishLogicalWindow(List<Vec2U> const& regions, uint64_t epoch);
+  void noteLogicalWindowInterest(List<Sector> const& sectors);
+  List<Vec2U> takeLogicalWindowExtras();
+  void lockLogicalWindowLive();
+  void unlockLogicalWindowLive();
+  void setLogicalWindowDelta(float dt);
+  List<Vec2U> logicalPhysicalSectors(Vec2U const& region);
+  List<Vec2U> logicalAdjacentSectors(Sector const& sector);
+  bool advanceLogicalPhysicalSector(Sector const& sector);
+  LogicalSectorFact captureLogicalSectorFact(Sector const& sector);
+  void renewLogicalPhysicalSector(Sector const& sector);
+  void serviceLogicalPhysicalSector(Sector const& sector, float dt);
+  bool logicalPhysicalSectorLoaded(Sector const& sector) const;
 
   // Bounded, owner-thread-only metadata observation. No load, signal, or DB
   // access. Start a new observation frame only after retiring previous turns.
@@ -467,6 +487,13 @@ private:
   uint64_t m_savedTileDecodeEpoch = 0;
   uint64_t m_nextSavedTileDecodeTicket = 0;
   unique_ptr<WorldSectorThreads> m_sectorThreads;
+  unique_ptr<LogicalSectorHost> m_logicalHost;
+  unique_ptr<LogicalSectorRuntime> m_logicalSectorRuntime;
+  RecursiveMutex m_logicalWindowLiveMutex;
+  bool m_logicalWindowPreview = false;
+  bool m_logicalNeighborRecursion = true;
+  float m_logicalWindowDelta = 0.0f;
+  List<Vec2U> m_logicalWindowExtras;
   // Tile data exposes mutation revisions through TileSectorArray. Entity state
   // remains fully synchronized because scripts can mutate entities without
   // passing through WorldStorage.

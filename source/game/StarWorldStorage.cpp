@@ -18,6 +18,9 @@
 #include "StarThread.hpp"
 #include "StarTime.hpp"
 #include "StarSectorHeatMapExtra.hpp"
+#include "StarLogicalSectorRuntime.hpp"
+#include "StarLogicalWindow.hpp"
+#include "StarWorldRegionPartition.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -526,6 +529,9 @@ WorldStorage::WorldStorage(WorldChunks const& chunks, WorldGeneratorFacadePtr co
 }
 
 WorldStorage::~WorldStorage() {
+  if (m_logicalSectorRuntime)
+    m_logicalSectorRuntime->stop();
+  m_logicalSectorRuntime.reset();
   if (m_db.isOpen()) {
     unloadAll(true);
     m_db.close();
@@ -978,6 +984,8 @@ EntityId WorldStorage::loadUniqueEntity(String const& uniqueId) {
 
 void WorldStorage::generateQueue(Maybe<size_t> sectorGenerationLevelLimit, double timeLimit,
     function<bool(Sector, Sector)> sectorOrdering) {
+  if (m_logicalWindowPreview)
+    return;
   STAR_TRACE_ZONE("WorldStorage generate queue");
   try {
     double visiblePassStart = Time::monotonicTime();
@@ -1895,9 +1903,12 @@ void WorldStorage::tick(float dt, String const* worldId) {
         return p.second <= 0.0f;
       });
 
-    // Tick down sector TTL values
-    for (auto& p : m_sectorMetadata)
-      p.second.timeToLive -= dt;
+    // Tick down sector TTL values. With the logical window preview, each
+    // sector thread owns lifetime for its physical sectors.
+    if (!m_logicalWindowPreview) {
+      for (auto& p : m_sectorMetadata)
+        p.second.timeToLive -= dt;
+    }
 
     // Loop over every loaded sector, figure out whether the sector needs to be
     // unloaded, kept alive by a keep-alive entity, or has any entities that need
@@ -1908,7 +1919,7 @@ void WorldStorage::tick(float dt, String const* worldId) {
       auto const& sector = p.first;
       auto const& metadata = p.second;
 
-      bool needsUnload = metadata.timeToLive <= 0.0f;
+      bool needsUnload = !m_logicalWindowPreview && metadata.timeToLive <= 0.0f;
 
       // If it is not time to unload the sector, then we don't need to scan for
       // keep-alive entities.  If the sector is fully loaded, it can not have any
@@ -2365,6 +2376,16 @@ pair<bool, size_t> WorldStorage::generateSectorToLevel(Sector const& sector, Sec
 
     if (stepDownGeneration != SectorGenerationLevel::None) {
       for (auto adjacentSector : adjacentSectors(sector)) {
+        if (!m_logicalNeighborRecursion) {
+          auto neighborLevel = sectorGenerationLevel(adjacentSector);
+          if (!neighborLevel || *neighborLevel < stepDownGeneration) {
+            recordBlockedAttempt("neighbor", adjacentSector);
+            if (m_explorationProfile)
+              m_explorationProfile->count("generation.blocked.neighbor");
+            return {false, totalGeneratedLevels};
+          }
+          continue;
+        }
         auto p = generateSectorToLevel(adjacentSector, stepDownGeneration,
             sectorGenerationLevelLimit - totalGeneratedLevels, allowAsync, generationDeadline);
         totalGeneratedLevels += p.second;
@@ -2451,8 +2472,14 @@ void WorldStorage::loadSectorToLevel(Sector const& sector, SectorLoadLevel targe
     SectorLoadLevel stepDownLoad = (SectorLoadLevel)(i - 1);
 
     if (stepDownLoad != SectorLoadLevel::None) {
-      for (auto adjacentSector : adjacentSectors(sector))
+      for (auto adjacentSector : adjacentSectors(sector)) {
+        if (!m_logicalNeighborRecursion) {
+          if (sectorLoadLevel(adjacentSector) < stepDownLoad)
+            return;
+          continue;
+        }
         loadSectorToLevel(adjacentSector, stepDownLoad);
+      }
     }
 
     if (currentLoad == SectorLoadLevel::Tiles) {
@@ -2841,6 +2868,184 @@ void WorldStorage::setUniqueIndexEntry(String const& uniqueId, SectorAndPosition
     p.first->second = sectorAndPosition;
   }
   m_db.insert(uniqueIndexKey(uniqueId), writeUniqueIndexStore(uniqueIndex));
+}
+
+namespace {
+
+class WorldStorageLogicalHost : public LogicalSectorHost {
+public:
+  explicit WorldStorageLogicalHost(WorldStorage& storage) : m_storage(storage) {}
+
+  List<Vec2U> physicalSectors(Vec2U const& region) override {
+    return m_storage.logicalPhysicalSectors(region);
+  }
+  static WorldStorage::Sector asSector(Vec2U const& sector) {
+    return WorldStorage::Sector(sector.x(), sector.y());
+  }
+  List<Vec2U> adjacentPhysicalSectors(Vec2U const& sector) override {
+    return m_storage.logicalAdjacentSectors(asSector(sector));
+  }
+  bool advancePhysicalSector(Vec2U const& sector) override {
+    return m_storage.advanceLogicalPhysicalSector(asSector(sector));
+  }
+  LogicalSectorFact captureFact(Vec2U const& sector) override {
+    return m_storage.captureLogicalSectorFact(asSector(sector));
+  }
+  void renewPhysicalSector(Vec2U const& sector) override {
+    m_storage.renewLogicalPhysicalSector(asSector(sector));
+  }
+  void servicePhysicalSectorLifetime(Vec2U const& sector, float dt) override {
+    m_storage.serviceLogicalPhysicalSector(asSector(sector), dt);
+  }
+  bool physicalSectorLoaded(Vec2U const& sector) override {
+    return m_storage.logicalPhysicalSectorLoaded(asSector(sector));
+  }
+
+private:
+  WorldStorage& m_storage;
+};
+
+}
+
+void WorldStorage::setLogicalWindowPreview(bool enabled) {
+  RecursiveMutexLocker locker(m_logicalWindowLiveMutex);
+  m_logicalWindowPreview = enabled;
+  if (!enabled) {
+    if (m_logicalSectorRuntime)
+      m_logicalSectorRuntime->stop();
+    m_logicalSectorRuntime.reset();
+    m_logicalNeighborRecursion = true;
+  }
+}
+
+bool WorldStorage::logicalWindowPreviewEnabled() const {
+  return m_logicalWindowPreview;
+}
+
+void WorldStorage::publishLogicalWindow(List<Vec2U> const& regions, uint64_t epoch) {
+  RecursiveMutexLocker locker(m_logicalWindowLiveMutex);
+  if (!m_logicalWindowPreview)
+    return;
+  if (!m_logicalSectorRuntime) {
+    m_logicalHost = make_unique<WorldStorageLogicalHost>(*this);
+    m_logicalSectorRuntime = make_unique<LogicalSectorRuntime>(*m_logicalHost);
+  }
+  m_logicalSectorRuntime->publishLogicalRegions(regions, epoch);
+}
+
+void WorldStorage::noteLogicalWindowInterest(List<Sector> const& sectors) {
+  RecursiveMutexLocker locker(m_logicalWindowLiveMutex);
+  if (!m_tileArray)
+    return;
+  WorldRegionPartition partition(WorldGeometry(m_tileArray->size()));
+  for (auto const& sector : sectors) {
+    if (auto region = partition.regionForSector(Vec2U(sector[0], sector[1]))) {
+      bool found = false;
+      for (auto const& existing : m_logicalWindowExtras) {
+        if (existing == *region)
+          found = true;
+      }
+      if (!found)
+        m_logicalWindowExtras.append(*region);
+    }
+  }
+}
+
+List<Vec2U> WorldStorage::takeLogicalWindowExtras() {
+  RecursiveMutexLocker locker(m_logicalWindowLiveMutex);
+  auto extras = m_logicalWindowExtras;
+  m_logicalWindowExtras.clear();
+  return extras;
+}
+
+void WorldStorage::lockLogicalWindowLive() {
+  m_logicalWindowLiveMutex.lock();
+}
+
+void WorldStorage::unlockLogicalWindowLive() {
+  m_logicalWindowLiveMutex.unlock();
+}
+
+void WorldStorage::setLogicalWindowDelta(float dt) {
+  m_logicalWindowDelta = dt;
+}
+
+List<Vec2U> WorldStorage::logicalPhysicalSectors(Vec2U const& region) {
+  RecursiveMutexLocker locker(m_logicalWindowLiveMutex);
+  if (!m_tileArray)
+    return {};
+  WorldRegionPartition partition(WorldGeometry(m_tileArray->size()));
+  return physicalSectorsForLogicalRegion(partition, region);
+}
+
+List<Vec2U> WorldStorage::logicalAdjacentSectors(Sector const& sector) {
+  RecursiveMutexLocker locker(m_logicalWindowLiveMutex);
+  List<Vec2U> adjacent;
+  if (!m_tileArray || !m_tileArray->sectorValid(sector))
+    return adjacent;
+  for (auto const& neighbor : adjacentSectors(sector))
+    adjacent.append(Vec2U(neighbor[0], neighbor[1]));
+  return adjacent;
+}
+
+bool WorldStorage::advanceLogicalPhysicalSector(Sector const& sector) {
+  RecursiveMutexLocker locker(m_logicalWindowLiveMutex);
+  m_logicalNeighborRecursion = false;
+  try {
+    generateSectorToLevel(sector, SectorGenerationLevel::Complete, NPos, true, Time::monotonicTime() + 0.004);
+  } catch (...) {
+    m_logicalNeighborRecursion = true;
+    throw;
+  }
+  m_logicalNeighborRecursion = true;
+  return sectorActive(sector);
+}
+
+LogicalSectorFact WorldStorage::captureLogicalSectorFact(Sector const& sector) {
+  RecursiveMutexLocker locker(m_logicalWindowLiveMutex);
+  LogicalSectorFact fact;
+  fact.sector = Vec2U(sector[0], sector[1]);
+  if (auto metadata = m_sectorMetadata.ptr(sector)) {
+    fact.loadLevel = static_cast<uint8_t>(metadata->loadLevel);
+    fact.generationLevel = static_cast<uint8_t>(metadata->generationLevel);
+  }
+  if (m_tileArray)
+    fact.revision = m_tileArray->sectorRevision(sector);
+  return fact;
+}
+
+void WorldStorage::renewLogicalPhysicalSector(Sector const& sector) {
+  RecursiveMutexLocker locker(m_logicalWindowLiveMutex);
+  if (auto metadata = m_sectorMetadata.ptr(sector))
+    metadata->timeToLive = randomizedSectorTTL();
+}
+
+void WorldStorage::serviceLogicalPhysicalSector(Sector const& sector, float dt) {
+  RecursiveMutexLocker locker(m_logicalWindowLiveMutex);
+  auto metadata = m_sectorMetadata.ptr(sector);
+  if (!metadata)
+    return;
+  metadata->timeToLive -= dt > 0.0f ? dt : m_logicalWindowDelta;
+  if (metadata->timeToLive > 0.0f)
+    return;
+  bool keepAlive = false;
+  if (m_entityMap) {
+    m_entityMap->forEachEntity(RectF(m_tileArray->sectorRegion(sector)), [&](EntityPtr const& entity) {
+      if (!keepAlive && belongsInSector(sector, entity->position()) && m_generatorFacade->entityKeepAlive(this, entity))
+        keepAlive = true;
+    });
+  }
+  if (keepAlive) {
+    metadata->timeToLive = randomizedSectorTTL();
+    return;
+  }
+  unloadSectorToLevel(sector, SectorLoadLevel::None);
+}
+
+bool WorldStorage::logicalPhysicalSectorLoaded(Sector const& sector) const {
+  if (auto metadata = m_sectorMetadata.ptr(sector))
+    return metadata->loadLevel != SectorLoadLevel::None;
+  return false;
 }
 
 void WorldStorage::removeUniqueIndexEntry(String const& uniqueId, Sector const& sector) {
