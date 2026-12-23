@@ -21,6 +21,7 @@ No SHA `7e0cc0ed`, o runtime da janela lógica já entrou na integração pelo P
 - `logicalWindowPreview` continua desligado por padrão. Com o gate desligado, `WorldServer::update` segue `generateQueue` e `m_generationQueue`.
 - Com o gate ligado, a thread do mundo publica a janela lógica e não escolhe o próximo setor físico.
 - Cada setor lógico publicado tem a própria sector thread. Essa thread processa BaseTiles, MicroDungeons, CaveLiquid e Finalize em cópia ou estado da região, sem o lock do mundo durante a etapa.
+- `WorldTemplate::getBlockInfo` grava `m_blockCache` e os caches dos seletores. Esses caches são da thread dona. A sector thread amostra um `WorldTemplate` privado, no mesmo isolamento de `workerWorldTemplate`, e não compartilha o template vivo com as outras sector threads.
 - O lock fica no snapshot curto, no commit curto, no update vivo e nas consultas de fato, renovação e TTL.
 - O apply de microdungeon, a colocação de plantas e entidades e a ativação de líquido entram no commit curto, porque escrevem o mundo vivo.
 
@@ -162,6 +163,7 @@ Arquivos da entrada: `source/frontend/StarExtrasMenu.cpp`, `source/frontend/Star
 | Escrita viva ainda central | Publicação paralela não é assumida enquanto a restrição do código existir |
 | `sectorWorkers` confundido com sector thread | Controles separados no Extras |
 | Caminho legado | Gate desligado mantém `m_generationQueue` |
+| Cache de `WorldTemplate` compartilhado | Sector thread amostra um template privado; o template vivo fica com a thread do mundo |
 
 ## Ordem do runtime
 
