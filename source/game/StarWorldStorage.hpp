@@ -227,6 +227,9 @@ public:
   List<Vec2U> takeLogicalWindowExtras();
   void lockLogicalWindowLive();
   void unlockLogicalWindowLive();
+  bool logicalWindowLiveHeldByThisThread() const;
+  void pauseLogicalWindowThreads();
+  void resumeLogicalWindowThreads(float dt);
   void setLogicalWindowDelta(float dt);
   List<Vec2U> logicalPhysicalSectors(Vec2U const& region);
   List<Vec2U> logicalAdjacentSectors(Sector const& sector);
@@ -489,10 +492,11 @@ private:
   unique_ptr<WorldSectorThreads> m_sectorThreads;
   unique_ptr<LogicalSectorHost> m_logicalHost;
   unique_ptr<LogicalSectorRuntime> m_logicalSectorRuntime;
-  RecursiveMutex m_logicalWindowLiveMutex;
+  mutable RecursiveMutex m_logicalWindowLiveMutex;
   bool m_logicalWindowPreview = false;
   bool m_logicalNeighborRecursion = true;
   float m_logicalWindowDelta = 0.0f;
+  uint64_t m_logicalWindowEpoch = 0;
   List<Vec2U> m_logicalWindowExtras;
   // Tile data exposes mutation revisions through TileSectorArray. Entity state
   // remains fully synchronized because scripts can mutate entities without

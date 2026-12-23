@@ -2,8 +2,6 @@
 
 #include "StarGameTypes.hpp"
 
-#include <algorithm>
-
 namespace Star {
 
 unsigned clampLogicalWindowSize(unsigned size) {
@@ -18,8 +16,23 @@ bool logicalWindowPreviewEnabled(bool previewFlag) {
   return previewFlag;
 }
 
+unsigned logicalWindowGenerationHaloRadius() {
+  return 2;
+}
+
+static void regionGrid(WorldRegionPartition const& partition, unsigned& columns, unsigned& rows) {
+  columns = 0;
+  rows = 0;
+  while (partition.regionBounds(Vec2U(columns, 0)))
+    ++columns;
+  while (partition.regionBounds(Vec2U(0, rows)))
+    ++rows;
+}
+
 static Maybe<Vec2U> canonicalRegion(WorldRegionPartition const& partition, int regionX, int regionY, unsigned columns, unsigned rows) {
   if (regionY < 0 || static_cast<unsigned>(regionY) >= rows)
+    return {};
+  if (columns == 0)
     return {};
   int wrappedX = regionX % static_cast<int>(columns);
   if (wrappedX < 0)
@@ -38,6 +51,36 @@ static void appendUnique(List<Vec2U>& regions, Vec2U const& region) {
   regions.append(region);
 }
 
+static void appendHalo(WorldRegionPartition const& partition, List<Vec2U>& regions, unsigned radius) {
+  unsigned columns = 0;
+  unsigned rows = 0;
+  regionGrid(partition, columns, rows);
+  auto seeds = regions;
+  for (unsigned ring = 0; ring < radius; ++ring) {
+    auto frontier = seeds;
+    seeds.clear();
+    for (auto const& region : frontier) {
+      for (int dy = -1; dy <= 1; ++dy) {
+        for (int dx = -1; dx <= 1; ++dx) {
+          if (dx == 0 && dy == 0)
+            continue;
+          if (auto neighbor = canonicalRegion(partition, static_cast<int>(region.x()) + dx, static_cast<int>(region.y()) + dy, columns, rows)) {
+            bool known = false;
+            for (auto const& existing : regions) {
+              if (existing == *neighbor)
+                known = true;
+            }
+            if (!known) {
+              appendUnique(regions, *neighbor);
+              seeds.append(*neighbor);
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
 List<Vec2U> logicalWindowRegions(WorldRegionPartition const& partition, Vec2I const& playerTile, unsigned size) {
   List<Vec2U> regions;
   auto playerRegion = partition.regionForPosition(playerTile);
@@ -45,16 +88,9 @@ List<Vec2U> logicalWindowRegions(WorldRegionPartition const& partition, Vec2I co
     return regions;
 
   size = clampLogicalWindowSize(size);
-  auto bounds = partition.regionBounds(*playerRegion);
-  if (!bounds)
-    return regions;
-
   unsigned columns = 0;
   unsigned rows = 0;
-  while (partition.regionBounds(Vec2U(columns, 0)))
-    ++columns;
-  while (partition.regionBounds(Vec2U(0, rows)))
-    ++rows;
+  regionGrid(partition, columns, rows);
   if (columns == 0 || rows == 0)
     return regions;
 
@@ -72,23 +108,15 @@ List<Vec2U> logicalWindowRegions(WorldRegionPartition const& partition, Vec2I co
 
 List<Vec2U> logicalWindowRegionsWithHalo(WorldRegionPartition const& partition, Vec2I const& playerTile, unsigned size) {
   auto regions = logicalWindowRegions(partition, playerTile, size);
-  auto window = regions;
-  for (auto const& region : window) {
-    for (int dy = -1; dy <= 1; ++dy) {
-      for (int dx = -1; dx <= 1; ++dx) {
-        if (dx == 0 && dy == 0)
-          continue;
-        unsigned columns = 0;
-        unsigned rows = 0;
-        while (partition.regionBounds(Vec2U(columns, 0)))
-          ++columns;
-        while (partition.regionBounds(Vec2U(0, rows)))
-          ++rows;
-        if (auto neighbor = canonicalRegion(partition, static_cast<int>(region.x()) + dx, static_cast<int>(region.y()) + dy, columns, rows))
-          appendUnique(regions, *neighbor);
-      }
-    }
-  }
+  appendHalo(partition, regions, logicalWindowGenerationHaloRadius());
+  return regions;
+}
+
+List<Vec2U> logicalRegionWithHalo(WorldRegionPartition const& partition, Vec2U const& region) {
+  List<Vec2U> regions;
+  if (partition.regionBounds(region))
+    regions.append(region);
+  appendHalo(partition, regions, logicalWindowGenerationHaloRadius());
   return regions;
 }
 

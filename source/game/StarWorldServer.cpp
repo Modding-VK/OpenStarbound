@@ -1252,14 +1252,19 @@ void WorldServer::update(float dt) {
   m_worldStorage->setLogicalWindowPreview(logicalPreviewAtStart);
   struct LogicalWindowLiveGuard {
     WorldStorage* storage = nullptr;
+    float dt = 0.0f;
     ~LogicalWindowLiveGuard() {
-      if (storage)
+      if (storage) {
         storage->unlockLogicalWindowLive();
+        storage->resumeLogicalWindowThreads(dt);
+      }
     }
   } logicalWindowLiveGuard;
   if (logicalPreviewAtStart) {
+    m_worldStorage->pauseLogicalWindowThreads();
     m_worldStorage->lockLogicalWindowLive();
     logicalWindowLiveGuard.storage = m_worldStorage.get();
+    logicalWindowLiveGuard.dt = dt;
     m_worldStorage->setLogicalWindowDelta(dt);
   }
   double updateStartedAt = Time::monotonicTime();
@@ -2399,6 +2404,7 @@ void WorldServer::update(float dt) {
       }
     }
     double generationTimeLimit = generationMilliseconds / 1000.0;
+    if (!logicalPreviewAtStart) {
     m_worldStorage->generateQueue(m_fidelityConfig.optUInt("worldStorageGenerationLevelLimit"), generationTimeLimit, [this](WorldStorage::Sector a, WorldStorage::Sector b) {
         auto distanceToClosestPlayer = [this](WorldStorage::Sector sector) {
           Vec2F sectorCenter = RectF(*m_worldStorage->regionForSector(sector)).center();
@@ -2412,6 +2418,7 @@ void WorldServer::update(float dt) {
 
         return distanceToClosestPlayer(a) < distanceToClosestPlayer(b);
       });
+    }
   }
 
   recordProfileStage(UpdateProfileStage::WorldStorageGeneration);
@@ -2465,8 +2472,10 @@ void WorldServer::update(float dt) {
           appendRegion(region);
       }
     }
-    for (auto const& region : m_worldStorage->takeLogicalWindowExtras())
-      appendRegion(region);
+    for (auto const& region : m_worldStorage->takeLogicalWindowExtras()) {
+      for (auto const& haloRegion : logicalRegionWithHalo(partition, region))
+        appendRegion(haloRegion);
+    }
     m_worldStorage->publishLogicalWindow(published, m_currentStep);
   } else {
     for (auto const& pair : m_clientInfo) {
@@ -3425,6 +3434,8 @@ void WorldServer::init(bool firstTime) {
   m_instanceEpoch = NextWorldServerEpoch.fetch_add(1, std::memory_order_relaxed);
   m_explorationProfile = ExplorationProfile::create("server", m_worldId);
   m_worldStorage->setExplorationProfile(m_explorationProfile);
+  auto logicalThreading = Root::singleton().configuration()->get("worldThreading", JsonObject());
+  m_worldStorage->setLogicalWindowPreview(logicalThreading.getBool("logicalWindowPreview", false));
   auto& root = Root::singleton();
   auto assets = root.assets();
   auto liquidsDatabase = root.liquidsDatabase();
@@ -3832,6 +3843,8 @@ bool WorldServer::signalRegion(RectI const& region) {
 }
 
 void WorldServer::generateRegion(RectI const& region) {
+  // With the preview gate on, activateSector publishes the logical region and
+  // waits for that region's sector thread. The world thread does not generate.
   for (auto sector : m_worldStorage->sectorsForRegion(region))
     m_worldStorage->activateSector(sector);
 }

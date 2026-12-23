@@ -7,6 +7,7 @@
 #include <map>
 #include <mutex>
 #include <thread>
+#include <vector>
 
 namespace Star {
 
@@ -16,10 +17,10 @@ struct LogicalSectorRuntime::Impl {
   std::condition_variable wake;
   std::map<std::pair<unsigned, unsigned>, std::thread> threads;
   std::map<std::pair<unsigned, unsigned>, bool> published;
+  std::map<std::pair<unsigned, unsigned>, bool> finished;
   std::map<std::pair<unsigned, unsigned>, LogicalSectorFact> facts;
   std::atomic<bool> stopping{false};
-  std::atomic<bool> paused{true};
-  std::atomic<unsigned> busy{0};
+  std::atomic<bool> paused{false};
   uint64_t epoch = 0;
   float pendingDt = 0.0f;
 
@@ -33,70 +34,163 @@ struct LogicalSectorRuntime::Impl {
     facts[{fact.sector.x(), fact.sector.y()}] = fact;
   }
 
-  bool neighborsReady(Vec2U const& sector) {
+  void clearFact(Vec2U const& sector) {
+    facts.erase({sector.x(), sector.y()});
+  }
+
+  bool neighborsReady(Vec2U const& sector, List<Vec2U> const& adjacent) {
     auto self = facts.find({sector.x(), sector.y()});
     uint8_t selfGeneration = self == facts.end() ? 0 : self->second.generationLevel;
     // BaseTiles does not wait for neighbor generation. Later stages need the
-    // previous generation level on the physical 3×3, including the sector.
+    // previous generation level on the physical 3×3, which is the current
+    // level of this sector before it advances.
     if (selfGeneration == 0)
       return true;
-    uint8_t required = selfGeneration;
-    for (auto const& neighbor : host.adjacentPhysicalSectors(sector)) {
+    for (auto const& neighbor : adjacent) {
       auto found = facts.find({neighbor.x(), neighbor.y()});
-      if (found == facts.end() || found->second.generationLevel < required)
+      if (found == facts.end())
         return false;
-      if (found->second.epoch != epoch)
+      if (found->second.generationLevel < selfGeneration)
         return false;
     }
     return true;
   }
 
-  void runRegion(Vec2U region) {
+  List<Vec2U> orderedQueue(List<Vec2U> const& sectors) {
+    List<Vec2U> queue = sectors;
+    std::stable_sort(queue.begin(), queue.end(), [&](Vec2U const& left, Vec2U const& right) {
+      auto leftFact = facts.find({left.x(), left.y()});
+      auto rightFact = facts.find({right.x(), right.y()});
+      uint8_t leftLevel = leftFact == facts.end() ? 0 : leftFact->second.generationLevel;
+      uint8_t rightLevel = rightFact == facts.end() ? 0 : rightFact->second.generationLevel;
+      if (leftLevel != rightLevel)
+        return leftLevel < rightLevel;
+      if (left.y() != right.y())
+        return left.y() < right.y();
+      return left.x() < right.x();
+    });
+    return queue;
+  }
+
+  // Returns false when the region thread should exit after drain.
+  bool runRegion(Vec2U region) {
     auto sectors = host.physicalSectors(region);
     bool regionPublished = false;
+    float dt = 0.0f;
+    uint64_t currentEpoch = 0;
     {
       std::lock_guard<std::mutex> lock(mutex);
       auto found = published.find(key(region));
       regionPublished = found != published.end() && found->second;
+      dt = pendingDt;
+      currentEpoch = epoch;
     }
-    for (auto const& sector : sectors) {
-      if (regionPublished)
-        host.renewPhysicalSector(sector);
-      else
-        host.servicePhysicalSectorLifetime(sector, pendingDt);
-    }
-    if (!regionPublished)
-      return;
 
-    auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(4);
     for (auto const& sector : sectors) {
+      auto fact = host.captureFact(sector);
+      bool loaded = host.physicalSectorLoaded(sector);
+      fact.epoch = currentEpoch;
+      std::lock_guard<std::mutex> lock(mutex);
+      if (loaded || fact.generationLevel != 0 || fact.loadLevel != 0)
+        publishFact(fact);
+      else
+        clearFact(sector);
+    }
+
+    if (regionPublished) {
+      for (auto const& sector : sectors)
+        host.renewPhysicalSector(sector);
+    } else {
+      for (auto const& sector : sectors)
+        host.servicePhysicalSectorLifetime(sector, dt);
+      bool anyLoaded = false;
+      for (auto const& sector : sectors) {
+        bool loaded = host.physicalSectorLoaded(sector);
+        if (loaded)
+          anyLoaded = true;
+        else {
+          std::lock_guard<std::mutex> lock(mutex);
+          clearFact(sector);
+        }
+      }
+      if (!anyLoaded) {
+        std::lock_guard<std::mutex> lock(mutex);
+        finished[key(region)] = true;
+        published[key(region)] = false;
+      }
+      return anyLoaded;
+    }
+
+    List<Vec2U> queue;
+    {
+      std::lock_guard<std::mutex> lock(mutex);
+      queue = orderedQueue(sectors);
+    }
+    auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(4);
+    for (auto const& sector : queue) {
       if (std::chrono::steady_clock::now() >= deadline)
         break;
+      auto adjacent = host.adjacentPhysicalSectors(sector);
       bool ready = false;
       {
         std::lock_guard<std::mutex> lock(mutex);
-        ready = neighborsReady(sector);
+        ready = neighborsReady(sector, adjacent);
       }
       if (!ready)
         continue;
       host.advancePhysicalSector(sector);
       auto fact = host.captureFact(sector);
-      fact.epoch = epoch;
+      fact.epoch = currentEpoch;
       std::lock_guard<std::mutex> lock(mutex);
       publishFact(fact);
     }
+    return true;
   }
 
   void threadMain(Vec2U region) {
     while (!stopping.load()) {
-      busy.fetch_add(1);
+      {
+        std::unique_lock<std::mutex> lock(mutex);
+        wake.wait(lock, [&] { return stopping.load() || !paused.load(); });
+        if (stopping.load())
+          break;
+      }
+      bool keepRunning = true;
       try {
-        runRegion(region);
+        keepRunning = runRegion(region);
       } catch (...) {
       }
-      busy.fetch_sub(1);
+      if (!keepRunning)
+        break;
       std::unique_lock<std::mutex> lock(mutex);
-      wake.wait_for(lock, std::chrono::milliseconds(1), [&] { return stopping.load(); });
+      wake.wait_for(lock, std::chrono::milliseconds(1), [&] { return stopping.load() || paused.load(); });
+    }
+    std::lock_guard<std::mutex> lock(mutex);
+    finished[key(region)] = true;
+  }
+
+  std::vector<std::thread> takeFinishedThreads() {
+    std::vector<std::thread> done;
+    for (auto it = threads.begin(); it != threads.end();) {
+      auto finishedFound = finished.find(it->first);
+      if (finishedFound != finished.end() && finishedFound->second && it->second.joinable()) {
+        done.push_back(std::move(it->second));
+        finished.erase(it->first);
+        auto publishedFound = published.find(it->first);
+        if (publishedFound != published.end() && !publishedFound->second)
+          published.erase(publishedFound);
+        it = threads.erase(it);
+      } else {
+        ++it;
+      }
+    }
+    return done;
+  }
+
+  void joinThreads(std::vector<std::thread>& done) {
+    for (auto& thread : done) {
+      if (thread.joinable())
+        thread.join();
     }
   }
 };
@@ -110,24 +204,29 @@ LogicalSectorRuntime::~LogicalSectorRuntime() {
 }
 
 void LogicalSectorRuntime::publishLogicalRegions(List<Vec2U> const& regions, uint64_t epoch) {
-  std::lock_guard<std::mutex> lock(m_impl->mutex);
-  m_impl->epoch = epoch;
-  for (auto& entry : m_impl->published)
-    entry.second = false;
-  for (auto const& region : regions) {
-    auto regionKey = Impl::key(region);
-    m_impl->published[regionKey] = true;
-    if (m_impl->threads.find(regionKey) == m_impl->threads.end() && !m_impl->stopping.load()) {
-      m_impl->threads.emplace(regionKey, std::thread([this, region] { m_impl->threadMain(region); }));
+  std::vector<std::thread> done;
+  {
+    std::lock_guard<std::mutex> lock(m_impl->mutex);
+    done = m_impl->takeFinishedThreads();
+    m_impl->epoch = epoch;
+    for (auto& entry : m_impl->published)
+      entry.second = false;
+    for (auto const& region : regions) {
+      auto regionKey = Impl::key(region);
+      m_impl->published[regionKey] = true;
+      m_impl->finished[regionKey] = false;
+      if (m_impl->threads.find(regionKey) == m_impl->threads.end() && !m_impl->stopping.load()) {
+        m_impl->threads.emplace(regionKey, std::thread([this, region] { m_impl->threadMain(region); }));
+      }
     }
+    m_impl->wake.notify_all();
   }
-  m_impl->wake.notify_all();
+  m_impl->joinThreads(done);
 }
 
 void LogicalSectorRuntime::pause() {
-  // The world update serializes live writes with the host lock. Threads finish
-  // the current host call and then block on that same lock.
   m_impl->paused.store(true);
+  m_impl->wake.notify_all();
 }
 
 void LogicalSectorRuntime::resume(float dt) {
@@ -151,8 +250,15 @@ void LogicalSectorRuntime::stop() {
 }
 
 size_t LogicalSectorRuntime::threadCount() const {
-  std::lock_guard<std::mutex> lock(m_impl->mutex);
-  return m_impl->threads.size();
+  std::vector<std::thread> done;
+  size_t count = 0;
+  {
+    std::lock_guard<std::mutex> lock(m_impl->mutex);
+    done = m_impl->takeFinishedThreads();
+    count = m_impl->threads.size();
+  }
+  m_impl->joinThreads(done);
+  return count;
 }
 
 List<Vec2U> LogicalSectorRuntime::publishedRegions() const {
@@ -177,6 +283,10 @@ MaybeLogicalFact LogicalSectorRuntime::fact(Vec2U const& sector) const {
 }
 
 void LogicalSectorRuntime::runRegionPass(Vec2U const& region) {
+  {
+    std::lock_guard<std::mutex> lock(m_impl->mutex);
+    m_impl->published[Impl::key(region)] = true;
+  }
   m_impl->runRegion(region);
 }
 

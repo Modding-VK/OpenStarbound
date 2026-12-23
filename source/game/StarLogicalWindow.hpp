@@ -12,15 +12,22 @@ namespace Star {
 unsigned clampLogicalWindowSize(unsigned size);
 bool logicalWindowPreviewEnabled(bool previewFlag);
 
+// Complete generation needs the previous level on the physical 3×3. That chain
+// reaches three physical sectors, which is two logical regions of halo.
+unsigned logicalWindowGenerationHaloRadius();
+
 // Regions covering the N×N window centered on the player's logical region.
 // Even N extends one extra region toward +X and +Y. Horizontal wrap uses the
 // world width. Vertical positions outside the world are omitted.
 List<Vec2U> logicalWindowRegions(WorldRegionPartition const& partition, Vec2I const& playerTile, unsigned size);
 
-// Logical regions whose physical 3×3 halo touches any window region. The world
-// thread publishes these too so a neighbor thread exists; it still does not
-// generate terrain.
+// Window regions plus the logical halo those regions need so neighbor threads
+// exist for the generation dependency. The world thread still does not generate.
 List<Vec2U> logicalWindowRegionsWithHalo(WorldRegionPartition const& partition, Vec2I const& playerTile, unsigned size);
+
+// One logical region plus the same generation halo, used when a request names
+// physical sectors instead of a player window.
+List<Vec2U> logicalRegionWithHalo(WorldRegionPartition const& partition, Vec2U const& region);
 
 // Physical sectors owned by one logical region, clipped to the world.
 List<Vec2U> physicalSectorsForLogicalRegion(WorldRegionPartition const& partition, Vec2U const& region);

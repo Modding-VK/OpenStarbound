@@ -743,6 +743,54 @@ void WorldStorage::loadHarnessSector(Sector sector) {
 
 void WorldStorage::activateSector(Sector sector) {
   try {
+    if (m_logicalWindowPreview) {
+      // Callers still require a complete sector on return. The world thread
+      // only publishes the logical region; the sector thread generates it.
+      if (!m_tileArray || !m_tileArray->sectorValid(sector))
+        return;
+      List<Sector> sectors;
+      sectors.append(sector);
+      noteLogicalWindowInterest(sectors);
+      List<Vec2U> regions;
+      {
+        RecursiveMutexLocker locker(m_logicalWindowLiveMutex);
+        if (m_logicalSectorRuntime)
+          regions = m_logicalSectorRuntime->publishedRegions();
+        WorldRegionPartition partition(WorldGeometry(m_tileArray->size()));
+        if (auto region = partition.regionForSector(Vec2U(sector[0], sector[1]))) {
+          for (auto const& haloRegion : logicalRegionWithHalo(partition, *region)) {
+            bool found = false;
+            for (auto const& existing : regions) {
+              if (existing == haloRegion)
+                found = true;
+            }
+            if (!found)
+              regions.append(haloRegion);
+          }
+        }
+      }
+      publishLogicalWindow(regions, ++m_logicalWindowEpoch);
+      bool held = logicalWindowLiveHeldByThisThread();
+      resumeLogicalWindowThreads(m_logicalWindowDelta);
+      if (held)
+        unlockLogicalWindowLive();
+      while (true) {
+        bool active = false;
+        {
+          RecursiveMutexLocker locker(m_logicalWindowLiveMutex);
+          active = sectorActive(sector);
+        }
+        if (active)
+          break;
+        Thread::yield();
+      }
+      if (held) {
+        lockLogicalWindowLive();
+        pauseLogicalWindowThreads();
+      }
+      setSectorTimeToLive(sector, randomizedSectorTTL());
+      return;
+    }
     auto threading = Root::singleton().configuration()->get("worldThreading", JsonObject());
     bool initialRegionAsyncPreview = threading.getBool("initialRegionAsyncPreview", false);
     if (!initialRegionAsyncPreview) {
@@ -2908,14 +2956,20 @@ private:
 }
 
 void WorldStorage::setLogicalWindowPreview(bool enabled) {
-  RecursiveMutexLocker locker(m_logicalWindowLiveMutex);
-  m_logicalWindowPreview = enabled;
-  if (!enabled) {
-    if (m_logicalSectorRuntime)
-      m_logicalSectorRuntime->stop();
-    m_logicalSectorRuntime.reset();
-    m_logicalNeighborRecursion = true;
+  unique_ptr<LogicalSectorRuntime> stoppingRuntime;
+  unique_ptr<LogicalSectorHost> stoppingHost;
+  {
+    RecursiveMutexLocker locker(m_logicalWindowLiveMutex);
+    m_logicalWindowPreview = enabled;
+    if (!enabled) {
+      stoppingRuntime = std::move(m_logicalSectorRuntime);
+      stoppingHost = std::move(m_logicalHost);
+      m_logicalNeighborRecursion = true;
+    }
   }
+  // Join outside the live lock. A sector thread may be blocked on that lock.
+  if (stoppingRuntime)
+    stoppingRuntime->stop();
 }
 
 bool WorldStorage::logicalWindowPreviewEnabled() const {
@@ -2958,12 +3012,33 @@ List<Vec2U> WorldStorage::takeLogicalWindowExtras() {
   return extras;
 }
 
+namespace {
+thread_local unsigned logicalWindowLiveDepth = 0;
+}
+
 void WorldStorage::lockLogicalWindowLive() {
   m_logicalWindowLiveMutex.lock();
+  ++logicalWindowLiveDepth;
 }
 
 void WorldStorage::unlockLogicalWindowLive() {
+  if (logicalWindowLiveDepth > 0)
+    --logicalWindowLiveDepth;
   m_logicalWindowLiveMutex.unlock();
+}
+
+bool WorldStorage::logicalWindowLiveHeldByThisThread() const {
+  return logicalWindowLiveDepth > 0;
+}
+
+void WorldStorage::pauseLogicalWindowThreads() {
+  if (m_logicalSectorRuntime)
+    m_logicalSectorRuntime->pause();
+}
+
+void WorldStorage::resumeLogicalWindowThreads(float dt) {
+  if (m_logicalSectorRuntime)
+    m_logicalSectorRuntime->resume(dt);
 }
 
 void WorldStorage::setLogicalWindowDelta(float dt) {
@@ -3043,6 +3118,7 @@ void WorldStorage::serviceLogicalPhysicalSector(Sector const& sector, float dt) 
 }
 
 bool WorldStorage::logicalPhysicalSectorLoaded(Sector const& sector) const {
+  RecursiveMutexLocker locker(m_logicalWindowLiveMutex);
   if (auto metadata = m_sectorMetadata.ptr(sector))
     return metadata->loadLevel != SectorLoadLevel::None;
   return false;

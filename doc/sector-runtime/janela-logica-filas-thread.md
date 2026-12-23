@@ -175,4 +175,12 @@ Arquivos da entrada: `source/frontend/StarExtrasMenu.cpp`, `source/frontend/Star
 6. Extras.
 7. Tratar a escrita viva só depois de separar a restrição atual da regra nova.
 
-O runtime atrás de `logicalWindowPreview` segue essa ordem. Com o gate desligado, o caminho legado permanece. A escrita viva continua serializada pelo lock do mundo atual: a sector thread executa a geração, e a thread do mundo não escolhe o próximo setor físico.
+O runtime atrás de `logicalWindowPreview` segue essa ordem. Com o gate desligado, o caminho legado permanece.
+
+Com o gate ligado, a thread do mundo publica a janela lógica, o halo de duas regiões exigido pela dependência de geração, e os setores lógicos pedidos por `loadRegion` ou `generateRegion`. Ela não chama `generateQueue` e não executa `generateSectorToLevel`. `activateSector` só publica a região e espera a sector thread deixar o setor ativo.
+
+Cada setor lógico publicado tem a própria thread e a própria fila dos setores físicos da região. A thread ordena essa fila, avança o terreno e publica nível, revisão e epoch. O vizinho de outra região espera esse fato. Fato ausente deixa o setor indisponível.
+
+Quando a região sai do conjunto, a thread deixa de renovar o TTL, respeita keep-alive e overlap no unload, e encerra depois que os setores físicos dela saem da memória.
+
+A escrita viva continua serializada pelo lock do mundo: a sector thread executa a geração sob esse lock, e a thread do mundo segura o mesmo lock durante o update. Esse passo publica o resultado sem devolver a fila central como regra.
