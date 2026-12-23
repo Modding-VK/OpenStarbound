@@ -139,6 +139,7 @@ public:
   List<Sector> readyMicroDungeonPlanSectors(WorldStorage* worldStorage) override;
   bool admitBaseTilesPreparation(WorldStorage* worldStorage, Sector const& sector) override;
   bool admitMicroDungeonPlanPreparation(WorldStorage* worldStorage, Sector const& sector) override;
+  void prepareLogicalBaseTiles(WorldStorage* worldStorage, Sector const& sector, ServerTileSectorArray::Array& tiles) override;
   void terraformSector(WorldStorage* worldStorage, Sector const& sector) override;
   void initEntity(WorldStorage* worldStorage, EntityId entityId, EntityPtr const& entity) override;
   void destructEntity(WorldStorage* worldStorage, EntityPtr const& entity) override;

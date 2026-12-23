@@ -1252,19 +1252,16 @@ void WorldServer::update(float dt) {
   m_worldStorage->setLogicalWindowPreview(logicalPreviewAtStart);
   struct LogicalWindowLiveGuard {
     WorldStorage* storage = nullptr;
-    float dt = 0.0f;
     ~LogicalWindowLiveGuard() {
-      if (storage) {
+      if (storage)
         storage->unlockLogicalWindowLive();
-        storage->resumeLogicalWindowThreads(dt);
-      }
     }
   } logicalWindowLiveGuard;
   if (logicalPreviewAtStart) {
-    m_worldStorage->pauseLogicalWindowThreads();
+    // The live lock covers this update and the short commit. Sector threads
+    // keep preparing terrain outside that lock.
     m_worldStorage->lockLogicalWindowLive();
     logicalWindowLiveGuard.storage = m_worldStorage.get();
-    logicalWindowLiveGuard.dt = dt;
     m_worldStorage->setLogicalWindowDelta(dt);
   }
   double updateStartedAt = Time::monotonicTime();

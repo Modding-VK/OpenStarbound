@@ -3,8 +3,10 @@
 
 #include "gtest/gtest.h"
 
+#include <atomic>
 #include <chrono>
 #include <map>
+#include <mutex>
 #include <set>
 #include <thread>
 
@@ -28,6 +30,28 @@ TEST(LogicalWindowRuntimeTest, BuildsCenteredWindowAndPhysicalRegion) {
   EXPECT_GT(withHalo.size(), regions.size());
   auto physical = physicalSectorsForLogicalRegion(partition, Vec2U(2, 2));
   EXPECT_EQ(physical.size(), 4u);
+}
+
+TEST(LogicalWindowRuntimeTest, GenerationHaloCoversThreePhysicalSectors) {
+  EXPECT_EQ(logicalWindowGenerationHaloRadius(), 2u);
+  WorldRegionPartition partition(WorldGeometry(64 * 40, 64 * 40));
+  // Window region outer sector, then the three physical sectors the Complete
+  // chain needs. Those three sectors occupy two logical regions.
+  auto window = logicalWindowRegions(partition, Vec2I(64 * 20, 64 * 20), 2);
+  unsigned maxRegionX = 0;
+  for (auto const& region : window)
+    maxRegionX = std::max(maxRegionX, region.x());
+  auto halo = logicalWindowRegionsWithHalo(partition, Vec2I(64 * 20, 64 * 20), 2);
+  bool hasFirst = false;
+  bool hasSecond = false;
+  for (auto const& region : halo) {
+    if (region.x() == maxRegionX + 1)
+      hasFirst = true;
+    if (region.x() == maxRegionX + 2)
+      hasSecond = true;
+  }
+  EXPECT_TRUE(hasFirst);
+  EXPECT_TRUE(hasSecond);
 }
 
 TEST(LogicalWindowRuntimeTest, WindowSizeEightPublishesSixtyFourRegions) {
@@ -61,27 +85,43 @@ public:
     return adjacent;
   }
   bool advancePhysicalSector(Vec2U const& sector) override {
-    advanced.insert({sector.x(), sector.y()});
-    auto& level = generation[{sector.x(), sector.y()}];
-    if (level < 4)
-      ++level;
-    loaded.insert({sector.x(), sector.y()});
+    unsigned active = inFlight.fetch_add(1) + 1;
+    unsigned observed = maxInFlight.load();
+    while (active > observed && !maxInFlight.compare_exchange_weak(observed, active)) {
+    }
+    if (overlapDelayMs > 0)
+      std::this_thread::sleep_for(std::chrono::milliseconds(overlapDelayMs));
+    uint8_t level = 0;
+    {
+      std::lock_guard<std::mutex> lock(mutex);
+      advanced.insert({sector.x(), sector.y()});
+      auto& stored = generation[{sector.x(), sector.y()}];
+      if (stored < 4)
+        ++stored;
+      loaded.insert({sector.x(), sector.y()});
+      level = stored;
+    }
+    inFlight.fetch_sub(1);
     return level >= 4;
   }
   LogicalSectorFact captureFact(Vec2U const& sector) override {
     LogicalSectorFact fact;
     fact.sector = sector;
+    std::lock_guard<std::mutex> lock(mutex);
     fact.generationLevel = generation[{sector.x(), sector.y()}];
     fact.loadLevel = fact.generationLevel ? 2 : 0;
     return fact;
   }
   void renewPhysicalSector(Vec2U const& sector) override {
+    std::lock_guard<std::mutex> lock(mutex);
     renewed.insert({sector.x(), sector.y()});
   }
   void servicePhysicalSectorLifetime(Vec2U const& sector, float) override {
+    std::lock_guard<std::mutex> lock(mutex);
     loaded.erase({sector.x(), sector.y()});
   }
   bool physicalSectorLoaded(Vec2U const& sector) override {
+    std::lock_guard<std::mutex> lock(mutex);
     return loaded.count({sector.x(), sector.y()}) != 0;
   }
 
@@ -89,6 +129,10 @@ public:
   std::set<std::pair<unsigned, unsigned>> advanced;
   std::set<std::pair<unsigned, unsigned>> renewed;
   std::set<std::pair<unsigned, unsigned>> loaded;
+  std::atomic<unsigned> inFlight{0};
+  std::atomic<unsigned> maxInFlight{0};
+  unsigned overlapDelayMs = 0;
+  std::mutex mutex;
 };
 
 class NeighborLogicalHost : public FakeLogicalHost {
@@ -130,9 +174,26 @@ TEST(LogicalWindowRuntimeTest, MissingNeighborFactBlocksLaterGeneration) {
   NeighborLogicalHost host;
   LogicalSectorRuntime runtime(host);
   runtime.runRegionPass(Vec2U(1, 1));
-  EXPECT_EQ(host.generation[{2, 2}], 1);
+  uint8_t firstLevel = host.generation[{2, 2}];
+  EXPECT_EQ(firstLevel, 1);
   runtime.runRegionPass(Vec2U(1, 1));
-  EXPECT_EQ(host.generation[{2, 2}], 1);
+  uint8_t secondLevel = host.generation[{2, 2}];
+  EXPECT_EQ(secondLevel, 1);
+  runtime.stop();
+}
+
+TEST(LogicalWindowRuntimeTest, TwoSectorThreadsGenerateAtTheSameTime) {
+  FakeLogicalHost host;
+  host.overlapDelayMs = 40;
+  LogicalSectorRuntime runtime(host);
+  List<Vec2U> regions;
+  regions.append(Vec2U(1, 1));
+  regions.append(Vec2U(3, 3));
+  runtime.publishLogicalRegions(regions, 1);
+  auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+  while (host.maxInFlight.load() < 2 && std::chrono::steady_clock::now() < deadline)
+    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+  EXPECT_GE(host.maxInFlight.load(), 2u);
   runtime.stop();
 }
 

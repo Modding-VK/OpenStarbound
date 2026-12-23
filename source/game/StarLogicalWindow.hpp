@@ -12,8 +12,10 @@ namespace Star {
 unsigned clampLogicalWindowSize(unsigned size);
 bool logicalWindowPreviewEnabled(bool previewFlag);
 
-// Complete generation needs the previous level on the physical 3×3. That chain
-// reaches three physical sectors, which is two logical regions of halo.
+// Complete needs neighbors at CaveLiquid, those neighbors need MicroDungeons,
+// and those need BaseTiles. That is three physical sectors. A logical region
+// is two physical sectors, so the outer sector of a window region needs two
+// logical halo regions. One logical region covers only two of those sectors.
 unsigned logicalWindowGenerationHaloRadius();
 
 // Regions covering the N×N window centered on the player's logical region.

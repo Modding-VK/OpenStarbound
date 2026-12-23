@@ -21,6 +21,7 @@
 #include "StarLogicalSectorRuntime.hpp"
 #include "StarLogicalWindow.hpp"
 #include "StarWorldRegionPartition.hpp"
+#include "StarCollisionGenerator.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -3064,10 +3065,65 @@ List<Vec2U> WorldStorage::logicalAdjacentSectors(Sector const& sector) {
 }
 
 bool WorldStorage::advanceLogicalPhysicalSector(Sector const& sector) {
+  SectorGenerationLevel level = SectorGenerationLevel::None;
+  uint64_t revision = 0;
+  ServerTileSectorArray::ArrayPtr prepared;
+  {
+    RecursiveMutexLocker locker(m_logicalWindowLiveMutex);
+    if (!m_tileArray || !m_tileArray->sectorValid(sector))
+      return false;
+    m_logicalNeighborRecursion = false;
+    try {
+      loadSectorToLevel(sector, SectorLoadLevel::Loaded);
+    } catch (...) {
+      m_logicalNeighborRecursion = true;
+      throw;
+    }
+    m_logicalNeighborRecursion = true;
+    if (auto metadata = m_sectorMetadata.ptr(sector))
+      level = metadata->generationLevel;
+    if (level == SectorGenerationLevel::None) {
+      prepared = m_tileArray->copySector(sector);
+      revision = m_tileArray->sectorRevision(sector);
+    }
+  }
+
+  if (level == SectorGenerationLevel::None) {
+    if (!prepared || !m_generatorFacade)
+      return false;
+    // Private BaseTiles preparation. Other sector threads do the same work
+    // without holding the live lock.
+    m_generatorFacade->prepareLogicalBaseTiles(this, sector, *prepared);
+    RecursiveMutexLocker locker(m_logicalWindowLiveMutex);
+    auto metadata = m_sectorMetadata.ptr(sector);
+    if (!metadata || metadata->generationLevel != SectorGenerationLevel::None)
+      return sectorActive(sector);
+    if (m_tileArray->sectorRevision(sector) != revision)
+      return false;
+    m_tileArray->loadSector(sector, std::move(prepared));
+    auto collisionRegion = m_tileArray->sectorRegion(sector).padded(CollisionGenerator::BlockInfluenceRadius);
+    for (int x = collisionRegion.xMin(); x < collisionRegion.xMax(); ++x) {
+      for (int y = collisionRegion.yMin(); y < collisionRegion.yMax(); ++y)
+        m_tileArray->modifyCollisionCache({x, y}, [](bool& dirty, auto&) { dirty = true; });
+    }
+    metadata->generationLevel = SectorGenerationLevel::BaseTiles;
+    m_tileArray->markSectorDirty(sector);
+    metadata->timeToLive = randomizedSectorTTL();
+    return sectorActive(sector);
+  }
+
+  if (level >= SectorGenerationLevel::Complete)
+    return sectorActive(sector);
+
+  // Later stages still write the live sector. The lock covers only this stage,
+  // not the BaseTiles preparation of other regions.
   RecursiveMutexLocker locker(m_logicalWindowLiveMutex);
   m_logicalNeighborRecursion = false;
   try {
-    generateSectorToLevel(sector, SectorGenerationLevel::Complete, NPos, true, Time::monotonicTime() + 0.004);
+    auto next = static_cast<SectorGenerationLevel>(static_cast<uint8_t>(level) + 1);
+    if (next > SectorGenerationLevel::Complete)
+      next = SectorGenerationLevel::Complete;
+    generateSectorToLevel(sector, next, NPos, false, Time::monotonicTime() + 0.004);
   } catch (...) {
     m_logicalNeighborRecursion = true;
     throw;

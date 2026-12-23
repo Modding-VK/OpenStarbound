@@ -853,6 +853,13 @@ WorldGenerator::WorldGenerator(WorldServer* server) : m_worldServer(server) {
   m_microDungeonFactory = make_shared<MicroDungeonFactory>();
 }
 
+void WorldGenerator::prepareLogicalBaseTiles(WorldStorage* worldStorage, Sector const& sector,
+    ServerTileSectorArray::Array& tiles) {
+  auto materialDatabase = Root::singleton().materialDatabase();
+  auto planet = m_worldServer->worldTemplate();
+  prepareBaseTileArray(planet, materialDatabase, worldStorage->tileArray()->sectorRegion(sector), tiles);
+}
+
 SectorGenerationResult WorldGenerator::generateSectorLevel(WorldStorage* worldStorage, Sector const& sector,
     SectorGenerationLevel generationLevel, bool allowAsync) {
   STAR_TRACE_ZONE("Generate sector level");

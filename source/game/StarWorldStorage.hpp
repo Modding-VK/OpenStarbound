@@ -138,6 +138,9 @@ struct WorldGeneratorFacade {
   // remains exclusively in the normal generation path.
   virtual bool admitMicroDungeonPlanPreparation(WorldStorage*, Sector const&) { return false; }
 
+  // Fills a private tile array. Does not read or write WorldStorage tiles.
+  virtual void prepareLogicalBaseTiles(WorldStorage*, Sector const&, ServerTileSectorArray::Array&) {}
+
   // Perform terraforming operations (biome reapplication) on the given sector
   virtual void terraformSector(WorldStorage* storage, Sector const& sector) = 0;
 
