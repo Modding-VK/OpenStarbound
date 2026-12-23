@@ -1,0 +1,66 @@
+#pragma once
+
+#include "StarList.hpp"
+#include "StarVector.hpp"
+
+#include <cstdint>
+#include <functional>
+
+namespace Star {
+
+// One published fact per physical sector. Sector threads coordinate neighbors
+// by reading these facts, not by walking another thread's queue.
+struct LogicalSectorFact {
+  Vec2U sector;
+  uint8_t loadLevel = 0;
+  uint8_t generationLevel = 0;
+  uint64_t revision = 0;
+  uint64_t epoch = 0;
+};
+
+struct MaybeLogicalFact {
+  bool present = false;
+  LogicalSectorFact value;
+};
+
+class LogicalSectorHost {
+public:
+  virtual ~LogicalSectorHost() = default;
+  virtual List<Vec2U> physicalSectors(Vec2U const& region) = 0;
+  virtual List<Vec2U> adjacentPhysicalSectors(Vec2U const& sector) = 0;
+  virtual bool advancePhysicalSector(Vec2U const& sector) = 0;
+  virtual LogicalSectorFact captureFact(Vec2U const& sector) = 0;
+  virtual void renewPhysicalSector(Vec2U const& sector) = 0;
+  virtual void servicePhysicalSectorLifetime(Vec2U const& sector, float dt) = 0;
+  virtual bool physicalSectorLoaded(Vec2U const& sector) = 0;
+};
+
+// Owns one thread and one physical-sector queue per published logical region.
+// The world thread only publishes the logical set and pauses the threads
+// around the live update. It does not choose the next physical sector.
+class LogicalSectorRuntime {
+public:
+  explicit LogicalSectorRuntime(LogicalSectorHost& host);
+  ~LogicalSectorRuntime();
+
+  LogicalSectorRuntime(LogicalSectorRuntime const&) = delete;
+  LogicalSectorRuntime& operator=(LogicalSectorRuntime const&) = delete;
+
+  void publishLogicalRegions(List<Vec2U> const& regions, uint64_t epoch);
+  void pause();
+  void resume(float dt);
+  void stop();
+
+  size_t threadCount() const;
+  List<Vec2U> publishedRegions() const;
+  MaybeLogicalFact fact(Vec2U const& sector) const;
+
+  // Test hook: run one scheduling pass on the calling thread for a region.
+  void runRegionPass(Vec2U const& region);
+
+private:
+  struct Impl;
+  Impl* m_impl;
+};
+
+}

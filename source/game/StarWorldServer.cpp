@@ -18,6 +18,8 @@
 #include "StarWorldGeneration.hpp"
 #include "StarWorldRegionCoordinator.hpp"
 #include "StarWorldRegionRuntime.hpp"
+#include "StarLogicalWindow.hpp"
+#include "StarWorldRegionPartition.hpp"
 #include "StarItemDescriptor.hpp"
 #include "StarItemDrop.hpp"
 #include "StarObjectDatabase.hpp"
@@ -1245,6 +1247,23 @@ void WorldServer::publishPerformanceSnapshot() {
 
 void WorldServer::update(float dt) {
   STAR_TRACE_ZONE("WorldServer update");
+  auto logicalThreadingAtStart = Root::singleton().configuration()->get("worldThreading", JsonObject());
+  bool logicalPreviewAtStart = logicalThreadingAtStart.getBool("logicalWindowPreview", false);
+  m_worldStorage->setLogicalWindowPreview(logicalPreviewAtStart);
+  struct LogicalWindowLiveGuard {
+    WorldStorage* storage = nullptr;
+    ~LogicalWindowLiveGuard() {
+      if (storage)
+        storage->unlockLogicalWindowLive();
+    }
+  } logicalWindowLiveGuard;
+  if (logicalPreviewAtStart) {
+    // The live lock covers this update and the short commit. Sector threads
+    // keep preparing terrain outside that lock.
+    m_worldStorage->lockLogicalWindowLive();
+    logicalWindowLiveGuard.storage = m_worldStorage.get();
+    m_worldStorage->setLogicalWindowDelta(dt);
+  }
   double updateStartedAt = Time::monotonicTime();
   bool wasPerformanceOverlayActive = performanceOverlayActive();
   bool performanceEnabled = WorldPerformanceOverlay::enabled();
@@ -2382,6 +2401,7 @@ void WorldServer::update(float dt) {
       }
     }
     double generationTimeLimit = generationMilliseconds / 1000.0;
+    if (!logicalPreviewAtStart) {
     m_worldStorage->generateQueue(m_fidelityConfig.optUInt("worldStorageGenerationLevelLimit"), generationTimeLimit, [this](WorldStorage::Sector a, WorldStorage::Sector b) {
         auto distanceToClosestPlayer = [this](WorldStorage::Sector sector) {
           Vec2F sectorCenter = RectF(*m_worldStorage->regionForSector(sector)).center();
@@ -2395,6 +2415,7 @@ void WorldServer::update(float dt) {
 
         return distanceToClosestPlayer(a) < distanceToClosestPlayer(b);
       });
+    }
   }
 
   recordProfileStage(UpdateProfileStage::WorldStorageGeneration);
@@ -2429,18 +2450,45 @@ void WorldServer::update(float dt) {
   bool workersEnabled = threading.getUInt("sectorWorkers", 0) > 0
       || performanceMode == "adaptive" || performanceMode == "aggressive" || performanceMode == "dynamic";
   bool prefetchEnabled = prefetchPad > 0 && workersEnabled;
-  for (auto const& pair : m_clientInfo) {
-    for (auto const& monitoredRegion : pair.second->monitoringRegions(m_entityMap)) {
-      signalRegion(monitoredRegion.padded(activeRegionPad));
-      if (prefetchEnabled) {
-        for (auto const& sector : m_worldStorage->sectorsForRegion(monitoredRegion.padded(prefetchRegionPad))) {
-          if (!m_worldStorage->regionForSector(sector)->intersects(monitoredRegion.padded(activeRegionPad)))
-            m_worldStorage->queueSectorPrefetch(sector);
+  if (logicalPreviewAtStart) {
+    // The world thread publishes logical regions only. Sector threads process
+    // the physical terrain of those regions.
+    unsigned windowSize = clampLogicalWindowSize(static_cast<unsigned>(logicalThreadingAtStart.getUInt("logicalWindowSize", 2)));
+    WorldRegionPartition partition(WorldGeometry(m_tileArray->size()));
+    List<Vec2U> published;
+    auto appendRegion = [&](Vec2U const& region) {
+      for (auto const& existing : published) {
+        if (existing == region)
+          return;
+      }
+      published.append(region);
+    };
+    for (auto const& pair : m_clientInfo) {
+      if (auto player = get<Player>(pair.second->clientState.playerId())) {
+        for (auto const& region : logicalWindowRegionsWithHalo(partition, Vec2I(player->position()), windowSize))
+          appendRegion(region);
+      }
+    }
+    for (auto const& region : m_worldStorage->takeLogicalWindowExtras()) {
+      for (auto const& haloRegion : logicalRegionWithHalo(partition, region))
+        appendRegion(haloRegion);
+    }
+    m_worldStorage->publishLogicalWindow(published, m_currentStep);
+  } else {
+    for (auto const& pair : m_clientInfo) {
+      for (auto const& monitoredRegion : pair.second->monitoringRegions(m_entityMap)) {
+        signalRegion(monitoredRegion.padded(activeRegionPad));
+        if (prefetchEnabled) {
+          for (auto const& sector : m_worldStorage->sectorsForRegion(monitoredRegion.padded(prefetchRegionPad))) {
+            if (!m_worldStorage->regionForSector(sector)->intersects(monitoredRegion.padded(activeRegionPad)))
+              m_worldStorage->queueSectorPrefetch(sector);
+          }
         }
       }
     }
-    queueUpdatePackets(pair.first, sendRemoteUpdates);
   }
+  for (auto const& pair : m_clientInfo)
+    queueUpdatePackets(pair.first, sendRemoteUpdates);
   m_netStateCache.clear();
 
   for (auto& pair : m_clientInfo)
@@ -3383,6 +3431,8 @@ void WorldServer::init(bool firstTime) {
   m_instanceEpoch = NextWorldServerEpoch.fetch_add(1, std::memory_order_relaxed);
   m_explorationProfile = ExplorationProfile::create("server", m_worldId);
   m_worldStorage->setExplorationProfile(m_explorationProfile);
+  auto logicalThreading = Root::singleton().configuration()->get("worldThreading", JsonObject());
+  m_worldStorage->setLogicalWindowPreview(logicalThreading.getBool("logicalWindowPreview", false));
   auto& root = Root::singleton();
   auto assets = root.assets();
   auto liquidsDatabase = root.liquidsDatabase();
@@ -3776,6 +3826,8 @@ bool WorldServer::signalRegion(RectI const& region) {
     // should trigger no generation (for world generation speed).
     for (auto const& sector : sectors)
       m_worldStorage->loadSector(sector);
+  } else if (m_worldStorage->logicalWindowPreviewEnabled()) {
+    m_worldStorage->noteLogicalWindowInterest(sectors);
   } else {
     for (auto const& sector : sectors)
       m_worldStorage->queueSectorActivation(sector);
@@ -3788,6 +3840,8 @@ bool WorldServer::signalRegion(RectI const& region) {
 }
 
 void WorldServer::generateRegion(RectI const& region) {
+  // With the preview gate on, activateSector publishes the logical region and
+  // waits for that region's sector thread. The world thread does not generate.
   for (auto sector : m_worldStorage->sectorsForRegion(region))
     m_worldStorage->activateSector(sector);
 }

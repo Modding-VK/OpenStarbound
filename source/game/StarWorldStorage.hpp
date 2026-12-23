@@ -13,6 +13,8 @@
 #include "StarWorldRegionCoordinator.hpp"
 #include "StarWorkerPool.hpp"
 #include "StarSectorWireBorder.hpp"
+#include "StarThread.hpp"
+#include "StarLogicalSectorRuntime.hpp"
 
 namespace Star {
 
@@ -101,6 +103,23 @@ struct WorldSectorThreadMetrics {
   uint64_t ownerSampleCount = 0;
 };
 
+// Private generation input. Sector threads fill the next stage from these
+// copies and do not hold the world lock while the stage runs.
+struct LogicalGenerationSnapshot {
+  ServerTileSectorArray::Sector sector;
+  SectorGenerationLevel stage = SectorGenerationLevel::None;
+  HashMap<ServerTileSectorArray::Sector, shared_ptr<ServerTileSectorArray::Array>> sectors;
+  HashMap<ServerTileSectorArray::Sector, uint64_t> revisions;
+};
+
+struct LogicalGenerationResult {
+  bool ready = false;
+  ServerTileSectorArray::Sector sector;
+  SectorGenerationLevel stage = SectorGenerationLevel::None;
+  ServerTileSectorArray::ArrayPtr tiles;
+  List<pair<Vec2I, ServerTile>> extraTiles;
+};
+
 struct WorldGeneratorFacade {
   typedef ServerTileSectorArray::Sector Sector;
 
@@ -135,6 +154,18 @@ struct WorldGeneratorFacade {
   // have established all BaseTiles prerequisites; applying a completed plan
   // remains exclusively in the normal generation path.
   virtual bool admitMicroDungeonPlanPreparation(WorldStorage*, Sector const&) { return false; }
+
+  // Fills a private tile array. Does not read or write WorldStorage tiles.
+  virtual void prepareLogicalBaseTiles(WorldStorage*, Sector const&, ServerTileSectorArray::Array&) {}
+
+  // Called under the short snapshot lock, after the sector copies are taken.
+  virtual void captureLogicalGenerationSnapshot(WorldStorage*, LogicalGenerationSnapshot&) {}
+  // Runs MicroDungeons, CaveLiquid or Finalize on the snapshot. No world lock.
+  virtual LogicalGenerationResult prepareLogicalGenerationStage(WorldStorage*, LogicalGenerationSnapshot const&) {
+    return {};
+  }
+  // Publishes a prepared stage. The caller holds the short commit lock.
+  virtual void commitLogicalGenerationStage(WorldStorage*, LogicalGenerationResult const&) {}
 
   // Perform terraforming operations (biome reapplication) on the given sector
   virtual void terraformSector(WorldStorage* storage, Sector const& sector) = 0;
@@ -215,6 +246,27 @@ public:
   // Optional immutable metadata round trip. Results are checked by the world
   // owner; workers never read WorldStorage or apply gameplay changes.
   void sampleSectorThreadMailbox();
+
+  // logicalWindowPreview: the world thread publishes logical regions only.
+  // Sector threads own generation. Gate off leaves m_generationQueue in charge.
+  void setLogicalWindowPreview(bool enabled);
+  bool logicalWindowPreviewEnabled() const;
+  void publishLogicalWindow(List<Vec2U> const& regions, uint64_t epoch);
+  void noteLogicalWindowInterest(List<Sector> const& sectors);
+  List<Vec2U> takeLogicalWindowExtras();
+  void lockLogicalWindowLive();
+  void unlockLogicalWindowLive();
+  bool logicalWindowLiveHeldByThisThread() const;
+  void pauseLogicalWindowThreads();
+  void resumeLogicalWindowThreads(float dt);
+  void setLogicalWindowDelta(float dt);
+  List<Vec2U> logicalPhysicalSectors(Vec2U const& region);
+  List<Vec2U> logicalAdjacentSectors(Sector const& sector);
+  bool advanceLogicalPhysicalSector(Sector const& sector);
+  LogicalSectorFact captureLogicalSectorFact(Sector const& sector);
+  void renewLogicalPhysicalSector(Sector const& sector);
+  void serviceLogicalPhysicalSector(Sector const& sector, float dt);
+  bool logicalPhysicalSectorLoaded(Sector const& sector) const;
 
   // Bounded, owner-thread-only metadata observation. No load, signal, or DB
   // access. Start a new observation frame only after retiring previous turns.
@@ -467,6 +519,14 @@ private:
   uint64_t m_savedTileDecodeEpoch = 0;
   uint64_t m_nextSavedTileDecodeTicket = 0;
   unique_ptr<WorldSectorThreads> m_sectorThreads;
+  unique_ptr<LogicalSectorHost> m_logicalHost;
+  unique_ptr<LogicalSectorRuntime> m_logicalSectorRuntime;
+  mutable RecursiveMutex m_logicalWindowLiveMutex;
+  bool m_logicalWindowPreview = false;
+  bool m_logicalNeighborRecursion = true;
+  float m_logicalWindowDelta = 0.0f;
+  uint64_t m_logicalWindowEpoch = 0;
+  List<Vec2U> m_logicalWindowExtras;
   // Tile data exposes mutation revisions through TileSectorArray. Entity state
   // remains fully synchronized because scripts can mutate entities without
   // passing through WorldStorage.

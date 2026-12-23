@@ -297,6 +297,8 @@ SET (star_game_HEADERS
     StarWorldGenerationComputeLiveInstallWorldStorage.hpp
     StarWorldGenerationComputeRuntime.hpp
     StarWorldRegionPartition.hpp
+    StarLogicalWindow.hpp
+    StarLogicalSectorRuntime.hpp
     StarWorldRegionCoordinator.hpp
     StarWorldRegionOwner.hpp
     StarWorldRegionBorder.hpp
@@ -697,6 +699,8 @@ SET (star_game_SOURCES
     StarWorldGenerationComputeLiveInstall.cpp
     StarWorldGenerationComputeRuntime.cpp
     StarWorldRegionPartition.cpp
+    StarLogicalWindow.cpp
+    StarLogicalSectorRuntime.cpp
     StarWorldRegionCoordinator.cpp
     StarWorldRegionOwner.cpp
     StarWorldRegionBorder.cpp

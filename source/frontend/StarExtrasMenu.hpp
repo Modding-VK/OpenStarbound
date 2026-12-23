@@ -34,7 +34,8 @@ private:
     PerformanceMode,
     SectorWorkers,
     RegionalSim,
-    NpcShadowWorkers
+    NpcShadowWorkers,
+    LogicalWindowSize
   };
 
   void syncGuiFromConf();
@@ -52,6 +53,7 @@ private:
   void applyRegionalSim(String const& mode);
   void applyThreadingBool(String const& key, bool enabled);
   void applyNpcShadowWorkers(unsigned workers);
+  void applyLogicalWindowSize(unsigned size);
   void applyThreadingResetDefaults();
   void openThreadingChoice(ThreadingChoice choice);
   void closeChoiceMenu();
@@ -99,6 +101,8 @@ private:
   ButtonWidgetPtr m_regionShadowButton;
   ButtonWidgetPtr m_regionOwnerThreadMetricsButton;
   ButtonWidgetPtr m_npcShadowWorkersButton;
+  ButtonWidgetPtr m_logicalWindowSizeButton;
+  ButtonWidgetPtr m_logicalWindowPreviewButton;
   ButtonWidgetPtr m_syncCloudButton;
   ButtonWidgetPtr m_oauthGoogleDriveButton;
   ButtonWidgetPtr m_oauthOneDriveButton;

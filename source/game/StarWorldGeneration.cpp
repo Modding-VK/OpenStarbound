@@ -853,6 +853,291 @@ WorldGenerator::WorldGenerator(WorldServer* server) : m_worldServer(server) {
   m_microDungeonFactory = make_shared<MicroDungeonFactory>();
 }
 
+void WorldGenerator::prepareLogicalBaseTiles(WorldStorage* worldStorage, Sector const& sector,
+    ServerTileSectorArray::Array& tiles) {
+  auto materialDatabase = Root::singleton().materialDatabase();
+  auto planet = m_worldServer->worldTemplate();
+  prepareBaseTileArray(planet, materialDatabase, worldStorage->tileArray()->sectorRegion(sector), tiles);
+}
+
+namespace {
+
+ServerTile logicalSnapshotTile(WorldStorage* worldStorage, LogicalGenerationSnapshot const& snapshot, Vec2I const& position) {
+  auto tileArray = worldStorage->tileArray();
+  if (position[1] < 0 || position[1] >= (int)tileArray->size()[1])
+    return tileArray->defaultTile();
+  Vec2I wrapped(pmod<int>(position[0], (int)tileArray->size()[0]), position[1]);
+  auto sector = tileArray->sectorFor(wrapped);
+  auto tiles = snapshot.sectors.ptr(sector);
+  if (!tiles || !*tiles)
+    return tileArray->defaultTile();
+  auto region = tileArray->sectorRegion(sector);
+  return (**tiles)((size_t)(wrapped[0] - region.xMin()), (size_t)(wrapped[1] - region.yMin()));
+}
+
+}
+
+void WorldGenerator::captureLogicalGenerationSnapshot(WorldStorage*, LogicalGenerationSnapshot& snapshot) {
+  if (snapshot.stage != SectorGenerationLevel::MicroDungeons)
+    return;
+  MutexLocker locker(m_logicalStageMutex);
+  m_logicalQueuedPlacements[snapshot.sector] = queuedPlacementSnapshot();
+}
+
+LogicalGenerationResult WorldGenerator::prepareLogicalGenerationStage(WorldStorage* worldStorage,
+    LogicalGenerationSnapshot const& snapshot) {
+  LogicalGenerationResult result;
+  result.sector = snapshot.sector;
+  result.stage = snapshot.stage;
+  if (!worldStorage || !worldStorage->tileArray() || !snapshot.sectors.contains(snapshot.sector))
+    return result;
+
+  if (worldStorage->floatingDungeonWorld() && snapshot.stage != SectorGenerationLevel::Finalize) {
+    result.ready = true;
+    return result;
+  }
+
+  if (snapshot.stage == SectorGenerationLevel::MicroDungeons) {
+    auto templateSource = m_worldServer->worldTemplate();
+    auto templateRevision = templateSource->generationRevision();
+    WorldGenerationJsonSnapshotPtr templateStore;
+    List<QueuedMicroDungeonPlacementSnapshot> queued;
+    {
+      MutexLocker locker(m_logicalStageMutex);
+      templateStore = templateStoreSnapshot(m_microDungeonTemplateCache, templateSource, templateRevision);
+      queued = m_logicalQueuedPlacements.value(snapshot.sector);
+    }
+    auto tileArray = worldStorage->tileArray();
+    RectI sectorTiles = tileArray->sectorRegion(snapshot.sector);
+    MicroDungeonPlanSnapshot planSnapshot{{}, templateStore, templateRevision, snapshot.sector,
+        sectorTiles, sectorTiles.padded(WorldSectorSize - 1), {}, {}, queued};
+    auto plans = planMicroDungeons(templateSource, planSnapshot,
+        MicroDungeonPlanAllocator(worldGenerationMemoryLedger(), WorldGenerationMemoryClass::MicroDungeonPlanBuffer),
+        worldGenerationMemoryLedger());
+    List<MicroDungeonPlan> stored;
+    stored.reserve(plans.size());
+    for (auto const& plan : plans)
+      stored.append(plan);
+    {
+      MutexLocker locker(m_logicalStageMutex);
+      m_logicalMicroDungeonPlans[snapshot.sector] = std::move(stored);
+    }
+    result.ready = true;
+    return result;
+  }
+
+  if (snapshot.stage == SectorGenerationLevel::CaveLiquid) {
+    Set<Vec2I> openNodes;
+    {
+      RectI sectorTiles = worldStorage->tileArray()->sectorRegion(snapshot.sector);
+      auto samplePoint = sectorTiles.center();
+      auto blockInfo = m_worldServer->worldTemplate()->blockInfo(samplePoint[0], samplePoint[1]);
+      float seedDensity = blockInfo.caveLiquidSeedDensity;
+      if (seedDensity > 0) {
+        int frequency = int(100 / seedDensity);
+        for (int y = frequency * floor(sectorTiles.min()[1] / frequency); y < sectorTiles.max()[1]; y += frequency) {
+          for (int x = frequency * floor(sectorTiles.min()[0] / frequency); x < sectorTiles.max()[0]; x += frequency) {
+            if (sectorTiles.contains(Vec2I(x, y)))
+              openNodes.add(Vec2I(x, y));
+          }
+        }
+      }
+    }
+    if (!openNodes.size()) {
+      result.ready = true;
+      return result;
+    }
+
+    auto tileArray = worldStorage->tileArray();
+    Vec2I dimensions(tileArray->size());
+    auto wrapCoords = [=](Vec2I const& coord) -> Vec2I { return Vec2I{pmod<int>(coord[0], dimensions[0]), coord[1]}; };
+    RectI sectorTiles = tileArray->sectorRegion(snapshot.sector);
+    RectI bounds = sectorTiles.padded(Vec2I(WorldSectorSize - 1, WorldSectorSize - 1));
+    bounds.min()[1] = clamp<int>(bounds.min()[1], 0, dimensions[1] - 1);
+    bounds.max()[1] = clamp<int>(bounds.max()[1], 0, dimensions[1] - 1);
+    auto materialDatabase = Root::singleton().materialDatabase();
+    auto samplePoint = sectorTiles.center();
+    auto blockInfo = m_worldServer->worldTemplate()->blockInfo(samplePoint[0], samplePoint[1]);
+    LiquidId fillLiquid = blockInfo.caveLiquid;
+    bool fillMicrodungeons = blockInfo.fillMicrodungeons;
+    bool encloseLiquids = blockInfo.encloseLiquids;
+    Set<Vec2I> badNodes;
+    for (int i = bounds.xMin(); i <= bounds.xMax(); i++) {
+      badNodes.add({i, bounds.yMin()});
+      badNodes.add({i, bounds.yMax()});
+    }
+    for (int i = bounds.yMin(); i <= bounds.yMax(); i++) {
+      badNodes.add({bounds.xMin(), i});
+      badNodes.add({bounds.xMax(), i});
+    }
+    Set<Vec2I> candidateNodes;
+    auto propose = [&](Vec2I const& position) {
+      if (!bounds.contains(position))
+        return;
+      if (candidateNodes.contains(position))
+        return;
+      if (badNodes.contains(position))
+        return;
+      auto tile = logicalSnapshotTile(worldStorage, snapshot, wrapCoords(position));
+      starAssert(tile.foreground != NullMaterialId);
+      if (tile.foreground != EmptyMaterialId) {
+        if (!BlockCollisionSet.contains(materialDatabase->materialCollisionKind(tile.foreground)))
+          badNodes.add(position);
+        return;
+      }
+      if ((tile.dungeonId != NoDungeonId && (!fillMicrodungeons || tile.dungeonId != BiomeMicroDungeonId))
+          || (!encloseLiquids && tile.background == EmptyMaterialId)
+          || (tile.liquid.liquid != fillLiquid && tile.liquid.liquid != EmptyLiquidId)) {
+        badNodes.add(position);
+        return;
+      }
+      candidateNodes.add(position);
+      openNodes.add(position);
+    };
+    while (openNodes.size()) {
+      auto node = *openNodes.begin();
+      openNodes.remove(node);
+      propose(node + Vec2I(-1, 0));
+      propose(node + Vec2I(1, 0));
+      propose(node + Vec2I(0, -1));
+    }
+    Set<Vec2I> visitedNodes;
+    auto poison = [&](Vec2I position) {
+      if (!bounds.contains(position))
+        return;
+      if (visitedNodes.contains(position))
+        return;
+      visitedNodes.add(position);
+      auto tile = logicalSnapshotTile(worldStorage, snapshot, wrapCoords(position));
+      starAssert(tile.foreground != NullMaterialId);
+      if (tile.foreground != EmptyMaterialId)
+        return;
+      badNodes.add(position);
+    };
+    while (badNodes.size()) {
+      auto node = *badNodes.begin();
+      badNodes.remove(node);
+      candidateNodes.remove(node);
+      poison(node + Vec2I(-1, 0));
+      poison(node + Vec2I(1, 0));
+      poison(node + Vec2I(0, 1));
+    }
+    Set<Vec2I> solidSurroundings(candidateNodes);
+    auto solids = [&](Vec2I position) {
+      auto tile = logicalSnapshotTile(worldStorage, snapshot, wrapCoords(position));
+      starAssert(tile.foreground != NullMaterialId);
+      if (tile.foreground != EmptyMaterialId)
+        solidSurroundings.add(position);
+    };
+    for (auto position : candidateNodes) {
+      solids(position + Vec2I(1, 0));
+      solids(position + Vec2I(-1, 0));
+      solids(position + Vec2I(0, 1));
+      solids(position + Vec2I(0, -1));
+    }
+    MaterialId biomeBlock = m_worldServer->worldTemplate()->biome(
+        logicalSnapshotTile(worldStorage, snapshot, samplePoint).blockBiomeIndex)->mainBlock;
+    Map<Vec2I, float> drops = determineLiquidLevel(candidateNodes, solidSurroundings);
+    for (auto iter = drops.begin(); iter != drops.end(); ++iter) {
+      auto position = wrapCoords(iter->first);
+      auto tile = logicalSnapshotTile(worldStorage, snapshot, position);
+      if (iter->second)
+        tile.liquid = LiquidStore::filled(fillLiquid, 1.0f, iter->second);
+      if (encloseLiquids && tile.background == EmptyMaterialId)
+        tile.background = biomeBlock;
+      result.extraTiles.append({position, tile});
+    }
+    result.ready = true;
+    return result;
+  }
+
+  if (snapshot.stage == SectorGenerationLevel::Finalize) {
+    auto materialDatabase = Root::singleton().materialDatabase();
+    auto planet = m_worldServer->worldTemplate();
+    auto tileArray = worldStorage->tileArray();
+    RectI sectorTiles = tileArray->sectorRegion(snapshot.sector);
+    auto source = snapshot.sectors.ptr(snapshot.sector);
+    if (!source || !*source)
+      return result;
+    result.tiles = make_unique<ServerTileSectorArray::Array>(**source);
+    bool floating = worldStorage->floatingDungeonWorld();
+    for (int x = sectorTiles.xMin(); x < sectorTiles.xMax(); ++x) {
+      for (int y = sectorTiles.yMin(); y < sectorTiles.yMax(); ++y) {
+        Vec2I position(x, y);
+        ServerTile& tile = (*result.tiles)((size_t)(x - sectorTiles.xMin()), (size_t)(y - sectorTiles.yMin()));
+        starAssert(tile.foreground != NullMaterialId);
+        if (!floating) {
+          if (tile.liquid.source) {
+            auto blockInfo = planet->blockInfo(position[0], position[1]);
+            if (!isRealDungeon(tile.dungeonId) && tile.background != EmptyMaterialId)
+              tile.liquid.source = false;
+            if (blockInfo.oceanLiquid != EmptyLiquidId && position[1] < blockInfo.oceanLiquidLevel)
+              tile.liquid.pressure = blockInfo.oceanLiquidLevel - position[1];
+          }
+          if (!isRealMaterial(tile.foreground))
+            tile.foregroundColorVariant = DefaultMaterialColorVariant;
+          if (!isRealMaterial(tile.background))
+            tile.backgroundColorVariant = DefaultMaterialColorVariant;
+        }
+        replaceBiomeBlocks(&tile);
+        placeBiomeGrassFromTiles(&tile, position,
+            logicalSnapshotTile(worldStorage, snapshot, position + Vec2I(0, 1)),
+            logicalSnapshotTile(worldStorage, snapshot, position + Vec2I(0, -1)));
+        tile.updateCollision(biomeForegroundCollision(materialDatabase, tile.foreground, tile.foreground, tile.collision));
+      }
+    }
+    result.ready = true;
+    return result;
+  }
+
+  return result;
+}
+
+void WorldGenerator::commitLogicalGenerationStage(WorldStorage* worldStorage, LogicalGenerationResult const& result) {
+  if (!worldStorage || !result.ready)
+    return;
+  if (worldStorage->floatingDungeonWorld() && result.stage != SectorGenerationLevel::Finalize) {
+    MutexLocker locker(m_logicalStageMutex);
+    m_logicalMicroDungeonPlans.remove(result.sector);
+    m_logicalQueuedPlacements.remove(result.sector);
+    return;
+  }
+  if (result.stage == SectorGenerationLevel::MicroDungeons) {
+    List<MicroDungeonPlan> plans;
+    {
+      MutexLocker locker(m_logicalStageMutex);
+      plans = m_logicalMicroDungeonPlans.value(result.sector);
+      m_logicalMicroDungeonPlans.remove(result.sector);
+      m_logicalQueuedPlacements.remove(result.sector);
+    }
+    auto facade = make_shared<DungeonGeneratorWorld>(m_worldServer, false);
+    for (auto const& plan : plans)
+      applyMicroDungeonPlan(worldStorage, plan, facade, m_worldServer->explorationProfile(), false);
+    return;
+  }
+  if (result.stage == SectorGenerationLevel::CaveLiquid) {
+    for (auto const& entry : result.extraTiles) {
+      if (auto* tile = worldStorage->tileArray()->modifyTile(entry.first))
+        *tile = entry.second;
+    }
+    return;
+  }
+  if (result.stage == SectorGenerationLevel::Finalize) {
+    if (result.tiles)
+      worldStorage->tileArray()->loadSector(result.sector, make_unique<ServerTileSectorArray::Array>(*result.tiles));
+    if (!worldStorage->floatingDungeonWorld())
+      placeSectorBiomeItems(worldStorage, result.sector);
+    RectI sectorTiles = worldStorage->tileArray()->sectorRegion(result.sector);
+    for (int x = sectorTiles.xMin(); x < sectorTiles.xMax(); ++x) {
+      for (int y = sectorTiles.yMin(); y < sectorTiles.yMax(); ++y) {
+        if (auto* tile = worldStorage->tileArray()->modifyTile({x, y}))
+          tile->collisionCacheDirty = true;
+      }
+    }
+    m_worldServer->activateLiquidRegion(sectorTiles);
+  }
+}
+
 SectorGenerationResult WorldGenerator::generateSectorLevel(WorldStorage* worldStorage, Sector const& sector,
     SectorGenerationLevel generationLevel, bool allowAsync) {
   STAR_TRACE_ZONE("Generate sector level");
@@ -2158,6 +2443,19 @@ void WorldGenerator::prepareSector(WorldStorage* worldStorage, ServerTileSectorA
     }
   }
 
+  placeSectorBiomeItems(worldStorage, sector);
+
+  for (int x = sectorTiles.xMin(); x < sectorTiles.xMax(); ++x) {
+    for (int y = sectorTiles.yMin(); y < sectorTiles.yMax(); ++y) {
+      if (auto* tile = worldStorage->tileArray()->modifyTile({x, y}))
+        tile->collisionCacheDirty = true;
+    }
+  }
+}
+
+void WorldGenerator::placeSectorBiomeItems(WorldStorage* worldStorage, ServerTileSectorArray::Sector const& sector) {
+  auto tileArray = worldStorage->tileArray();
+  RectI sectorTiles = tileArray->sectorRegion(sector);
   List<BiomeItemPlacement> placementQueue;
   for (int x = sectorTiles.xMin(); x < sectorTiles.xMax(); ++x) {
     for (int y = sectorTiles.yMin(); y < sectorTiles.yMax(); ++y) {
@@ -2203,13 +2501,6 @@ void WorldGenerator::prepareSector(WorldStorage* worldStorage, ServerTileSectorA
         m_worldServer->addEntity(treasureContainer);
     }
   }
-
-  for (int x = sectorTiles.xMin(); x < sectorTiles.xMax(); ++x) {
-    for (int y = sectorTiles.yMin(); y < sectorTiles.yMax(); ++y) {
-      if (auto* tile = worldStorage->tileArray()->modifyTile({x, y}))
-        tile->collisionCacheDirty = true;
-    }
-  }
 }
 
 void WorldGenerator::prepareSectorBiomeBlocks(WorldStorage* worldStorage, ServerTileSectorArray::Sector const& sector) {
@@ -2231,6 +2522,13 @@ void WorldGenerator::prepareSectorBiomeBlocks(WorldStorage* worldStorage, Server
 }
 
 void WorldGenerator::placeBiomeGrass(WorldStorage* worldStorage, ServerTile* tile, Vec2I const& position) {
+  placeBiomeGrassFromTiles(tile, position,
+      worldStorage->tileArray()->tile(position + Vec2I(0, 1)),
+      worldStorage->tileArray()->tile(position + Vec2I(0, -1)));
+}
+
+void WorldGenerator::placeBiomeGrassFromTiles(ServerTile* tile, Vec2I const& position,
+    ServerTile const& tileAbove, ServerTile const& tileBelow) {
   if (auto blockBiome = m_worldServer->worldTemplate()->biome(tile->blockBiomeIndex)) {
     // determine layer for grass mod calculation
     TileLayer modLayer = tile->foreground != EmptyMaterialId ? TileLayer::Foreground : TileLayer::Background;
@@ -2240,8 +2538,6 @@ void WorldGenerator::placeBiomeGrass(WorldStorage* worldStorage, ServerTile* til
     if (tile->mod(modLayer) == BiomeModId || tile->mod(modLayer) == UndergroundBiomeModId
         || (tile->dungeonId == NoDungeonId && tile->mod(modLayer) == NoModId)) {
       // check whether we're floor or ceiling
-      auto tileAbove = worldStorage->tileArray()->tile(position + Vec2I(0, 1));
-      auto tileBelow = worldStorage->tileArray()->tile(position + Vec2I(0, -1));
       bool isFloor = (tile->foreground != EmptyMaterialId && tileAbove.foreground == EmptyMaterialId) || (tile->background != EmptyMaterialId && tileAbove.background == EmptyMaterialId);
       bool isCeiling = !isFloor && ((tile->foreground != EmptyMaterialId && tileBelow.foreground == EmptyMaterialId) || (tile->background != EmptyMaterialId && tileBelow.background == EmptyMaterialId));
 
