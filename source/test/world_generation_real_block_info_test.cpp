@@ -645,6 +645,28 @@ TEST_F(WorldGenerationRealBlockInfoTest, CacheLimitEvictsTheOldestComputedPoint)
   auto r = root(); auto world = planet(Access::layout()); world->blockInfo(1, 4); auto recent = fields(world->blockInfo(2, 4)); world->blockInfo(3, 4);
   EXPECT_EQ(2u, Access::cacheSize(*world)); r.reset(); EXPECT_EQ(recent, fields(world->blockInfo(2, 4))); EXPECT_THROW(world->blockInfo(1, 4), RootException);
 }
+TEST_F(WorldGenerationRealBlockInfoTest, IndependentTemplatesKeepSeparateBlockCachesUnderConcurrentSampling) {
+  auto r = root();
+  auto first = planet(Access::layout());
+  auto second = planet(Access::layout());
+  auto sample = [](WorldTemplate& world) {
+    std::vector<decltype(fields(WorldTemplate::BlockInfo{}))> values;
+    values.reserve(64 * 64);
+    for (int y = 0; y < 64; ++y) {
+      for (int x = 0; x < 64; ++x)
+        values.push_back(fields(world.blockInfo(x, y)));
+    }
+    return values;
+  };
+  auto expectedWorld = planet(Access::layout());
+  auto expected = sample(*expectedWorld);
+  auto left = std::async(std::launch::async, [&] { return sample(*first); });
+  auto right = std::async(std::launch::async, [&] { return sample(*second); });
+  EXPECT_EQ(expected, left.get());
+  EXPECT_EQ(expected, right.get());
+  EXPECT_GT(Access::cacheSize(*first), 0u);
+  EXPECT_GT(Access::cacheSize(*second), 0u);
+}
 TEST_F(WorldGenerationRealBlockInfoTest, CustomSpaceInvalidatesRealCacheAndOldCaptureStaysOld) {
   auto r = root(); auto world = planet(Access::layout()); auto old = world->captureBlockInfoStaticInputs(ledger, true);
   EXPECT_TRUE(world->blockInfo(7, 4).terrain); world->addCustomSpaceRegion(PolyF(RectF::withSize({0, 0}, {10, 10})));

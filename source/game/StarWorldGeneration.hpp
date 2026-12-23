@@ -62,7 +62,7 @@ private:
 
 class DungeonGeneratorWorld : public DungeonGeneratorWorldFacade {
 public:
-  DungeonGeneratorWorld(WorldServer* worldServer, bool markForActivation);
+  DungeonGeneratorWorld(WorldServer* worldServer, bool markForActivation, WorldTemplatePtr samplingTemplate = {});
 
   void markRegion(RectI const& region) override;
   void markTerrain(PolyF const& region) override;
@@ -99,9 +99,11 @@ private:
   void recordMicroDungeonFacade(char const* counter, uint64_t amount = 1) const;
   void placePlant(PlantPtr const& plant, Vec2I const& position);
   void placeBiomeItems(Vec2I const& pos, List<BiomeItemPlacement>& potentialItems);
+  WorldTemplatePtr samplingTemplate() const;
 
   WorldServer* m_worldServer;
   bool m_markForActivation;
+  WorldTemplatePtr m_samplingTemplate;
 };
 
 class SpawnerWorld : public SpawnerFacade {
@@ -270,6 +272,8 @@ private:
   };
   WorldGenerationJsonSnapshotPtr templateStoreSnapshot(TemplateStoreCache& cache,
       WorldTemplatePtr const& source, uint64_t revision);
+  // Per logical-sector thread: HashLruCache and selector caches stay owner-thread only.
+  WorldTemplatePtr logicalSamplingTemplate();
   shared_ptr<WorldGenerationMemoryReservation> trackMemoryEstimate(
       WorldGenerationMemoryClass kind, WorldGenerationSizeEstimate const& estimate);
   void retireBaseTileTask(shared_ptr<WorldGenerationTask> const& task, WorldGenerationTaskOutcome outcome);
@@ -286,7 +290,7 @@ private:
 
   void placeBiomeGrass(WorldStorage* worldStorage, ServerTile* tile, Vec2I const& position);
   void placeBiomeGrassFromTiles(ServerTile* tile, Vec2I const& position, ServerTile const& tileAbove, ServerTile const& tileBelow);
-  void placeSectorBiomeItems(WorldStorage* worldStorage, Sector const& sector);
+  void placeSectorBiomeItems(WorldStorage* worldStorage, Sector const& sector, WorldTemplatePtr samplingTemplate = {});
 
   void reapplyBiome(WorldStorage* worldStorage, Sector const& sector);
 

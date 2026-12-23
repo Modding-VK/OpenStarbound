@@ -348,8 +348,12 @@ void FallingBlocksWorld::moveBlock(Vec2I const& from, Vec2I const& to) {
   }
 }
 
-DungeonGeneratorWorld::DungeonGeneratorWorld(WorldServer* worldServer, bool markForActivation)
-  : m_worldServer(worldServer), m_markForActivation(markForActivation) {}
+DungeonGeneratorWorld::DungeonGeneratorWorld(WorldServer* worldServer, bool markForActivation, WorldTemplatePtr samplingTemplate)
+  : m_worldServer(worldServer), m_markForActivation(markForActivation), m_samplingTemplate(std::move(samplingTemplate)) {}
+
+WorldTemplatePtr DungeonGeneratorWorld::samplingTemplate() const {
+  return m_samplingTemplate ? m_samplingTemplate : m_worldServer->worldTemplate();
+}
 
 WorldGeometry DungeonGeneratorWorld::getWorldGeometry() const {
   return m_worldServer->geometry();
@@ -445,15 +449,15 @@ void DungeonGeneratorWorld::placeVehicle(Vec2F const& pos, String const& vehicle
 
 void DungeonGeneratorWorld::placeSurfaceBiomeItems(Vec2I const& pos) {
   recordMicroDungeonFacade("generation.microDungeonFacade.surfaceBiomeItems");
-  List<BiomeItemPlacement> surfaceItems = m_worldServer->worldTemplate()->potentialBiomeItemsAt(pos[0], pos[1]).surfaceBiomeItems;
+  List<BiomeItemPlacement> surfaceItems = samplingTemplate()->potentialBiomeItemsAt(pos[0], pos[1]).surfaceBiomeItems;
   placeBiomeItems(pos, surfaceItems);
 }
 
 void DungeonGeneratorWorld::placeBiomeTree(Vec2I const& pos) {
   recordMicroDungeonFacade("generation.microDungeonFacade.biomeTree");
-  if (auto biome = m_worldServer->worldTemplate()->blockBiome(pos[0], pos[1])) {
+  if (auto biome = samplingTemplate()->blockBiome(pos[0], pos[1])) {
     m_worldServer->signalRegion(RectI::withSize(pos, {1, 1}));
-    auto seed = m_worldServer->worldTemplate()->seedFor(pos[0], pos[1]);
+    auto seed = samplingTemplate()->seedFor(pos[0], pos[1]);
     if (auto treeVariant = biome->surfacePlaceables.firstTreeType())
       placePlant(Root::singleton().plantDatabase()->createPlant(*treeVariant, seed), pos);
   }
@@ -546,7 +550,7 @@ void DungeonGeneratorWorld::placeBiomeItems(Vec2I const& pos, List<BiomeItemPlac
   m_worldServer->signalRegion(RectI::withSize(pos, {1, 1}));
   sort(potentialItems);
   for (auto const& placement : potentialItems) {
-    auto seed = m_worldServer->worldTemplate()->seedFor(placement.position[0], placement.position[1]);
+    auto seed = samplingTemplate()->seedFor(placement.position[0], placement.position[1]);
     if (placement.item.is<GrassVariant>()) {
       auto& grass = placement.item.get<GrassVariant>();
       placePlant(Root::singleton().plantDatabase()->createPlant(grass, seed), placement.position);
@@ -713,7 +717,7 @@ bool DungeonGeneratorWorld::checkOpen(Vec2I const& position, TileLayer layer) {
 
 bool DungeonGeneratorWorld::checkOceanLiquid(Vec2I const& position) {
   recordMicroDungeonFacade("generation.microDungeonFacade.oceanRead");
-  auto const& block = m_worldServer->worldTemplate()->blockInfo(position[0], position[1]);
+  auto const& block = samplingTemplate()->blockInfo(position[0], position[1]);
   return block.oceanLiquid != EmptyLiquidId && position[1] < block.oceanLiquidLevel;
 }
 
@@ -853,10 +857,24 @@ WorldGenerator::WorldGenerator(WorldServer* server) : m_worldServer(server) {
   m_microDungeonFactory = make_shared<MicroDungeonFactory>();
 }
 
+WorldTemplatePtr WorldGenerator::logicalSamplingTemplate() {
+  auto source = m_worldServer->worldTemplate();
+  starAssert(source);
+  auto revision = source->generationRevision();
+  WorldGenerationJsonSnapshotPtr store;
+  {
+    MutexLocker locker(m_logicalStageMutex);
+    store = templateStoreSnapshot(m_microDungeonTemplateCache, source, revision);
+  }
+  // Same isolation as workerWorldTemplate: each sector thread keeps its own
+  // WorldTemplate, so m_blockCache and selector caches are never shared.
+  return workerWorldTemplate(source, revision, store, worldGenerationMemoryLedger()).value();
+}
+
 void WorldGenerator::prepareLogicalBaseTiles(WorldStorage* worldStorage, Sector const& sector,
     ServerTileSectorArray::Array& tiles) {
   auto materialDatabase = Root::singleton().materialDatabase();
-  auto planet = m_worldServer->worldTemplate();
+  auto planet = logicalSamplingTemplate();
   prepareBaseTileArray(planet, materialDatabase, worldStorage->tileArray()->sectorRegion(sector), tiles);
 }
 
@@ -900,18 +918,17 @@ LogicalGenerationResult WorldGenerator::prepareLogicalGenerationStage(WorldStora
   if (snapshot.stage == SectorGenerationLevel::MicroDungeons) {
     auto templateSource = m_worldServer->worldTemplate();
     auto templateRevision = templateSource->generationRevision();
-    WorldGenerationJsonSnapshotPtr templateStore;
     List<QueuedMicroDungeonPlacementSnapshot> queued;
     {
       MutexLocker locker(m_logicalStageMutex);
-      templateStore = templateStoreSnapshot(m_microDungeonTemplateCache, templateSource, templateRevision);
       queued = m_logicalQueuedPlacements.value(snapshot.sector);
     }
+    auto samplingTemplate = logicalSamplingTemplate();
     auto tileArray = worldStorage->tileArray();
     RectI sectorTiles = tileArray->sectorRegion(snapshot.sector);
-    MicroDungeonPlanSnapshot planSnapshot{{}, templateStore, templateRevision, snapshot.sector,
+    MicroDungeonPlanSnapshot planSnapshot{{}, {}, templateRevision, snapshot.sector,
         sectorTiles, sectorTiles.padded(WorldSectorSize - 1), {}, {}, queued};
-    auto plans = planMicroDungeons(templateSource, planSnapshot,
+    auto plans = planMicroDungeons(samplingTemplate, planSnapshot,
         MicroDungeonPlanAllocator(worldGenerationMemoryLedger(), WorldGenerationMemoryClass::MicroDungeonPlanBuffer),
         worldGenerationMemoryLedger());
     List<MicroDungeonPlan> stored;
@@ -927,11 +944,12 @@ LogicalGenerationResult WorldGenerator::prepareLogicalGenerationStage(WorldStora
   }
 
   if (snapshot.stage == SectorGenerationLevel::CaveLiquid) {
+    auto planet = logicalSamplingTemplate();
     Set<Vec2I> openNodes;
     {
       RectI sectorTiles = worldStorage->tileArray()->sectorRegion(snapshot.sector);
       auto samplePoint = sectorTiles.center();
-      auto blockInfo = m_worldServer->worldTemplate()->blockInfo(samplePoint[0], samplePoint[1]);
+      auto blockInfo = planet->blockInfo(samplePoint[0], samplePoint[1]);
       float seedDensity = blockInfo.caveLiquidSeedDensity;
       if (seedDensity > 0) {
         int frequency = int(100 / seedDensity);
@@ -957,7 +975,7 @@ LogicalGenerationResult WorldGenerator::prepareLogicalGenerationStage(WorldStora
     bounds.max()[1] = clamp<int>(bounds.max()[1], 0, dimensions[1] - 1);
     auto materialDatabase = Root::singleton().materialDatabase();
     auto samplePoint = sectorTiles.center();
-    auto blockInfo = m_worldServer->worldTemplate()->blockInfo(samplePoint[0], samplePoint[1]);
+    auto blockInfo = planet->blockInfo(samplePoint[0], samplePoint[1]);
     LiquidId fillLiquid = blockInfo.caveLiquid;
     bool fillMicrodungeons = blockInfo.fillMicrodungeons;
     bool encloseLiquids = blockInfo.encloseLiquids;
@@ -1035,7 +1053,7 @@ LogicalGenerationResult WorldGenerator::prepareLogicalGenerationStage(WorldStora
       solids(position + Vec2I(0, 1));
       solids(position + Vec2I(0, -1));
     }
-    MaterialId biomeBlock = m_worldServer->worldTemplate()->biome(
+    MaterialId biomeBlock = planet->biome(
         logicalSnapshotTile(worldStorage, snapshot, samplePoint).blockBiomeIndex)->mainBlock;
     Map<Vec2I, float> drops = determineLiquidLevel(candidateNodes, solidSurroundings);
     for (auto iter = drops.begin(); iter != drops.end(); ++iter) {
@@ -1053,7 +1071,7 @@ LogicalGenerationResult WorldGenerator::prepareLogicalGenerationStage(WorldStora
 
   if (snapshot.stage == SectorGenerationLevel::Finalize) {
     auto materialDatabase = Root::singleton().materialDatabase();
-    auto planet = m_worldServer->worldTemplate();
+    auto planet = logicalSamplingTemplate();
     auto tileArray = worldStorage->tileArray();
     RectI sectorTiles = tileArray->sectorRegion(snapshot.sector);
     auto source = snapshot.sectors.ptr(snapshot.sector);
@@ -1110,7 +1128,7 @@ void WorldGenerator::commitLogicalGenerationStage(WorldStorage* worldStorage, Lo
       m_logicalMicroDungeonPlans.remove(result.sector);
       m_logicalQueuedPlacements.remove(result.sector);
     }
-    auto facade = make_shared<DungeonGeneratorWorld>(m_worldServer, false);
+    auto facade = make_shared<DungeonGeneratorWorld>(m_worldServer, false, logicalSamplingTemplate());
     for (auto const& plan : plans)
       applyMicroDungeonPlan(worldStorage, plan, facade, m_worldServer->explorationProfile(), false);
     return;
@@ -1126,7 +1144,7 @@ void WorldGenerator::commitLogicalGenerationStage(WorldStorage* worldStorage, Lo
     if (result.tiles)
       worldStorage->tileArray()->loadSector(result.sector, make_unique<ServerTileSectorArray::Array>(*result.tiles));
     if (!worldStorage->floatingDungeonWorld())
-      placeSectorBiomeItems(worldStorage, result.sector);
+      placeSectorBiomeItems(worldStorage, result.sector, logicalSamplingTemplate());
     RectI sectorTiles = worldStorage->tileArray()->sectorRegion(result.sector);
     for (int x = sectorTiles.xMin(); x < sectorTiles.xMax(); ++x) {
       for (int y = sectorTiles.yMin(); y < sectorTiles.yMax(); ++y) {
@@ -2453,7 +2471,10 @@ void WorldGenerator::prepareSector(WorldStorage* worldStorage, ServerTileSectorA
   }
 }
 
-void WorldGenerator::placeSectorBiomeItems(WorldStorage* worldStorage, ServerTileSectorArray::Sector const& sector) {
+void WorldGenerator::placeSectorBiomeItems(WorldStorage* worldStorage, ServerTileSectorArray::Sector const& sector,
+    WorldTemplatePtr samplingTemplate) {
+  if (!samplingTemplate)
+    samplingTemplate = m_worldServer->worldTemplate();
   auto tileArray = worldStorage->tileArray();
   RectI sectorTiles = tileArray->sectorRegion(sector);
   List<BiomeItemPlacement> placementQueue;
@@ -2461,8 +2482,8 @@ void WorldGenerator::placeSectorBiomeItems(WorldStorage* worldStorage, ServerTil
     for (int y = sectorTiles.yMin(); y < sectorTiles.yMax(); ++y) {
       auto tile = tileArray->tile(Vec2I(x, y));
       if (tile.dungeonId == NoDungeonId) {
-        auto potential = m_worldServer->worldTemplate()->potentialBiomeItemsAt(x, y);
-        for (auto const& placement : m_worldServer->worldTemplate()->validBiomeItems(x, y, potential))
+        auto potential = samplingTemplate->potentialBiomeItemsAt(x, y);
+        for (auto const& placement : samplingTemplate->validBiomeItems(x, y, potential))
           placementQueue.append(placement);
       }
     }
@@ -2470,7 +2491,7 @@ void WorldGenerator::placeSectorBiomeItems(WorldStorage* worldStorage, ServerTil
 
   sort(placementQueue);
   for (auto const& placement : placementQueue) {
-    auto seed = m_worldServer->worldTemplate()->seedFor(placement.position[0], placement.position[1]);
+    auto seed = samplingTemplate->seedFor(placement.position[0], placement.position[1]);
     if (placement.item.is<GrassVariant>()) {
       auto& grass = placement.item.get<GrassVariant>();
       placePlant(worldStorage, Root::singleton().plantDatabase()->createPlant(grass, seed), placement.position);
