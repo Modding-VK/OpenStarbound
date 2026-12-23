@@ -530,9 +530,7 @@ WorldStorage::WorldStorage(WorldChunks const& chunks, WorldGeneratorFacadePtr co
 }
 
 WorldStorage::~WorldStorage() {
-  if (m_logicalSectorRuntime)
-    m_logicalSectorRuntime->stop();
-  m_logicalSectorRuntime.reset();
+  stopLogicalWindowThreads();
   if (m_db.isOpen()) {
     unloadAll(true);
     m_db.close();
@@ -2037,7 +2035,26 @@ void WorldStorage::tick(float dt, String const* worldId) {
   }
 }
 
+void WorldStorage::stopLogicalWindowThreads() {
+  unique_ptr<LogicalSectorRuntime> stoppingRuntime;
+  unique_ptr<LogicalSectorHost> stoppingHost;
+  {
+    RecursiveMutexLocker locker(m_logicalWindowLiveMutex);
+    stoppingRuntime = std::move(m_logicalSectorRuntime);
+    stoppingHost = std::move(m_logicalHost);
+    m_logicalNeighborRecursion = true;
+  }
+  // Join outside the live lock. A sector thread may be blocked on that lock
+  // or inside Npc::init on the shared LuaEngine.
+  if (stoppingRuntime)
+    stoppingRuntime->stop();
+}
+
 void WorldStorage::unloadAll(bool force) {
+  // Save & Quit uninits Lua on this thread. Sector threads must already have
+  // left loadSectorToLevel / Npc::init, or the shared LuaEngine is used after
+  // another thread has begun destroying script state.
+  stopLogicalWindowThreads();
   try {
     auto storageConfig = Root::singleton().assets()->json("/worldstorage.config");
     auto sectors = m_sectorMetadata.keys();

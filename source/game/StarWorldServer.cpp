@@ -228,6 +228,9 @@ WorldServer::~WorldServer() {
   m_wiringLocalShadowRuntime.reset();
   if (m_explorationProfile)
     m_explorationProfile->report(true);
+  // World scripts and entity scripts share LuaRoot's LuaEngine. Join sector
+  // threads before any uninit, including the later unloadAll path.
+  m_worldStorage->stopLogicalWindowThreads();
   for (auto& p : m_scriptContexts)
     p.second->uninit();
 
