@@ -103,6 +103,23 @@ struct WorldSectorThreadMetrics {
   uint64_t ownerSampleCount = 0;
 };
 
+// Private generation input. Sector threads fill the next stage from these
+// copies and do not hold the world lock while the stage runs.
+struct LogicalGenerationSnapshot {
+  ServerTileSectorArray::Sector sector;
+  SectorGenerationLevel stage = SectorGenerationLevel::None;
+  HashMap<ServerTileSectorArray::Sector, shared_ptr<ServerTileSectorArray::Array>> sectors;
+  HashMap<ServerTileSectorArray::Sector, uint64_t> revisions;
+};
+
+struct LogicalGenerationResult {
+  bool ready = false;
+  ServerTileSectorArray::Sector sector;
+  SectorGenerationLevel stage = SectorGenerationLevel::None;
+  ServerTileSectorArray::ArrayPtr tiles;
+  List<pair<Vec2I, ServerTile>> extraTiles;
+};
+
 struct WorldGeneratorFacade {
   typedef ServerTileSectorArray::Sector Sector;
 
@@ -140,6 +157,15 @@ struct WorldGeneratorFacade {
 
   // Fills a private tile array. Does not read or write WorldStorage tiles.
   virtual void prepareLogicalBaseTiles(WorldStorage*, Sector const&, ServerTileSectorArray::Array&) {}
+
+  // Called under the short snapshot lock, after the sector copies are taken.
+  virtual void captureLogicalGenerationSnapshot(WorldStorage*, LogicalGenerationSnapshot&) {}
+  // Runs MicroDungeons, CaveLiquid or Finalize on the snapshot. No world lock.
+  virtual LogicalGenerationResult prepareLogicalGenerationStage(WorldStorage*, LogicalGenerationSnapshot const&) {
+    return {};
+  }
+  // Publishes a prepared stage. The caller holds the short commit lock.
+  virtual void commitLogicalGenerationStage(WorldStorage*, LogicalGenerationResult const&) {}
 
   // Perform terraforming operations (biome reapplication) on the given sector
   virtual void terraformSector(WorldStorage* storage, Sector const& sector) = 0;

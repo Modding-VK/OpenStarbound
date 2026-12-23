@@ -3068,6 +3068,7 @@ bool WorldStorage::advanceLogicalPhysicalSector(Sector const& sector) {
   SectorGenerationLevel level = SectorGenerationLevel::None;
   uint64_t revision = 0;
   ServerTileSectorArray::ArrayPtr prepared;
+  LogicalGenerationSnapshot snapshot;
   {
     RecursiveMutexLocker locker(m_logicalWindowLiveMutex);
     if (!m_tileArray || !m_tileArray->sectorValid(sector))
@@ -3085,6 +3086,30 @@ bool WorldStorage::advanceLogicalPhysicalSector(Sector const& sector) {
     if (level == SectorGenerationLevel::None) {
       prepared = m_tileArray->copySector(sector);
       revision = m_tileArray->sectorRevision(sector);
+    } else if (level < SectorGenerationLevel::Complete) {
+      auto next = static_cast<SectorGenerationLevel>(static_cast<uint8_t>(level) + 1);
+      if (next > SectorGenerationLevel::Complete)
+        next = SectorGenerationLevel::Complete;
+      for (auto const& neighbor : adjacentSectors(sector)) {
+        auto neighborLevel = sectorGenerationLevel(neighbor);
+        if (!neighborLevel || *neighborLevel < level)
+          return false;
+      }
+      snapshot.sector = sector;
+      snapshot.stage = next;
+      int halo = next == SectorGenerationLevel::Finalize ? 1 : (int)WorldSectorSize - 1;
+      auto haloSectors = m_tileArray->validSectorsFor(m_tileArray->sectorRegion(sector).padded(halo));
+      for (auto const& haloSector : haloSectors) {
+        if (!m_tileArray->sectorLoaded(haloSector))
+          return false;
+        auto copied = m_tileArray->copySector(haloSector);
+        if (!copied)
+          return false;
+        snapshot.sectors[haloSector] = shared_ptr<ServerTileSectorArray::Array>(std::move(copied));
+        snapshot.revisions[haloSector] = m_tileArray->sectorRevision(haloSector);
+      }
+      if (m_generatorFacade)
+        m_generatorFacade->captureLogicalGenerationSnapshot(this, snapshot);
     }
   }
 
@@ -3115,20 +3140,28 @@ bool WorldStorage::advanceLogicalPhysicalSector(Sector const& sector) {
   if (level >= SectorGenerationLevel::Complete)
     return sectorActive(sector);
 
-  // Later stages still write the live sector. The lock covers only this stage,
-  // not the BaseTiles preparation of other regions.
+  if (!m_generatorFacade || snapshot.stage == SectorGenerationLevel::None)
+    return false;
+
+  // Later stages run on the snapshot. Other sector threads do the same work
+  // without holding the live lock. The lock returns only for the short commit.
+  auto result = m_generatorFacade->prepareLogicalGenerationStage(this, snapshot);
+  if (!result.ready)
+    return false;
+
   RecursiveMutexLocker locker(m_logicalWindowLiveMutex);
-  m_logicalNeighborRecursion = false;
-  try {
-    auto next = static_cast<SectorGenerationLevel>(static_cast<uint8_t>(level) + 1);
-    if (next > SectorGenerationLevel::Complete)
-      next = SectorGenerationLevel::Complete;
-    generateSectorToLevel(sector, next, NPos, false, Time::monotonicTime() + 0.004);
-  } catch (...) {
-    m_logicalNeighborRecursion = true;
-    throw;
+  auto metadata = m_sectorMetadata.ptr(sector);
+  if (!metadata || metadata->generationLevel != level)
+    return sectorActive(sector);
+  for (auto const& entry : snapshot.revisions.pairs()) {
+    if (m_tileArray->sectorRevision(entry.first) != entry.second)
+      return false;
   }
-  m_logicalNeighborRecursion = true;
+  TileRevisionScope revisionScope(TileRevisionCause::WorldGeneration, m_tileArray->revisionTrackingEnabled());
+  m_generatorFacade->commitLogicalGenerationStage(this, result);
+  metadata->generationLevel = snapshot.stage;
+  m_tileArray->markSectorDirty(sector);
+  metadata->timeToLive = randomizedSectorTTL();
   return sectorActive(sector);
 }
 

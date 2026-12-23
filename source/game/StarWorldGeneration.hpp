@@ -140,6 +140,9 @@ public:
   bool admitBaseTilesPreparation(WorldStorage* worldStorage, Sector const& sector) override;
   bool admitMicroDungeonPlanPreparation(WorldStorage* worldStorage, Sector const& sector) override;
   void prepareLogicalBaseTiles(WorldStorage* worldStorage, Sector const& sector, ServerTileSectorArray::Array& tiles) override;
+  void captureLogicalGenerationSnapshot(WorldStorage* worldStorage, LogicalGenerationSnapshot& snapshot) override;
+  LogicalGenerationResult prepareLogicalGenerationStage(WorldStorage* worldStorage, LogicalGenerationSnapshot const& snapshot) override;
+  void commitLogicalGenerationStage(WorldStorage* worldStorage, LogicalGenerationResult const& result) override;
   void terraformSector(WorldStorage* worldStorage, Sector const& sector) override;
   void initEntity(WorldStorage* worldStorage, EntityId entityId, EntityPtr const& entity) override;
   void destructEntity(WorldStorage* worldStorage, EntityPtr const& entity) override;
@@ -282,6 +285,8 @@ private:
   void prepareSectorBiomeBlocks(WorldStorage* worldStorage, Sector const& sector);
 
   void placeBiomeGrass(WorldStorage* worldStorage, ServerTile* tile, Vec2I const& position);
+  void placeBiomeGrassFromTiles(ServerTile* tile, Vec2I const& position, ServerTile const& tileAbove, ServerTile const& tileBelow);
+  void placeSectorBiomeItems(WorldStorage* worldStorage, Sector const& sector);
 
   void reapplyBiome(WorldStorage* worldStorage, Sector const& sector);
 
@@ -299,6 +304,9 @@ private:
   HashMap<Sector, PendingBaseTiles> m_pendingBaseTiles;
   HashMap<Sector, ReadyBaseTiles> m_readyBaseTiles;
   HashMap<Sector, PendingMicroDungeonPlan> m_pendingMicroDungeonPlans;
+  Mutex m_logicalStageMutex;
+  HashMap<Sector, List<MicroDungeonPlan>> m_logicalMicroDungeonPlans;
+  HashMap<Sector, List<QueuedMicroDungeonPlacementSnapshot>> m_logicalQueuedPlacements;
   HashMap<Sector, ReadyMicroDungeonPlan> m_readyMicroDungeonPlans;
   unique_ptr<WorldGenerationTasks> m_generationTasks;
   double m_lastPoolProfileTime = 0;

@@ -85,9 +85,21 @@ public:
     return adjacent;
   }
   bool advancePhysicalSector(Vec2U const& sector) override {
+    uint8_t before = 0;
+    {
+      std::lock_guard<std::mutex> lock(mutex);
+      before = generation[{sector.x(), sector.y()}];
+    }
     unsigned active = inFlight.fetch_add(1) + 1;
     unsigned observed = maxInFlight.load();
     while (active > observed && !maxInFlight.compare_exchange_weak(observed, active)) {
+    }
+    bool later = before >= 1;
+    if (later) {
+      unsigned laterActive = laterStageInFlight.fetch_add(1) + 1;
+      unsigned laterObserved = maxLaterStageInFlight.load();
+      while (laterActive > laterObserved && !maxLaterStageInFlight.compare_exchange_weak(laterObserved, laterActive)) {
+      }
     }
     if (overlapDelayMs > 0)
       std::this_thread::sleep_for(std::chrono::milliseconds(overlapDelayMs));
@@ -101,6 +113,8 @@ public:
       loaded.insert({sector.x(), sector.y()});
       level = stored;
     }
+    if (later)
+      laterStageInFlight.fetch_sub(1);
     inFlight.fetch_sub(1);
     return level >= 4;
   }
@@ -131,6 +145,8 @@ public:
   std::set<std::pair<unsigned, unsigned>> loaded;
   std::atomic<unsigned> inFlight{0};
   std::atomic<unsigned> maxInFlight{0};
+  std::atomic<unsigned> laterStageInFlight{0};
+  std::atomic<unsigned> maxLaterStageInFlight{0};
   unsigned overlapDelayMs = 0;
   std::mutex mutex;
 };
@@ -194,6 +210,40 @@ TEST(LogicalWindowRuntimeTest, TwoSectorThreadsGenerateAtTheSameTime) {
   while (host.maxInFlight.load() < 2 && std::chrono::steady_clock::now() < deadline)
     std::this_thread::sleep_for(std::chrono::milliseconds(5));
   EXPECT_GE(host.maxInFlight.load(), 2u);
+  runtime.stop();
+}
+
+TEST(LogicalWindowRuntimeTest, TwoSectorThreadsAdvancePastBaseTilesAtTheSameTime) {
+  FakeLogicalHost host;
+  host.overlapDelayMs = 40;
+  LogicalSectorRuntime runtime(host);
+  List<Vec2U> regions;
+  regions.append(Vec2U(1, 1));
+  regions.append(Vec2U(3, 3));
+  runtime.publishLogicalRegions(regions, 1);
+  auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+  while (std::chrono::steady_clock::now() < deadline) {
+    uint8_t left = 0;
+    uint8_t right = 0;
+    {
+      std::lock_guard<std::mutex> lock(host.mutex);
+      left = host.generation[{2, 2}];
+      right = host.generation[{6, 6}];
+    }
+    if (left >= 1 && right >= 1 && host.maxLaterStageInFlight.load() >= 2)
+      break;
+    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+  }
+  uint8_t leftLevel = 0;
+  uint8_t rightLevel = 0;
+  {
+    std::lock_guard<std::mutex> lock(host.mutex);
+    leftLevel = host.generation[{2, 2}];
+    rightLevel = host.generation[{6, 6}];
+  }
+  EXPECT_GE(leftLevel, 1);
+  EXPECT_GE(rightLevel, 1);
+  EXPECT_GE(host.maxLaterStageInFlight.load(), 2u);
   runtime.stop();
 }
 
