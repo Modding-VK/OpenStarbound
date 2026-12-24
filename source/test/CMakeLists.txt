@@ -1188,6 +1188,23 @@ ADD_TEST(NAME chat_command_autocomplete
     --gtest_filter=ChatCommandAutocompleteTest.*)
 SET_TESTS_PROPERTIES(chat_command_autocomplete PROPERTIES LABELS "NoAssets" TIMEOUT 60)
 
+# Admin /noclip speed parser (NoAssets).
+ADD_EXECUTABLE(noclip_speed_tests
+  $<TARGET_OBJECTS:star_extern> $<TARGET_OBJECTS:star_core>
+  gtest/gtest-all.cc
+  core_tests_main.cpp
+  noclip_speed_test.cpp)
+TARGET_INCLUDE_DIRECTORIES(noclip_speed_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../game ${CMAKE_CURRENT_SOURCE_DIR}/../core)
+IF(STAR_ENABLE_TRACY)
+  TARGET_LINK_LIBRARIES(noclip_speed_tests PRIVATE ${STAR_EXT_LIBS} Tracy::TracyClient)
+ELSE()
+  TARGET_LINK_LIBRARIES(noclip_speed_tests PRIVATE ${STAR_EXT_LIBS})
+ENDIF()
+ADD_TEST(NAME noclip_speed
+  COMMAND $<TARGET_FILE:noclip_speed_tests>
+    --gtest_filter=NoclipSpeedTest.*)
+SET_TESTS_PROPERTIES(noclip_speed PROPERTIES LABELS "NoAssets" TIMEOUT 60)
+
 # Extra Extras — worldThreading list/checkbox helpers (NoAssets).
 ADD_EXECUTABLE(world_threading_extras_tests
   $<TARGET_OBJECTS:star_extern> $<TARGET_OBJECTS:star_core>

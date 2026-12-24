@@ -1,4 +1,5 @@
 #include "StarPlayer.hpp"
+#include "StarNoclip.hpp"
 #include "StarEncode.hpp"
 #include "StarJsonExtra.hpp"
 #include "StarRoot.hpp"
@@ -131,6 +132,8 @@ Player::Player(PlayerConfigPtr config, Uuid uuid) {
     m_landingVolume = 6;
 
   m_isAdmin = false;
+  m_noclipEnabled = false;
+  m_noclipSpeedMultiplier = NoclipDefaultSpeedMultiplier;
 
   m_emoteCooldown = assets->json("/player.config:emoteCooldown").toFloat();
   m_blinkInterval = jsonToVec2F(assets->json("/player.config:blinkInterval"));
@@ -345,6 +348,7 @@ ClientEntityMode Player::clientEntityMode() const {
 }
 
 void Player::init(World* world, EntityId entityId, EntityMode mode, ConnectionId originConnection) {
+  clearNoclip();
   Entity::init(world, entityId, mode, originConnection);
 
 
@@ -519,6 +523,7 @@ bool Player::isDead() const {
 }
 
 void Player::kill() {
+  clearNoclip();
   m_statusController->setResource("health", 0);
 }
 
@@ -724,6 +729,7 @@ RectF Player::collisionArea() const {
 }
 
 void Player::revive(Vec2F const& footPosition) {
+  clearNoclip();
   if (!isDead())
     return;
 
@@ -913,6 +919,12 @@ void Player::update(float dt, uint64_t) {
     if (m_movementController->zeroG())
       m_movementController->controlParameters(m_zeroGMovementParameters);
 
+    if (m_noclipEnabled) {
+      bool allowAnyone = Root::singleton().configuration()->get("allowAdminCommandsFromAnyone").toBool();
+      if (isDead() || (!m_isAdmin && !allowAnyone))
+        clearNoclip();
+    }
+
     if (isTeleporting()) {
       m_teleportTimer -= dt;
       if (m_teleportTimer <= 0 && m_state == State::TeleportIn) {
@@ -979,6 +991,16 @@ void Player::update(float dt, uint64_t) {
       m_tools->effects(*m_effectEmitter);
 
       auto aimRelative = world()->geometry().diff(m_aimPosition, position()); // dumb, but due to how things are ordered
+      if (m_noclipEnabled && !isDead()) {
+        ActorMovementParameters noclipParameters;
+        noclipParameters.gravityEnabled = false;
+        noclipParameters.collisionEnabled = false;
+        m_movementController->controlParameters(noclipParameters);
+
+        ActorMovementModifiers noclipModifiers;
+        noclipModifiers.speedModifier = m_noclipSpeedMultiplier;
+        m_movementController->controlModifiers(noclipModifiers);
+      }
       m_movementController->tickMaster(dt);
       m_aimPosition = position() + aimRelative;                               // it's gonna have to be like this for now
 
@@ -2118,7 +2140,34 @@ void Player::getNetArmorSecrets() {
 }
 
 void Player::setAdmin(bool isAdmin) {
+  bool lostAdmin = m_isAdmin && !isAdmin;
   m_isAdmin = isAdmin;
+  if (lostAdmin)
+    clearNoclip();
+}
+
+bool Player::toggleNoclip(float speedMultiplier) {
+  if (m_noclipEnabled) {
+    clearNoclip();
+    return false;
+  }
+
+  m_noclipEnabled = true;
+  m_noclipSpeedMultiplier = clampNoclipSpeedMultiplier(speedMultiplier);
+  return true;
+}
+
+void Player::clearNoclip() {
+  m_noclipEnabled = false;
+  m_noclipSpeedMultiplier = NoclipDefaultSpeedMultiplier;
+}
+
+bool Player::noclipEnabled() const {
+  return m_noclipEnabled;
+}
+
+float Player::noclipSpeedMultiplier() const {
+  return m_noclipSpeedMultiplier;
 }
 
 bool Player::isAdmin() const {

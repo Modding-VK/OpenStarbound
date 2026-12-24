@@ -63,6 +63,7 @@ private:
   String asyncLighting();
   String setGravity(String const& argumentsString);
   String resetGravity();
+  String noclip(String const& argumentsString);
   String fixedCamera();
   String monochromeLighting();
   String radioMessage(String const& argumentsString);
