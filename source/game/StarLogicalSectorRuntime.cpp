@@ -1,4 +1,6 @@
 #include "StarLogicalSectorRuntime.hpp"
+#include "StarLogicalGenerationMetrics.hpp"
+#include "StarTime.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -122,9 +124,28 @@ struct LogicalSectorRuntime::Impl {
     }
 
     List<Vec2U> queue;
+    size_t threadCountNow = 0;
     {
       std::lock_guard<std::mutex> lock(mutex);
       queue = orderedQueue(sectors);
+      threadCountNow = threads.size();
+    }
+    if (LogicalGenerationMetrics::enabled()) {
+      double now = Time::monotonicTime();
+      size_t incomplete = 0;
+      double oldestAge = 0;
+      for (auto const& sector : sectors) {
+        auto fact = host.captureFact(sector);
+        bool pending = fact.generationLevel < 4;
+        if (pending)
+          ++incomplete;
+        LogicalGenerationMetrics::noteQueue((int)sector.x(), (int)sector.y(), pending, now);
+        if (pending)
+          oldestAge = std::max(oldestAge, LogicalGenerationMetrics::queuedSectorAge((int)sector.x(), (int)sector.y(), now));
+      }
+      LogicalGenerationMetrics::noteThreadQueue(region.x(), region.y(), incomplete, oldestAge);
+      LogicalGenerationMetrics::noteQueueDepth(incomplete);
+      LogicalGenerationMetrics::noteLogicalThreads(threadCountNow);
     }
     auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(4);
     for (auto const& sector : queue) {
@@ -136,8 +157,13 @@ struct LogicalSectorRuntime::Impl {
         std::lock_guard<std::mutex> lock(mutex);
         ready = neighborsReady(sector, adjacent);
       }
-      if (!ready)
+      if (!ready) {
+        if (LogicalGenerationMetrics::enabled())
+          LogicalGenerationMetrics::noteNeighborBlocked((int)sector.x(), (int)sector.y(), Time::monotonicTime());
         continue;
+      }
+      if (LogicalGenerationMetrics::enabled())
+        LogicalGenerationMetrics::noteNeighborReady((int)sector.x(), (int)sector.y(), Time::monotonicTime());
       host.advancePhysicalSector(sector);
       auto fact = host.captureFact(sector);
       fact.epoch = currentEpoch;

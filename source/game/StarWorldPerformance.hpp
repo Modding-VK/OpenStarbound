@@ -8,6 +8,7 @@
 #include "StarGameTypes.hpp"
 #include "StarMaybe.hpp"
 #include "StarString.hpp"
+#include "StarLogicalGenerationMetrics.hpp"
 
 namespace Star {
 
@@ -61,6 +62,7 @@ struct WorldPerformanceSnapshot {
   size_t overdueSectors = 0;
   size_t peakQueuedSectors = 0;
   size_t lateCompletedSectors = 0;
+  LogicalGenerationMetricsSnapshot generationMetrics;
 };
 
 // Accumulate a slow Object sample into the window top-N (by totalMilliseconds).

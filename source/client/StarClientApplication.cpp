@@ -3329,6 +3329,38 @@ Json ClientApplication::handleAgentPlayMethod(String const& method, Json const& 
               {"slowNpcUpdates", (int64_t)sample->slowNpcUpdates},
               {"slowObjectUpdates", (int64_t)sample->slowObjectUpdates},
               {"slowObjects", slowObjects}};
+          auto const& generation = sample->generationMetrics;
+          JsonArray threadQueues;
+          for (auto const& row : generation.threadQueues) {
+            threadQueues.append(JsonObject{{"regionX", (int64_t)row.regionX}, {"regionY", (int64_t)row.regionY},
+                {"depth", (int64_t)row.depth}, {"oldestAgeMilliseconds", row.oldestAgeMilliseconds}});
+          }
+          overlayJson = overlayJson.set("generation", JsonObject{
+              {"enabled", generation.enabled},
+              {"logicalWindow", generation.logicalWindow},
+              {"windowSeconds", generation.windowSeconds},
+              {"sectorsAdvanced", (int64_t)generation.sectorsAdvanced},
+              {"sectorsCompleted", (int64_t)generation.sectorsCompleted},
+              {"completedPerSecond", generation.completedPerSecond},
+              {"logicalThreads", (int64_t)generation.logicalThreads},
+              {"peakGeneratingThreads", (int64_t)generation.peakGeneratingThreads},
+              {"maxQueueDepth", (int64_t)generation.maxQueueDepth},
+              {"oldestQueueAgeMilliseconds", generation.oldestQueueAgeMilliseconds},
+              {"neighborWaitMilliseconds", generation.neighborWaitMilliseconds},
+              {"neighborWaitSamples", (int64_t)generation.neighborWaitSamples},
+              {"commitMilliseconds", generation.commitMilliseconds},
+              {"commitSamples", (int64_t)generation.commitSamples},
+              {"sectorMilliseconds", generation.sectorMilliseconds},
+              {"sectorSamples", (int64_t)generation.sectorSamples},
+              {"baseTilesMilliseconds", generation.stageMilliseconds[0]},
+              {"microDungeonsMilliseconds", generation.stageMilliseconds[1]},
+              {"caveLiquidMilliseconds", generation.stageMilliseconds[2]},
+              {"finalizeMilliseconds", generation.stageMilliseconds[3]},
+              {"baseTilesSamples", (int64_t)generation.stageSamples[0]},
+              {"microDungeonsSamples", (int64_t)generation.stageSamples[1]},
+              {"caveLiquidSamples", (int64_t)generation.stageSamples[2]},
+              {"finalizeSamples", (int64_t)generation.stageSamples[3]},
+              {"threadQueues", threadQueues}});
         }
       }
     }

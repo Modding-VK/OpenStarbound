@@ -299,6 +299,7 @@ SET (star_game_HEADERS
     StarWorldRegionPartition.hpp
     StarLogicalWindow.hpp
     StarLogicalSectorRuntime.hpp
+    StarLogicalGenerationMetrics.hpp
     StarWorldRegionCoordinator.hpp
     StarWorldRegionOwner.hpp
     StarWorldRegionBorder.hpp
@@ -701,6 +702,7 @@ SET (star_game_SOURCES
     StarWorldRegionPartition.cpp
     StarLogicalWindow.cpp
     StarLogicalSectorRuntime.cpp
+    StarLogicalGenerationMetrics.cpp
     StarWorldRegionCoordinator.cpp
     StarWorldRegionOwner.cpp
     StarWorldRegionBorder.cpp

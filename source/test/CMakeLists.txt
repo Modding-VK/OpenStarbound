@@ -110,6 +110,7 @@ ADD_EXECUTABLE(world_generation_contract_tests
   ../game/StarWorldRegionPartition.cpp
   ../game/StarLogicalWindow.cpp
   ../game/StarLogicalSectorRuntime.cpp
+  ../game/StarLogicalGenerationMetrics.cpp
   ../game/StarWorldRegionOwner.cpp
   ../game/StarWorldRegionBorder.cpp
   ../game/StarWorldRegionRuntime.cpp
@@ -191,6 +192,7 @@ ADD_EXECUTABLE(world_generation_contract_tests
   core_tests_main.cpp
   world_region_partition_test.cpp
   logical_window_runtime_test.cpp
+  logical_generation_metrics_test.cpp
   world_region_persisted_config_test.cpp
   world_region_owner_test.cpp
   world_region_border_test.cpp
@@ -356,6 +358,7 @@ ENDIF()
 FOREACH(world_region_test_suite
     WorldRegionPartitionTest
     LogicalWindowRuntimeTest
+    LogicalGenerationMetricsTest
     WorldRegionOwnerTest
     WorldRegionBorderTest
     WorldRegionRuntimeTest

@@ -2021,7 +2021,11 @@ void MainInterface::renderPerformance() {
       ? RegionOwnerThreadOverlay::latest(m_performanceSnapshot->worldId)
       : std::vector<RegionOwnerThreadSnapshot>{};
   float width = min(560.0f, max(1.0f, windowWidth() - 96.0f));
-  float panelHeight = 300.0f + (regionOwners.empty() ? 0.0f : 16.0f + min<size_t>(regionOwners.size(), 4) * 16.0f);
+  size_t generationThreadRows = 0;
+  if (m_performanceSnapshot)
+    generationThreadRows = min<size_t>(m_performanceSnapshot->generationMetrics.threadQueues.size(), 3);
+  float panelHeight = 300.0f + 80.0f + generationThreadRows * 16.0f
+      + (regionOwners.empty() ? 0.0f : 16.0f + min<size_t>(regionOwners.size(), 4) * 16.0f);
   float left = max(16.0f, windowWidth() - width - 72.0f);
   float right = left + width;
   float top = min(panelHeight + 16.0f, windowHeight() - 10.0f);
@@ -2100,6 +2104,30 @@ void MainInterface::renderPerformance() {
         sample.queuedSectors, sample.overdueSectors, sample.oldestQueuedMilliseconds);
     cache.queuePeakText = strf("Peak gen queue: {}  |  late completes: {}  |  max wait {:.0f} ms",
         sample.peakQueuedSectors, sample.lateCompletedSectors, sample.maximumQueuedMilliseconds);
+    auto const& generation = sample.generationMetrics;
+    cache.generationRateText = strf("Gen metrics: window {}  threads {}  peak generating {}  advanced {}  done {}  {:.2f}/s",
+        generation.logicalWindow ? "on" : "off", generation.logicalThreads, generation.peakGeneratingThreads,
+        generation.sectorsAdvanced, generation.sectorsCompleted, generation.completedPerSecond);
+    cache.generationQueueText = strf("Gen threads queue: max depth {}  oldest {:.0f} ms  listed {}",
+        generation.maxQueueDepth, generation.oldestQueueAgeMilliseconds, generation.threadQueues.size());
+    auto stageAverage = [&](size_t index) {
+      return generation.stageSamples[index] ? generation.stageMilliseconds[index] / generation.stageSamples[index] : 0.0;
+    };
+    cache.generationStageText = strf("Stage ms: base {:.1f}  micro {:.1f}  cave {:.1f}  finalize {:.1f}  sector {:.1f}",
+        stageAverage(0), stageAverage(1), stageAverage(2), stageAverage(3),
+        generation.sectorSamples ? generation.sectorMilliseconds / generation.sectorSamples : 0.0);
+    cache.generationWaitText = strf("Neighbor wait {:.1f} ms / {}  commit {:.1f} ms / {}",
+        generation.neighborWaitSamples ? generation.neighborWaitMilliseconds / generation.neighborWaitSamples : 0.0,
+        generation.neighborWaitSamples,
+        generation.commitSamples ? generation.commitMilliseconds / generation.commitSamples : 0.0,
+        generation.commitSamples);
+    cache.generationThreadTexts.clear();
+    size_t shownThreads = min<size_t>(generation.threadQueues.size(), 3);
+    for (size_t i = 0; i < shownThreads; ++i) {
+      auto const& row = generation.threadQueues[i];
+      cache.generationThreadTexts.append(strf("Thread {},{}  depth {}  oldest {:.0f} ms",
+          row.regionX, row.regionY, row.depth, row.oldestAgeMilliseconds));
+    }
     float baseline = top - panelHeight + 12.0f;
     float chartHeight = 44.0f;
     float budgetMilliseconds = ServerGlobalTimestep * 1000.0f;
@@ -2134,10 +2162,20 @@ void MainInterface::renderPerformance() {
   m_guiContext->renderText(cache.slowText, TextPositioning{Vec2F(left + 10, top - 192)});
   m_guiContext->renderText(cache.queueText, TextPositioning{Vec2F(left + 10, top - 208)});
   m_guiContext->renderText(cache.queuePeakText, TextPositioning{Vec2F(left + 10, top - 224)});
+  m_guiContext->renderText(cache.generationRateText, TextPositioning{Vec2F(left + 10, top - 240)});
+  m_guiContext->renderText(cache.generationQueueText, TextPositioning{Vec2F(left + 10, top - 256)});
+  m_guiContext->renderText(cache.generationStageText, TextPositioning{Vec2F(left + 10, top - 272)});
+  m_guiContext->renderText(cache.generationWaitText, TextPositioning{Vec2F(left + 10, top - 288)});
+  float generationBottom = 304.0f;
+  for (size_t i = 0; i < cache.generationThreadTexts.size(); ++i) {
+    m_guiContext->renderText(cache.generationThreadTexts[i],
+        TextPositioning{Vec2F(left + 10, top - 304.0f - i * 16.0f)});
+    generationBottom = 320.0f + i * 16.0f;
+  }
   if (!regionOwners.empty()) {
     m_guiContext->renderText(strf("Region owners (opt-in): {} — Npc/Object stubs until sector sim",
             regionOwners.size()),
-        TextPositioning{Vec2F(left + 10, top - 244)});
+        TextPositioning{Vec2F(left + 10, top - generationBottom)});
     size_t shown = min<size_t>(regionOwners.size(), 4);
     for (size_t i = 0; i < shown; ++i) {
       auto const& row = regionOwners[i];
@@ -2146,7 +2184,7 @@ void MainInterface::renderPerformance() {
       m_guiContext->renderText(
           strf("{}  {}  busy {:.0f}%  ticks {}  cmds {}",
               row.name, row.phase, busyPct, row.tickCount, row.appliedCommands),
-          TextPositioning{Vec2F(left + 10, top - 260.0f - i * 16.0f)});
+          TextPositioning{Vec2F(left + 10, top - generationBottom - 16.0f - i * 16.0f)});
     }
   }
   for (auto const& bar : cache.bars)

@@ -86,6 +86,11 @@ struct PerformanceOverlayCache {
   String slowText;
   String queueText;
   String queuePeakText;
+  String generationRateText;
+  String generationQueueText;
+  String generationStageText;
+  String generationWaitText;
+  List<String> generationThreadTexts;
 };
 
 class MainInterface {
