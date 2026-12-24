@@ -48,6 +48,9 @@
 #include "StarSectorWireBorder.hpp"
 #include "StarSectorLateOutput.hpp"
 #include "StarWorldRegionPartition.hpp"
+#include "StarFile.hpp"
+#include "StarRoot.hpp"
+#include "StarJson.hpp"
 
 #include <atomic>
 #include <cmath>
@@ -1228,6 +1231,57 @@ void WorldServer::publishPerformanceSnapshot() {
   snapshot.maximumQueuedMilliseconds = queue.maximumQueuedSeconds * 1000.0;
   snapshot.peakQueuedSectors = queue.peakQueuedSectors;
   snapshot.lateCompletedSectors = queue.lateCompletedSectors;
+  LogicalGenerationMetrics::setLogicalWindow(m_worldStorage->logicalWindowPreviewEnabled());
+  snapshot.generationMetrics = LogicalGenerationMetrics::takeSnapshot(now - m_performanceWindowStart);
+  if (!snapshot.generationMetrics.logicalWindow) {
+    snapshot.generationMetrics.maxQueueDepth = queue.queuedSectors;
+    snapshot.generationMetrics.oldestQueueAgeMilliseconds = queue.oldestQueuedSeconds * 1000.0;
+  }
+  if (snapshot.generationMetrics.enabled) {
+    try {
+      String directory = Root::singleton().toStoragePath("logs/logical-generation");
+      File::makeDirectoryRecursive(directory);
+      String fileName = m_worldId.replace("/", "_").replace("\\", "_").replace(":", "_");
+      String path = File::relativeTo(directory, fileName + ".jsonl");
+      JsonObject line;
+      line["worldId"] = m_worldId;
+      line["logicalWindow"] = snapshot.generationMetrics.logicalWindow;
+      line["windowSeconds"] = snapshot.generationMetrics.windowSeconds;
+      line["sectorsAdvanced"] = (int64_t)snapshot.generationMetrics.sectorsAdvanced;
+      line["sectorsCompleted"] = (int64_t)snapshot.generationMetrics.sectorsCompleted;
+      line["completedPerSecond"] = snapshot.generationMetrics.completedPerSecond;
+      line["logicalThreads"] = (int64_t)snapshot.generationMetrics.logicalThreads;
+      line["peakGeneratingThreads"] = (int64_t)snapshot.generationMetrics.peakGeneratingThreads;
+      line["maxQueueDepth"] = (int64_t)snapshot.generationMetrics.maxQueueDepth;
+      line["oldestQueueAgeMilliseconds"] = snapshot.generationMetrics.oldestQueueAgeMilliseconds;
+      line["neighborWaitMilliseconds"] = snapshot.generationMetrics.neighborWaitMilliseconds;
+      line["neighborWaitSamples"] = (int64_t)snapshot.generationMetrics.neighborWaitSamples;
+      line["commitMilliseconds"] = snapshot.generationMetrics.commitMilliseconds;
+      line["commitSamples"] = (int64_t)snapshot.generationMetrics.commitSamples;
+      line["sectorMilliseconds"] = snapshot.generationMetrics.sectorMilliseconds;
+      line["sectorSamples"] = (int64_t)snapshot.generationMetrics.sectorSamples;
+      line["baseTilesMilliseconds"] = snapshot.generationMetrics.stageMilliseconds[0];
+      line["microDungeonsMilliseconds"] = snapshot.generationMetrics.stageMilliseconds[1];
+      line["caveLiquidMilliseconds"] = snapshot.generationMetrics.stageMilliseconds[2];
+      line["finalizeMilliseconds"] = snapshot.generationMetrics.stageMilliseconds[3];
+      line["baseTilesSamples"] = (int64_t)snapshot.generationMetrics.stageSamples[0];
+      line["microDungeonsSamples"] = (int64_t)snapshot.generationMetrics.stageSamples[1];
+      line["caveLiquidSamples"] = (int64_t)snapshot.generationMetrics.stageSamples[2];
+      line["finalizeSamples"] = (int64_t)snapshot.generationMetrics.stageSamples[3];
+      JsonArray threads;
+      for (auto const& row : snapshot.generationMetrics.threadQueues) {
+        threads.append(JsonObject{{"regionX", (int64_t)row.regionX}, {"regionY", (int64_t)row.regionY},
+            {"depth", (int64_t)row.depth}, {"oldestAgeMilliseconds", row.oldestAgeMilliseconds}});
+      }
+      line["threadQueues"] = std::move(threads);
+      String previous;
+      if (File::isFile(path))
+        previous = File::readFileString(path);
+      File::writeFile(previous + Json(std::move(line)).printJson(0, true) + "\n", path);
+    } catch (std::exception const& e) {
+      Logger::warn("Logical generation metrics JSONL failed: {}", e.what());
+    }
+  }
   snapshot.detailed = m_performanceDetailed;
   double accounted = 0;
   for (size_t i = 0; i < static_cast<size_t>(WorldPerformanceCategory::Idle); ++i)
@@ -1286,6 +1340,8 @@ void WorldServer::update(float dt) {
     m_performanceOverlayGeneration = performanceGeneration;
     m_performanceDetailed = WorldPerformanceOverlay::detailed();
     m_worldStorage->setPerformanceSamplingEnabled(performanceEnabled);
+    LogicalGenerationMetrics::setEnabled(performanceEnabled);
+    LogicalGenerationMetrics::setLogicalWindow(logicalPreviewAtStart);
     m_performanceWindow = {};
     m_performanceWindowStart = Time::monotonicTime();
   }

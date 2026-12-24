@@ -19,9 +19,44 @@
 #include "StarTime.hpp"
 #include "StarSectorHeatMapExtra.hpp"
 #include "StarLogicalSectorRuntime.hpp"
+#include "StarLogicalGenerationMetrics.hpp"
 #include "StarLogicalWindow.hpp"
 #include "StarWorldRegionPartition.hpp"
 #include "StarCollisionGenerator.hpp"
+
+namespace {
+struct GenerationMetricCall {
+  bool active = false;
+  double start = 0.0;
+
+  GenerationMetricCall() {
+    active = LogicalGenerationMetrics::enabled();
+    if (active) {
+      LogicalGenerationMetrics::beginGenerate();
+      start = Time::monotonicTime();
+    }
+  }
+
+  void finish(SectorGenerationLevel stage, bool advanced, bool completed) {
+    if (!active)
+      return;
+    double seconds = Time::monotonicTime() - start;
+    LogicalGenerationMetrics::noteStage(logicalGenerationStageForLevel(static_cast<uint8_t>(stage)), seconds);
+    LogicalGenerationMetrics::noteSectorCompute(seconds);
+    LogicalGenerationMetrics::endGenerate();
+    if (advanced)
+      LogicalGenerationMetrics::noteAdvanced();
+    if (completed)
+      LogicalGenerationMetrics::noteCompleted();
+    active = false;
+  }
+
+  ~GenerationMetricCall() {
+    if (active)
+      LogicalGenerationMetrics::endGenerate();
+  }
+};
+}
 
 #include <algorithm>
 #include <atomic>
@@ -1467,7 +1502,9 @@ void WorldStorage::generateQueue(Maybe<size_t> sectorGenerationLevelLimit, doubl
           m_explorationProfile->count("generation.readyResults.selectedByQueuePriority");
       }
       ExplorationProfile::Scope timing(m_explorationProfile.get(), "generation.baseTiles");
+      GenerationMetricCall metric;
       auto result = m_generatorFacade->generateSectorLevel(this, sector, SectorGenerationLevel::BaseTiles, true);
+      metric.finish(SectorGenerationLevel::BaseTiles, result.complete, false);
       timing.stop();
       if (!result.complete)
         continue;
@@ -1545,7 +1582,9 @@ void WorldStorage::generateQueue(Maybe<size_t> sectorGenerationLevelLimit, doubl
         if (m_explorationProfile)
           m_explorationProfile->count("generation.microDungeonPlan.readyResultsSelectedVisible");
         ExplorationProfile::Scope timing(m_explorationProfile.get(), "generation.microDungeonPlan.readyResultApply");
+        GenerationMetricCall metric;
         auto result = m_generatorFacade->generateSectorLevel(this, sector, SectorGenerationLevel::MicroDungeons, true);
+        metric.finish(SectorGenerationLevel::MicroDungeons, result.complete, false);
         timing.stop();
         if (!result.complete)
           continue;
@@ -1906,7 +1945,9 @@ void WorldStorage::generateQueue(Maybe<size_t> sectorGenerationLevelLimit, doubl
       auto& metadata = m_sectorMetadata[sector];
       if (metadata.loadLevel >= SectorLoadLevel::Tiles
           && metadata.generationLevel < SectorGenerationLevel::BaseTiles) {
+        GenerationMetricCall metric;
         auto result = m_generatorFacade->generateSectorLevel(this, sector, SectorGenerationLevel::BaseTiles, true);
+        metric.finish(SectorGenerationLevel::BaseTiles, result.complete, false);
         if (result.complete) {
           metadata.generationLevel = SectorGenerationLevel::BaseTiles;
           m_tileArray->markSectorDirty(sector);
@@ -2421,7 +2462,9 @@ pair<bool, size_t> WorldStorage::generateSectorToLevel(Sector const& sector, Sec
   if (targetGenerationLevel == SectorGenerationLevel::Complete && metadata.generationLevel == SectorGenerationLevel::Terraform) {
     ExplorationProfile::Scope timing(m_explorationProfile.get(), "generation.terraform");
     double profileStart = m_generationProfilingEnabled ? Time::monotonicTime() : 0.0;
+    GenerationMetricCall metric;
     m_generatorFacade->terraformSector(this, sector);
+    metric.finish(SectorGenerationLevel::Finalize, true, true);
     if (m_generationProfilingEnabled)
       recordGenerationProfile(4, Time::monotonicTime() - profileStart);
     metadata.generationLevel = SectorGenerationLevel::Complete;
@@ -2474,7 +2517,9 @@ pair<bool, size_t> WorldStorage::generateSectorToLevel(Sector const& sector, Sec
     size_t stageIndex = (size_t)currentGeneration - 1;
     ExplorationProfile::Scope timing(m_explorationProfile.get(), generationStages[stageIndex]);
     double profileStart = m_generationProfilingEnabled ? Time::monotonicTime() : 0.0;
+    GenerationMetricCall metric;
     auto generationResult = m_generatorFacade->generateSectorLevel(this, sector, currentGeneration, allowAsync);
+    metric.finish(currentGeneration, generationResult.complete, false);
     if (!generationResult.complete) {
       static char const* const blockedReasonNames[] = {
         "baseTiles", "microDungeons", "caveLiquid", "finalize", "terraform"
@@ -3109,8 +3154,11 @@ bool WorldStorage::advanceLogicalPhysicalSector(Sector const& sector) {
         next = SectorGenerationLevel::Complete;
       for (auto const& neighbor : adjacentSectors(sector)) {
         auto neighborLevel = sectorGenerationLevel(neighbor);
-        if (!neighborLevel || *neighborLevel < level)
+        if (!neighborLevel || *neighborLevel < level) {
+          if (LogicalGenerationMetrics::enabled())
+            LogicalGenerationMetrics::noteNeighborBlocked(sector[0], sector[1], Time::monotonicTime());
           return false;
+        }
       }
       snapshot.sector = sector;
       snapshot.stage = next;
@@ -3135,13 +3183,30 @@ bool WorldStorage::advanceLogicalPhysicalSector(Sector const& sector) {
       return false;
     // Private BaseTiles preparation. Other sector threads do the same work
     // without holding the live lock.
+    bool metrics = LogicalGenerationMetrics::enabled();
+    if (metrics)
+      LogicalGenerationMetrics::beginGenerate();
+    double computeStart = metrics ? Time::monotonicTime() : 0.0;
     m_generatorFacade->prepareLogicalBaseTiles(this, sector, *prepared);
+    if (metrics) {
+      double computeSeconds = Time::monotonicTime() - computeStart;
+      LogicalGenerationMetrics::noteStage(LogicalGenerationStage::BaseTiles, computeSeconds);
+      LogicalGenerationMetrics::noteSectorCompute(computeSeconds);
+      LogicalGenerationMetrics::endGenerate();
+    }
+    double commitStart = metrics ? Time::monotonicTime() : 0.0;
     RecursiveMutexLocker locker(m_logicalWindowLiveMutex);
     auto metadata = m_sectorMetadata.ptr(sector);
-    if (!metadata || metadata->generationLevel != SectorGenerationLevel::None)
+    if (!metadata || metadata->generationLevel != SectorGenerationLevel::None) {
+      if (metrics)
+        LogicalGenerationMetrics::noteCommit(Time::monotonicTime() - commitStart);
       return sectorActive(sector);
-    if (m_tileArray->sectorRevision(sector) != revision)
+    }
+    if (m_tileArray->sectorRevision(sector) != revision) {
+      if (metrics)
+        LogicalGenerationMetrics::noteCommit(Time::monotonicTime() - commitStart);
       return false;
+    }
     m_tileArray->loadSector(sector, std::move(prepared));
     auto collisionRegion = m_tileArray->sectorRegion(sector).padded(CollisionGenerator::BlockInfluenceRadius);
     for (int x = collisionRegion.xMin(); x < collisionRegion.xMax(); ++x) {
@@ -3151,6 +3216,10 @@ bool WorldStorage::advanceLogicalPhysicalSector(Sector const& sector) {
     metadata->generationLevel = SectorGenerationLevel::BaseTiles;
     m_tileArray->markSectorDirty(sector);
     metadata->timeToLive = randomizedSectorTTL();
+    if (metrics) {
+      LogicalGenerationMetrics::noteCommit(Time::monotonicTime() - commitStart);
+      LogicalGenerationMetrics::noteAdvanced();
+    }
     return sectorActive(sector);
   }
 
@@ -3162,23 +3231,46 @@ bool WorldStorage::advanceLogicalPhysicalSector(Sector const& sector) {
 
   // Later stages run on the snapshot. Other sector threads do the same work
   // without holding the live lock. The lock returns only for the short commit.
+  bool metrics = LogicalGenerationMetrics::enabled();
+  if (metrics)
+    LogicalGenerationMetrics::beginGenerate();
+  double computeStart = metrics ? Time::monotonicTime() : 0.0;
   auto result = m_generatorFacade->prepareLogicalGenerationStage(this, snapshot);
+  if (metrics) {
+    double computeSeconds = Time::monotonicTime() - computeStart;
+    LogicalGenerationMetrics::noteStage(logicalGenerationStageForLevel(static_cast<uint8_t>(snapshot.stage)), computeSeconds);
+    LogicalGenerationMetrics::noteSectorCompute(computeSeconds);
+    LogicalGenerationMetrics::endGenerate();
+  }
   if (!result.ready)
     return false;
 
+  double commitStart = metrics ? Time::monotonicTime() : 0.0;
   RecursiveMutexLocker locker(m_logicalWindowLiveMutex);
   auto metadata = m_sectorMetadata.ptr(sector);
-  if (!metadata || metadata->generationLevel != level)
+  if (!metadata || metadata->generationLevel != level) {
+    if (metrics)
+      LogicalGenerationMetrics::noteCommit(Time::monotonicTime() - commitStart);
     return sectorActive(sector);
+  }
   for (auto const& entry : snapshot.revisions.pairs()) {
-    if (m_tileArray->sectorRevision(entry.first) != entry.second)
+    if (m_tileArray->sectorRevision(entry.first) != entry.second) {
+      if (metrics)
+        LogicalGenerationMetrics::noteCommit(Time::monotonicTime() - commitStart);
       return false;
+    }
   }
   TileRevisionScope revisionScope(TileRevisionCause::WorldGeneration, m_tileArray->revisionTrackingEnabled());
   m_generatorFacade->commitLogicalGenerationStage(this, result);
   metadata->generationLevel = snapshot.stage;
   m_tileArray->markSectorDirty(sector);
   metadata->timeToLive = randomizedSectorTTL();
+  if (metrics) {
+    LogicalGenerationMetrics::noteCommit(Time::monotonicTime() - commitStart);
+    LogicalGenerationMetrics::noteAdvanced();
+    if (metadata->generationLevel == SectorGenerationLevel::Complete)
+      LogicalGenerationMetrics::noteCompleted();
+  }
   return sectorActive(sector);
 }
 
