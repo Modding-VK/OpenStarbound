@@ -4,31 +4,35 @@
 
 using namespace Star;
 
-TEST(NoclipSpeedTest, EmptyArgumentUsesDefaultFour) {
-  auto speed = noclipSpeedMultiplierFromArgument("");
-  ASSERT_TRUE(speed);
-  EXPECT_FLOAT_EQ(*speed, 4.0f);
+TEST(NoclipSpeedTest, ToggleHasNoArgumentsAndEnablingUsesFour) {
+  auto parsed = parseNoclipArguments({});
+  EXPECT_EQ(parsed.result, NoclipParseResult::Toggle);
+  EXPECT_FLOAT_EQ(parsed.speed, 4.0f);
   EXPECT_FLOAT_EQ(NoclipDefaultSpeedMultiplier, 4.0f);
 }
 
-TEST(NoclipSpeedTest, AcceptsPositiveSpeedAndCapsAtSixteen) {
-  auto eight = noclipSpeedMultiplierFromArgument("8");
-  ASSERT_TRUE(eight);
-  EXPECT_FLOAT_EQ(*eight, 8.0f);
+TEST(NoclipSpeedTest, SpeedKeywordAcceptsPositiveValueAndCapsAtSixteen) {
+  auto eight = parseNoclipArguments({"speed", "8"});
+  EXPECT_EQ(eight.result, NoclipParseResult::SetSpeed);
+  EXPECT_FLOAT_EQ(eight.speed, 8.0f);
 
-  auto capped = noclipSpeedMultiplierFromArgument("32");
-  ASSERT_TRUE(capped);
-  EXPECT_FLOAT_EQ(*capped, 16.0f);
+  auto capped = parseNoclipArguments({"speed", "32"});
+  EXPECT_EQ(capped.result, NoclipParseResult::SetSpeed);
+  EXPECT_FLOAT_EQ(capped.speed, 16.0f);
 
-  auto exact = noclipSpeedMultiplierFromArgument("16");
-  ASSERT_TRUE(exact);
-  EXPECT_FLOAT_EQ(*exact, 16.0f);
+  auto exact = parseNoclipArguments({"SPEED", "16"});
+  EXPECT_EQ(exact.result, NoclipParseResult::SetSpeed);
+  EXPECT_FLOAT_EQ(exact.speed, 16.0f);
 }
 
-TEST(NoclipSpeedTest, RejectsNonPositiveAndGarbage) {
-  EXPECT_FALSE(noclipSpeedMultiplierFromArgument("0"));
-  EXPECT_FALSE(noclipSpeedMultiplierFromArgument("-2"));
-  EXPECT_FALSE(noclipSpeedMultiplierFromArgument("fast"));
-  EXPECT_FLOAT_EQ(clampNoclipSpeedMultiplier(0.0f), 4.0f);
-  EXPECT_FLOAT_EQ(clampNoclipSpeedMultiplier(20.0f), 16.0f);
+TEST(NoclipSpeedTest, RejectsBareNumberInvalidValueAndExtraArgument) {
+  EXPECT_EQ(parseNoclipArguments({"8"}).result, NoclipParseResult::Invalid);
+  EXPECT_EQ(parseNoclipArguments({"speed"}).result, NoclipParseResult::Invalid);
+  EXPECT_EQ(parseNoclipArguments({"speed", "0"}).result, NoclipParseResult::Invalid);
+  EXPECT_EQ(parseNoclipArguments({"speed", "-2"}).result, NoclipParseResult::Invalid);
+  EXPECT_EQ(parseNoclipArguments({"speed", "fast"}).result, NoclipParseResult::Invalid);
+  EXPECT_EQ(parseNoclipArguments({"speed", "4", "extra"}).result, NoclipParseResult::Invalid);
+  EXPECT_FALSE(noclipSpeedMultiplierFromArgument(""));
+  EXPECT_FALSE(noclipSpeedMultiplierFromArgument("inf"));
+  EXPECT_STREQ(NoclipUsage, "Usage: /noclip or /noclip speed <valor>");
 }
