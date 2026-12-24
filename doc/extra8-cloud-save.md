@@ -103,7 +103,10 @@ never commit real IDs):
    public clients. Google: Desktop / loopback; Microsoft: public client + that URI.
 3. Selecting a provider opens the system browser (DesktopService) and starts an
    in-process loopback listener on `127.0.0.1:8765/opensb/oauth` (memory-first
-   capture of `{code,state}`). If bind fails, the gitignored drop fallback still
+   capture of `{code,state}`). DesktopService is present even when Steam does not
+   start. The opener receives the complete authorize URL (`ShellExecuteW` on
+   Windows, `SDL_OpenURL` elsewhere) so query parameters after the first `&`
+   stay intact. If bind fails, the gitignored drop fallback still
    works — place `opensb-oauth-authcode.json` next to boot:
 
 ```json

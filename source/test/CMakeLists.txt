@@ -1133,6 +1133,27 @@ ADD_TEST(NAME sector_mod_load_fixture
     --gtest_filter=SectorModLoadFixtureTest.*)
 SET_TESTS_PROPERTIES(sector_mod_load_fixture PROPERTIES LABELS "NoAssets" TIMEOUT 60)
 
+# Extra 8 — Google OAuth URL keeps '&' query params; opener receives the full string.
+ADD_EXECUTABLE(cloud_oauth_open_url_tests
+  $<TARGET_OBJECTS:star_extern> $<TARGET_OBJECTS:star_core>
+  ../game/StarCloudOAuthPkce.cpp
+  ../application/StarDesktopUrlDispatch.cpp
+  gtest/gtest-all.cc
+  core_tests_main.cpp
+  cloud_oauth_open_url_test.cpp)
+TARGET_INCLUDE_DIRECTORIES(cloud_oauth_open_url_tests PRIVATE
+  ${CMAKE_CURRENT_SOURCE_DIR}/../game
+  ${CMAKE_CURRENT_SOURCE_DIR}/../application)
+IF(STAR_ENABLE_TRACY)
+  TARGET_LINK_LIBRARIES(cloud_oauth_open_url_tests PRIVATE ${STAR_EXT_LIBS} Tracy::TracyClient)
+ELSE()
+  TARGET_LINK_LIBRARIES(cloud_oauth_open_url_tests PRIVATE ${STAR_EXT_LIBS})
+ENDIF()
+ADD_TEST(NAME cloud_oauth_open_url
+  COMMAND $<TARGET_FILE:cloud_oauth_open_url_tests>
+    --gtest_filter=CloudOAuthOpenUrlTest.*)
+SET_TESTS_PROPERTIES(cloud_oauth_open_url PROPERTIES LABELS "NoAssets" TIMEOUT 60)
+
 # Extra 5 — Gamepad deadzone/aim helpers (NoAssets; OFF by default).
 # Links Root::singletonPtr/configuration stubs — does not pull star_game/Root.
 ADD_EXECUTABLE(gamepad_extra_tests
