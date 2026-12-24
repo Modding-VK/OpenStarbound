@@ -22,6 +22,7 @@
 #include "StarChatCommandAutocomplete.hpp"
 #include "StarAgentUi.hpp"
 #include "StarRoot.hpp"
+#include "StarNoclip.hpp"
 
 namespace Star {
 
@@ -46,6 +47,7 @@ ClientCommandProcessor::ClientCommandProcessor(UniverseClientPtr universeClient,
     {"asyncLighting", bind(&ClientCommandProcessor::asyncLighting, this)},
     {"setGravity", bind(&ClientCommandProcessor::setGravity, this, _1)},
     {"resetGravity", bind(&ClientCommandProcessor::resetGravity, this)},
+    {"noclip", bind(&ClientCommandProcessor::noclip, this, _1)},
     {"fixedCamera", bind(&ClientCommandProcessor::fixedCamera, this)},
     {"monochromeLighting", bind(&ClientCommandProcessor::monochromeLighting, this)},
     {"radioMessage", bind(&ClientCommandProcessor::radioMessage, this, _1)},
@@ -594,6 +596,32 @@ String ClientCommandProcessor::resetGravity() {
 
   m_universeClient->worldClient()->resetGravity();
   return "Gravity reset";
+}
+
+String ClientCommandProcessor::noclip(String const& argumentsString) {
+  if (!adminCommandAllowed())
+    return "You must be an admin to use this command.";
+
+  auto arguments = m_parser.tokenizeToStringList(argumentsString);
+  if (arguments.size() > 1)
+    return "Usage: /noclip [speed]";
+
+  float speed = NoclipDefaultSpeedMultiplier;
+  if (!arguments.empty()) {
+    auto parsed = noclipSpeedMultiplierFromArgument(arguments[0]);
+    if (!parsed)
+      return "Usage: /noclip [speed] (speed must be greater than 0, cap 16)";
+    speed = *parsed;
+  }
+
+  auto player = m_universeClient->mainPlayer();
+  if (!player || !player->inWorld() || player->isDead())
+    return "Noclip requires a living player in a world.";
+
+  bool enabled = player->toggleNoclip(speed);
+  if (!enabled)
+    return "Noclip disabled";
+  return strf("Noclip enabled (speed x{})", player->noclipSpeedMultiplier());
 }
 
 String ClientCommandProcessor::fixedCamera() {

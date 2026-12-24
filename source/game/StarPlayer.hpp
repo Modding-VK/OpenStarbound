@@ -367,6 +367,13 @@ public:
   void setAdmin(bool isAdmin);
   bool isAdmin() const override;
 
+  // Admin noclip. Reapplied each master tick through controlParameters and
+  // controlModifiers. Does not write the player's base movement parameters.
+  bool toggleNoclip(float speedMultiplier = 4.0f);
+  void clearNoclip();
+  bool noclipEnabled() const;
+  float noclipSpeedMultiplier() const;
+
   bool inToolRange() const override;
   bool inToolRange(Vec2F const& aimPos) const override;
   bool inInteractionRange() const;
@@ -661,6 +668,8 @@ private:
   bool m_identityUpdated;
 
   bool m_isAdmin;
+  bool m_noclipEnabled;
+  float m_noclipSpeedMultiplier;
   float m_interactRadius; // hand interact radius
   Vec2F m_walkIntoInteractBias; // offset on position to find an interactable
   // when not pointing at
