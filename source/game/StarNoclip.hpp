@@ -22,10 +22,36 @@ inline float clampNoclipSpeedMultiplier(float value) {
   return value;
 }
 
+// Plain decimal only. Letters such as inf or nan are rejected even when the
+// build uses -ffast-math, which can make std::isfinite unreliable.
+inline bool noclipSpeedArgumentIsPlainNumber(String const& argument) {
+  char const* cursor = argument.utf8Ptr();
+  char const* end = cursor + argument.utf8Size();
+  if (cursor == end)
+    return false;
+  if (*cursor == '+' || *cursor == '-')
+    ++cursor;
+  bool sawDigit = false;
+  bool sawDot = false;
+  for (; cursor != end; ++cursor) {
+    char c = *cursor;
+    if (c >= '0' && c <= '9') {
+      sawDigit = true;
+      continue;
+    }
+    if (c == '.' && !sawDot) {
+      sawDot = true;
+      continue;
+    }
+    return false;
+  }
+  return sawDigit;
+}
+
 // Finite number greater than 0. Empty, zero, negative, and non-numeric text return nothing.
 // Values above 16 are accepted and capped at 16.
 inline Maybe<float> noclipSpeedMultiplierFromArgument(String const& argument) {
-  if (argument.empty())
+  if (!noclipSpeedArgumentIsPlainNumber(argument))
     return {};
 
   float value = 0.0f;

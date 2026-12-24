@@ -32,7 +32,9 @@ TEST(NoclipSpeedTest, RejectsBareNumberInvalidValueAndExtraArgument) {
   EXPECT_EQ(parseNoclipArguments({"speed", "-2"}).result, NoclipParseResult::Invalid);
   EXPECT_EQ(parseNoclipArguments({"speed", "fast"}).result, NoclipParseResult::Invalid);
   EXPECT_EQ(parseNoclipArguments({"speed", "4", "extra"}).result, NoclipParseResult::Invalid);
+  EXPECT_EQ(parseNoclipArguments({"speed", "inf"}).result, NoclipParseResult::Invalid);
   EXPECT_FALSE(noclipSpeedMultiplierFromArgument(""));
   EXPECT_FALSE(noclipSpeedMultiplierFromArgument("inf"));
+  EXPECT_FALSE(noclipSpeedMultiplierFromArgument("nan"));
   EXPECT_STREQ(NoclipUsage, "Usage: /noclip or /noclip speed <valor>");
 }
