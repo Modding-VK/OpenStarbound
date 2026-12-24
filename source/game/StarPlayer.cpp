@@ -2157,6 +2157,11 @@ bool Player::toggleNoclip(float speedMultiplier) {
   return true;
 }
 
+void Player::setNoclipSpeed(float speedMultiplier) {
+  m_noclipEnabled = true;
+  m_noclipSpeedMultiplier = clampNoclipSpeedMultiplier(speedMultiplier);
+}
+
 void Player::clearNoclip() {
   m_noclipEnabled = false;
   m_noclipSpeedMultiplier = NoclipDefaultSpeedMultiplier;

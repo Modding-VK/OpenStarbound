@@ -370,6 +370,7 @@ public:
   // Admin noclip. Reapplied each master tick through controlParameters and
   // controlModifiers. Does not write the player's base movement parameters.
   bool toggleNoclip(float speedMultiplier = 4.0f);
+  void setNoclipSpeed(float speedMultiplier);
   void clearNoclip();
   bool noclipEnabled() const;
   float noclipSpeedMultiplier() const;
