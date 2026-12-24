@@ -775,6 +775,10 @@ void WorldStorage::loadHarnessSector(Sector sector) {
   metadata.timeToLive = randomizedSectorTTL();
 }
 
+namespace {
+thread_local unsigned logicalWindowLiveDepth = 0;
+}
+
 void WorldStorage::activateSector(Sector sector) {
   try {
     if (m_logicalWindowPreview) {
@@ -804,9 +808,11 @@ void WorldStorage::activateSector(Sector sector) {
         }
       }
       publishLogicalWindow(regions, ++m_logicalWindowEpoch);
-      bool held = logicalWindowLiveHeldByThisThread();
+      // WorldServerThread may hold the live lock across packet handling and
+      // update. Release every hold so sector threads can finish this sector.
+      unsigned heldDepth = logicalWindowLiveDepth;
       resumeLogicalWindowThreads(m_logicalWindowDelta);
-      if (held)
+      while (logicalWindowLiveDepth > 0)
         unlockLogicalWindowLive();
       while (true) {
         bool active = false;
@@ -818,8 +824,9 @@ void WorldStorage::activateSector(Sector sector) {
           break;
         Thread::yield();
       }
-      if (held) {
-        lockLogicalWindowLive();
+      if (heldDepth) {
+        for (unsigned i = 0; i < heldDepth; ++i)
+          lockLogicalWindowLive();
         pauseLogicalWindowThreads();
       }
       setSectorTimeToLive(sector, randomizedSectorTTL());
@@ -3073,10 +3080,6 @@ List<Vec2U> WorldStorage::takeLogicalWindowExtras() {
   auto extras = m_logicalWindowExtras;
   m_logicalWindowExtras.clear();
   return extras;
-}
-
-namespace {
-thread_local unsigned logicalWindowLiveDepth = 0;
 }
 
 void WorldStorage::lockLogicalWindowLive() {

@@ -142,6 +142,11 @@ public:
   float expiryTime();
 
   void update(float dt);
+  // Preview on: packet handling and the rest of the world-thread tick share
+  // the live lock with sector-thread entity init. Preview off is a no-op.
+  void lockLogicalWindowLive();
+  void unlockLogicalWindowLive();
+  bool logicalWindowPreviewEnabled() const;
   // Enable opt-in wall-clock timing of the major WorldServer::update phases.
   void setUpdateProfilingEnabled(bool enabled);
   Json updateProfilingData() const;

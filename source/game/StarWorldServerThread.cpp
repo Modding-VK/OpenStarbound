@@ -366,6 +366,21 @@ void WorldServerThread::run() {
 void WorldServerThread::update(WorldServerFidelity fidelity) {
   STAR_TRACE_ZONE("WorldServerThread update");
   RecursiveMutexLocker locker(m_mutex);
+  // Packet handling runs before WorldServer::update. With the preview on,
+  // sector threads may already be initializing Lua entities, so this tick
+  // holds the live lock for the whole world-thread update.
+  bool logicalPreview = m_worldServer->logicalWindowPreviewEnabled();
+  struct LogicalWindowLiveGuard {
+    WorldServer* server = nullptr;
+    ~LogicalWindowLiveGuard() {
+      if (server)
+        server->unlockLogicalWindowLive();
+    }
+  } logicalWindowLiveGuard;
+  if (logicalPreview) {
+    m_worldServer->lockLogicalWindowLive();
+    logicalWindowLiveGuard.server = m_worldServer.get();
+  }
   auto unerroredClientIds = m_worldServer->clientIds();
   for (auto clientId : unerroredClientIds) {
     RecursiveMutexLocker queueLocker(m_queueMutex);

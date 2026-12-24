@@ -4,6 +4,9 @@
 
 #include "gtest/gtest.h"
 
+#include <atomic>
+#include <thread>
+
 using namespace Star;
 
 TEST(LuaTest, BasicGetSet) {
@@ -796,6 +799,28 @@ TEST(LuaTest, VariantTest) {
   EXPECT_EQ(context.eval<MIntOrString>("'foo'"), MIntOrString(String("foo")));
   EXPECT_EQ(context.eval<MIntOrString>("'1'"), MIntOrString(Maybe<int>(1)));
   EXPECT_EQ(context.eval<MIntOrString>("nil"), MIntOrString());
+}
+
+TEST(LuaTest, ConcurrentContextInitOnSharedEngine) {
+  auto luaEngine = LuaEngine::create();
+  std::atomic<int> failures{0};
+  auto worker = [luaEngine, &failures]() {
+    try {
+      for (int i = 0; i < 100; ++i) {
+        LuaContext context = luaEngine->createContext();
+        context.load("function ping() return 7 end");
+        if (context.get<LuaFunction>("ping").invoke<int>() != 7)
+          ++failures;
+      }
+    } catch (...) {
+      ++failures;
+    }
+  };
+  std::thread first(worker);
+  std::thread second(worker);
+  first.join();
+  second.join();
+  EXPECT_EQ(failures.load(), 0);
 }
 
 TEST(LuaTest, ProfilingTest) {
