@@ -3362,7 +3362,6 @@ Json ClientApplication::handleAgentPlayMethod(String const& method, Json const& 
               {"finalizeSamples", (int64_t)generation.stageSamples[3]},
               {"threadQueues", threadQueues}});
         }
-        }
       }
     }
     if (worldOverlay || want.contains("overlay"))
