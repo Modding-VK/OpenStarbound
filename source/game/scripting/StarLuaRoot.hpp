@@ -9,8 +9,8 @@ namespace Star {
 STAR_CLASS(LuaRoot);
 
 // Loads and caches lua scripts from assets.  Automatically clears cache on
-// root reload.  Uses an internal LuaEngine, so this and all contexts are meant
-// for single threaded access and have no locking.
+// root reload.  The internal LuaEngine serializes lua_State access, so the
+// world thread and logical sector threads may share one LuaRoot.
 class LuaRoot {
 public:
   LuaRoot();

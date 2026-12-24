@@ -128,11 +128,19 @@ LuaTable LuaContext::createTable() {
 }
 
 LuaNullEnforcer::LuaNullEnforcer(LuaEngine& engine)
-  : m_engine(&engine) { ++m_engine->m_nullTerminated; };
+  : m_engine(&engine) {
+  RecursiveMutexLocker locker(m_engine->stateMutex());
+  ++m_engine->m_nullTerminated;
+}
 
 LuaNullEnforcer::LuaNullEnforcer(LuaNullEnforcer&& other) { m_engine = take(other.m_engine); };
 
-LuaNullEnforcer::~LuaNullEnforcer() { if (m_engine) --m_engine->m_nullTerminated; };
+LuaNullEnforcer::~LuaNullEnforcer() {
+  if (!m_engine)
+    return;
+  RecursiveMutexLocker locker(m_engine->stateMutex());
+  --m_engine->m_nullTerminated;
+}
 
 LuaValue LuaConverter<Json>::from(LuaEngine& engine, Json const& v) {
   if (v.isType(Json::Type::Null)) {
@@ -392,12 +400,14 @@ LuaEnginePtr LuaEngine::create(bool safe) {
 }
 
 LuaEngine::~LuaEngine() {
+  RecursiveMutexLocker locker(m_stateMutex);
   // If we've had a stack space leak, this will not be zero
   starAssert(lua_gettop(m_state) == 0);
   lua_close(m_state);
 }
 
 void LuaEngine::setInstructionLimit(uint64_t instructionLimit) {
+  RecursiveMutexLocker locker(m_stateMutex);
   if (instructionLimit != m_instructionLimit) {
     m_instructionLimit = instructionLimit;
     updateCountHook();
@@ -409,6 +419,7 @@ uint64_t LuaEngine::instructionLimit() const {
 }
 
 void LuaEngine::setProfilingEnabled(bool profilingEnabled) {
+  RecursiveMutexLocker locker(m_stateMutex);
   if (profilingEnabled != m_profilingEnabled) {
     m_profilingEnabled = profilingEnabled;
     m_profileEntries.clear();
@@ -421,6 +432,7 @@ bool LuaEngine::profilingEnabled() const {
 }
 
 List<LuaProfileEntry> LuaEngine::getProfile() {
+  RecursiveMutexLocker locker(m_stateMutex);
   List<LuaProfileEntry> profileEntries;
   for (auto const& p : m_profileEntries) {
     profileEntries.append(*p.second);
@@ -430,6 +442,7 @@ List<LuaProfileEntry> LuaEngine::getProfile() {
 }
 
 void LuaEngine::setInstructionMeasureInterval(unsigned measureInterval) {
+  RecursiveMutexLocker locker(m_stateMutex);
   if (measureInterval != m_instructionMeasureInterval) {
     m_instructionMeasureInterval = measureInterval;
     updateCountHook();
@@ -449,6 +462,7 @@ unsigned LuaEngine::recursionLimit() const {
 }
 
 ByteArray LuaEngine::compile(char const* contents, size_t size, char const* name) {
+  RecursiveMutexLocker locker(m_stateMutex);
   lua_checkstack(m_state, 1);
 
   handleError(m_state, luaL_loadbuffer(m_state, contents, size, name));
@@ -465,14 +479,17 @@ ByteArray LuaEngine::compile(char const* contents, size_t size, char const* name
 }
 
 ByteArray LuaEngine::compile(String const& contents, String const& name) {
+  RecursiveMutexLocker locker(m_stateMutex);
   return compile(contents.utf8Ptr(), contents.utf8Size(), name.empty() ? nullptr : name.utf8Ptr());
 }
 
 ByteArray LuaEngine::compile(ByteArray const& contents, String const& name) {
+  RecursiveMutexLocker locker(m_stateMutex);
   return compile(contents.ptr(), contents.size(), name.empty() ? nullptr : name.utf8Ptr());
 }
 
 lua_Debug const& LuaEngine::debugInfo(int level, const char* what) {
+  RecursiveMutexLocker locker(m_stateMutex);
   lua_Debug& debug = m_debugInfo = lua_Debug();
   lua_getstack(m_state, level, &debug);
   lua_getinfo(m_state, what, &debug);
@@ -480,6 +497,7 @@ lua_Debug const& LuaEngine::debugInfo(int level, const char* what) {
 }
 
 LuaString LuaEngine::createString(std::string const& str) {
+  RecursiveMutexLocker locker(m_stateMutex);
   lua_checkstack(m_state, 1);
 
   if (m_nullTerminated > 0)
@@ -490,10 +508,12 @@ LuaString LuaEngine::createString(std::string const& str) {
 }
 
 LuaString LuaEngine::createString(String const& str) {
+  RecursiveMutexLocker locker(m_stateMutex);
   return createString(str.utf8());
 }
 
 LuaString LuaEngine::createString(char const* str) {
+  RecursiveMutexLocker locker(m_stateMutex);
   lua_checkstack(m_state, 1);
 
   lua_pushstring(m_state, str);
@@ -501,6 +521,7 @@ LuaString LuaEngine::createString(char const* str) {
 }
 
 LuaTable LuaEngine::createTable(int narr, int nrec) {
+  RecursiveMutexLocker locker(m_stateMutex);
   lua_checkstack(m_state, 1);
 
   lua_createtable(m_state, narr, nrec);
@@ -508,6 +529,7 @@ LuaTable LuaEngine::createTable(int narr, int nrec) {
 }
 
 LuaThread LuaEngine::createThread() {
+  RecursiveMutexLocker locker(m_stateMutex);
   lua_checkstack(m_state, 1);
 
   lua_newthread(m_state);
@@ -515,6 +537,7 @@ LuaThread LuaEngine::createThread() {
 }
 
 void LuaEngine::threadPushFunction(int threadIndex, int functionIndex) {
+  RecursiveMutexLocker locker(m_stateMutex);
   lua_State* thread = lua_tothread(m_handleThread, threadIndex);
 
   int status = lua_status(thread);
@@ -526,6 +549,7 @@ void LuaEngine::threadPushFunction(int threadIndex, int functionIndex) {
 }
 
 LuaThread::Status LuaEngine::threadStatus(int handleIndex) {
+  RecursiveMutexLocker locker(m_stateMutex);
   lua_State* thread = lua_tothread(m_handleThread, handleIndex);
 
   int status = lua_status(thread);
@@ -540,6 +564,7 @@ LuaThread::Status LuaEngine::threadStatus(int handleIndex) {
 }
 
 LuaContext LuaEngine::createContext() {
+  RecursiveMutexLocker locker(m_stateMutex);
   lua_checkstack(m_state, 2);
 
   // Create a new blank environment and copy the default environment to it.
@@ -561,6 +586,7 @@ LuaContext LuaEngine::createContext() {
 }
 
 void LuaEngine::collectGarbage(Maybe<unsigned> steps) {
+  RecursiveMutexLocker locker(m_stateMutex);
   for (auto handleIndex : take(m_handleFree)) {
     lua_pushnil(m_handleThread);
     lua_replace(m_handleThread, handleIndex);
@@ -573,27 +599,33 @@ void LuaEngine::collectGarbage(Maybe<unsigned> steps) {
 }
 
 void LuaEngine::setAutoGarbageCollection(bool autoGarbageColleciton) {
+  RecursiveMutexLocker locker(m_stateMutex);
   lua_gc(m_state, LUA_GCSTOP, autoGarbageColleciton ? 1 : 0);
 }
 
 void LuaEngine::tuneAutoGarbageCollection(float pause, float stepMultiplier) {
+  RecursiveMutexLocker locker(m_stateMutex);
   lua_gc(m_state, LUA_GCSETPAUSE, round(pause * 100));
   lua_gc(m_state, LUA_GCSETSTEPMUL, round(stepMultiplier * 100));
 }
 
 size_t LuaEngine::memoryUsage() const {
+  RecursiveMutexLocker locker(m_stateMutex);
   return (size_t)lua_gc(m_state, LUA_GCCOUNT, 0) * 1024 + lua_gc(m_state, LUA_GCCOUNTB, 0);
 }
 
 LuaNullEnforcer LuaEngine::nullTerminate() {
+  RecursiveMutexLocker locker(m_stateMutex);
   return LuaNullEnforcer(*this);
 }
 
 void LuaEngine::setNullTerminated(bool nullTerminated) {
+  RecursiveMutexLocker locker(m_stateMutex);
   m_nullTerminated = nullTerminated ? 0 : INT_MIN;
 }
 
 void LuaEngine::addImGui() {
+  RecursiveMutexLocker locker(m_stateMutex);
   lua_checkstack(m_state, 1);
 
   lua_rawgeti(m_state, LUA_REGISTRYINDEX, m_scriptDefaultEnvRegistryId);
@@ -766,10 +798,12 @@ void LuaEngine::propagateErrorWithTraceback(lua_State* from, lua_State* to) {
 }
 
 char const* LuaEngine::stringPtr(int handleIndex) {
+  RecursiveMutexLocker locker(m_stateMutex);
   return lua_tostring(m_handleThread, handleIndex);
 }
 
 size_t LuaEngine::stringLength(int handleIndex) {
+  RecursiveMutexLocker locker(m_stateMutex);
   if (m_nullTerminated > 0)
     return strlen(lua_tostring(m_handleThread, handleIndex));
   else {
@@ -780,6 +814,7 @@ size_t LuaEngine::stringLength(int handleIndex) {
 }
 
 String LuaEngine::string(int handleIndex) {
+  RecursiveMutexLocker locker(m_stateMutex);
   if (m_nullTerminated > 0)
     return String(lua_tostring(m_handleThread, handleIndex));
   else {
@@ -790,6 +825,7 @@ String LuaEngine::string(int handleIndex) {
 }
 
 StringView LuaEngine::stringView(int handleIndex) {
+  RecursiveMutexLocker locker(m_stateMutex);
   if (m_nullTerminated > 0)
     return StringView(lua_tostring(m_handleThread, handleIndex));
   else {
@@ -800,6 +836,7 @@ StringView LuaEngine::stringView(int handleIndex) {
 }
 
 LuaValue LuaEngine::tableGet(bool raw, int handleIndex, LuaValue const& key) {
+  RecursiveMutexLocker locker(m_stateMutex);
   lua_checkstack(m_state, 1);
 
   pushHandle(m_state, handleIndex);
@@ -815,6 +852,7 @@ LuaValue LuaEngine::tableGet(bool raw, int handleIndex, LuaValue const& key) {
 }
 
 LuaValue LuaEngine::tableGet(bool raw, int handleIndex, char const* key) {
+  RecursiveMutexLocker locker(m_stateMutex);
   lua_checkstack(m_state, 1);
 
   pushHandle(m_state, handleIndex);
@@ -827,6 +865,7 @@ LuaValue LuaEngine::tableGet(bool raw, int handleIndex, char const* key) {
 }
 
 void LuaEngine::tableSet(bool raw, int handleIndex, LuaValue const& key, LuaValue const& value) {
+  RecursiveMutexLocker locker(m_stateMutex);
   lua_checkstack(m_state, 1);
 
   pushHandle(m_state, handleIndex);
@@ -842,6 +881,7 @@ void LuaEngine::tableSet(bool raw, int handleIndex, LuaValue const& key, LuaValu
 }
 
 void LuaEngine::tableSet(bool raw, int handleIndex, char const* key, LuaValue const& value) {
+  RecursiveMutexLocker locker(m_stateMutex);
   lua_checkstack(m_state, 1);
   pushHandle(m_state, handleIndex);
   pushLuaValue(m_state, value);
@@ -855,6 +895,7 @@ void LuaEngine::tableSet(bool raw, int handleIndex, char const* key, LuaValue co
 }
 
 LuaInt LuaEngine::tableLength(bool raw, int handleIndex) {
+  RecursiveMutexLocker locker(m_stateMutex);
   if (raw) {
     return lua_rawlen(m_handleThread, handleIndex);
 
@@ -869,6 +910,7 @@ LuaInt LuaEngine::tableLength(bool raw, int handleIndex) {
 }
 
 void LuaEngine::tableIterate(int handleIndex, function<bool(LuaValue key, LuaValue value)> iterator) {
+  RecursiveMutexLocker locker(m_stateMutex);
   lua_checkstack(m_state, 4);
 
   pushHandle(m_state, handleIndex);
@@ -894,6 +936,7 @@ void LuaEngine::tableIterate(int handleIndex, function<bool(LuaValue key, LuaVal
 }
 
 Maybe<LuaTable> LuaEngine::tableGetMetatable(int handleIndex) {
+  RecursiveMutexLocker locker(m_stateMutex);
   lua_checkstack(m_state, 2);
 
   pushHandle(m_state, handleIndex);
@@ -907,6 +950,7 @@ Maybe<LuaTable> LuaEngine::tableGetMetatable(int handleIndex) {
 }
 
 void LuaEngine::tableSetMetatable(int handleIndex, LuaTable const& table) {
+  RecursiveMutexLocker locker(m_stateMutex);
   lua_checkstack(m_state, 2);
 
   pushHandle(m_state, handleIndex);
@@ -916,6 +960,7 @@ void LuaEngine::tableSetMetatable(int handleIndex, LuaTable const& table) {
 }
 
 void LuaEngine::setContextRequire(int handleIndex, LuaContext::RequireFunction requireFunction) {
+  RecursiveMutexLocker locker(m_stateMutex);
   lua_checkstack(m_state, 4);
 
   pushHandle(m_state, handleIndex);
@@ -963,6 +1008,7 @@ void LuaEngine::setContextRequire(int handleIndex, LuaContext::RequireFunction r
 }
 
 void LuaEngine::contextLoad(int handleIndex, char const* contents, size_t size, char const* name) {
+  RecursiveMutexLocker locker(m_stateMutex);
   lua_checkstack(m_state, 2);
 
   // First load the script...
@@ -980,6 +1026,7 @@ void LuaEngine::contextLoad(int handleIndex, char const* contents, size_t size, 
 }
 
 LuaDetail::LuaFunctionReturn LuaEngine::contextEval(int handleIndex, String const& lua) {
+  RecursiveMutexLocker locker(m_stateMutex);
   int stackSize = lua_gettop(m_state);
   lua_checkstack(m_state, 2);
 
@@ -1014,6 +1061,7 @@ LuaDetail::LuaFunctionReturn LuaEngine::contextEval(int handleIndex, String cons
 }
 
 LuaValue LuaEngine::contextGetPath(int handleIndex, String path) {
+  RecursiveMutexLocker locker(m_stateMutex);
   lua_checkstack(m_state, 2);
   pushHandle(m_state, handleIndex);
 
@@ -1045,6 +1093,7 @@ LuaValue LuaEngine::contextGetPath(int handleIndex, String path) {
 }
 
 void LuaEngine::contextSetPath(int handleIndex, String path, LuaValue const& value) {
+  RecursiveMutexLocker locker(m_stateMutex);
   lua_checkstack(m_state, 3);
   pushHandle(m_state, handleIndex);
 
@@ -1091,6 +1140,7 @@ void LuaEngine::pushHandle(lua_State* state, int handleIndex) {
 }
 
 int LuaEngine::copyHandle(int handleIndex) {
+  RecursiveMutexLocker locker(m_stateMutex);
   lua_pushvalue(m_handleThread, handleIndex);
   return placeHandle();
 }
@@ -1113,6 +1163,7 @@ int LuaEngine::placeHandle() {
 }
 
 LuaFunction LuaEngine::createWrappedFunction(LuaDetail::LuaWrappedFunction function) {
+  RecursiveMutexLocker locker(m_stateMutex);
   lua_checkstack(m_state, 2);
 
   auto funcUserdata = (LuaDetail::LuaWrappedFunction*)lua_newuserdata(m_state, sizeof(LuaDetail::LuaWrappedFunction));
@@ -1173,6 +1224,7 @@ LuaFunction LuaEngine::createWrappedFunction(LuaDetail::LuaWrappedFunction funct
 }
 
 LuaFunction LuaEngine::createRawFunction(lua_CFunction function) {
+  RecursiveMutexLocker locker(m_stateMutex);
   lua_checkstack(m_state, 2);
 
   lua_pushcfunction(m_state, function);
@@ -1180,6 +1232,7 @@ LuaFunction LuaEngine::createRawFunction(lua_CFunction function) {
 }
 
 LuaFunction LuaEngine::createFunctionFromSource(int handleIndex, char const* contents, size_t size, char const* name) {
+  RecursiveMutexLocker locker(m_stateMutex);
   lua_checkstack(m_state, 2);
 
   handleError(m_state, luaL_loadbufferx(m_state, contents, size, name, "t"));
@@ -1301,6 +1354,7 @@ void LuaEngine::decrementRecursionLevel() {
 }
 
 void LuaEngine::updateCountHook() {
+  RecursiveMutexLocker locker(m_stateMutex);
   if (m_instructionLimit || m_profilingEnabled)
     lua_sethook(m_state, &LuaEngine::countHook, LUA_MASKCOUNT, m_instructionMeasureInterval);
   else

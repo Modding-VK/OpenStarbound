@@ -112,6 +112,8 @@ Não encurtar TTL e não ignorar keep-alive para caber num número de threads. S
 
 `unloadAll` e o destrutor do mundo juntam as sector threads antes de `uninit` de entidade ou de script. `LuaEngine` é compartilhado e não admite `Npc::init` numa sector thread enquanto outra thread destrói estado Lua. `stop()` espera o `loadSectorToLevel` em voo, inclusive a inicialização de entidade.
 
+Com o gate ligado, a sector thread também inicializa entidades no commit de Finalize e em `loadSectorToLevel`. O `lua_State` do servidor não é seguro entre threads. `LuaEngine` serializa esse estado com um mutex recursivo, e o `ScriptCache` toma esse mutex antes do próprio. A thread do mundo segura o live lock durante o tratamento de pacotes e o resto do tick, além do `WorldServer::update`. `activateSector` solta todas as posses desse lock na thread atual para a sector thread concluir o setor, e depois restaura a mesma profundidade. Com `logicalWindowPreview` desligado, o caminho de `m_generationQueue` e a geração na thread do mundo permanecem iguais.
+
 ## Extras
 
 Aba THREAD:

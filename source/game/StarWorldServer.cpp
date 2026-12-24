@@ -4541,6 +4541,20 @@ LuaRootPtr WorldServer::luaRoot() {
   return m_luaRoot;
 }
 
+void WorldServer::lockLogicalWindowLive() {
+  if (m_worldStorage)
+    m_worldStorage->lockLogicalWindowLive();
+}
+
+void WorldServer::unlockLogicalWindowLive() {
+  if (m_worldStorage)
+    m_worldStorage->unlockLogicalWindowLive();
+}
+
+bool WorldServer::logicalWindowPreviewEnabled() const {
+  return m_worldStorage && m_worldStorage->logicalWindowPreviewEnabled();
+}
+
 StringMap<LuaCallbacks> WorldServer::luaThreadCallbacks() const {
   return m_luaThreadCallbacks;
 }

@@ -9,7 +9,10 @@ entrou na INT pelo PR #349. A opção continua desligada por padrão e, com o
 gate desligado, `m_generationQueue` permanece o caminho de geração. Com o
 gate ligado, a thread do mundo publica a janela e as sector threads processam
 o terreno. Ver [janela lógica](janela-logica-filas-thread.md). Percentual do
-painel inalterado.
+painel inalterado. Em 24/12/2026 a entrada no planeta com o gate ligado caiu
+em `lua_load` / `luaH_get` porque a thread do mundo e a sector thread usavam
+o mesmo `LuaEngine`. A correção serializa esse estado e cobre o tick da
+thread do mundo com o live lock; fica em PR contra a INT, sem merge.
 **WT reestrutura (fora-painel):** W0/W1=P0 LIVE PASS_NAMED; P3b absorvido INT
 `@2762d749`; **P4 kickoff** tip `cursor/wt-p4-sim-owners-allowlist-bbcc` —
 `regionalSim` + allowlist (¬M7) + ≥2 owners LocalWorldApi ·

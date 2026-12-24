@@ -9,6 +9,7 @@
 #include "StarJson.hpp"
 #include "StarRefPtr.hpp"
 #include "StarDirectives.hpp"
+#include "StarThread.hpp"
 
 namespace Star {
 
@@ -467,8 +468,9 @@ struct LuaProfileEntry {
 
 // This class represents one execution engine in lua, holding a single
 // lua_State.  Multiple contexts can be created, and they will have separate
-// global environments and cannot affect each other.  Individual LuaEngines /
-// LuaContexts are not thread safe, use one LuaEngine per thread.
+// global environments and cannot affect each other.  Calls that touch the
+// lua_State are serialized by a recursive mutex, so one LuaEngine may be
+// shared by the world thread and logical sector threads.
 class LuaEngine : public RefCounter {
 public:
   // If 'safe' is true, then creates a lua engine with all builtin lua
@@ -614,6 +616,10 @@ public:
   // Disables null-termination enforcement
   void setNullTerminated(bool nullTerminated);
   void addImGui();
+
+  // Recursive: Lua callbacks on this thread may re-enter the same engine.
+  // ScriptCache takes this lock before its own mutex.
+  RecursiveMutex& stateMutex() const;
 private:
   friend struct LuaDetail::LuaHandle;
   friend class LuaReference;
@@ -724,6 +730,7 @@ private:
   static int s_luaInstructionLimitExceptionKey;
   static int s_luaRecursionLimitExceptionKey;
 
+  mutable RecursiveMutex m_stateMutex;
   lua_State* m_state;
   int m_pcallTracebackMessageHandlerRegistryId;
   int m_scriptDefaultEnvRegistryId;
@@ -1990,6 +1997,7 @@ LuaFunction LuaEngine::createFunctionWithSignature(Function&& func) {
 
 template <typename... Args>
 LuaDetail::LuaFunctionReturn LuaEngine::callFunction(int handleIndex, Args const&... args) {
+  RecursiveMutexLocker locker(m_stateMutex);
   lua_checkstack(m_state, 1);
 
   int stackSize = lua_gettop(m_state);
@@ -2017,6 +2025,7 @@ LuaDetail::LuaFunctionReturn LuaEngine::callFunction(int handleIndex, Args const
 
 template <typename... Args>
 Maybe<LuaDetail::LuaFunctionReturn> LuaEngine::resumeThread(int handleIndex, Args const&... args) {
+  RecursiveMutexLocker locker(m_stateMutex);
   lua_checkstack(m_state, 1);
 
   pushHandle(m_state, handleIndex);
@@ -2051,6 +2060,7 @@ Maybe<LuaDetail::LuaFunctionReturn> LuaEngine::resumeThread(int handleIndex, Arg
 
 template <typename T>
 void LuaEngine::registerUserDataType() {
+  RecursiveMutexLocker locker(m_stateMutex);
   if (m_registeredUserDataTypes.contains(typeid(T)))
     return;
 
@@ -2084,6 +2094,7 @@ void LuaEngine::registerUserDataType() {
 
 template <typename T>
 LuaUserData LuaEngine::createUserData(T t) {
+  RecursiveMutexLocker locker(m_stateMutex);
   registerUserDataType<T>();
 
   int typeMetatable = m_registeredUserDataTypes.get(typeid(T));
@@ -2100,6 +2111,7 @@ LuaUserData LuaEngine::createUserData(T t) {
 
 template <typename T, typename K>
 T LuaEngine::getGlobal(K key) {
+  RecursiveMutexLocker locker(m_stateMutex);
   lua_checkstack(m_state, 1);
   lua_rawgeti(m_state, LUA_REGISTRYINDEX, m_scriptDefaultEnvRegistryId);
   pushLuaValue(m_state, luaFrom(std::move(key)));
@@ -2113,6 +2125,7 @@ T LuaEngine::getGlobal(K key) {
 
 template <typename T>
 T LuaEngine::getGlobal(char const* key) {
+  RecursiveMutexLocker locker(m_stateMutex);
   lua_checkstack(m_state, 1);
   lua_rawgeti(m_state, LUA_REGISTRYINDEX, m_scriptDefaultEnvRegistryId);
   lua_getfield(m_state, -1, key);
@@ -2125,6 +2138,7 @@ T LuaEngine::getGlobal(char const* key) {
 
 template <typename T, typename K>
 void LuaEngine::setGlobal(K key, T value) {
+  RecursiveMutexLocker locker(m_stateMutex);
   lua_checkstack(m_state, 1);
 
   lua_rawgeti(m_state, LUA_REGISTRYINDEX, m_scriptDefaultEnvRegistryId);
@@ -2137,6 +2151,7 @@ void LuaEngine::setGlobal(K key, T value) {
 
 template <typename T>
 void LuaEngine::setGlobal(char const* key, T value) {
+  RecursiveMutexLocker locker(m_stateMutex);
   lua_checkstack(m_state, 1);
 
   lua_rawgeti(m_state, LUA_REGISTRYINDEX, m_scriptDefaultEnvRegistryId);
@@ -2148,6 +2163,7 @@ void LuaEngine::setGlobal(char const* key, T value) {
 
 template <typename T>
 bool LuaEngine::userDataIsType(int handleIndex) {
+  RecursiveMutexLocker locker(m_stateMutex);
   int typeRef = m_registeredUserDataTypes.value(typeid(T), LUA_NOREF);
   if (typeRef == LUA_NOREF)
     return false;
@@ -2169,6 +2185,7 @@ bool LuaEngine::userDataIsType(int handleIndex) {
 
 template <typename T>
 T* LuaEngine::getUserData(int handleIndex) {
+  RecursiveMutexLocker locker(m_stateMutex);
   int typeRef = m_registeredUserDataTypes.value(typeid(T), LUA_NOREF);
   if (typeRef == LUA_NOREF)
     throw LuaException::format("Cannot convert userdata type of {}, not registered", typeid(T).name());
@@ -2193,7 +2210,12 @@ T* LuaEngine::getUserData(int handleIndex) {
   return userdata;
 }
 
+inline RecursiveMutex& LuaEngine::stateMutex() const {
+  return m_stateMutex;
+}
+
 inline void LuaEngine::destroyHandle(int handleIndex) {
+  RecursiveMutexLocker locker(m_stateMutex);
   // We don't bother setting the entry in the handle stack to nil, we just wait
   // for it to be reused and overwritten.  We could provide a way to
   // periodically ensure that the entire free list is niled out if this becomes

@@ -161,6 +161,9 @@ LuaEngine& LuaRoot::luaEngine() const {
 
 void LuaRoot::ScriptCache::loadScript(LuaEngine& engine, String const& assetPath) {
   auto assets = Root::singleton().assets();
+  // Engine lock before cache lock. require() already holds the engine lock
+  // and then enters this cache.
+  RecursiveMutexLocker stateLocker(engine.stateMutex());
   RecursiveMutexLocker locker(mutex);
   scripts[assetPath] = engine.compile(*assets->bytes(assetPath), assetPath);
 }
@@ -181,6 +184,7 @@ void LuaRoot::ScriptCache::clear() {
 }
 
 void LuaRoot::ScriptCache::loadContextScript(LuaContext& context, String const& assetPath) {
+  RecursiveMutexLocker stateLocker(context.engine().stateMutex());
   RecursiveMutexLocker locker(mutex);
   if (!scripts.contains(assetPath)) {
     auto assets = Root::singleton().assets();
