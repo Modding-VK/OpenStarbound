@@ -12,7 +12,12 @@ o terreno. Ver [janela lógica](janela-logica-filas-thread.md). Percentual do
 painel inalterado. Em 24/12/2026 a entrada no planeta com o gate ligado caiu
 em `lua_load` / `luaH_get` porque a thread do mundo e a sector thread usavam
 o mesmo `LuaEngine`. A correção serializa esse estado e cobre o tick da
-thread do mundo com o live lock; fica em PR contra a INT, sem merge.
+thread do mundo com o live lock; o merge na INT é `eef5b883` (PR #356).
+Em 24/12/2026 a janela publicada com o gate ligado parou na borda: o anel
+externo esperava fato de região sem thread. A correção deixa a borda avançar
+quando o vizinho não está publicado e mantém a espera quando o vizinho
+publicado está atrasado; fica em PR contra a INT, sem merge. `sectorWorkers`
+permanece o pool auxiliar.
 **WT reestrutura (fora-painel):** W0/W1=P0 LIVE PASS_NAMED; P3b absorvido INT
 `@2762d749`; **P4 kickoff** tip `cursor/wt-p4-sim-owners-allowlist-bbcc` —
 `regionalSim` + allowlist (¬M7) + ≥2 owners LocalWorldApi ·

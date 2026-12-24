@@ -267,6 +267,8 @@ public:
   void renewLogicalPhysicalSector(Sector const& sector);
   void serviceLogicalPhysicalSector(Sector const& sector, float dt);
   bool logicalPhysicalSectorLoaded(Sector const& sector) const;
+  Maybe<Vec2U> logicalRegionForPhysicalSector(Vec2U const& sector) const;
+  bool logicalSectorRegionPublished(Sector const& sector) const;
 
   // Bounded, owner-thread-only metadata observation. No load, signal, or DB
   // access. Start a new observation frame only after retiring previous turns.

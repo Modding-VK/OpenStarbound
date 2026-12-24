@@ -40,15 +40,38 @@ struct LogicalSectorRuntime::Impl {
     facts.erase({sector.x(), sector.y()});
   }
 
+  bool regionIsPublished(Vec2U const& region) const {
+    auto found = published.find(key(region));
+    return found != published.end() && found->second;
+  }
+
   bool neighborsReady(Vec2U const& sector, List<Vec2U> const& adjacent) {
-    auto self = facts.find({sector.x(), sector.y()});
-    uint8_t selfGeneration = self == facts.end() ? 0 : self->second.generationLevel;
+    uint8_t selfGeneration = 0;
+    {
+      std::lock_guard<std::mutex> lock(mutex);
+      auto self = facts.find({sector.x(), sector.y()});
+      selfGeneration = self == facts.end() ? 0 : self->second.generationLevel;
+    }
     // BaseTiles does not wait for neighbor generation. Later stages need the
     // previous generation level on the physical 3×3, which is the current
     // level of this sector before it advances.
     if (selfGeneration == 0)
       return true;
     for (auto const& neighbor : adjacent) {
+      // Host mapping may take the live lock. Do not hold the runtime mutex
+      // across that call: the world thread publishes while holding the live
+      // lock and then takes this mutex.
+      auto region = host.logicalRegionForPhysicalSector(neighbor);
+      bool neighborPublished = false;
+      {
+        std::lock_guard<std::mutex> lock(mutex);
+        neighborPublished = region && regionIsPublished(*region);
+      }
+      // Unpublished neighbor: the edge cannot wait for a fact that no thread
+      // will publish. A published neighbor that is still behind keeps waiting.
+      if (!neighborPublished)
+        continue;
+      std::lock_guard<std::mutex> lock(mutex);
       auto found = facts.find({neighbor.x(), neighbor.y()});
       if (found == facts.end())
         return false;
@@ -152,11 +175,7 @@ struct LogicalSectorRuntime::Impl {
       if (std::chrono::steady_clock::now() >= deadline)
         break;
       auto adjacent = host.adjacentPhysicalSectors(sector);
-      bool ready = false;
-      {
-        std::lock_guard<std::mutex> lock(mutex);
-        ready = neighborsReady(sector, adjacent);
-      }
+      bool ready = neighborsReady(sector, adjacent);
       if (!ready) {
         if (LogicalGenerationMetrics::enabled())
           LogicalGenerationMetrics::noteNeighborBlocked((int)sector.x(), (int)sector.y(), Time::monotonicTime());
