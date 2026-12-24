@@ -1,6 +1,7 @@
 #pragma once
 
 #include "StarList.hpp"
+#include "StarMaybe.hpp"
 #include "StarVector.hpp"
 
 #include <cstdint>
@@ -33,6 +34,10 @@ public:
   virtual void renewPhysicalSector(Vec2U const& sector) = 0;
   virtual void servicePhysicalSectorLifetime(Vec2U const& sector, float dt) = 0;
   virtual bool physicalSectorLoaded(Vec2U const& sector) = 0;
+  // Logical region that owns this physical sector. Absent when the sector is
+  // outside the world. A neighbor whose region is not published must not
+  // stall the published edge forever.
+  virtual Maybe<Vec2U> logicalRegionForPhysicalSector(Vec2U const& sector) = 0;
 };
 
 // Owns one thread and one physical-sector queue per published logical region.

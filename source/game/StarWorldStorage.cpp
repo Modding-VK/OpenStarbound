@@ -2493,6 +2493,10 @@ pair<bool, size_t> WorldStorage::generateSectorToLevel(Sector const& sector, Sec
     if (stepDownGeneration != SectorGenerationLevel::None) {
       for (auto adjacentSector : adjacentSectors(sector)) {
         if (!m_logicalNeighborRecursion) {
+          // Unpublished neighbor regions are outside this window. Waiting for
+          // their generation level would stall the published edge forever.
+          if (m_logicalWindowPreview && !logicalSectorRegionPublished(adjacentSector))
+            continue;
           auto neighborLevel = sectorGenerationLevel(adjacentSector);
           if (!neighborLevel || *neighborLevel < stepDownGeneration) {
             recordBlockedAttempt("neighbor", adjacentSector);
@@ -2592,6 +2596,8 @@ void WorldStorage::loadSectorToLevel(Sector const& sector, SectorLoadLevel targe
     if (stepDownLoad != SectorLoadLevel::None) {
       for (auto adjacentSector : adjacentSectors(sector)) {
         if (!m_logicalNeighborRecursion) {
+          if (m_logicalWindowPreview && !logicalSectorRegionPublished(adjacentSector))
+            continue;
           if (sectorLoadLevel(adjacentSector) < stepDownLoad)
             return;
           continue;
@@ -3018,6 +3024,9 @@ public:
   bool physicalSectorLoaded(Vec2U const& sector) override {
     return m_storage.logicalPhysicalSectorLoaded(asSector(sector));
   }
+  Maybe<Vec2U> logicalRegionForPhysicalSector(Vec2U const& sector) override {
+    return m_storage.logicalRegionForPhysicalSector(sector);
+  }
 
 private:
   WorldStorage& m_storage;
@@ -3156,6 +3165,11 @@ bool WorldStorage::advanceLogicalPhysicalSector(Sector const& sector) {
       if (next > SectorGenerationLevel::Complete)
         next = SectorGenerationLevel::Complete;
       for (auto const& neighbor : adjacentSectors(sector)) {
+        // A neighbor whose region is not published has no thread and never
+        // reaches this level. A published neighbor that is still behind keeps
+        // blocking. Do not load or generate the unpublished region.
+        if (!logicalSectorRegionPublished(neighbor))
+          continue;
         auto neighborLevel = sectorGenerationLevel(neighbor);
         if (!neighborLevel || *neighborLevel < level) {
           if (LogicalGenerationMetrics::enabled())
@@ -3168,8 +3182,17 @@ bool WorldStorage::advanceLogicalPhysicalSector(Sector const& sector) {
       int halo = next == SectorGenerationLevel::Finalize ? 1 : (int)WorldSectorSize - 1;
       auto haloSectors = m_tileArray->validSectorsFor(m_tileArray->sectorRegion(sector).padded(halo));
       for (auto const& haloSector : haloSectors) {
-        if (!m_tileArray->sectorLoaded(haloSector))
-          return false;
+        if (!m_tileArray->sectorLoaded(haloSector)) {
+          if (logicalSectorRegionPublished(haloSector))
+            return false;
+          // Snapshot-only boundary tiles. CaveLiquid asserts on NullMaterialId,
+          // and these tiles are not installed into the unpublished sector.
+          ServerTile boundary;
+          boundary.foreground = EmptyMaterialId;
+          boundary.background = EmptyMaterialId;
+          snapshot.sectors[haloSector] = make_shared<ServerTileSectorArray::Array>(boundary);
+          continue;
+        }
         auto copied = m_tileArray->copySector(haloSector);
         if (!copied)
           return false;
@@ -3322,6 +3345,29 @@ bool WorldStorage::logicalPhysicalSectorLoaded(Sector const& sector) const {
   RecursiveMutexLocker locker(m_logicalWindowLiveMutex);
   if (auto metadata = m_sectorMetadata.ptr(sector))
     return metadata->loadLevel != SectorLoadLevel::None;
+  return false;
+}
+
+Maybe<Vec2U> WorldStorage::logicalRegionForPhysicalSector(Vec2U const& sector) const {
+  RecursiveMutexLocker locker(m_logicalWindowLiveMutex);
+  if (!m_tileArray)
+    return {};
+  WorldRegionPartition partition(WorldGeometry(m_tileArray->size()));
+  return partition.regionForSector(sector);
+}
+
+bool WorldStorage::logicalSectorRegionPublished(Sector const& sector) const {
+  RecursiveMutexLocker locker(m_logicalWindowLiveMutex);
+  if (!m_logicalWindowPreview || !m_logicalSectorRuntime || !m_tileArray)
+    return false;
+  WorldRegionPartition partition(WorldGeometry(m_tileArray->size()));
+  auto region = partition.regionForSector(Vec2U(sector[0], sector[1]));
+  if (!region)
+    return false;
+  for (auto const& published : m_logicalSectorRuntime->publishedRegions()) {
+    if (published == *region)
+      return true;
+  }
   return false;
 }
 

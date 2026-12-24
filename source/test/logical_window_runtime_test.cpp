@@ -141,6 +141,9 @@ public:
     std::lock_guard<std::mutex> lock(mutex);
     return loaded.count({sector.x(), sector.y()}) != 0;
   }
+  Maybe<Vec2U> logicalRegionForPhysicalSector(Vec2U const& sector) override {
+    return Vec2U(sector.x() / 2, sector.y() / 2);
+  }
 
   std::map<std::pair<unsigned, unsigned>, uint8_t> generation;
   std::set<std::pair<unsigned, unsigned>> advanced;
@@ -197,7 +200,102 @@ TEST(LogicalWindowRuntimeTest, MissingNeighborFactBlocksLaterGeneration) {
   EXPECT_EQ(firstLevel, 1);
   runtime.runRegionPass(Vec2U(1, 1));
   uint8_t secondLevel = host.generation[{2, 2}];
+  // Neighbor (3, 2) belongs to the published region (1, 1) and has no fact
+  // yet, so the later stage still waits.
   EXPECT_EQ(secondLevel, 1);
+  runtime.stop();
+}
+
+namespace {
+
+class BorderLogicalHost : public FakeLogicalHost {
+public:
+  List<Vec2U> physicalSectors(Vec2U const& region) override {
+    List<Vec2U> sectors;
+    unsigned x0 = region.x() * 2;
+    unsigned y0 = region.y() * 2;
+    sectors.append(Vec2U(x0, y0));
+    sectors.append(Vec2U(x0 + 1, y0));
+    sectors.append(Vec2U(x0, y0 + 1));
+    sectors.append(Vec2U(x0 + 1, y0 + 1));
+    return sectors;
+  }
+  List<Vec2U> adjacentPhysicalSectors(Vec2U const& sector) override {
+    List<Vec2U> adjacent;
+    for (int dy = -1; dy <= 1; ++dy) {
+      for (int dx = -1; dx <= 1; ++dx) {
+        int x = static_cast<int>(sector.x()) + dx;
+        int y = static_cast<int>(sector.y()) + dy;
+        if (x < 0 || y < 0)
+          continue;
+        adjacent.append(Vec2U(static_cast<unsigned>(x), static_cast<unsigned>(y)));
+      }
+    }
+    return adjacent;
+  }
+  bool advancePhysicalSector(Vec2U const& sector) override {
+    {
+      std::lock_guard<std::mutex> lock(mutex);
+      if (holdRegion && sector.x() / 2 == holdRegion->x() && sector.y() / 2 == holdRegion->y())
+        return false;
+    }
+    return FakeLogicalHost::advancePhysicalSector(sector);
+  }
+
+  Maybe<Vec2U> holdRegion;
+};
+
+uint8_t generationOf(BorderLogicalHost& host, unsigned x, unsigned y) {
+  std::lock_guard<std::mutex> lock(host.mutex);
+  return host.generation[{x, y}];
+}
+
+}
+
+TEST(LogicalWindowRuntimeTest, EdgeAdvancesWhenNeighborRegionIsUnpublished) {
+  BorderLogicalHost host;
+  LogicalSectorRuntime runtime(host);
+  // Region (1, 1) owns physical sectors 2..3. Sector (4, 2) is region (2, 1),
+  // which is outside the published set and must not stall the edge.
+  for (int pass = 0; pass < 64; ++pass)
+    runtime.runRegionPass(Vec2U(1, 1));
+  EXPECT_EQ(generationOf(host, 3, 2), 4);
+  EXPECT_EQ(generationOf(host, 2, 2), 4);
+  {
+    std::lock_guard<std::mutex> lock(host.mutex);
+    EXPECT_EQ(host.advanced.count({4, 2}), 0u);
+    EXPECT_EQ(host.advanced.count({4, 3}), 0u);
+    uint8_t unpublishedLevel = host.generation[{4, 2}];
+    EXPECT_EQ(unpublishedLevel, 0);
+  }
+  runtime.stop();
+}
+
+TEST(LogicalWindowRuntimeTest, PublishedDelayedNeighborStillBlocksEdge) {
+  BorderLogicalHost host;
+  host.holdRegion = Vec2U(2, 1);
+  LogicalSectorRuntime runtime(host);
+  List<Vec2U> regions;
+  regions.append(Vec2U(1, 1));
+  regions.append(Vec2U(2, 1));
+  runtime.publishLogicalRegions(regions, 1);
+  auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+  while (generationOf(host, 3, 2) < 1 && std::chrono::steady_clock::now() < deadline)
+    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+  EXPECT_EQ(generationOf(host, 3, 2), 1);
+  std::this_thread::sleep_for(std::chrono::milliseconds(40));
+  EXPECT_EQ(generationOf(host, 3, 2), 1);
+  EXPECT_EQ(generationOf(host, 4, 2), 0);
+
+  {
+    std::lock_guard<std::mutex> lock(host.mutex);
+    host.holdRegion.reset();
+  }
+  deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+  while (generationOf(host, 3, 2) < 4 && std::chrono::steady_clock::now() < deadline)
+    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+  EXPECT_EQ(generationOf(host, 3, 2), 4);
+  EXPECT_GE(generationOf(host, 4, 2), 1);
   runtime.stop();
 }
 

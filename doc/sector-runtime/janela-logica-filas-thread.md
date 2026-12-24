@@ -74,7 +74,8 @@ Quando o vizinho físico pertence a outra região lógica, as duas sector thread
 - a thread que precisa do vizinho espera esse fato;
 - nenhuma das duas pede à thread do mundo qual vizinho gerar em seguida;
 - a espera não forma ciclo: o nível anterior precede o nível seguinte;
-- região ausente é indisponível, não terreno vazio.
+- vizinho publicado e ainda atrasado continua bloqueando;
+- vizinho cuja região não está publicada não prende a borda: nenhuma thread publicará esse fato, e a região de fora não é gerada.
 
 Dentro da mesma região lógica, a própria sector thread ordena os quatro setores físicos e o halo interno.
 
@@ -186,7 +187,7 @@ Com o gate ligado, a thread do mundo publica a janela lógica, o halo de duas re
 
 O halo fica em duas regiões lógicas. Complete exige CaveLiquid na 3×3 física, CaveLiquid exige MicroDungeons, e MicroDungeons exige BaseTiles. A cadeia alcança três setores físicos. Uma região lógica tem dois setores físicos, então o setor externo da janela precisa da região vizinha e da região seguinte. Uma única região de halo não cobre o terceiro setor.
 
-Cada setor lógico publicado tem a própria thread e a própria fila dos setores físicos da região. A thread ordena essa fila, avança o terreno e publica nível, revisão e epoch. O vizinho de outra região espera esse fato. Fato ausente deixa o setor indisponível.
+Cada setor lógico publicado tem a própria thread e a própria fila dos setores físicos da região. A thread ordena essa fila, avança o terreno e publica nível, revisão e epoch. O vizinho de outra região publicada espera esse fato. Fato ausente de região publicada deixa o setor indisponível. Vizinho de região fora do conjunto publicado não bloqueia a borda e não entra em geração.
 
 Quando a região sai do conjunto, a thread deixa de renovar o TTL, respeita keep-alive e overlap no unload, e encerra depois que os setores físicos dela saem da memória.
 
