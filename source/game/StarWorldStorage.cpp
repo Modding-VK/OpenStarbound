@@ -24,6 +24,19 @@
 #include "StarWorldRegionPartition.hpp"
 #include "StarCollisionGenerator.hpp"
 
+#include <algorithm>
+#include <atomic>
+#include <condition_variable>
+#include <exception>
+#include <map>
+#include <mutex>
+#include <set>
+#include <stdexcept>
+#include <string>
+#include <thread>
+
+namespace Star {
+
 namespace {
 struct GenerationMetricCall {
   bool active = false;
@@ -57,19 +70,6 @@ struct GenerationMetricCall {
   }
 };
 }
-
-#include <algorithm>
-#include <atomic>
-#include <condition_variable>
-#include <exception>
-#include <map>
-#include <mutex>
-#include <set>
-#include <stdexcept>
-#include <string>
-#include <thread>
-
-namespace Star {
 
 // Experimental logical-region mailbox. One worker owns a 2x2 group of loaded
 // physical sectors. It receives only copied metadata and never dereferences
