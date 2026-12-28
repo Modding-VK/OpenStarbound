@@ -144,10 +144,11 @@ public:
   List<Sector> readyMicroDungeonPlanSectors(WorldStorage* worldStorage) override;
   bool admitBaseTilesPreparation(WorldStorage* worldStorage, Sector const& sector) override;
   bool admitMicroDungeonPlanPreparation(WorldStorage* worldStorage, Sector const& sector) override;
-  bool prepareLogicalBaseTiles(WorldStorage* worldStorage, Sector const& sector, ServerTileSectorArray::Array& tiles) override;
+  bool prepareLogicalBaseTiles(WorldStorage* worldStorage, LogicalGenerationSnapshot const& snapshot, ServerTileSectorArray::Array& tiles) override;
   void captureLogicalGenerationSnapshot(WorldStorage* worldStorage, LogicalGenerationSnapshot& snapshot) override;
   LogicalGenerationResult prepareLogicalGenerationStage(WorldStorage* worldStorage, LogicalGenerationSnapshot const& snapshot) override;
   void prepareLogicalCommit(LogicalGenerationSnapshot const& snapshot, LogicalGenerationResult& result) override;
+  bool logicalTemplateCurrent(LogicalGenerationSnapshot const& snapshot) const override;
   bool commitLogicalGenerationStage(WorldStorage* worldStorage, LogicalGenerationResult const& result) override;
   void logicalGenerationStarting() override;
   void logicalGenerationStopping() override;
@@ -159,7 +160,7 @@ public:
   bool entityPersistent(WorldStorage* worldStorage, EntityPtr const& entity) const override;
   RpcPromise<Vec2I> enqueuePlacement(List<BiomeItemDistribution> distributions, Maybe<DungeonId> id) override;
 
-  void replaceBiomeBlocks(ServerTile* tile);
+  void replaceBiomeBlocks(ServerTile* tile, WorldTemplatePtr const& worldTemplate);
 
 private:
   struct QueuedPlacement {
@@ -306,8 +307,8 @@ private:
     std::optional<Use> m_use;
   };
   friend struct LogicalCommitTemplate;
-  // Empty when the lease is. Takes m_logicalStageMutex: do not hold it.
-  LogicalSamplingTemplate borrowLogicalTemplate(LogicalTemplates::Lease lease);
+  // Empty when the lease is.
+  LogicalSamplingTemplate borrowLogicalTemplate(LogicalTemplates::Lease lease, LogicalGenerationSnapshot const& snapshot);
   shared_ptr<WorldGenerationMemoryReservation> trackMemoryEstimate(
       WorldGenerationMemoryClass kind, WorldGenerationSizeEstimate const& estimate);
   void retireBaseTileTask(shared_ptr<WorldGenerationTask> const& task, WorldGenerationTaskOutcome outcome);
@@ -323,7 +324,8 @@ private:
   void prepareSectorBiomeBlocks(WorldStorage* worldStorage, Sector const& sector);
 
   void placeBiomeGrass(WorldStorage* worldStorage, ServerTile* tile, Vec2I const& position);
-  void placeBiomeGrassFromTiles(ServerTile* tile, Vec2I const& position, ServerTile const& tileAbove, ServerTile const& tileBelow);
+  void placeBiomeGrassFromTiles(ServerTile* tile, Vec2I const& position, ServerTile const& tileAbove, ServerTile const& tileBelow,
+      WorldTemplatePtr const& worldTemplate);
   void placeSectorBiomeItems(WorldStorage* worldStorage, Sector const& sector, WorldTemplatePtr samplingTemplate = {});
 
   void reapplyBiome(WorldStorage* worldStorage, Sector const& sector);

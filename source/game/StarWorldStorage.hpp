@@ -114,10 +114,13 @@ struct LogicalGenerationSnapshot {
   SectorGenerationLevel stage = SectorGenerationLevel::None;
   HashMap<ServerTileSectorArray::Sector, shared_ptr<ServerTileSectorArray::Array>> sectors;
   HashMap<ServerTileSectorArray::Sector, uint64_t> revisions;
-  // The world template the commit will sample. Empty when it samples none.
-  WorldTemplatePtr commitSource;
-  uint64_t commitSourceRevision = 0;
-  shared_ptr<WorldGenerationJsonSnapshot const> commitSourceStore;
+  // The live world template when the snapshot was taken, under the live lock.
+  // Terraforming changes it in place, so sample a copy made from the store.
+  WorldTemplatePtr templateSource;
+  uint64_t templateRevision = 0;
+  shared_ptr<WorldGenerationJsonSnapshot const> templateStore;
+  // The commit samples the template too, not only the preparation.
+  bool commitSamplesTemplate = false;
 };
 
 struct LogicalGenerationResult {
@@ -167,7 +170,7 @@ struct WorldGeneratorFacade {
 
   // Fills a private tile array. Does not read or write WorldStorage tiles.
   // Returns false when the array was not filled and must be discarded.
-  virtual bool prepareLogicalBaseTiles(WorldStorage*, Sector const&, ServerTileSectorArray::Array&) { return false; }
+  virtual bool prepareLogicalBaseTiles(WorldStorage*, LogicalGenerationSnapshot const&, ServerTileSectorArray::Array&) { return false; }
 
   // Called under the short snapshot lock, after the sector copies are taken.
   virtual void captureLogicalGenerationSnapshot(WorldStorage*, LogicalGenerationSnapshot&) {}
@@ -178,6 +181,9 @@ struct WorldGeneratorFacade {
   // Gets what the commit of a ready stage needs. May wait for another commit to
   // finish, so the caller must not hold the live lock.
   virtual void prepareLogicalCommit(LogicalGenerationSnapshot const&, LogicalGenerationResult&) {}
+  // Whether the live world template is still the one of the snapshot. The caller
+  // holds the live lock. A result from an older template must not be published.
+  virtual bool logicalTemplateCurrent(LogicalGenerationSnapshot const&) const { return true; }
   // Publishes a prepared stage. The caller holds the short commit lock. Returns
   // false, with nothing published, when the stage must be computed again.
   virtual bool commitLogicalGenerationStage(WorldStorage*, LogicalGenerationResult const&) { return true; }

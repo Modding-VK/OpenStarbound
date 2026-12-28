@@ -3251,7 +3251,7 @@ bool WorldServer::placeDungeon(String const& dungeonName, Vec2I const& position,
     auto worldGenerator = make_shared<WorldGenerator>(this);
     for (auto position : generateResult->second) {
       if (ServerTile* tile = modifyServerTile(position))
-        worldGenerator->replaceBiomeBlocks(tile);
+        worldGenerator->replaceBiomeBlocks(tile, m_worldTemplate);
     }
     placed = true;
   }
@@ -3263,6 +3263,11 @@ bool WorldServer::placeDungeon(String const& dungeonName, Vec2I const& position,
 }
 
 void WorldServer::addBiomeRegion(Vec2I const& position, String const& biomeName, String const& subBlockSelector, int width) {
+  // Sectors reach the Terraform level before the template changes. Hold the lock
+  // until both are done, or a region thread reapplies the old biome.
+  LogicalWindowLiveGuard logicalWindowLiveGuard(
+      m_worldStorage->logicalWindowPreviewEnabled() ? m_worldStorage.get() : nullptr);
+
   width = std::min(width, (int)m_worldTemplate->size()[0]);
 
   auto regions = m_worldTemplate->previewAddBiomeRegion(position, width);
@@ -3281,6 +3286,10 @@ void WorldServer::addBiomeRegion(Vec2I const& position, String const& biomeName,
 }
 
 void WorldServer::expandBiomeRegion(Vec2I const& position, int newWidth) {
+  // Same as addBiomeRegion.
+  LogicalWindowLiveGuard logicalWindowLiveGuard(
+      m_worldStorage->logicalWindowPreviewEnabled() ? m_worldStorage.get() : nullptr);
+
   newWidth = std::min(newWidth, (int)m_worldTemplate->size()[0]);
 
   auto regions = m_worldTemplate->previewExpandBiomeRegion(position, newWidth);
@@ -3319,6 +3328,9 @@ bool WorldServer::pregenerateExpandBiome(Vec2I const& position, int newWidth) {
 }
 
 void WorldServer::setLayerEnvironmentBiome(Vec2I const& position) {
+  LogicalWindowLiveGuard logicalWindowLiveGuard(
+      m_worldStorage->logicalWindowPreviewEnabled() ? m_worldStorage.get() : nullptr);
+
   auto biomeName = m_worldTemplate->setLayerEnvironmentBiome(position);
 
   auto layoutJson = m_worldTemplate->worldLayout()->toJson();
@@ -3327,6 +3339,9 @@ void WorldServer::setLayerEnvironmentBiome(Vec2I const& position) {
 }
 
 void WorldServer::setPlanetType(String const& planetType, String const& primaryBiomeName) {
+  LogicalWindowLiveGuard logicalWindowLiveGuard(
+      m_worldStorage->logicalWindowPreviewEnabled() ? m_worldStorage.get() : nullptr);
+
   if (auto terrestrialParameters = as<TerrestrialWorldParameters>(m_worldTemplate->worldParameters())) {
     if (terrestrialParameters->typeName != planetType) {
       auto newTerrestrialParameters = make_shared<TerrestrialWorldParameters>(*terrestrialParameters);

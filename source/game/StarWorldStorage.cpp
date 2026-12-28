@@ -3182,9 +3182,23 @@ bool WorldStorage::advanceLogicalPhysicalSector(Sector const& sector) {
     m_logicalNeighborRecursion = true;
     if (auto metadata = m_sectorMetadata.ptr(sector))
       level = metadata->generationLevel;
+    if (level == SectorGenerationLevel::Terraform) {
+      if (!m_generatorFacade)
+        return false;
+      // Reapplying the biome replaces entities, so all of it needs the lock.
+      TileRevisionScope revisionScope(TileRevisionCause::WorldGeneration, m_tileArray->revisionTrackingEnabled());
+      m_generatorFacade->terraformSector(this, sector);
+      auto& metadata = m_sectorMetadata[sector];
+      metadata.generationLevel = SectorGenerationLevel::Complete;
+      m_tileArray->markSectorDirty(sector);
+      metadata.timeToLive = randomizedSectorTTL();
+      return sectorActive(sector);
+    }
     if (level >= SectorGenerationLevel::Complete)
       return sectorActive(sector);
+    snapshot.sector = sector;
     if (level == SectorGenerationLevel::None) {
+      snapshot.stage = SectorGenerationLevel::BaseTiles;
       prepared = m_tileArray->copySector(sector);
       revision = m_tileArray->sectorRevision(sector);
     } else {
@@ -3204,7 +3218,6 @@ bool WorldStorage::advanceLogicalPhysicalSector(Sector const& sector) {
           return false;
         }
       }
-      snapshot.sector = sector;
       snapshot.stage = next;
       int halo = next == SectorGenerationLevel::Finalize ? 1 : (int)WorldSectorSize - 1;
       auto haloSectors = m_tileArray->validSectorsFor(m_tileArray->sectorRegion(sector).padded(halo));
@@ -3226,9 +3239,9 @@ bool WorldStorage::advanceLogicalPhysicalSector(Sector const& sector) {
         snapshot.sectors[haloSector] = shared_ptr<ServerTileSectorArray::Array>(std::move(copied));
         snapshot.revisions[haloSector] = m_tileArray->sectorRevision(haloSector);
       }
-      if (m_generatorFacade)
-        m_generatorFacade->captureLogicalGenerationSnapshot(this, snapshot);
     }
+    if (m_generatorFacade)
+      m_generatorFacade->captureLogicalGenerationSnapshot(this, snapshot);
   }
 
   if (level == SectorGenerationLevel::None) {
@@ -3240,7 +3253,7 @@ bool WorldStorage::advanceLogicalPhysicalSector(Sector const& sector) {
     if (metrics)
       LogicalGenerationMetrics::beginGenerate();
     double computeStart = metrics ? Time::monotonicTime() : 0.0;
-    bool filled = m_generatorFacade->prepareLogicalBaseTiles(this, sector, *prepared);
+    bool filled = m_generatorFacade->prepareLogicalBaseTiles(this, snapshot, *prepared);
     if (metrics) {
       double computeSeconds = Time::monotonicTime() - computeStart;
       LogicalGenerationMetrics::noteStage(LogicalGenerationStage::BaseTiles, computeSeconds);
@@ -3257,7 +3270,7 @@ bool WorldStorage::advanceLogicalPhysicalSector(Sector const& sector) {
         LogicalGenerationMetrics::noteCommit(Time::monotonicTime() - commitStart);
       return sectorActive(sector);
     }
-    if (m_tileArray->sectorRevision(sector) != revision) {
+    if (m_tileArray->sectorRevision(sector) != revision || !m_generatorFacade->logicalTemplateCurrent(snapshot)) {
       if (metrics)
         LogicalGenerationMetrics::noteCommit(Time::monotonicTime() - commitStart);
       return false;
@@ -3315,7 +3328,7 @@ bool WorldStorage::advanceLogicalPhysicalSector(Sector const& sector) {
     }
   }
   TileRevisionScope revisionScope(TileRevisionCause::WorldGeneration, m_tileArray->revisionTrackingEnabled());
-  if (!m_generatorFacade->commitLogicalGenerationStage(this, result)) {
+  if (!m_generatorFacade->logicalTemplateCurrent(snapshot) || !m_generatorFacade->commitLogicalGenerationStage(this, result)) {
     if (metrics)
       LogicalGenerationMetrics::noteCommit(Time::monotonicTime() - commitStart);
     return false;

@@ -57,7 +57,9 @@ struct LogicalSectorRuntime::Impl {
     // BaseTiles does not wait for neighbor generation. Later stages need the
     // previous generation level on the physical 3×3, which is the current
     // level of this sector before it advances.
-    if (selfGeneration == 0)
+    // Terraforming starts from a complete sector, and its neighbors outside
+    // the terraformed zone stay one level below it.
+    if (selfGeneration == 0 || selfGeneration > 4)
       return true;
     for (auto const& neighbor : adjacent) {
       // Host mapping may take the live lock. Do not hold the runtime mutex
@@ -165,7 +167,7 @@ struct LogicalSectorRuntime::Impl {
       double oldestAge = 0;
       for (auto const& sector : sectors) {
         auto fact = host.captureFact(sector);
-        bool pending = fact.generationLevel < 4;
+        bool pending = fact.generationLevel != 4;
         if (pending)
           ++incomplete;
         LogicalGenerationMetrics::noteQueue((int)sector.x(), (int)sector.y(), pending, now);
