@@ -169,6 +169,24 @@ void mergeNodeReadFromChanges(SectorNodeRead& dst, List<InputChange> const& chan
   for (auto const& ch : changes)
     writeNodeLevel(dst, ch.tile, ch.nodeIndex, ch.level, ch.stale);
 }
+
+// Holds the live lock of the given storage for one scope. Null takes nothing.
+class LogicalWindowLiveGuard {
+public:
+  explicit LogicalWindowLiveGuard(WorldStorage* storage) : m_storage(storage) {
+    if (m_storage)
+      m_storage->lockLogicalWindowLive();
+  }
+  ~LogicalWindowLiveGuard() {
+    if (m_storage)
+      m_storage->unlockLogicalWindowLive();
+  }
+  LogicalWindowLiveGuard(LogicalWindowLiveGuard const&) = delete;
+  LogicalWindowLiveGuard& operator=(LogicalWindowLiveGuard const&) = delete;
+
+private:
+  WorldStorage* m_storage;
+};
 }
 
 EnumMap<WorldServerFidelity> const WorldServerFidelityNames{
@@ -484,6 +502,13 @@ bool WorldServer::addClient(ConnectionId clientId, SpawnTarget const& spawnTarge
   RectF spawnRegion = RectF(playerStart, playerStart).padded(m_serverConfig.getInt("playerStartInitialGenRadius"));
   generateRegion(RectI::integral(spawnRegion));
   m_spawner.activateEmptyRegion(spawnRegion);
+
+  // Region threads take the live lock before the LuaEngine, and they read
+  // m_clientInfo. The addClient scripts must use the same order. Do not take
+  // the lock before generateRegion: activateSector pauses the region threads
+  // when its caller holds it, and nothing in an ordinary tick resumes them.
+  LogicalWindowLiveGuard logicalWindowLiveGuard(
+      m_worldStorage->logicalWindowPreviewEnabled() ? m_worldStorage.get() : nullptr);
 
   InterpolationTracker tracker;
   if (isLocal)
@@ -1298,20 +1323,11 @@ void WorldServer::update(float dt) {
   auto logicalThreadingAtStart = Root::singleton().configuration()->get("worldThreading", JsonObject());
   bool logicalPreviewAtStart = logicalThreadingAtStart.getBool("logicalWindowPreview", false);
   m_worldStorage->setLogicalWindowPreview(logicalPreviewAtStart);
-  struct LogicalWindowLiveGuard {
-    WorldStorage* storage = nullptr;
-    ~LogicalWindowLiveGuard() {
-      if (storage)
-        storage->unlockLogicalWindowLive();
-    }
-  } logicalWindowLiveGuard;
-  if (logicalPreviewAtStart) {
-    // The live lock covers this update and the short commit. Sector threads
-    // keep preparing terrain outside that lock.
-    m_worldStorage->lockLogicalWindowLive();
-    logicalWindowLiveGuard.storage = m_worldStorage.get();
+  // The live lock covers this update and the short commit. Sector threads
+  // keep preparing terrain outside that lock.
+  LogicalWindowLiveGuard logicalWindowLiveGuard(logicalPreviewAtStart ? m_worldStorage.get() : nullptr);
+  if (logicalPreviewAtStart)
     m_worldStorage->setLogicalWindowDelta(dt);
-  }
   double updateStartedAt = Time::monotonicTime();
   bool wasPerformanceOverlayActive = performanceOverlayActive();
   bool performanceEnabled = WorldPerformanceOverlay::enabled();
