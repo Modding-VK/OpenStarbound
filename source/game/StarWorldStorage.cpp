@@ -2083,6 +2083,14 @@ void WorldStorage::tick(float dt, String const* worldId) {
   }
 }
 
+void WorldStorage::joinLogicalSectorRuntime(LogicalSectorRuntime& runtime) {
+  if (m_generatorFacade)
+    m_generatorFacade->logicalGenerationStopping();
+  runtime.stop();
+  if (m_generatorFacade)
+    m_generatorFacade->logicalGenerationStopped();
+}
+
 void WorldStorage::stopLogicalWindowThreads() {
   unique_ptr<LogicalSectorRuntime> stoppingRuntime;
   unique_ptr<LogicalSectorHost> stoppingHost;
@@ -2101,7 +2109,7 @@ void WorldStorage::stopLogicalWindowThreads() {
   unsigned heldDepth = logicalWindowLiveDepth;
   while (logicalWindowLiveDepth > 0)
     unlockLogicalWindowLive();
-  stoppingRuntime->stop();
+  joinLogicalSectorRuntime(*stoppingRuntime);
   for (unsigned i = 0; i < heldDepth; ++i)
     lockLogicalWindowLive();
 }
@@ -3062,6 +3070,8 @@ void WorldStorage::publishLogicalWindow(List<Vec2U> const& regions, uint64_t epo
   if (!m_logicalWindowPreview)
     return;
   if (!m_logicalSectorRuntime) {
+    if (m_generatorFacade)
+      m_generatorFacade->logicalGenerationStarting();
     m_logicalHost = make_unique<WorldStorageLogicalHost>(*this);
     m_logicalSectorRuntime = make_unique<LogicalSectorRuntime>(*m_logicalHost);
   }
@@ -3219,13 +3229,15 @@ bool WorldStorage::advanceLogicalPhysicalSector(Sector const& sector) {
     if (metrics)
       LogicalGenerationMetrics::beginGenerate();
     double computeStart = metrics ? Time::monotonicTime() : 0.0;
-    m_generatorFacade->prepareLogicalBaseTiles(this, sector, *prepared);
+    bool filled = m_generatorFacade->prepareLogicalBaseTiles(this, sector, *prepared);
     if (metrics) {
       double computeSeconds = Time::monotonicTime() - computeStart;
       LogicalGenerationMetrics::noteStage(LogicalGenerationStage::BaseTiles, computeSeconds);
       LogicalGenerationMetrics::noteSectorCompute(computeSeconds);
       LogicalGenerationMetrics::endGenerate();
     }
+    if (!filled)
+      return false;
     double commitStart = metrics ? Time::monotonicTime() : 0.0;
     RecursiveMutexLocker locker(m_logicalWindowLiveMutex);
     auto metadata = m_sectorMetadata.ptr(sector);
@@ -3278,6 +3290,8 @@ bool WorldStorage::advanceLogicalPhysicalSector(Sector const& sector) {
     return false;
 
   double commitStart = metrics ? Time::monotonicTime() : 0.0;
+  // Copying a world template takes tens of milliseconds. Do it before the lock.
+  m_generatorFacade->prepareLogicalCommit(snapshot, result);
   RecursiveMutexLocker locker(m_logicalWindowLiveMutex);
   auto metadata = m_sectorMetadata.ptr(sector);
   if (!metadata || metadata->generationLevel != level) {
@@ -3293,7 +3307,11 @@ bool WorldStorage::advanceLogicalPhysicalSector(Sector const& sector) {
     }
   }
   TileRevisionScope revisionScope(TileRevisionCause::WorldGeneration, m_tileArray->revisionTrackingEnabled());
-  m_generatorFacade->commitLogicalGenerationStage(this, result);
+  if (!m_generatorFacade->commitLogicalGenerationStage(this, result)) {
+    if (metrics)
+      LogicalGenerationMetrics::noteCommit(Time::monotonicTime() - commitStart);
+    return false;
+  }
   metadata->generationLevel = snapshot.stage;
   m_tileArray->markSectorDirty(sector);
   metadata->timeToLive = randomizedSectorTTL();

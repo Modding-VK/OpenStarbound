@@ -55,11 +55,12 @@ struct CountingFacade : WorldGeneratorFacade {
     if (level != SectorLoadLevel::None)
       ++sectorLoads;
   }
-  void prepareLogicalBaseTiles(WorldStorage*, Sector const&, ServerTileSectorArray::Array&) override {
+  bool prepareLogicalBaseTiles(WorldStorage*, Sector const&, ServerTileSectorArray::Array&) override {
     noteLogicalCall();
     ++preparations;
     waitWhile(holdPreparation, heldPreparations);
     noteLogicalCall();
+    return true;
   }
   LogicalGenerationResult prepareLogicalGenerationStage(WorldStorage*, LogicalGenerationSnapshot const& snapshot) override {
     noteLogicalCall();
@@ -72,9 +73,10 @@ struct CountingFacade : WorldGeneratorFacade {
     result.stage = snapshot.stage;
     return result;
   }
-  void commitLogicalGenerationStage(WorldStorage*, LogicalGenerationResult const&) override {
+  bool commitLogicalGenerationStage(WorldStorage*, LogicalGenerationResult const&) override {
     noteLogicalCall();
     ++commits;
+    return true;
   }
   void terraformSector(WorldStorage*, Sector const&) override {}
   void initEntity(WorldStorage*, EntityId, EntityPtr const&) override {}
