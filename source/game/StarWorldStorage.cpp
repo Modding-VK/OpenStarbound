@@ -2083,6 +2083,14 @@ void WorldStorage::tick(float dt, String const* worldId) {
   }
 }
 
+void WorldStorage::joinLogicalSectorRuntime(LogicalSectorRuntime& runtime) {
+  if (m_generatorFacade)
+    m_generatorFacade->logicalGenerationStopping();
+  runtime.stop();
+  if (m_generatorFacade)
+    m_generatorFacade->logicalGenerationStopped();
+}
+
 void WorldStorage::stopLogicalWindowThreads() {
   unique_ptr<LogicalSectorRuntime> stoppingRuntime;
   unique_ptr<LogicalSectorHost> stoppingHost;
@@ -2095,7 +2103,7 @@ void WorldStorage::stopLogicalWindowThreads() {
   // Join outside the live lock. A sector thread may be blocked on that lock
   // or inside Npc::init on the shared LuaEngine.
   if (stoppingRuntime)
-    stoppingRuntime->stop();
+    joinLogicalSectorRuntime(*stoppingRuntime);
 }
 
 void WorldStorage::unloadAll(bool force) {
@@ -3048,7 +3056,7 @@ void WorldStorage::setLogicalWindowPreview(bool enabled) {
   }
   // Join outside the live lock. A sector thread may be blocked on that lock.
   if (stoppingRuntime)
-    stoppingRuntime->stop();
+    joinLogicalSectorRuntime(*stoppingRuntime);
 }
 
 bool WorldStorage::logicalWindowPreviewEnabled() const {
@@ -3060,6 +3068,8 @@ void WorldStorage::publishLogicalWindow(List<Vec2U> const& regions, uint64_t epo
   if (!m_logicalWindowPreview)
     return;
   if (!m_logicalSectorRuntime) {
+    if (m_generatorFacade)
+      m_generatorFacade->logicalGenerationStarting();
     m_logicalHost = make_unique<WorldStorageLogicalHost>(*this);
     m_logicalSectorRuntime = make_unique<LogicalSectorRuntime>(*m_logicalHost);
   }
@@ -3213,13 +3223,15 @@ bool WorldStorage::advanceLogicalPhysicalSector(Sector const& sector) {
     if (metrics)
       LogicalGenerationMetrics::beginGenerate();
     double computeStart = metrics ? Time::monotonicTime() : 0.0;
-    m_generatorFacade->prepareLogicalBaseTiles(this, sector, *prepared);
+    bool filled = m_generatorFacade->prepareLogicalBaseTiles(this, sector, *prepared);
     if (metrics) {
       double computeSeconds = Time::monotonicTime() - computeStart;
       LogicalGenerationMetrics::noteStage(LogicalGenerationStage::BaseTiles, computeSeconds);
       LogicalGenerationMetrics::noteSectorCompute(computeSeconds);
       LogicalGenerationMetrics::endGenerate();
     }
+    if (!filled)
+      return false;
     double commitStart = metrics ? Time::monotonicTime() : 0.0;
     RecursiveMutexLocker locker(m_logicalWindowLiveMutex);
     auto metadata = m_sectorMetadata.ptr(sector);

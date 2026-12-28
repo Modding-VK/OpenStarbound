@@ -299,6 +299,7 @@ SET (star_game_HEADERS
     StarWorldRegionPartition.hpp
     StarLogicalWindow.hpp
     StarLogicalSectorRuntime.hpp
+    StarLogicalTemplatePool.hpp
     StarLogicalGenerationMetrics.hpp
     StarWorldRegionCoordinator.hpp
     StarWorldRegionOwner.hpp

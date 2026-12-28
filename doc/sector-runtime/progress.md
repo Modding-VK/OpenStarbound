@@ -998,6 +998,7 @@ painel junto com roadmap, relatório e checklist. A regra também consta no
 | 29/11/2026 | H4 L7-D tip Equal→install | `installLiveAfterShadowEqual` + gtest; A/B/C ACEITA; tip absorb→Desktop; % inalterado | 100% |
 | 29/11/2026 | R1-BRIDGE BR-05-H m25 | FakeWST tick shadow (interest→load→snapshot→consume); sem .world/WST/MP vivo; base `2059decd` | 100% |
 | 23/12/2026 | INT `@7e0cc0ed` / PR #349 | Janela lógica absorvida. Runtime atrás de `logicalWindowPreview`, desligado por padrão. Painéis passam a citar a ponta atual. Percentual inalterado; fora do denominador 196 | 100% |
+| 28/12/2026 | Templates emprestados na janela lógica | Conjunto por mundo, até 8 + 1, no lugar de uma cópia por sector thread. Reduz parte da memória; cerca de 14 GiB do teste em jogo continuam sem dono. [Relatório](../sector-runtime-logical-template-pool-2026-12-28.md). Percentual inalterado; fora do denominador 196 | 100% |
 
 Compatibilidade com mods/saves/multiplayer e fallback CPU são gates essenciais.
 Externalização de NPCs permanece suspensa; Linux Clang continua adiado.

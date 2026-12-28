@@ -156,7 +156,8 @@ struct WorldGeneratorFacade {
   virtual bool admitMicroDungeonPlanPreparation(WorldStorage*, Sector const&) { return false; }
 
   // Fills a private tile array. Does not read or write WorldStorage tiles.
-  virtual void prepareLogicalBaseTiles(WorldStorage*, Sector const&, ServerTileSectorArray::Array&) {}
+  // Returns false when the array was not filled and must be discarded.
+  virtual bool prepareLogicalBaseTiles(WorldStorage*, Sector const&, ServerTileSectorArray::Array&) { return false; }
 
   // Called under the short snapshot lock, after the sector copies are taken.
   virtual void captureLogicalGenerationSnapshot(WorldStorage*, LogicalGenerationSnapshot&) {}
@@ -166,6 +167,12 @@ struct WorldGeneratorFacade {
   }
   // Publishes a prepared stage. The caller holds the short commit lock.
   virtual void commitLogicalGenerationStage(WorldStorage*, LogicalGenerationResult const&) {}
+
+  // Before the sector threads start, before they are joined and after they are
+  // joined. Stopping must release every sector thread that waits on the facade.
+  virtual void logicalGenerationStarting() {}
+  virtual void logicalGenerationStopping() {}
+  virtual void logicalGenerationStopped() {}
 
   // Perform terraforming operations (biome reapplication) on the given sector
   virtual void terraformSector(WorldStorage* storage, Sector const& sector) = 0;
@@ -352,6 +359,7 @@ public:
   // Join logical sector threads before Lua or entity teardown. stop() waits
   // for an in-flight loadSectorToLevel, including Npc::init.
   void stopLogicalWindowThreads();
+  void joinLogicalSectorRuntime(LogicalSectorRuntime& runtime);
 
   // Sync all active sectors without unloading them, and commits the underlying
   // database.
