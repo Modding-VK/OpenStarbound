@@ -153,7 +153,11 @@ private:
 
   void handlePackets(List<PacketPtr> const& packets);
   void reset();
-  
+
+  // Shows a message in the chat, after joining if needed.
+  void notifyPlayer(String const& text);
+  void notifyWorldFileKept(String const& what, String const& keptAs);
+
   mutable RecursiveMutex m_mutex;
 
   PlayerStoragePtr m_playerStorage;
@@ -188,6 +192,9 @@ private:
   int64_t m_storageTriggerDeadline;
 
   List<ChatReceivedMessage> m_pendingMessages;
+  // Custom worlds whose file could be neither read nor renamed. Nothing is
+  // written over them in this session.
+  StringSet m_protectedCustomWorlds;
 
   Maybe<String> m_disconnectReason;
 

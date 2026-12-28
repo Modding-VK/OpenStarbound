@@ -231,6 +231,8 @@ public:
   static WorldChunks getWorldChunksUpdate(WorldChunks const& oldChunks, WorldChunks const& newChunks);
   static void applyWorldChunksUpdateToFile(String const& file, WorldChunks const& update);
   static WorldChunks getWorldChunksFromFile(String const& file);
+  // The content of a world file with these chunks.
+  static ByteArray worldChunksToBytes(WorldChunks const& chunks);
 
   // Create a new world of the given size.
   WorldStorage(Vec2U const& worldSize, IODevicePtr const& device, WorldGeneratorFacadePtr const& generatorFacade);

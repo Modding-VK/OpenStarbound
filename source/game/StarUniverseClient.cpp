@@ -114,6 +114,16 @@ Maybe<String> UniverseClient::connect(UniverseConnection connection, bool allowA
   if (!m_mainPlayer)
     throw StarException("Cannot call UniverseClient::connect with no main player");
 
+  WorldFileContents shipData;
+  try {
+    shipData = m_playerStorage->loadShipData(m_mainPlayer->uuid());
+  } catch (std::exception const& e) {
+    Logger::error("UniverseClient: Join cancelled to protect the ship file: {}", outputException(e, false));
+    return String("Your ship file could not be read or set aside, so joining was cancelled to protect it. Close any program that may be using it and try again.");
+  }
+  if (shipData.keptAs)
+    notifyWorldFileKept("Your ship file", *shipData.keptAs);
+
   unsigned timeout = assets->json("/client.config:serverConnectTimeout").toUInt();
   Logger::info("UniverseClient: Connecting to server, packet timeout is {}ms", timeout);
 
@@ -165,7 +175,7 @@ Maybe<String> UniverseClient::connect(UniverseConnection connection, bool allowA
   connection.packetSocket().setNetRules(compatibilityRules);
   auto clientUuid = (m_storageDirectoryLock && root.configuration()->getPath("consistentClientUuid").optBool().value(false)) ? m_uuid : m_mainPlayer->uuid();
   auto clientConnect = make_shared<ClientConnectPacket>(Root::singleton().assets()->digest(), allowAssetsMismatch, clientUuid, m_mainPlayer->name(),
-      m_mainPlayer->shipSpecies(), m_playerStorage->loadShipData(m_mainPlayer->uuid()), m_mainPlayer->shipUpgrades(),
+      m_mainPlayer->shipSpecies(), std::move(shipData.chunks), m_mainPlayer->shipUpgrades(),
       m_mainPlayer->log()->introComplete(), account);
   clientConnect->info = JsonObject{
     {"brand", "OpenStarbound"},
@@ -976,6 +986,8 @@ void UniverseClient::handlePackets(List<PacketPtr> const& packets) {
             if (!p.second.empty()) {
               if (p.first.contains("../") || p.first.contains("..\\")) {
                 Logger::error("Not saving custom world named {}, path attempts to go up.", p.first);
+              } else if (m_protectedCustomWorlds.contains(p.first)) {
+                Logger::debug("Not saving custom world {} over a file that could not be read", p.first);
               } else {
                 String filePath = File::relativeTo(m_storageDirectory, strf("{}.world", p.first));
                 WorldStorage::applyWorldChunksUpdateToFile(filePath, p.second);
@@ -1046,17 +1058,22 @@ void UniverseClient::handlePackets(List<PacketPtr> const& packets) {
         } else {
           RecursiveMutexLocker locker(m_mutex);
           String filename = File::relativeTo(m_storageDirectory, strf("{}.world", clientCustomWorldRequest->name));
+          WorldFileContents world;
           if (File::exists(filename)) {
             try {
-                m_connection->pushSingle(make_shared<ClientCustomWorldResponse>(clientCustomWorldRequest->name, WorldStorage::getWorldChunksFromFile(filename)));
-            } catch (StarException const& e) {
+              world = loadWorldFileOrKeep(filename);
+              m_protectedCustomWorlds.remove(clientCustomWorldRequest->name);
+              if (world.keptAs)
+                notifyWorldFileKept(strf("The file of custom world '{}'", clientCustomWorldRequest->name), *world.keptAs);
+            } catch (std::exception const& e) {
               Logger::error("Failed to load custom world file {} : {}", filename, outputException(e, false));
-              m_connection->pushSingle(make_shared<ClientCustomWorldResponse>(clientCustomWorldRequest->name, WorldChunks()));
+              if (m_protectedCustomWorlds.add(clientCustomWorldRequest->name))
+                notifyPlayer(strf("The file of custom world '{}' could not be read or set aside. Changes to that world will not be saved in this session.", clientCustomWorldRequest->name));
             }
           } else {
             Logger::error("Custom world file {} does not exist", filename);
-            m_connection->pushSingle(make_shared<ClientCustomWorldResponse>(clientCustomWorldRequest->name, WorldChunks()));
           }
+          m_connection->pushSingle(make_shared<ClientCustomWorldResponse>(clientCustomWorldRequest->name, std::move(world.chunks)));
         }
       } else if (auto worldLoadNotification = as<NotifyWorldLoad>(packet)) {
         if (auto customWorldId = worldLoadNotification->worldId.ptr<ClientCustomWorldId>()) {
@@ -1149,6 +1166,7 @@ void UniverseClient::reset() {
   m_teamClient.reset();
   m_warping.reset();
   m_respawning = m_respawnWarped = false;
+  m_protectedCustomWorlds.clear();
 
   auto assets = Root::singleton().assets();
   m_warpDelay = GameTimer(assets->json("/client.config:playerWarpDelay").toFloat());
@@ -1163,6 +1181,14 @@ void UniverseClient::reset() {
   m_universeMessageResponses = {};
   m_universeMessagePromises = {};
   messageLocker.unlock();
+}
+
+void UniverseClient::notifyPlayer(String const& text) {
+  m_pendingMessages.emplaceAppend(MessageContext::CommandResult, 0, "", text);
+}
+
+void UniverseClient::notifyWorldFileKept(String const& what, String const& keptAs) {
+  notifyPlayer(strf("{} could not be read. It was not deleted, and was kept as {}", what, keptAs));
 }
 
 void UniverseClient::passMessage(Universe::Message&& message) {
