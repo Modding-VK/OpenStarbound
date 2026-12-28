@@ -236,6 +236,9 @@ Maybe<pair<String, String>> WorldServerThread::pullNewPlanetType() {
 
 void WorldServerThread::executeAction(WorldServerAction action) {
   RecursiveMutexLocker locker(m_mutex);
+  // An action may generate terrain. activateSector releases this hold while it
+  // waits for the sector threads and takes it again before it returns.
+  LogicalWindowLiveGuard liveGuard(*m_worldServer);
   action(this, m_worldServer.get());
 }
 

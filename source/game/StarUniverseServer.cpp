@@ -2734,6 +2734,7 @@ Maybe<UniverseServer::WorldServerPromise> UniverseServer::shipWorldPromise(
         worldSize = jsonToVec2U(jWorldSize);
       shipWorld = make_shared<WorldServer>(worldSize, File::ephemeralFile());
       shipStructure = shipWorld->setCentralStructure(shipStructure);
+      shipWorld->stopSectorThreads();
 
       ShipUpgrades currentUpgrades = clientContext->shipUpgrades();
       currentUpgrades.apply(Root::singleton().assets()->json("/ships/shipupgrades.config"));
