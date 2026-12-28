@@ -25,6 +25,7 @@ struct LogicalSectorRuntime::Impl {
   std::atomic<bool> paused{false};
   uint64_t epoch = 0;
   float pendingDt = 0.0f;
+  std::function<void(Vec2U const&)> regionExitHook;
 
   explicit Impl(LogicalSectorHost& host) : host(host) {}
 
@@ -205,13 +206,18 @@ struct LogicalSectorRuntime::Impl {
         keepRunning = runRegion(region);
       } catch (...) {
       }
-      if (!keepRunning)
+      if (!keepRunning) {
+        if (regionExitHook)
+          regionExitHook(region);
         break;
+      }
       std::unique_lock<std::mutex> lock(mutex);
       wake.wait_for(lock, std::chrono::milliseconds(1), [&] { return stopping.load() || paused.load(); });
     }
-    std::lock_guard<std::mutex> lock(mutex);
-    finished[key(region)] = true;
+    // Do not mark finished here. The drain in runRegion already did, and once
+    // it did, a publish may have replaced this thread: the key would then
+    // belong to the live replacement and the next publish would join it.
+    // Threads that leave through stopping are joined by stop().
   }
 
   std::vector<std::thread> takeFinishedThreads() {
@@ -325,6 +331,11 @@ MaybeLogicalFact LogicalSectorRuntime::fact(Vec2U const& sector) const {
   result.present = true;
   result.value = found->second;
   return result;
+}
+
+void LogicalSectorRuntime::setRegionExitHook(std::function<void(Vec2U const&)> hook) {
+  std::lock_guard<std::mutex> lock(m_impl->mutex);
+  m_impl->regionExitHook = std::move(hook);
 }
 
 void LogicalSectorRuntime::runRegionPass(Vec2U const& region) {
