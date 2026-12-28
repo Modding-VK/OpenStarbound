@@ -1,0 +1,305 @@
+#include "StarFile.hpp"
+#include "StarLogicalWindow.hpp"
+#include "StarRoot.hpp"
+#include "StarWorldGenerationTestDirectory.hpp"
+#include "StarWorldStorage.hpp"
+
+#include <atomic>
+#include <chrono>
+#include <cstdio>
+#include <cstdlib>
+#include <functional>
+#include <future>
+#include <thread>
+
+#include "gtest/gtest.h"
+
+using namespace Star;
+
+namespace {
+
+constexpr auto HangLimit = std::chrono::seconds(10);
+
+// Completes every logical stage without a WorldServer and counts the work that
+// region threads ask for.
+struct CountingFacade : WorldGeneratorFacade {
+  std::atomic<unsigned> sectorLoads{0};
+  std::atomic<unsigned> preparations{0};
+  std::atomic<bool> holdPreparation{false};
+  std::atomic<unsigned> heldPreparations{0};
+
+  SectorGenerationResult generateSectorLevel(WorldStorage*, Sector const&, SectorGenerationLevel, bool) override {
+    return SectorGenerationResult{true, {}};
+  }
+  void sectorLoadLevelChanged(WorldStorage*, Sector const&, SectorLoadLevel level) override {
+    if (level != SectorLoadLevel::None)
+      ++sectorLoads;
+  }
+  void prepareLogicalBaseTiles(WorldStorage*, Sector const&, ServerTileSectorArray::Array&) override {
+    ++preparations;
+    if (holdPreparation) {
+      ++heldPreparations;
+      while (holdPreparation)
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+      --heldPreparations;
+    }
+  }
+  LogicalGenerationResult prepareLogicalGenerationStage(WorldStorage*, LogicalGenerationSnapshot const& snapshot) override {
+    ++preparations;
+    LogicalGenerationResult result;
+    result.ready = true;
+    result.sector = snapshot.sector;
+    result.stage = snapshot.stage;
+    return result;
+  }
+  void terraformSector(WorldStorage*, Sector const&) override {}
+  void initEntity(WorldStorage*, EntityId, EntityPtr const&) override {}
+  void destructEntity(WorldStorage*, EntityPtr const&) override {}
+  bool entityKeepAlive(WorldStorage*, EntityPtr const&) const override { return false; }
+  bool entityPersistent(WorldStorage*, EntityPtr const&) const override { return false; }
+  RpcPromise<Vec2I> enqueuePlacement(List<BiomeItemDistribution>, Maybe<DungeonId>) override {
+    return RpcPromise<Vec2I>::createFailed("fixture has no placements");
+  }
+};
+
+class LogicalWindowPreviewToggleTest : public testing::Test {
+protected:
+  Star::Test::GenerationTestDirectory source;
+  Star::Test::GenerationTestDirectory storageDirectory;
+  Star::Test::GenerationTestDirectory mods;
+  std::unique_ptr<Root> root;
+  shared_ptr<CountingFacade> facade;
+  std::unique_ptr<WorldStorage> storage;
+
+  void SetUp() override {
+    ASSERT_EQ(RootBase::singletonPtr(), nullptr);
+    writeAssets();
+    Root::Settings settings{};
+    settings.assetsSettings.assetTimeToLive = 60.0f;
+    settings.assetsSettings.audioDecompressLimit = 0.0f;
+    settings.assetsSettings.workerPoolSize = 0;
+    settings.assetSources = {source.path()};
+    settings.storageDirectory = storageDirectory.path();
+    settings.defaultConfiguration = JsonObject{
+        {"configurationVersion", 1}, {"safe", JsonObject{{"allowRemoteAssets", false}}}};
+    settings.logLevel = LogLevel::Error;
+    settings.quiet = false;
+    settings.includeUGC = false;
+    root = std::make_unique<Root>(settings);
+    // Region threads swallow exceptions. Fail here if the fixture is incomplete.
+    ASSERT_NO_THROW(root->entityFactory());
+
+    facade = make_shared<CountingFacade>();
+    // 8x8 physical sectors, so 4x4 logical regions.
+    storage = std::make_unique<WorldStorage>(Vec2U(256, 256), File::ephemeralFile(), facade);
+  }
+
+  void TearDown() override {
+    if (facade)
+      facade->holdPreparation = false;
+    storage.reset();
+    root.reset();
+    EXPECT_EQ(RootBase::singletonPtr(), nullptr);
+  }
+
+  void writeAssets() {
+    source.write("preload.config", "[]");
+    source.write("_metadata", "{\"name\":\"preview-toggle-fixture\"}");
+    source.write("client.config", "{\"defaultFootstepSound\":\"\"}");
+    source.write("metamaterials.config", "[]");
+    source.write("humanoid.config", "{\"humanoidTiming\":{}}");
+    source.write("worldstorage.config",
+        "{\"sectorTimeToLive\":[60,60],\"generationQueueTimeToLive\":60,\"forceUnloadTries\":1}");
+    source.write("versioning.config", "{}");
+    auto versioning = File::relativeTo(source.path(), "versioning");
+    File::makeDirectory(versioning);
+    File::writeFile(String("{}"), File::relativeTo(versioning, "subVersioning.config"));
+    source.write("player.config", R"({
+      "defaultHumanoidIdentity": {}, "humanoidTiming": {},
+      "metaBoundBox": [-1, -1, 1, 1],
+      "movementParameters": {}, "zeroGMovementParameters": {}, "statusControllerSettings": {},
+      "footstepTiming": 1, "footstepSensor": [0, 0],
+      "underwaterSensor": [0, 0], "underwaterMinWaterLevel": 1,
+      "splashConfig": {
+        "splashSpeedMin": 1, "splashMinWaterLevel": 1,
+        "splashBottomSensor": [0, 0], "splashTopSensor": [0, 0],
+        "numSplashParticles": 0, "splashYVelocityFactor": 0,
+        "splashParticle": {}, "splashParticleVariance": {}
+      },
+      "companionsConfig": {}, "deploymentConfig": {}, "effectsAnimator": "",
+      "teleportInTime": 1, "teleportOutTime": 1, "deployInTime": 1, "deployOutTime": 1,
+      "bodyMaterialKind": "", "genericScriptContexts": {}
+    })");
+  }
+
+  // A thread stuck in join cannot be recovered, and the storage destructor
+  // would wait for it too. End the process so the suite reports a failure
+  // instead of hanging.
+  static void requireReturns(char const* what, std::function<void()> action) {
+    std::packaged_task<void()> task(std::move(action));
+    auto done = task.get_future();
+    std::thread worker(std::move(task));
+    if (done.wait_for(HangLimit) != std::future_status::ready) {
+      std::fprintf(stderr, "[  FAILED  ] %s did not return within %d s\n", what, (int)HangLimit.count());
+      std::fflush(nullptr);
+      std::_Exit(1);
+    }
+    worker.join();
+    done.get();
+  }
+
+  static bool waitFor(std::function<bool()> condition) {
+    auto deadline = std::chrono::steady_clock::now() + HangLimit;
+    while (!condition()) {
+      if (std::chrono::steady_clock::now() >= deadline)
+        return false;
+      std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    return true;
+  }
+
+  bool sectorActive(WorldStorage::Sector sector) {
+    storage->lockLogicalWindowLive();
+    bool active = storage->sectorActive(sector);
+    storage->unlockLogicalWindowLive();
+    return active;
+  }
+
+  bool liveLockFreeForAnotherThread() {
+    return std::async(std::launch::async, [this] {
+      // A held lock leaves this waiting, so callers run it in requireReturns.
+      storage->lockLogicalWindowLive();
+      storage->unlockLogicalWindowLive();
+      return true;
+    }).get();
+  }
+
+  static List<Vec2U> firstRegions() { return {Vec2U(0, 0), Vec2U(1, 0), Vec2U(0, 1), Vec2U(1, 1)}; }
+};
+
+}
+
+// WorldServerThread::update holds the live lock when WorldServer::update reads
+// the option, so this is the state in which the panel turns it off.
+TEST_F(LogicalWindowPreviewToggleTest, TurningOffWithTheLiveLockHeldReturns) {
+  storage->setLogicalWindowPreview(true);
+  storage->publishLogicalWindow(firstRegions(), 1);
+  ASSERT_TRUE(waitFor([&] { return sectorActive({0, 0}); }));
+
+  requireReturns("Turning the preview off with the live lock held", [&] {
+    storage->lockLogicalWindowLive();
+    // Every region thread wakes at least once and blocks on the lock.
+    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    storage->setLogicalWindowPreview(false);
+    storage->unlockLogicalWindowLive();
+  });
+  EXPECT_FALSE(storage->logicalWindowPreviewEnabled());
+}
+
+TEST_F(LogicalWindowPreviewToggleTest, TurningOffRestoresEveryHoldOfTheCaller) {
+  storage->setLogicalWindowPreview(true);
+  storage->publishLogicalWindow(firstRegions(), 1);
+  ASSERT_TRUE(waitFor([&] { return sectorActive({0, 0}); }));
+
+  requireReturns("Turning the preview off with two holds", [&] {
+    storage->lockLogicalWindowLive();
+    storage->lockLogicalWindowLive();
+    storage->setLogicalWindowPreview(false);
+
+    std::atomic<bool> entered{false};
+    std::thread other([&] {
+      storage->lockLogicalWindowLive();
+      entered = true;
+      storage->unlockLogicalWindowLive();
+    });
+    storage->unlockLogicalWindowLive();
+    EXPECT_TRUE(storage->logicalWindowLiveHeldByThisThread());
+    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    EXPECT_FALSE(entered);
+    storage->unlockLogicalWindowLive();
+    EXPECT_FALSE(storage->logicalWindowLiveHeldByThisThread());
+    other.join();
+    EXPECT_TRUE(entered);
+  });
+  requireReturns("Taking the live lock from another thread", [&] { EXPECT_TRUE(liveLockFreeForAnotherThread()); });
+}
+
+TEST_F(LogicalWindowPreviewToggleTest, RegionThreadsStartNoWorkAfterTheRequest) {
+  storage->setLogicalWindowPreview(true);
+  requireReturns("Turning the preview off before the first sector", [&] {
+    storage->lockLogicalWindowLive();
+    storage->publishLogicalWindow(firstRegions(), 1);
+    // The threads start and block on the lock before they load anything.
+    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    storage->setLogicalWindowPreview(false);
+    storage->unlockLogicalWindowLive();
+  });
+  EXPECT_EQ(facade->sectorLoads, 0u);
+  EXPECT_EQ(facade->preparations, 0u);
+}
+
+TEST_F(LogicalWindowPreviewToggleTest, TurningOffWaitsForAStageThatAlreadyStarted) {
+  facade->holdPreparation = true;
+  storage->setLogicalWindowPreview(true);
+  storage->publishLogicalWindow({Vec2U(0, 0)}, 1);
+  ASSERT_TRUE(waitFor([&] { return facade->heldPreparations > 0; }));
+
+  std::atomic<bool> returned{false};
+  requireReturns("Turning the preview off during a stage", [&] {
+    std::thread release([&] {
+      std::this_thread::sleep_for(std::chrono::milliseconds(50));
+      EXPECT_FALSE(returned);
+      facade->holdPreparation = false;
+    });
+    storage->lockLogicalWindowLive();
+    storage->setLogicalWindowPreview(false);
+    returned = true;
+    EXPECT_EQ(facade->heldPreparations, 0u);
+    storage->unlockLogicalWindowLive();
+    release.join();
+  });
+}
+
+TEST_F(LogicalWindowPreviewToggleTest, OffPublishesNothingAndOnRunsAgain) {
+  uint64_t epoch = 0;
+  for (unsigned cycle = 0; cycle < 3; ++cycle) {
+    // A different region each time, so an earlier cycle cannot satisfy it.
+    Vec2U region(cycle, 0);
+    WorldStorage::Sector sector{cycle * 2, 0};
+    requireReturns("Turning the preview on", [&] {
+      storage->lockLogicalWindowLive();
+      storage->setLogicalWindowPreview(true);
+      storage->publishLogicalWindow({region}, ++epoch);
+      storage->unlockLogicalWindowLive();
+    });
+    ASSERT_TRUE(waitFor([&] { return sectorActive(sector); })) << "cycle " << cycle;
+
+    requireReturns("Turning the preview off", [&] {
+      storage->lockLogicalWindowLive();
+      storage->setLogicalWindowPreview(false);
+      storage->unlockLogicalWindowLive();
+    });
+
+    unsigned loads = facade->sectorLoads;
+    unsigned preparations = facade->preparations;
+    storage->publishLogicalWindow({Vec2U(3, 3)}, ++epoch);
+    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    EXPECT_EQ(facade->sectorLoads, loads);
+    EXPECT_EQ(facade->preparations, preparations);
+    EXPECT_FALSE(sectorActive({6, 6}));
+  }
+}
+
+// With the preview off, sectors that region threads left unfinished go through
+// the ordinary path on the caller's thread.
+TEST_F(LogicalWindowPreviewToggleTest, OrdinaryActivationWorksAfterTurningOff) {
+  storage->setLogicalWindowPreview(true);
+  storage->publishLogicalWindow({Vec2U(0, 0)}, 1);
+  requireReturns("Turning off and activating a sector", [&] {
+    storage->lockLogicalWindowLive();
+    storage->setLogicalWindowPreview(false);
+    storage->activateSector({1, 1});
+    EXPECT_TRUE(storage->sectorActive({1, 1}));
+    storage->unlockLogicalWindowLive();
+  });
+}

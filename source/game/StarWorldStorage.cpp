@@ -2092,10 +2092,18 @@ void WorldStorage::stopLogicalWindowThreads() {
     stoppingHost = std::move(m_logicalHost);
     m_logicalNeighborRecursion = true;
   }
+  if (!stoppingRuntime)
+    return;
+
   // Join outside the live lock. A sector thread may be blocked on that lock
-  // or inside Npc::init on the shared LuaEngine.
-  if (stoppingRuntime)
-    stoppingRuntime->stop();
+  // or inside Npc::init on the shared LuaEngine. The caller may already hold
+  // the lock, as WorldServerThread::update does, so release those holds too.
+  unsigned heldDepth = logicalWindowLiveDepth;
+  while (logicalWindowLiveDepth > 0)
+    unlockLogicalWindowLive();
+  stoppingRuntime->stop();
+  for (unsigned i = 0; i < heldDepth; ++i)
+    lockLogicalWindowLive();
 }
 
 void WorldStorage::unloadAll(bool force) {
@@ -3035,20 +3043,14 @@ private:
 }
 
 void WorldStorage::setLogicalWindowPreview(bool enabled) {
-  unique_ptr<LogicalSectorRuntime> stoppingRuntime;
-  unique_ptr<LogicalSectorHost> stoppingHost;
   {
     RecursiveMutexLocker locker(m_logicalWindowLiveMutex);
     m_logicalWindowPreview = enabled;
-    if (!enabled) {
-      stoppingRuntime = std::move(m_logicalSectorRuntime);
-      stoppingHost = std::move(m_logicalHost);
-      m_logicalNeighborRecursion = true;
-    }
   }
-  // Join outside the live lock. A sector thread may be blocked on that lock.
-  if (stoppingRuntime)
-    stoppingRuntime->stop();
+  // The option is already off here, so publishLogicalWindow cannot start a new
+  // runtime while the threads of the old one finish.
+  if (!enabled)
+    stopLogicalWindowThreads();
 }
 
 bool WorldStorage::logicalWindowPreviewEnabled() const {
@@ -3146,6 +3148,10 @@ bool WorldStorage::advanceLogicalPhysicalSector(Sector const& sector) {
   {
     RecursiveMutexLocker locker(m_logicalWindowLiveMutex);
     if (!m_tileArray || !m_tileArray->sectorValid(sector))
+      return false;
+    // The window is stopping and no region counts as published any more, so
+    // every neighbor would look like an open edge. Start nothing new.
+    if (!m_logicalSectorRuntime)
       return false;
     m_logicalNeighborRecursion = false;
     try {
