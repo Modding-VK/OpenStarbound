@@ -72,9 +72,14 @@ confirmada pela leitura do código.
   percorrem `m_sectorMetadata` e as entidades enquanto as threads de região as
   alteram.
 
-A verificação de nulo continua necessária com a trava: `activateSector` solta a
+A verificação de nulo continua necessária com a trava. O `uninit` de uma
+entidade pode remover outra na mesma thread. Além disso, `activateSector` solta a
 trava viva enquanto espera um setor, e um script pode chegar lá por
-`world.loadRegion`.
+`world.setTemplate`, que chama `addClient` e `generateRegion`. Um admin chega ao
+mesmo ponto com `UpdateWorldTemplatePacket`.
+
+A primeira versão deste relatório citava `world.loadRegion`. Está errado: com o
+preview ligado, `signalRegion` só anota o interesse e não chama `activateSector`.
 
 ## Ciclos vizinhos sem o mesmo defeito
 
@@ -122,7 +127,7 @@ Todos dependem do preview ligado e vêm da leitura do código, sem reprodução:
    quando quem chama já segura a trava, e só outra chamada a `activateSector` as
    retoma. A trava nova em `removeClient` acrescenta um caminho para isso.
 3. **`updateAllEntities` e `forAllEntities` guardam ponteiros para dentro do
-   mapa.** Se um script soltar a trava por `world.loadRegion` durante o ciclo,
+   mapa.** Se um script soltar a trava por `world.setTemplate` durante o ciclo,
    uma região pode apagar uma dessas entradas.
 4. **`executeAction`, `addClient` e `spawnTargetValid` ainda não tomam a trava
    viva.** `executeAction` corre ações arbitrárias e pede uma auditoria própria.
