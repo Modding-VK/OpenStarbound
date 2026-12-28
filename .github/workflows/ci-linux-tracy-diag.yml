@@ -91,7 +91,8 @@ jobs:
           key: ${{ steps.vcpkg-shared.outputs.prefix }}latest
           restore-keys: ${{ steps.vcpkg-shared.outputs.prefix }}
 
-      # ci-integration.yml reads these entries too.
+      # A second cache with one entry per package, named vcpkg/<ABI>. ci-integration.yml restores these
+      # entries, not the set above.
       - name: Restore vcpkg cache
         if: ${{ github.event_name != 'pull_request' }}
         id: vcpkg-cache

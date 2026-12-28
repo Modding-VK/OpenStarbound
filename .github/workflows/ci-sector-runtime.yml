@@ -129,7 +129,8 @@ jobs:
           key: ${{ steps.vcpkg-shared.outputs.prefix }}latest
           restore-keys: ${{ steps.vcpkg-shared.outputs.prefix }}
 
-      # build.yml restores these same packages, so runs on the integration branch keep them warm.
+      # A second cache with one entry per package, named vcpkg/<ABI>. build.yml restores these entries,
+      # not the set above, so runs on the integration branch keep both available.
       - name: Restore vcpkg cache
         if: ${{ github.event_name != 'pull_request' }}
         id: vcpkg-cache
