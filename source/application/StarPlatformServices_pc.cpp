@@ -2,10 +2,11 @@
 #include "StarPlatformServices_pc.hpp"
 #include "StarP2PNetworkingService_pc.hpp"
 
+#include "StarDesktopService_pc.hpp"
+
 #ifdef STAR_ENABLE_STEAM_INTEGRATION
 #include "StarStatisticsService_pc_steam.hpp"
 #include "StarUserGeneratedContentService_pc_steam.hpp"
-#include "StarDesktopService_pc_steam.hpp"
 #endif
 
 namespace Star {
@@ -181,9 +182,12 @@ PcPlatformServicesUPtr PcPlatformServices::create([[maybe_unused]] String const&
   if (services->m_state->steamAvailable) {
     services->m_statisticsService = make_shared<SteamStatisticsService>(services->m_state);
     services->m_userGeneratedContentService = make_shared<SteamUserGeneratedContentService>(services->m_state);
-    services->m_desktopService = make_shared<SteamDesktopService>(services->m_state);
   }
 #endif
+
+  // Always available: OAuth and other openUrl callers must reach the system
+  // browser even when Steam fails to initialize.
+  services->m_desktopService = make_shared<SystemDesktopService>();
 
 #ifdef STAR_ENABLE_DISCORD_INTEGRATION
   MutexLocker discordLocker(services->m_state->discordMutex);
