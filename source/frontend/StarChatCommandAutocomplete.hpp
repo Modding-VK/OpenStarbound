@@ -23,12 +23,15 @@ public:
   // E3-R1: max rows shown in native chat match preview.
   static size_t constexpr MaxPreviewRows = 8;
 
-  // Completes the command token after leading '/'. Ignores args after first space.
-  // cycleIndex advances when multiple matches share no longer common prefix.
+  // Completes the command token after leading '/'. After a space, cycles the
+  // fixed continuation tokens that command accepts at that point. A free value
+  // (for example the /noclip speed number) is never invented. cycleIndex
+  // advances when multiple matches share no longer common prefix.
   // reverse=true (Shift+Tab / E3-R2) walks the cycle backward.
   // Returns full replacement text for the chat box (includes leading '/').
   // Optional outs: full match list + index of the applied pick (0 for single/LCP).
   // E3-R3: preserves typed casing on the overlapping prefix of the completed token.
+  // Continuations are offered only when the command name is in allowedSorted.
   static Maybe<String> complete(String const& chatText, StringList const& allowedSorted, size_t& cycleIndex,
       StringList* matchedOut = nullptr, size_t* selectedOut = nullptr, bool reverse = false);
 

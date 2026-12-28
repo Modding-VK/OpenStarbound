@@ -56,7 +56,90 @@ TEST(ChatCommandAutocompleteTest, NoCompleteOnArgsOrNonSlash) {
   StringList allowed{"debug"};
   size_t cycle = 0;
   EXPECT_FALSE(ChatCommandAutocomplete::complete("hello", allowed, cycle));
+  // "foo" is not a fixed /debug continuation.
   EXPECT_FALSE(ChatCommandAutocomplete::complete("/debug foo", allowed, cycle));
+}
+
+TEST(ChatCommandAutocompleteTest, NoclipSpaceCyclesSpeedAndSkipsFreeValue) {
+  StringList allowed{"noclip", "debug"};
+  size_t cycle = 0;
+  StringList matched;
+  auto speed = ChatCommandAutocomplete::complete("/noclip ", allowed, cycle, &matched);
+  ASSERT_TRUE(speed);
+  EXPECT_EQ(*speed, "/noclip speed");
+  ASSERT_EQ(matched.size(), 1u);
+  EXPECT_EQ(matched[0], String("speed"));
+
+  cycle = 0;
+  auto prefixed = ChatCommandAutocomplete::complete("/noclip sp", allowed, cycle);
+  ASSERT_TRUE(prefixed);
+  EXPECT_EQ(*prefixed, "/noclip speed");
+
+  // The speed multiplier is a free number. Tab must not invent one.
+  cycle = 0;
+  EXPECT_FALSE(ChatCommandAutocomplete::complete("/noclip speed ", allowed, cycle));
+  EXPECT_FALSE(ChatCommandAutocomplete::complete("/noclip speed 4", allowed, cycle));
+
+  // Non-admin allowlist omits noclip, so its continuation stays hidden.
+  StringList player{"help", "ui"};
+  cycle = 0;
+  EXPECT_FALSE(ChatCommandAutocomplete::complete("/noclip ", player, cycle));
+
+  // The first token still completes the command name.
+  cycle = 0;
+  auto name = ChatCommandAutocomplete::complete("/noc", allowed, cycle);
+  ASSERT_TRUE(name);
+  EXPECT_EQ(*name, "/noclip ");
+}
+
+TEST(ChatCommandAutocompleteTest, DebugSpaceCyclesFixedContinuations) {
+  StringList allowed{"debug"};
+  size_t cycle = 0;
+  StringList matched;
+  auto first = ChatCommandAutocomplete::complete("/debug ", allowed, cycle, &matched);
+  ASSERT_TRUE(first);
+  EXPECT_EQ(matched.size(), 5u);
+  EXPECT_EQ(matched[0], String("heatmap"));
+  EXPECT_EQ(matched[1], String("hud"));
+  EXPECT_EQ(matched[2], String("perf"));
+  EXPECT_EQ(matched[3], String("sectorheatmap"));
+  EXPECT_EQ(matched[4], String("threads"));
+  EXPECT_EQ(*first, "/debug heatmap");
+
+  auto second = ChatCommandAutocomplete::complete("/debug ", allowed, cycle);
+  ASSERT_TRUE(second);
+  EXPECT_EQ(*second, "/debug hud");
+  auto third = ChatCommandAutocomplete::complete("/debug ", allowed, cycle);
+  ASSERT_TRUE(third);
+  EXPECT_EQ(*third, "/debug perf");
+  auto fourth = ChatCommandAutocomplete::complete("/debug ", allowed, cycle);
+  ASSERT_TRUE(fourth);
+  EXPECT_EQ(*fourth, "/debug sectorheatmap");
+  auto fifth = ChatCommandAutocomplete::complete("/debug ", allowed, cycle);
+  ASSERT_TRUE(fifth);
+  EXPECT_EQ(*fifth, "/debug threads");
+  auto wrap = ChatCommandAutocomplete::complete("/debug ", allowed, cycle);
+  ASSERT_TRUE(wrap);
+  EXPECT_EQ(*wrap, "/debug heatmap");
+
+  cycle = 0;
+  StringList filtered;
+  auto hud = ChatCommandAutocomplete::complete("/debug h", allowed, cycle, &filtered);
+  ASSERT_TRUE(hud);
+  EXPECT_EQ(filtered.size(), 2u);
+  EXPECT_EQ(*hud, "/debug heatmap");
+  auto heatmap = ChatCommandAutocomplete::complete("/debug h", allowed, cycle);
+  ASSERT_TRUE(heatmap);
+  EXPECT_EQ(*heatmap, "/debug hud");
+
+  cycle = 0;
+  auto next = ChatCommandAutocomplete::complete("/debug threads ", allowed, cycle);
+  ASSERT_TRUE(next);
+  EXPECT_EQ(*next, "/debug threads next");
+
+  // Grid size after n is a free number.
+  cycle = 0;
+  EXPECT_FALSE(ChatCommandAutocomplete::complete("/debug heatmap n ", allowed, cycle));
 }
 
 // E3-R4: bare `/` must not cycle the full allowlist or feed preview.
