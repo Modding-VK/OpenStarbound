@@ -4,7 +4,7 @@
 #include "StarUuid.hpp"
 #include "StarPlayerFactory.hpp"
 #include "StarThread.hpp"
-#include "StarWorldStorage.hpp"
+#include "StarWorldFileRecovery.hpp"
 #include "StarStatistics.hpp"
 
 namespace Star {
@@ -30,7 +30,9 @@ public:
   PlayerPtr loadPlayer(Uuid const& uuid);
   void deletePlayer(Uuid const& uuid);
 
-  WorldChunks loadShipData(Uuid const& uuid);
+  // Throws if the ship file can be neither read nor renamed. The player must not
+  // join a server then, because the new ship would replace the stored one.
+  WorldFileContents loadShipData(Uuid const& uuid);
   void applyShipUpdates(Uuid const& uuid, WorldChunks const& updates);
 
   // Move the given player to the top of the player ordering.

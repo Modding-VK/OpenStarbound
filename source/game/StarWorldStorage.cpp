@@ -3,6 +3,7 @@
 #include "StarWorldGenerationDependency.hpp"
 #include "StarWorldGenerationPass.hpp"
 #include "StarTrace.hpp"
+#include "StarBuffer.hpp"
 #include "StarFile.hpp"
 #include "StarCompression.hpp"
 #include "StarJsonExtra.hpp"
@@ -519,6 +520,19 @@ WorldChunks WorldStorage::getWorldChunksFromFile(String const& file) {
   WorldChunks chunks;
   db.forAll([&chunks](ByteArray key, ByteArray value) { chunks.add(std::move(key), std::move(value)); });
   return chunks;
+}
+
+ByteArray WorldStorage::worldChunksToBytes(WorldChunks const& chunks) {
+  auto buffer = make_shared<Buffer>();
+  BTreeDatabase db;
+  openDatabase(db, buffer);
+
+  for (auto const& p : chunks) {
+    if (p.second)
+      db.insert(p.first, *p.second);
+  }
+  db.close();
+  return buffer->takeData();
 }
 
 WorldStorage::WorldStorage(Vec2U const& worldSize, IODevicePtr const& device, WorldGeneratorFacadePtr const& generatorFacade)

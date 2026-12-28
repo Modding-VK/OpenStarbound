@@ -239,21 +239,12 @@ void PlayerStorage::deletePlayer(Uuid const& uuid) {
   }
 }
 
-WorldChunks PlayerStorage::loadShipData(Uuid const& uuid) {
+WorldFileContents PlayerStorage::loadShipData(Uuid const& uuid) {
   RecursiveMutexLocker locker(m_mutex);
   if (!m_savedPlayersCache.contains(uuid))
     throw PlayerException(strf("No such stored player with uuid '{}'", uuid.hex()));
 
-  String filename = File::relativeTo(m_storageDirectory, strf("{}.shipworld", uuidFileName(uuid)));
-  try {
-    if (File::exists(filename))
-      return WorldStorage::getWorldChunksFromFile(filename);
-  } catch (StarException const& e) {
-    Logger::error("Failed to load shipworld file, removing {} : {}", filename, outputException(e, false));
-    File::remove(filename);
-  }
-
-  return {};
+  return loadWorldFileOrKeep(File::relativeTo(m_storageDirectory, strf("{}.shipworld", uuidFileName(uuid))));
 }
 
 void PlayerStorage::applyShipUpdates(Uuid const& uuid, WorldChunks const& updates) {

@@ -1,6 +1,6 @@
 # Caches LRU sem reserva enquanto estão vazias
 
-**Data:** 28/12/2026. **Branch:** `cursor/lru-cache-empty-storage-4d5a`, sobre `995195e8` (PR #364).
+**Data:** 28/12/2026. **Branch:** `cursor/lru-cache-empty-storage-4d5a` (PR #368). As medições partem de `995195e8`, o commit final do PR #364, antes de ele entrar na integração em `a93ed84d`.
 
 [Templates emprestados](sector-runtime-logical-template-pool-2026-12-28.md) · [Janela lógica](sector-runtime/janela-logica-filas-thread.md) · [Checklist](regional-runtime-execution-checklist.md)
 
@@ -31,7 +31,7 @@ As outras caches mantêm os blocos de 1024.
 - Mods, saves e rede: sem mudança. A ordem de expulsão e os limites são os mesmos.
 - `LruCacheBase` serve também `StarSpline`, `BTreeDatabase`, várias bases de dados do jogo, `TilePainter` e as caches com validade (`HashTtlCache`). Todas usam só a interface pública, que não mudou.
 - O custo novo é um teste de "já existe mapa" por acesso.
-- A estimativa de memória dos templates passa a contar 0 nas caches por usar e menos nas de cavernas, o que corresponde ao real.
+- A estimativa de memória dos templates não mostra a poupança das cavernas. `WorldTemplate::generationCacheStorageBytes()` só conta `m_blockCache`; as caches de `WormCave` e `KarstCave` nunca entraram nessa conta. A poupança só aparece na memória do processo.
 
 ## Medições
 
@@ -48,7 +48,7 @@ As outras caches mantêm os blocos de 1024.
 | 96 threads, emprestadas 4 + 1 (PR #364), vivas | 1479–1492 MB | 1191–1214 MB | 1140–1159 MB |
 | O mesmo, depois de as threads saírem | 1278–1304 MB | 1010–1022 MB | 945–957 MB |
 
-A coluna do meio foi medida numa sessão anterior. As outras duas foram alternadas na mesma sessão.
+A coluna "Só o commit 1" vem de outra sessão, anterior. As outras duas foram alternadas na mesma sessão, por isso a comparação mais segura é entre elas.
 
 Sem a emulação, na mesma sessão, gerar 300 regiões levou 3192–3227 ms antes e 3199–3229 ms com os dois commits. Os tempos sobrepõem-se: não provam ganho nem perda na geração.
 
@@ -66,8 +66,8 @@ Artefacto de entrada: o mesmo `template.json` do relatório dos templates empres
 
 ## Validação
 
-- `LruCacheTest`, 7 testes: sem reserva até à primeira inserção, expulsão, reutilização depois de `clear()`, cópias independentes, exceção do produtor, cache com validade vazia, e blocos pequenos com as mesmas entradas e a mesma ordem que os grandes em 1000 operações.
-- Passam os 33 testes de `lru_cache_test`, `ordered_map_test` e `world_generation_worker_cache_test`, com e sem o nó emulado. Compilação isolada em gcc.
+- `LruCacheTest`, 9 testes: sem reserva até à primeira inserção, expulsão, reutilização depois de `clear()`, cópias independentes, movimento e atribuição por movimento (com a cache vazia e com entradas), exceção do produtor, cache com validade vazia, e blocos pequenos com as mesmas entradas e a mesma ordem que os grandes em 1000 operações.
+- Antes de juntar os dois testes de movimento, passaram os 33 testes de `lru_cache_test`, `ordered_map_test` e `world_generation_worker_cache_test`, com e sem o nó emulado. Compilação isolada em gcc.
 - Com o cabeçalho anterior ao commit 1, dos 6 testes desse commit falha só `ReservesNothingUntilTheFirstInsertion`.
 
 ## Próximo passo

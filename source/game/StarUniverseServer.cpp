@@ -21,6 +21,7 @@
 #include "StarUniverseServerLuaBindings.hpp"
 #include "StarCelestialLuaBindings.hpp"
 #include "StarVersioningDatabase.hpp"
+#include "StarWorldFileRecovery.hpp"
 #include "StarExplorationProfile.hpp"
 #include "StarTrace.hpp"
 #include "StarStoryTrace.hpp"
@@ -2704,12 +2705,23 @@ Maybe<UniverseServer::WorldServerPromise> UniverseServer::shipWorldPromise(
 
     auto shipChunks = clientContext->shipChunks();
     if (!shipChunks.empty()) {
-      try {
-        Logger::info("UniverseServer: Loading client ship world {}", clientShipWorldId);
-        shipWorld = make_shared<WorldServer>(shipChunks);
-      } catch (std::exception const& e) {
-        Logger::error("UniverseServer: Could not load client ship {}, resetting ship to default state! {}",
-                      clientShipWorldId, outputException(e, false));
+      Logger::info("UniverseServer: Loading client ship world {}", clientShipWorldId);
+      // A new ship removes the entries of the old one from the client's file. If
+      // the old one cannot be kept, this throws and the client is disconnected.
+      auto shipFile = File::relativeTo(m_storageDirectory, strf("{}.shipworld", clientShipWorldId.hex()));
+      auto keptAs = openWorldOrKeepChunks(shipFile, shipChunks, [&]() { shipWorld = make_shared<WorldServer>(shipChunks); });
+      if (keptAs) {
+        Logger::error("UniverseServer: Could not load client ship {}, resetting ship to default state! The old ship was kept as {}",
+                      clientShipWorldId, *keptAs);
+        // Sent directly, because a chat command can hold the ChatProcessor lock
+        // while it waits for a world.
+        try {
+          ChatReceivedMessage message(MessageContext(MessageContext::Whisper), ServerConnectionId, ChatProcessor::ServerNick,
+              strf("Your ship could not be opened and was replaced by a new one. The old ship was kept in the server's universe folder as {}", *keptAs));
+          m_connectionServer->sendPackets(clientContext->clientId(), {make_shared<ChatReceivePacket>(std::move(message))});
+        } catch (std::exception const& e) {
+          Logger::warn("UniverseServer: Could not tell client {} about its old ship: {}", clientContext->clientId(), outputException(e, false));
+        }
       }
     }
 
