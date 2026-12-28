@@ -33,13 +33,13 @@ próprio ficheiro não abre, não se lê ou não se escreve, fica onde está.
 | Instância temporária | 3 | Recriada, como antes | Fica igual; a viagem falha |
 | Nave e mundo personalizado, no cliente | 3 | `.fail`, como no #372 | Fica igual; a entrada é cancelada, ou o mundo não é gravado nessa sessão |
 | Nave, no servidor | 2 | Guarda a antiga e cria a nova, como no #372 | Sem ficheiros temporários, não substitui; o dono é desligado |
-| `universe.chunks` | 1 | O servidor não arranca, como antes | O servidor não arranca, como antes |
+| `universe.chunks` | 1 | O servidor não arranca; se for de outro formato, `.fail` e novo. Como antes | O servidor não arranca, como antes |
 
 Há 250 ms entre tentativas. Depois de uma viagem falhada, o servidor volta a
 tentar o planeta na mesma sessão, quando limpa os mundos que falharam.
 
-`universe.chunks` nunca era renomeado. Uma escrita falhada ao abrir já não o
-impede de abrir.
+`universe.chunks` só é posto de lado quando se lê e o cabeçalho é de outro formato.
+Uma escrita falhada ao abrir já não o impede de abrir.
 
 ## Como se distingue
 
