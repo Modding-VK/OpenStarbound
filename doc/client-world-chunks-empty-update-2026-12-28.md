@@ -44,7 +44,7 @@ nunca vem vazia. Uma nave que não abre e é recriada chega com conteúdo novo, 
 as entradas só da antiga continuam a ser apagadas. Não há no código uma operação
 do servidor para apagar um mundo personalizado, nem na API Lua.
 
-## Conteúdo parcial também apaga, e não está corrigido aqui
+## Leitura parcial depois de uma falha
 
 Quando `WorldStorage` falha, desfaz as alterações e fecha a base de dados. Mas
 `BTreeDatabase::close` deixa o ficheiro aberto, e as leituras e inserções
@@ -59,28 +59,72 @@ carregados, e o cliente apaga o resto.
 Medido com `WorldStorage` real e falha de escrita injetada, num mundo de 169
 entradas. A sequência é gravação falhada, leitura, `unloadAll`, leitura:
 
-| Gravação anterior com sucesso | O que falha | Entradas na leitura final | Apagadas no cliente |
-| --- | --- | ---: | ---: |
-| Não | Escrita | 15 | 154 |
-| Não | Escrita e aumento do ficheiro | 0 | 169 sem esta correção, 0 com ela |
-| Sim | Escrita | 169 | 0 |
-| Sim | Escrita e aumento do ficheiro | 155 | 14 |
+| Gravação anterior com sucesso | O que falha | Leitura final antes | Apagadas no cliente antes | Leitura final agora |
+| --- | --- | ---: | ---: | ---: |
+| Não | Escrita | 15 | 154 | recusada |
+| Não | Escrita e aumento do ficheiro | 0 | 169 | recusada |
+| Sim | Escrita | 169 | 0 | recusada |
+| Sim | Escrita e aumento do ficheiro | 155 | 14 | recusada |
 
 `ServerClientContext` não consegue distinguir este caso de uma nave recriada,
-que também remove entradas. A correção pertence a `WorldStorage`: depois de uma
-falha, `readChunks` deve recusar a leitura, e o vazio resultante passa a ser
-ignorado por esta correção. Um protótipo que marca a falha nos oito pontos que
-desfazem e fecham a base devolveu 0 entradas nos quatro casos. O protótipo não
-está no repositório.
+que também remove entradas. Por isso a correção está em
+`WorldStorage::readChunks`: recusa a leitura quando a base já foi fechada por uma
+falha. `WorldServerThread` transforma a recusa num conjunto vazio, que o contexto
+do cliente ignora.
 
-Há outro caminho, também não corrigido: se a nave não abrir por um erro
+### Recuperação
+
+A base continua recusada até o mundo reabrir, mesmo que o disco recupere e uma
+gravação seguinte corra bem. As entradas desfeitas não voltam, por isso aceitar
+essa leitura apagaria a nave na mesma.
+
+A recusa não prende o mundo. `WorldServerThread::readChunks` marca o erro, o
+servidor para o mundo, e a abertura seguinte parte da última cópia boa. No caso
+da nave, o dono é desligado com "Client ship world has errored" e pode voltar a
+entrar. O jogador perde o que mudou desde a última leitura boa.
+
+Há uma mudança visível. Se um script engolir a falha, por exemplo numa chamada
+`world.loadRegion`, o mundo antes continuava aberto e enviava a leitura parcial.
+Agora para na leitura periódica seguinte.
+
+### Quem chama `readChunks`
+
+Todas as chamadas passam por `WorldServerThread::readChunks`, que apanha a
+exceção. A recusa acontece antes de tocar na base e não espera por nada.
+
+| Chamada em `StarUniverseServer.cpp` | Depois da recusa |
+| --- | --- |
+| Encerramento do mundo | Continua e remove o mundo |
+| Gravação periódica | Continua com os outros mundos; o mundo para a seguir |
+| Saída do jogador e do servidor | Para o mundo e envia a última cópia boa que ainda faltava |
+| Abertura da nave ou do mundo personalizado | `start()` limpa o erro; o mundo para na leitura periódica seguinte |
+| Melhoria da nave, em `updateShips` | Mantém a cópia anterior; o #366 trata desse ponto |
+
+Isto foi conferido por leitura do código, não com o jogo aberto.
+
+### O que ainda pode passar
+
+Fechar a base também pode falhar, se ela tiver mais de 5% de espaço livre e o
+disco recusar a compactação. Nesse caso continua marcada como aberta e a leitura
+não é recusada. Só acontece depois de uma gravação boa, por isso apaga apenas o
+que foi criado desde então: no teste, 12 de 169. Fechar esta
+falha exige mexer nos pontos que desfazem a base, fora de `readChunks`.
+
+Há outro caminho, não corrigido aqui: se a nave não abrir por um erro
 passageiro, o servidor cria uma nave nova e ela substitui a guardada.
 
 ## Validação
 
-- `client_world_chunks_tests`, 6 testes. Usam `WorldStorage`, o contexto do
-  servidor, o do cliente e ficheiros reais, com falha de escrita injetada.
-- Sem a correção falham 4 dos 6. Se o registo repetir, falha o teste do registo.
+- `client_world_chunks_tests`, 7 testes. Usam `WorldStorage`, o contexto do
+  servidor, o do cliente e ficheiros reais.
+- Sem a proteção do contexto falham 4 dos 6 primeiros. Sem a recusa em
+  `readChunks` falha o sétimo.
+- O sétimo abre uma nave de 169 entradas, provoca uma falha antes da primeira
+  gravação, confirma a recusa depois de uma gravação boa e reabre a nave com as
+  169. A falha vem da ordenação da fila de geração: carregar setores exigiria
+  assets do jogo, que os testes `NoAssets` não têm.
+- O caso exato de 169 para 15, com setores carregados e escrita recusada, correu
+  só localmente: falha sem a recusa e passa com ela.
 - 100 repetições sem falha.
 - Compilação isolada em gcc, com compressão substituída por cópia direta. O
   build completo e o Windows ficam para o CI.
@@ -90,4 +134,5 @@ Sem cobertura: as chamadas em `UniverseServer`, `WorldServerThread::readChunks`
 
 ## Próximo passo
 
-Decidir se a recusa de leitura em `WorldStorage` entra neste PR ou noutro.
+Revisão independente. Depois, decidir como guardar a nave antiga quando ela não
+abre.

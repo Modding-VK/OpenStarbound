@@ -61,22 +61,22 @@ public:
   unsigned ignoredUpdates = 0;
 };
 
+// Same steps and error handling as WorldServerThread::readChunks.
+WorldChunks protectedRead(WorldStorage& storage) {
+  try {
+    storage.setWorldMetadata(fixtureMetadata());
+    return storage.readChunks();
+  } catch (std::exception const&) {
+    return {};
+  }
+}
+
 // A real world storage without a WorldServer. It never loads a sector.
 struct FailingWorld {
   Star::Test::GenerationTestDirectory directory;
   shared_ptr<FailingFile> file = make_shared<FailingFile>(File::relativeTo(directory.path(), "live.world"));
   WorldStorage storage{Vec2U(64, 64), file, nullptr};
   WorldChunks healthyChunks = storage.readChunks();
-
-  // Same steps and error handling as WorldServerThread::readChunks.
-  WorldChunks protectedRead() {
-    try {
-      storage.setWorldMetadata(fixtureMetadata());
-      return storage.readChunks();
-    } catch (std::exception const&) {
-      return {};
-    }
-  }
 };
 
 ByteArray sectorKey(uint8_t index) {
@@ -167,7 +167,7 @@ TEST_F(ClientWorldChunksTest, FailedShipReadKeepsTheShipFile) {
   WorldStorage::applyWorldChunksUpdateToFile(shipFile(), stored);
 
   world.file->failing = true;
-  auto read = world.protectedRead();
+  auto read = protectedRead(world.storage);
   world.file->failing = false;
   ASSERT_TRUE(read.empty());
   server.updateShipChunks(read);
@@ -183,7 +183,7 @@ TEST_F(ClientWorldChunksTest, FailedCustomWorldReadKeepsTheWorldFile) {
   WorldStorage::applyWorldChunksUpdateToFile(customWorldFile(), stored);
 
   world.file->failing = true;
-  auto read = world.protectedRead();
+  auto read = protectedRead(world.storage);
   world.file->failing = false;
   ASSERT_TRUE(read.empty());
   server.updateCustomWorldChunks(CustomWorldName, read);
@@ -256,4 +256,38 @@ TEST_F(ClientWorldChunksTest, RepeatedFailuresAreReportedOnceUntilAGoodRead) {
   server.updateCustomWorldChunks(CustomWorldName, stored);
   server.updateCustomWorldChunks(CustomWorldName, {});
   EXPECT_EQ(sink->ignoredUpdates, 4u);
+}
+
+// A ship is loaded into a temporary file and nothing is committed until its
+// first sync. A failure before that rolls everything back, but the storage used
+// to stay readable and return only what was written afterwards.
+TEST_F(ClientWorldChunksTest, ReadAfterAStorageFailureKeepsTheShipFile) {
+  auto complete = withSectors(world.healthyChunks, 0, 168);
+  ASSERT_EQ(complete.size(), 169u);
+  auto server = makeServer(complete);
+  WorldStorage::applyWorldChunksUpdateToFile(shipFile(), complete);
+
+  WorldStorage ship(complete, nullptr);
+  EXPECT_EQ(ship.readChunks(), complete);
+  ship.queueSectorActivation({0, 0});
+  ship.queueSectorActivation({1, 0});
+  EXPECT_THROW(ship.generateQueue({}, 1.0, [](auto, auto) -> bool { throw StarException("fixture failure"); }),
+      WorldStorageException);
+
+  EXPECT_TRUE(protectedRead(ship).empty());
+  server.updateShipChunks(protectedRead(ship));
+
+  // The failure is over, but the entries it rolled back are still missing.
+  EXPECT_NO_THROW(ship.sync());
+  EXPECT_THROW(ship.readChunks(), WorldStorageException);
+  EXPECT_NO_THROW(ship.unloadAll(true));
+  server.updateShipChunks(protectedRead(ship));
+  sendUpdate(server);
+
+  EXPECT_EQ(server.shipChunks(), complete);
+  EXPECT_EQ(WorldStorage::getWorldChunksFromFile(shipFile()), complete);
+
+  // The server opens the ship again from the kept entries.
+  WorldStorage reopened(server.shipChunks(), nullptr);
+  EXPECT_EQ(reopened.readChunks(), complete);
 }
