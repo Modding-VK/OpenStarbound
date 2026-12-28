@@ -169,6 +169,13 @@ private:
   void reapConnections();
   void processPlanetTypeChanges();
   void warpPlayers();
+  // Neither the main lock nor the clients lock may be held when calling these.
+  void warpPlayer(ConnectionId clientId);
+  void openSubWorlds(ConnectionId clientId);
+  // Keeps the client connected until endWarp, without holding a lock. Returns
+  // nothing if the client is gone or already disconnecting.
+  ServerClientContextPtr beginWarp(ConnectionId clientId);
+  void endWarp();
   void flyShips();
   void arriveShips();
   void respondToCelestialRequests();
@@ -208,8 +215,10 @@ private:
 
   void acceptConnection(UniverseConnection connection, Maybe<HostAddress> remoteAddress);
 
-  // Main lock and clients read lock must be held when calling
+  // Runs scripts and waits for a world, so neither the main lock nor the
+  // clients lock may be held when calling
   WarpToWorld resolveWarpAction(WarpAction warpAction, ConnectionId clientId, bool deploy) const;
+  // Clients read lock must be held when calling
   bool canWarpToShip(ConnectionId clientId, Uuid const& targetShipUuid) const;
 
   void doDisconnection(ConnectionId clientId, String const& reason);
@@ -222,7 +231,8 @@ private:
   WorldServerThreadPtr getWorld(WorldId const& worldId);
 
   // If the world is not created, block and load it, otherwise just return the
-  // loaded world.  Main lock and Clients read lock must be held when calling.
+  // loaded world.  The scripts of the new world can call the universe, so
+  // neither the main lock nor the clients lock may be held when calling.
   WorldServerThreadPtr createWorld(WorldId const& worldId);
 
   // Trigger off-thread world creation, returns a value when the creation is
@@ -295,6 +305,8 @@ private:
   TeamManagerPtr m_teamManager;
 
   HashMap<ConnectionId, pair<WarpAction, bool>> m_pendingPlayerWarps;
+  Maybe<ConnectionId> m_warpingClient;
+  HashSet<ConnectionId> m_disconnectingClients;
   HashMap<ConnectionId, HashMap<ClientSubWorldId, WorldId>> m_pendingSubWorlds;
   HashMap<ConnectionId, pair<tuple<Vec3I, SystemLocation, Json>, Maybe<double>>> m_queuedFlights;
   HashMap<ConnectionId, tuple<Vec3I, SystemLocation, Json>> m_pendingFlights;

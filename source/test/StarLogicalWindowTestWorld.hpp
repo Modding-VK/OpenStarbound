@@ -91,7 +91,7 @@ protected:
   virtual String worldScript() const { return ""; }
   virtual String stagehandScript() const { return ""; }
 
-  void writeAssets() {
+  virtual void writeAssets() {
     source.write("preload.config", "[]");
     source.write("_metadata", "{\"name\":\"logical-window-fixture\"}");
     source.write("client.config",

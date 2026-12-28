@@ -150,6 +150,22 @@ ENDIF()
 ADD_TEST(NAME logical_window_world_actions COMMAND $<TARGET_FILE:logical_window_world_actions_tests>)
 SET_TESTS_PROPERTIES(logical_window_world_actions PROPERTIES LABELS "NoAssets" TIMEOUT 120)
 
+# A running UniverseServer with local clients on the same fixture files.
+ADD_EXECUTABLE(universe_world_locks_tests
+  $<TARGET_OBJECTS:star_extern> $<TARGET_OBJECTS:star_core> $<TARGET_OBJECTS:star_base> $<TARGET_OBJECTS:star_game>
+  gtest/gtest-all.cc
+  core_tests_main.cpp
+  StarLogicalWindowTestWorld.hpp
+  StarWorldGenerationTestDirectory.hpp
+  universe_world_locks_test.cpp)
+IF(STAR_ENABLE_TRACY)
+  TARGET_LINK_LIBRARIES(universe_world_locks_tests PRIVATE ${STAR_EXT_LIBS} Tracy::TracyClient)
+ELSE()
+  TARGET_LINK_LIBRARIES(universe_world_locks_tests PRIVATE ${STAR_EXT_LIBS})
+ENDIF()
+ADD_TEST(NAME universe_world_locks COMMAND $<TARGET_FILE:universe_world_locks_tests>)
+SET_TESTS_PROPERTIES(universe_world_locks PROPERTIES LABELS "NoAssets" TIMEOUT 300)
+
 # Ownership and geometry contracts must be runnable without game assets or a
 # mutable game Root/World. The Assets lifecycle suite supplies a configuration-
 # only RootBase host and temporary first-party files, not installed game assets.
