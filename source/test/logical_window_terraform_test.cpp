@@ -1,9 +1,9 @@
 #include "StarBiome.hpp"
 #include "StarBiomeDatabase.hpp"
-#include "StarTime.hpp"
 #include "StarLogicalWindowTestWorld.hpp"
 #include "StarMaterialDatabase.hpp"
 #include "StarObject.hpp"
+#include "StarTime.hpp"
 #include "StarWorldLayout.hpp"
 #include "StarWorldParameters.hpp"
 
@@ -152,8 +152,11 @@ protected:
   StringList objectsIn(RectI const& region) {
     StringList objects;
     server->lockLogicalWindowLive();
-    for (auto const& object : server->query<Object>(RectF(region)))
-      objects.append(strf("{} at {}", object->name(), object->tilePosition()));
+    // The query also finds objects next to the region.
+    for (auto const& object : server->query<Object>(RectF(region))) {
+      if (region.contains(object->tilePosition()))
+        objects.append(strf("{} at {}", object->name(), object->tilePosition()));
+    }
     server->unlockLogicalWindowLive();
     objects.sort();
     return objects;
