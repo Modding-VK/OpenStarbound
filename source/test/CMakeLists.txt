@@ -1295,6 +1295,22 @@ ADD_TEST(NAME world_threading_extras
     --gtest_filter=WorldThreadingExtrasTest.*)
 SET_TESTS_PROPERTIES(world_threading_extras PROPERTIES LABELS "NoAssets" TIMEOUT 60)
 
+# Real WorldServer and region threads on first-party fixture files.
+ADD_EXECUTABLE(logical_window_sector_table_tests
+  $<TARGET_OBJECTS:star_extern> $<TARGET_OBJECTS:star_core> $<TARGET_OBJECTS:star_base> $<TARGET_OBJECTS:star_game>
+  gtest/gtest-all.cc
+  core_tests_main.cpp
+  StarLogicalWindowTestWorld.hpp
+  StarWorldGenerationTestDirectory.hpp
+  logical_window_sector_table_test.cpp)
+IF(STAR_ENABLE_TRACY)
+  TARGET_LINK_LIBRARIES(logical_window_sector_table_tests PRIVATE ${STAR_EXT_LIBS} Tracy::TracyClient)
+ELSE()
+  TARGET_LINK_LIBRARIES(logical_window_sector_table_tests PRIVATE ${STAR_EXT_LIBS})
+ENDIF()
+ADD_TEST(NAME logical_window_sector_table COMMAND $<TARGET_FILE:logical_window_sector_table_tests>)
+SET_TESTS_PROPERTIES(logical_window_sector_table PROPERTIES LABELS "NoAssets" TIMEOUT 120)
+
 # Extra 4 — Agent UI ids/protocol (NoAssets; H4 inventory scheme + MCP bridge).
 # Protocol-only TU (StarAgentUi.cpp); widget walk lives in StarAgentUiWidgets.cpp.
 ADD_EXECUTABLE(agent_ui_tests
