@@ -9,9 +9,9 @@
 
 namespace Star {
 
-// /noclip speed multiplier. Default 4, hard cap 16. Values <= 0 are rejected.
+// /noclip speed multiplier. Default 4, hard cap 64. Values <= 0 are rejected.
 constexpr float NoclipDefaultSpeedMultiplier = 4.0f;
-constexpr float NoclipMaxSpeedMultiplier = 16.0f;
+constexpr float NoclipMaxSpeedMultiplier = 64.0f;
 constexpr char const* NoclipUsage = "Usage: /noclip or /noclip speed <valor>";
 
 inline float clampNoclipSpeedMultiplier(float value) {
@@ -49,7 +49,7 @@ inline bool noclipSpeedArgumentIsPlainNumber(String const& argument) {
 }
 
 // Finite number greater than 0. Empty, zero, negative, and non-numeric text return nothing.
-// Values above 16 are accepted and capped at 16.
+// Values above 64 are accepted and capped at 64.
 inline Maybe<float> noclipSpeedMultiplierFromArgument(String const& argument) {
   if (!noclipSpeedArgumentIsPlainNumber(argument))
     return {};
