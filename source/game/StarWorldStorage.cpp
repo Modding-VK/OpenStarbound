@@ -776,6 +776,10 @@ void WorldStorage::loadHarnessSector(Sector sector) {
 }
 
 namespace {
+// Counts the live lock holds of this thread over every world, not per world.
+// activateSector and stopLogicalWindowThreads release that many holds of their
+// own world. A thread that holds world A and stops world B would therefore
+// unlock B more often than it locked it. No current path does this.
 thread_local unsigned logicalWindowLiveDepth = 0;
 }
 

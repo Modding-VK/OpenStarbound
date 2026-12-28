@@ -471,8 +471,11 @@ void WorldServer::removeCentralStructure() {
 }
 
 bool WorldServer::spawnTargetValid(SpawnTarget const& spawnTarget) const {
-  if (spawnTarget.is<SpawnTargetUniqueEntity>())
+  if (spawnTarget.is<SpawnTargetUniqueEntity>()) {
+    // This loads a sector and runs entity scripts on the calling thread.
+    LogicalWindowLiveGuard liveGuard(m_worldStorage->logicalWindowPreviewEnabled() ? m_worldStorage.get() : nullptr);
     return (bool)m_entityMap->get<WarpTargetEntity>(m_worldStorage->loadUniqueEntity(spawnTarget.get<SpawnTargetUniqueEntity>()));
+  }
   return true;
 }
 
@@ -488,6 +491,8 @@ bool WorldServer::addClient(ConnectionId clientId, SpawnTarget const& spawnTarge
     auto targetX = spawnTarget.get<SpawnTargetX>();
     playerStart = findPlayerSpaceStart(targetX);
   } else if (spawnTarget.is<SpawnTargetUniqueEntity>()) {
+    // Same as spawnTargetValid. Release it before generateRegion.
+    LogicalWindowLiveGuard liveGuard(m_worldStorage->logicalWindowPreviewEnabled() ? m_worldStorage.get() : nullptr);
     if (auto target = m_entityMap->get<WarpTargetEntity>(m_worldStorage->loadUniqueEntity(spawnTarget.get<SpawnTargetUniqueEntity>())))
       playerStart = target->position() + target->footPosition();
     else
