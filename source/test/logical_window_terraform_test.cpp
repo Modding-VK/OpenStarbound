@@ -219,6 +219,25 @@ TEST_F(LogicalWindowTerraformTest, StoredTerraformSectorsCompleteAfterReopening)
   expectTilesFollowTheTemplate(surroundingsAt(1000));
 }
 
+// Terraforming reads biomeTransition from stored tiles to choose where biome
+// items go, so a stored sector must keep it. This holds without the preview too.
+TEST_F(LogicalWindowTerraformTest, StoredTilesKeepEveryField) {
+  setPreview(false);
+  createTerrestrialWorld();
+  server->addBiomeRegion({1000, SurfaceY}, "newbiome", "none", ZoneWidth);
+  server->generateRegion(surroundingsAt(1000));
+  auto region = surroundingsAt(1000);
+  unsigned transitions = 0;
+  for (int x = region.xMin(); x < region.xMax(); ++x)
+    transitions += server->getServerTile({x, SurfaceY}).biomeTransition;
+  EXPECT_GT(transitions, 0u);
+  EXPECT_LT(transitions, (unsigned)region.width());
+  auto before = tilesOf(region);
+  reopenWorld();
+  server->generateRegion(region);
+  EXPECT_EQ(before, tilesOf(region));
+}
+
 // The sequence of /objects/terraformer/terraformer.lua, in the turn of the world
 // thread that runs scripts: add the biome, expand it several times, then change
 // the planet. It waits for pregenerate* before each biome change.
