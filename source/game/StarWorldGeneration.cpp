@@ -107,10 +107,9 @@ void prepareBaseTileArray(WorldTemplatePtr const& planet, MaterialDatabaseConstP
   }
 }
 
-auto workerWorldTemplate(WorldTemplatePtr const& sourceTemplate,
-    uint64_t sourceRevision, WorldGenerationJsonSnapshotPtr const& templateStore,
+auto cachedWorldTemplate(WorldGenerationWorkerCache<WorldTemplate, WorldTemplate>& cache,
+    WorldTemplatePtr const& sourceTemplate, uint64_t sourceRevision, WorldGenerationJsonSnapshotPtr const& templateStore,
     WorldGenerationMemoryLedger& ledger, std::shared_ptr<WorldGenerationMemoryReservation> preparedMemory = {}) {
-  static thread_local WorldGenerationWorkerCache<WorldTemplate, WorldTemplate> cache;
   auto measure = +[](WorldTemplate const& value) { return value.generationCacheStorageBytes(); };
   auto produce = [&] { return make_shared<WorldTemplate>(templateStore->value); };
   auto use = preparedMemory
@@ -118,6 +117,13 @@ auto workerWorldTemplate(WorldTemplatePtr const& sourceTemplate,
       : cache.get(sourceTemplate, sourceRevision, ledger, sizeof(WorldTemplate), measure, produce);
   if (!use) throw StarException("Could not track worker template storage");
   return use;
+}
+
+auto workerWorldTemplate(WorldTemplatePtr const& sourceTemplate,
+    uint64_t sourceRevision, WorldGenerationJsonSnapshotPtr const& templateStore,
+    WorldGenerationMemoryLedger& ledger, std::shared_ptr<WorldGenerationMemoryReservation> preparedMemory = {}) {
+  static thread_local WorldGenerationWorkerCache<WorldTemplate, WorldTemplate> cache;
+  return cachedWorldTemplate(cache, sourceTemplate, sourceRevision, templateStore, ledger, std::move(preparedMemory));
 }
 
 WorkerPool& sectorGenerationWorkerPool() {
@@ -853,11 +859,33 @@ EntityPtr SpawnerWorld::getEntity(EntityId entityId) const {
   return m_worldServer->entity(entityId);
 }
 
-WorldGenerator::WorldGenerator(WorldServer* server) : m_worldServer(server) {
+WorldGenerator::WorldGenerator(WorldServer* server)
+  : m_worldServer(server),
+    m_logicalTemplates(LogicalTemplates::computeLeasesFor(Thread::numberOfProcessors())) {
   m_microDungeonFactory = make_shared<MicroDungeonFactory>();
 }
 
-WorldTemplatePtr WorldGenerator::logicalSamplingTemplate() {
+struct LogicalCommitTemplate {
+  WorldTemplatePtr source;
+  uint64_t revision;
+  WorldGenerator::LogicalSamplingTemplate lent;
+};
+
+void WorldGenerator::logicalGenerationStarting() {
+  m_logicalTemplates.open();
+}
+
+void WorldGenerator::logicalGenerationStopping() {
+  m_logicalTemplates.close();
+}
+
+void WorldGenerator::logicalGenerationStopped() {
+  m_logicalTemplates.releaseIdle();
+}
+
+WorldGenerator::LogicalSamplingTemplate WorldGenerator::borrowLogicalTemplate(LogicalTemplates::Lease lease) {
+  if (!lease)
+    return {};
   auto source = m_worldServer->worldTemplate();
   starAssert(source);
   auto revision = source->generationRevision();
@@ -866,16 +894,18 @@ WorldTemplatePtr WorldGenerator::logicalSamplingTemplate() {
     MutexLocker locker(m_logicalStageMutex);
     store = templateStoreSnapshot(m_microDungeonTemplateCache, source, revision);
   }
-  // Same isolation as workerWorldTemplate: each sector thread keeps its own
-  // WorldTemplate, so m_blockCache and selector caches are never shared.
-  return workerWorldTemplate(source, revision, store, worldGenerationMemoryLedger()).value();
+  auto use = cachedWorldTemplate(*lease, source, revision, store, worldGenerationMemoryLedger());
+  return LogicalSamplingTemplate(std::move(lease), std::move(use));
 }
 
-void WorldGenerator::prepareLogicalBaseTiles(WorldStorage* worldStorage, Sector const& sector,
+bool WorldGenerator::prepareLogicalBaseTiles(WorldStorage* worldStorage, Sector const& sector,
     ServerTileSectorArray::Array& tiles) {
   auto materialDatabase = Root::singleton().materialDatabase();
-  auto planet = logicalSamplingTemplate();
-  prepareBaseTileArray(planet, materialDatabase, worldStorage->tileArray()->sectorRegion(sector), tiles);
+  auto planet = borrowLogicalTemplate(m_logicalTemplates.acquireCompute());
+  if (!planet)
+    return false;
+  prepareBaseTileArray(planet.value(), materialDatabase, worldStorage->tileArray()->sectorRegion(sector), tiles);
+  return true;
 }
 
 namespace {
@@ -895,11 +925,19 @@ ServerTile logicalSnapshotTile(WorldStorage* worldStorage, LogicalGenerationSnap
 
 }
 
-void WorldGenerator::captureLogicalGenerationSnapshot(WorldStorage*, LogicalGenerationSnapshot& snapshot) {
-  if (snapshot.stage != SectorGenerationLevel::MicroDungeons)
+void WorldGenerator::captureLogicalGenerationSnapshot(WorldStorage* worldStorage, LogicalGenerationSnapshot& snapshot) {
+  bool microDungeons = snapshot.stage == SectorGenerationLevel::MicroDungeons;
+  if (!microDungeons && snapshot.stage != SectorGenerationLevel::Finalize)
     return;
   MutexLocker locker(m_logicalStageMutex);
-  m_logicalQueuedPlacements[snapshot.sector] = queuedPlacementSnapshot();
+  if (microDungeons)
+    m_logicalQueuedPlacements[snapshot.sector] = queuedPlacementSnapshot();
+  if (!worldStorage->floatingDungeonWorld()) {
+    snapshot.commitSource = m_worldServer->worldTemplate();
+    snapshot.commitSourceRevision = snapshot.commitSource->generationRevision();
+    snapshot.commitSourceStore = templateStoreSnapshot(m_microDungeonTemplateCache,
+        snapshot.commitSource, snapshot.commitSourceRevision);
+  }
 }
 
 LogicalGenerationResult WorldGenerator::prepareLogicalGenerationStage(WorldStorage* worldStorage,
@@ -923,18 +961,22 @@ LogicalGenerationResult WorldGenerator::prepareLogicalGenerationStage(WorldStora
       MutexLocker locker(m_logicalStageMutex);
       queued = m_logicalQueuedPlacements.value(snapshot.sector);
     }
-    auto samplingTemplate = logicalSamplingTemplate();
     auto tileArray = worldStorage->tileArray();
     RectI sectorTiles = tileArray->sectorRegion(snapshot.sector);
     MicroDungeonPlanSnapshot planSnapshot{{}, {}, templateRevision, snapshot.sector,
         sectorTiles, sectorTiles.padded(WorldSectorSize - 1), {}, {}, queued};
-    auto plans = planMicroDungeons(samplingTemplate, planSnapshot,
-        MicroDungeonPlanAllocator(worldGenerationMemoryLedger(), WorldGenerationMemoryClass::MicroDungeonPlanBuffer),
-        worldGenerationMemoryLedger());
     List<MicroDungeonPlan> stored;
-    stored.reserve(plans.size());
-    for (auto const& plan : plans)
-      stored.append(plan);
+    {
+      auto samplingTemplate = borrowLogicalTemplate(m_logicalTemplates.acquireCompute());
+      if (!samplingTemplate)
+        return result;
+      auto plans = planMicroDungeons(samplingTemplate.value(), planSnapshot,
+          MicroDungeonPlanAllocator(worldGenerationMemoryLedger(), WorldGenerationMemoryClass::MicroDungeonPlanBuffer),
+          worldGenerationMemoryLedger());
+      stored.reserve(plans.size());
+      for (auto const& plan : plans)
+        stored.append(plan);
+    }
     {
       MutexLocker locker(m_logicalStageMutex);
       m_logicalMicroDungeonPlans[snapshot.sector] = std::move(stored);
@@ -944,12 +986,17 @@ LogicalGenerationResult WorldGenerator::prepareLogicalGenerationStage(WorldStora
   }
 
   if (snapshot.stage == SectorGenerationLevel::CaveLiquid) {
-    auto planet = logicalSamplingTemplate();
     Set<Vec2I> openNodes;
+    WorldTemplate::BlockInfo blockInfo;
+    MaterialId biomeBlock = EmptyMaterialId;
     {
+      // The flood below works on the snapshot only. Do not keep the loan for it.
+      auto planet = borrowLogicalTemplate(m_logicalTemplates.acquireCompute());
+      if (!planet)
+        return result;
       RectI sectorTiles = worldStorage->tileArray()->sectorRegion(snapshot.sector);
       auto samplePoint = sectorTiles.center();
-      auto blockInfo = planet->blockInfo(samplePoint[0], samplePoint[1]);
+      blockInfo = planet->blockInfo(samplePoint[0], samplePoint[1]);
       float seedDensity = blockInfo.caveLiquidSeedDensity;
       if (seedDensity > 0) {
         int frequency = int(100 / seedDensity);
@@ -960,6 +1007,8 @@ LogicalGenerationResult WorldGenerator::prepareLogicalGenerationStage(WorldStora
           }
         }
       }
+      if (openNodes.size())
+        biomeBlock = planet->biome(logicalSnapshotTile(worldStorage, snapshot, samplePoint).blockBiomeIndex)->mainBlock;
     }
     if (!openNodes.size()) {
       result.ready = true;
@@ -974,8 +1023,6 @@ LogicalGenerationResult WorldGenerator::prepareLogicalGenerationStage(WorldStora
     bounds.min()[1] = clamp<int>(bounds.min()[1], 0, dimensions[1] - 1);
     bounds.max()[1] = clamp<int>(bounds.max()[1], 0, dimensions[1] - 1);
     auto materialDatabase = Root::singleton().materialDatabase();
-    auto samplePoint = sectorTiles.center();
-    auto blockInfo = planet->blockInfo(samplePoint[0], samplePoint[1]);
     LiquidId fillLiquid = blockInfo.caveLiquid;
     bool fillMicrodungeons = blockInfo.fillMicrodungeons;
     bool encloseLiquids = blockInfo.encloseLiquids;
@@ -1053,8 +1100,6 @@ LogicalGenerationResult WorldGenerator::prepareLogicalGenerationStage(WorldStora
       solids(position + Vec2I(0, 1));
       solids(position + Vec2I(0, -1));
     }
-    MaterialId biomeBlock = planet->biome(
-        logicalSnapshotTile(worldStorage, snapshot, samplePoint).blockBiomeIndex)->mainBlock;
     Map<Vec2I, float> drops = determineLiquidLevel(candidateNodes, solidSurroundings);
     for (auto iter = drops.begin(); iter != drops.end(); ++iter) {
       auto position = wrapCoords(iter->first);
@@ -1071,7 +1116,9 @@ LogicalGenerationResult WorldGenerator::prepareLogicalGenerationStage(WorldStora
 
   if (snapshot.stage == SectorGenerationLevel::Finalize) {
     auto materialDatabase = Root::singleton().materialDatabase();
-    auto planet = logicalSamplingTemplate();
+    auto planet = borrowLogicalTemplate(m_logicalTemplates.acquireCompute());
+    if (!planet)
+      return result;
     auto tileArray = worldStorage->tileArray();
     RectI sectorTiles = tileArray->sectorRegion(snapshot.sector);
     auto source = snapshot.sectors.ptr(snapshot.sector);
@@ -1111,14 +1158,35 @@ LogicalGenerationResult WorldGenerator::prepareLogicalGenerationStage(WorldStora
   return result;
 }
 
-void WorldGenerator::commitLogicalGenerationStage(WorldStorage* worldStorage, LogicalGenerationResult const& result) {
-  if (!worldStorage || !result.ready)
+void WorldGenerator::prepareLogicalCommit(LogicalGenerationSnapshot const& snapshot, LogicalGenerationResult& result) {
+  if (!snapshot.commitSource)
     return;
+  if (snapshot.stage == SectorGenerationLevel::MicroDungeons) {
+    MutexLocker locker(m_logicalStageMutex);
+    auto plans = m_logicalMicroDungeonPlans.ptr(snapshot.sector);
+    if (!plans || plans->empty())
+      return;
+  }
+  auto lease = m_logicalTemplates.acquireCommit();
+  auto use = cachedWorldTemplate(*lease, snapshot.commitSource, snapshot.commitSourceRevision,
+      snapshot.commitSourceStore, worldGenerationMemoryLedger());
+  result.commitTemplate = make_shared<LogicalCommitTemplate>(LogicalCommitTemplate{
+      snapshot.commitSource, snapshot.commitSourceRevision, LogicalSamplingTemplate(std::move(lease), std::move(use))});
+}
+
+bool WorldGenerator::commitLogicalGenerationStage(WorldStorage* worldStorage, LogicalGenerationResult const& result) {
+  if (!worldStorage || !result.ready)
+    return false;
+  if (auto const& prepared = result.commitTemplate) {
+    auto source = m_worldServer->worldTemplate();
+    if (source != prepared->source || source->generationRevision() != prepared->revision)
+      return false;
+  }
   if (worldStorage->floatingDungeonWorld() && result.stage != SectorGenerationLevel::Finalize) {
     MutexLocker locker(m_logicalStageMutex);
     m_logicalMicroDungeonPlans.remove(result.sector);
     m_logicalQueuedPlacements.remove(result.sector);
-    return;
+    return true;
   }
   if (result.stage == SectorGenerationLevel::MicroDungeons) {
     List<MicroDungeonPlan> plans;
@@ -1128,23 +1196,26 @@ void WorldGenerator::commitLogicalGenerationStage(WorldStorage* worldStorage, Lo
       m_logicalMicroDungeonPlans.remove(result.sector);
       m_logicalQueuedPlacements.remove(result.sector);
     }
-    auto facade = make_shared<DungeonGeneratorWorld>(m_worldServer, false, logicalSamplingTemplate());
+    if (plans.empty())
+      return true;
+    auto const& samplingTemplate = result.commitTemplate->lent;
+    auto facade = make_shared<DungeonGeneratorWorld>(m_worldServer, false, samplingTemplate.value());
     for (auto const& plan : plans)
       applyMicroDungeonPlan(worldStorage, plan, facade, m_worldServer->explorationProfile(), false);
-    return;
+    return true;
   }
   if (result.stage == SectorGenerationLevel::CaveLiquid) {
     for (auto const& entry : result.extraTiles) {
       if (auto* tile = worldStorage->tileArray()->modifyTile(entry.first))
         *tile = entry.second;
     }
-    return;
+    return true;
   }
   if (result.stage == SectorGenerationLevel::Finalize) {
     if (result.tiles)
       worldStorage->tileArray()->loadSector(result.sector, make_unique<ServerTileSectorArray::Array>(*result.tiles));
     if (!worldStorage->floatingDungeonWorld())
-      placeSectorBiomeItems(worldStorage, result.sector, logicalSamplingTemplate());
+      placeSectorBiomeItems(worldStorage, result.sector, result.commitTemplate->lent.value());
     RectI sectorTiles = worldStorage->tileArray()->sectorRegion(result.sector);
     for (int x = sectorTiles.xMin(); x < sectorTiles.xMax(); ++x) {
       for (int y = sectorTiles.yMin(); y < sectorTiles.yMax(); ++y) {
@@ -1154,6 +1225,7 @@ void WorldGenerator::commitLogicalGenerationStage(WorldStorage* worldStorage, Lo
     }
     m_worldServer->activateLiquidRegion(sectorTiles);
   }
+  return true;
 }
 
 SectorGenerationResult WorldGenerator::generateSectorLevel(WorldStorage* worldStorage, Sector const& sector,

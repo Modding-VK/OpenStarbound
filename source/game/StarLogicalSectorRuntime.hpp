@@ -63,6 +63,14 @@ public:
   // Test hook: run one scheduling pass on the calling thread for a region.
   void runRegionPass(Vec2U const& region);
 
+  // Test hook: called by a region thread that drained, after it is marked
+  // finished and before it returns. Set before the first publish.
+  void setRegionExitHook(std::function<void(Vec2U const&)> hook);
+
+  // Test hook: called with the runtime mutex held by a paused region thread
+  // that is about to sleep. Set before the first publish.
+  void setPauseWaitHook(std::function<void(Vec2U const&)> hook);
+
 private:
   struct Impl;
   Impl* m_impl;

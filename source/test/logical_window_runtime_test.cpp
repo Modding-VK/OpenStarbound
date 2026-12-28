@@ -5,9 +5,12 @@
 
 #include <atomic>
 #include <chrono>
+#include <condition_variable>
+#include <future>
 #include <map>
 #include <mutex>
 #include <set>
+#include <stdexcept>
 #include <thread>
 
 using namespace Star;
@@ -166,6 +169,45 @@ public:
     return adjacent;
   }
 };
+
+class ThrowingLogicalHost : public FakeLogicalHost {
+public:
+  bool advancePhysicalSector(Vec2U const& sector) override {
+    if (throwing.load()) {
+      thrown.fetch_add(1);
+      throw std::runtime_error("generation failed");
+    }
+    return FakeLogicalHost::advancePhysicalSector(sector);
+  }
+
+  std::atomic<bool> throwing{true};
+  std::atomic<unsigned> thrown{0};
+};
+
+// Holds the first drain pass after its last sector is unloaded, before the
+// thread decides to leave.
+class DrainGateLogicalHost : public FakeLogicalHost {
+public:
+  void servicePhysicalSectorLifetime(Vec2U const& sector, float dt) override {
+    FakeLogicalHost::servicePhysicalSectorLifetime(sector, dt);
+    if (!drainReached.exchange(true))
+      released.get_future().wait();
+  }
+
+  std::atomic<bool> drainReached{false};
+  std::promise<void> released;
+};
+
+template <typename Condition>
+bool waitUntil(Condition condition, std::chrono::seconds limit = std::chrono::seconds(5)) {
+  auto deadline = std::chrono::steady_clock::now() + limit;
+  while (!condition()) {
+    if (std::chrono::steady_clock::now() >= deadline)
+      return false;
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+  }
+  return true;
+}
 
 }
 
@@ -392,4 +434,157 @@ TEST(LogicalWindowRuntimeTest, UnpublishedRegionDrainsAndStopsThread) {
     std::this_thread::sleep_for(std::chrono::milliseconds(5));
   EXPECT_EQ(runtime.threadCount(), 0u);
   runtime.stop();
+}
+
+// The region is published again while its drained thread is still on its way
+// out. The replacement owns the region key from then on, so the old thread
+// must not mark that key finished: the next publish would join a live thread.
+TEST(LogicalWindowRuntimeTest, RepublishDuringThreadExitDoesNotJoinTheReplacement) {
+  FakeLogicalHost host;
+  LogicalSectorRuntime runtime(host);
+  std::mutex gateMutex;
+  std::condition_variable gate;
+  bool firstExitReached = false;
+  bool firstExitReleased = false;
+  runtime.setRegionExitHook([&](Vec2U const&) {
+    std::unique_lock<std::mutex> lock(gateMutex);
+    if (firstExitReached)
+      return;
+    firstExitReached = true;
+    gate.notify_all();
+    gate.wait(lock, [&] { return firstExitReleased; });
+  });
+
+  List<Vec2U> regions;
+  regions.append(Vec2U(1, 1));
+  runtime.publishLogicalRegions(regions, 1);
+  ASSERT_TRUE(waitUntil([&] { return host.physicalSectorLoaded(Vec2U(2, 2)); }));
+  runtime.publishLogicalRegions({}, 2);
+  {
+    std::unique_lock<std::mutex> lock(gateMutex);
+    ASSERT_TRUE(gate.wait_for(lock, std::chrono::seconds(5), [&] { return firstExitReached; }));
+  }
+
+  // Creates the replacement, then joins the thread held in the hook.
+  auto republish = std::async(std::launch::async, [&] { runtime.publishLogicalRegions(regions, 3); });
+  bool replacementRan = waitUntil([&] { return host.physicalSectorLoaded(Vec2U(2, 2)); });
+  {
+    std::lock_guard<std::mutex> lock(gateMutex);
+    firstExitReleased = true;
+  }
+  gate.notify_all();
+  EXPECT_TRUE(replacementRan);
+  republish.get();
+
+  auto next = std::async(std::launch::async, [&] { runtime.publishLogicalRegions(regions, 4); });
+  bool returned = next.wait_for(std::chrono::seconds(5)) == std::future_status::ready;
+  EXPECT_TRUE(returned) << "publish joined the live replacement thread";
+  if (returned)
+    EXPECT_EQ(runtime.threadCount(), 1u);
+  // Also releases a publish stuck in join, so a regression fails, not hangs.
+  runtime.stop();
+  next.get();
+  EXPECT_EQ(runtime.threadCount(), 0u);
+}
+
+// activateSector publishes once and then waits for the sector, so a publish
+// that lands in the last drain pass must not be overwritten by it.
+TEST(LogicalWindowRuntimeTest, RepublishDuringLastDrainPassKeepsTheRegionRunning) {
+  DrainGateLogicalHost host;
+  LogicalSectorRuntime runtime(host);
+  List<Vec2U> regions;
+  regions.append(Vec2U(1, 1));
+  runtime.publishLogicalRegions(regions, 1);
+  bool loaded = waitUntil([&] { return host.physicalSectorLoaded(Vec2U(2, 2)); });
+  runtime.publishLogicalRegions({}, 2);
+  bool draining = waitUntil([&] { return host.drainReached.load(); });
+  bool unloaded = !host.physicalSectorLoaded(Vec2U(2, 2));
+  runtime.publishLogicalRegions(regions, 3);
+  host.released.set_value();
+  ASSERT_TRUE(loaded && draining && unloaded);
+  EXPECT_TRUE(waitUntil([&] { return host.physicalSectorLoaded(Vec2U(2, 2)); }))
+      << "the drain discarded the publish";
+  EXPECT_EQ(runtime.threadCount(), 1u);
+
+  // The thread that stayed still drains and leaves on the next unpublish.
+  runtime.publishLogicalRegions({}, 4);
+  EXPECT_TRUE(waitUntil([&] { return runtime.threadCount() == 0; }));
+}
+
+TEST(LogicalWindowRuntimeTest, StopCollectsThreadsThatNeverDrained) {
+  FakeLogicalHost host;
+  LogicalSectorRuntime runtime(host);
+  std::atomic<unsigned> drained{0};
+  runtime.setRegionExitHook([&](Vec2U const&) { drained.fetch_add(1); });
+  List<Vec2U> regions;
+  for (unsigned x = 0; x < 8; ++x)
+    regions.append(Vec2U(x, 1));
+  runtime.publishLogicalRegions(regions, 1);
+  EXPECT_EQ(runtime.threadCount(), 8u);
+  auto stopped = std::async(std::launch::async, [&] { runtime.stop(); });
+  ASSERT_EQ(stopped.wait_for(std::chrono::seconds(10)), std::future_status::ready);
+  EXPECT_EQ(runtime.threadCount(), 0u);
+  EXPECT_EQ(drained.load(), 0u);
+}
+
+TEST(LogicalWindowRuntimeTest, ExceptionKeepsRegionThreadCollectable) {
+  ThrowingLogicalHost host;
+  LogicalSectorRuntime runtime(host);
+  List<Vec2U> regions;
+  regions.append(Vec2U(1, 1));
+  runtime.publishLogicalRegions(regions, 1);
+  ASSERT_TRUE(waitUntil([&] { return host.thrown.load() >= 3; }));
+  EXPECT_EQ(runtime.threadCount(), 1u);
+
+  // The same thread recovers, then drains and is collected as usual.
+  host.throwing.store(false);
+  ASSERT_TRUE(waitUntil([&] { return host.physicalSectorLoaded(Vec2U(2, 2)); }));
+  runtime.publishLogicalRegions({}, 2);
+  EXPECT_TRUE(waitUntil([&] { return runtime.threadCount() == 0; }));
+
+  // Stopping while every pass throws is collected too.
+  host.throwing.store(true);
+  unsigned before = host.thrown.load();
+  runtime.publishLogicalRegions(regions, 3);
+  ASSERT_TRUE(waitUntil([&] { return host.thrown.load() > before; }));
+  auto stopped = std::async(std::launch::async, [&] { runtime.stop(); });
+  ASSERT_EQ(stopped.wait_for(std::chrono::seconds(10)), std::future_status::ready);
+  EXPECT_EQ(runtime.threadCount(), 0u);
+}
+
+// The paused thread has checked the wait condition and still holds the mutex,
+// but is not asleep yet. A stop() that notifies without the mutex is lost here.
+TEST(LogicalWindowRuntimeTest, StopWakesThreadThatIsAboutToSleepInPause) {
+  FakeLogicalHost host;
+  LogicalSectorRuntime runtime(host);
+  std::promise<void> aboutToSleep;
+  std::promise<void> stopCalled;
+  auto stopCalledFuture = stopCalled.get_future();
+  bool entered = false;
+  runtime.setPauseWaitHook([&](Vec2U const&) {
+    if (entered)
+      return;
+    entered = true;
+    aboutToSleep.set_value();
+    stopCalledFuture.wait();
+    // Leaves time for an unlocked notification to go out. A correct stop() is
+    // blocked on the mutex meanwhile, so this never makes the test flaky.
+    std::this_thread::sleep_for(std::chrono::milliseconds(200));
+  });
+
+  runtime.pause();
+  List<Vec2U> regions;
+  regions.append(Vec2U(1, 1));
+  runtime.publishLogicalRegions(regions, 1);
+  ASSERT_EQ(aboutToSleep.get_future().wait_for(std::chrono::seconds(5)), std::future_status::ready);
+  auto stopped = std::async(std::launch::async, [&] {
+    stopCalled.set_value();
+    runtime.stop();
+  });
+  bool returned = stopped.wait_for(std::chrono::seconds(5)) == std::future_status::ready;
+  EXPECT_TRUE(returned) << "stop() lost its wakeup";
+  // Notifies again, so a regression fails instead of hanging.
+  runtime.resume(0.0f);
+  stopped.get();
+  EXPECT_EQ(runtime.threadCount(), 0u);
 }

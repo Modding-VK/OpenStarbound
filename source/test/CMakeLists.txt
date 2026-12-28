@@ -102,6 +102,20 @@ ADD_TEST (NAME game_tests WORKING_DIRECTORY ${CMAKE_RUNTIME_OUTPUT_DIRECTORY} CO
 SET_TESTS_PROPERTIES(core_tests PROPERTIES
                      LABELS "NoAssets")
 
+# Links the game objects but never creates a Root, so it runs without assets.
+ADD_EXECUTABLE(entity_map_tests
+  $<TARGET_OBJECTS:star_extern> $<TARGET_OBJECTS:star_core> $<TARGET_OBJECTS:star_base> $<TARGET_OBJECTS:star_game>
+  gtest/gtest-all.cc
+  core_tests_main.cpp
+  entity_map_test.cpp)
+IF(STAR_ENABLE_TRACY)
+  TARGET_LINK_LIBRARIES(entity_map_tests PRIVATE ${STAR_EXT_LIBS} Tracy::TracyClient)
+ELSE()
+  TARGET_LINK_LIBRARIES(entity_map_tests PRIVATE ${STAR_EXT_LIBS})
+ENDIF()
+ADD_TEST(NAME entity_map COMMAND $<TARGET_FILE:entity_map_tests>)
+SET_TESTS_PROPERTIES(entity_map PROPERTIES LABELS "NoAssets" TIMEOUT 120)
+
 # Ownership and geometry contracts must be runnable without game assets or a
 # mutable game Root/World. The Assets lifecycle suite supplies a configuration-
 # only RootBase host and temporary first-party files, not installed game assets.
@@ -192,6 +206,7 @@ ADD_EXECUTABLE(world_generation_contract_tests
   core_tests_main.cpp
   world_region_partition_test.cpp
   logical_window_runtime_test.cpp
+  logical_template_pool_test.cpp
   logical_generation_metrics_test.cpp
   world_region_persisted_config_test.cpp
   world_region_owner_test.cpp
@@ -358,6 +373,7 @@ ENDIF()
 FOREACH(world_region_test_suite
     WorldRegionPartitionTest
     LogicalWindowRuntimeTest
+    LogicalTemplatePoolTest
     LogicalGenerationMetricsTest
     WorldRegionOwnerTest
     WorldRegionBorderTest

@@ -18,9 +18,11 @@
 #include "StarPerlinSelector.hpp"
 #include "StarIslandSurfaceSelector.hpp"
 #include "StarWorldGenerationTestDirectory.hpp"
+#include "StarLogicalTemplatePool.hpp"
 
 #include <array>
 #include <cstring>
+#include <functional>
 #include <future>
 #include <tuple>
 #include <vector>
@@ -666,6 +668,52 @@ TEST_F(WorldGenerationRealBlockInfoTest, IndependentTemplatesKeepSeparateBlockCa
   EXPECT_EQ(expected, right.get());
   EXPECT_GT(Access::cacheSize(*first), 0u);
   EXPECT_GT(Access::cacheSize(*second), 0u);
+}
+TEST_F(WorldGenerationRealBlockInfoTest, LentTemplatesMatchOneTemplatePerThread) {
+  auto r = root();
+  using Slot = std::unique_ptr<WorldTemplate>;
+  auto database = r->terrainDatabase();
+  // Each thread samples one overlapping region, in the shape of the stages.
+  auto sample = [](WorldTemplate& world, int thread, int stage) {
+    std::vector<decltype(fields(WorldTemplate::BlockInfo{}))> values;
+    int left = (thread * 5) % 64;
+    for (int y = stage * 16; y < stage * 16 + 32; ++y)
+      for (int x = left - 2; x < left + 34; ++x)
+        values.push_back(fields(world.blockInfo(x, y)));
+    return values;
+  };
+  constexpr int Threads = 16;
+  constexpr int Stages = 3;
+  auto run = [&](std::function<decltype(sample(std::declval<WorldTemplate&>(), 0, 0))(int, int, Slot&)> stage) {
+    std::vector<std::future<std::vector<decltype(stage(0, 0, std::declval<Slot&>()))>>> pending;
+    for (int i = 0; i < Threads; ++i) {
+      pending.push_back(std::async(std::launch::async, [&stage, i] {
+        Slot own;
+        std::vector<decltype(stage(0, 0, own))> out;
+        for (int s = 0; s < Stages; ++s)
+          out.push_back(stage(i, s, own));
+        return out;
+      }));
+    }
+    std::vector<std::vector<decltype(stage(0, 0, std::declval<Slot&>()))>> out;
+    for (auto& p : pending)
+      out.push_back(p.get());
+    return out;
+  };
+  auto filled = [&](Slot& slot) -> WorldTemplate& {
+    if (!slot)
+      slot = planet(Access::procedural(*database));
+    return *slot;
+  };
+  auto perThread = run([&](int thread, int stage, Slot& own) { return sample(filled(own), thread, stage); });
+
+  LogicalTemplatePool<Slot> pool(3);
+  auto lent = run([&](int thread, int stage, Slot&) {
+    auto lease = pool.acquireCompute();
+    return sample(filled(*lease), thread, stage);
+  });
+  EXPECT_EQ(perThread, lent);
+  EXPECT_LE(pool.usage().idle, 3u);
 }
 TEST_F(WorldGenerationRealBlockInfoTest, CustomSpaceInvalidatesRealCacheAndOldCaptureStaysOld) {
   auto r = root(); auto world = planet(Access::layout()); auto old = world->captureBlockInfoStaticInputs(ledger, true);

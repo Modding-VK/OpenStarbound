@@ -21,8 +21,9 @@ No SHA `3f46f54e`, a ponta da integração é o merge do PR #357. O runtime da j
 - `logicalWindowPreview` continua desligado por padrão. Com o gate desligado, `WorldServer::update` segue `generateQueue` e `m_generationQueue`.
 - Com o gate ligado, a thread do mundo publica a janela lógica e não escolhe o próximo setor físico.
 - Cada setor lógico publicado tem a própria sector thread. Essa thread processa BaseTiles, MicroDungeons, CaveLiquid e Finalize em cópia ou estado da região, sem o lock do mundo durante a etapa.
-- `WorldTemplate::getBlockInfo` grava `m_blockCache` e os caches dos seletores. Esses caches são da thread dona. A sector thread amostra um `WorldTemplate` privado, no mesmo isolamento de `workerWorldTemplate`, e não compartilha o template vivo com as outras sector threads.
+- `WorldTemplate::getBlockInfo` grava `m_blockCache` e os caches dos seletores. Esses caches são da thread dona. A sector thread pede emprestado um `WorldTemplate` privado durante a etapa e devolve-o antes do commit. Nenhuma cópia serve duas threads ao mesmo tempo. O limite por mundo é um lugar por núcleo, até 8, mais um reservado para o commit, que o pede e atualiza antes do live lock. Ver [templates emprestados](../sector-runtime-logical-template-pool-2026-12-28.md).
 - O lock fica no snapshot curto, no commit curto, no update vivo e nas consultas de fato, renovação e TTL.
+- A desconexão de um cliente, a gravação periódica e a leitura de chunks também tomam esse lock, na ordem `m_mutex`, lock vivo, `m_queueMutex`. Ver o [crash de 28/12/2026](../runtime-crash-remove-client-2026-12-28.md).
 - O apply de microdungeon, a colocação de plantas e entidades e a ativação de líquido entram no commit curto, porque escrevem o mundo vivo.
 - Com o gate ligado, a borda da janela publicada avança quando o vizinho físico pertence a uma região fora do conjunto publicado. Vizinho publicado e ainda atrasado continua bloqueando. A região de fora não é gerada.
 - No teste Desktop da ponta `3f46f54e`, com `logicalWindowPreview` ligado e o jogador parado, a janela publicada terminou a geração, inclusive a borda. Esse teste confirma o comportamento em jogo dessa ponta. Não altera o gate, que permanece desligado por padrão.
@@ -119,6 +120,8 @@ A sector thread dessa região:
 
 Não encurtar TTL e não ignorar keep-alive para caber num número de threads. Setor lógico que saiu da janela, mas ainda tem TTL, continua com a thread até o unload.
 
+A thread que termina o drain marca a própria região como terminada uma única vez, em `runRegion`, no mesmo passo em que confirma que nenhum setor ficou carregado. A partir dessa marca, uma nova publicação pode recolher a thread e criar outra para a mesma região, e a chave passa a pertencer à substituta. Antes de marcar, `runRegion` relê a publicação sob o mesmo mutex. Se a região voltou a ser publicada durante o passo, a thread fica: essa publicação encontrou-a viva e não criou outra, e `activateSector` publica só uma vez antes de esperar pelo setor. `RepublishDuringLastDrainPassKeepsTheRegionRunning` cobre esse caso. Depois da marca, a thread antiga não volta a marcar a região ao sair: uma segunda marca faria a publicação seguinte chamar `join` numa thread viva e publicada, com a thread do mundo presa. A saída por `stopping` não precisa de marca, porque `stop()` junta todas as threads. `stop()` muda o estado e avisa com o mutex do runtime seguro, e só depois faz `join` sem ele: sem o mutex, uma thread em pausa prestes a adormecer perdia o aviso. `StopWakesThreadThatIsAboutToSleepInPause` cobre esse instante. Uma exceção no passo não termina a thread: ela tenta de novo e segue o drain normal. `RepublishDuringThreadExitDoesNotJoinTheReplacement`, `StopCollectsThreadsThatNeverDrained` e `ExceptionKeepsRegionThreadCollectable` cobrem os três casos.
+
 `unloadAll` e o destrutor do mundo juntam as sector threads antes de `uninit` de entidade ou de script. `LuaEngine` é compartilhado e não admite `Npc::init` numa sector thread enquanto outra thread destrói estado Lua. `stop()` espera o `loadSectorToLevel` em voo, inclusive a inicialização de entidade.
 
 Com o gate ligado, a sector thread também inicializa entidades no commit de Finalize e em `loadSectorToLevel`. O `lua_State` do servidor não é seguro entre threads. `LuaEngine` serializa esse estado com um mutex recursivo, e o `ScriptCache` toma esse mutex antes do próprio. A thread do mundo segura o live lock durante o tratamento de pacotes e o resto do tick, além do `WorldServer::update`. `activateSector` solta todas as posses desse lock na thread atual para a sector thread concluir o setor, e depois restaura a mesma profundidade. Com `logicalWindowPreview` desligado, o caminho de `m_generationQueue` e a geração na thread do mundo permanecem iguais.
@@ -158,6 +161,7 @@ Arquivos da entrada: `source/frontend/StarExtrasMenu.cpp`, `source/frontend/Star
 | `source/game/StarWorldStorage.hpp` | filas atuais, preview de threads e `logicalSectorRegionPublished` |
 | `source/game/StarWorldStorage.cpp` | fila central, vizinhos, TTL, unload, `WorldSectorThreads` |
 | `source/game/StarLogicalSectorRuntime.hpp` | runtime da janela lógica e mapeamento do setor físico |
+| `source/game/StarLogicalTemplatePool.hpp` | templates emprestados às sector threads, com limite |
 | `source/game/StarLogicalSectorRuntime.cpp` | sector thread, fila da região e espera de vizinho publicado |
 | `source/test/logical_window_runtime_test.cpp` | borda com vizinho não publicado e vizinho publicado atrasado |
 | `source/game/StarWorldGeneration.cpp` | geração e commit atuais |
@@ -182,6 +186,7 @@ Arquivos da entrada: `source/frontend/StarExtrasMenu.cpp`, `source/frontend/Star
 | `sectorWorkers` confundido com sector thread | Controles separados no Extras |
 | Caminho legado | Gate desligado mantém `m_generationQueue` |
 | Cache de `WorldTemplate` compartilhado | Sector thread amostra um template privado; o template vivo fica com a thread do mundo |
+| Região publicada de novo durante a saída da thread antiga | Só o drain marca a região como terminada; a thread antiga não marca a chave da substituta |
 | Save & Quit com sector thread ainda em `Npc::init` | `unloadAll` junta as sector threads antes de destruir entidade ou script Lua |
 
 ## Ordem do runtime
