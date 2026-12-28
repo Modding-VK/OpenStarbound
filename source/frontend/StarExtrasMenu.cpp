@@ -18,6 +18,7 @@
 #include "StarLexicalCast.hpp"
 #include "StarListWidget.hpp"
 #include "StarRoot.hpp"
+#include "StarScrollArea.hpp"
 #include "StarTextBoxWidget.hpp"
 #include "StarWidget.hpp"
 #include "StarWorldThreadingExtras.hpp"
@@ -520,10 +521,17 @@ void ExtrasMenu::togglePerformanceModeList() {
   closeChoiceMenu();
   if (!m_performanceModeList)
     return;
-  if (m_performanceModeList->active())
+  if (m_performanceModeList->active()) {
     closePerformanceModeList();
-  else
-    m_performanceModeList->show();
+    return;
+  }
+  m_performanceModeList->show();
+  // The scroll area clips its content, so bring the whole list into view.
+  if (auto scroll = fetchChild<ScrollArea>("extrasTabs.tabs.thread.threadScroll")) {
+    int hidden = scroll->screenPosition()[1] - m_performanceModeList->screenPosition()[1];
+    if (hidden > 0)
+      scroll->scrollAreaBy({0, -hidden});
+  }
 }
 
 void ExtrasMenu::pickPerformanceMode(String const& mode) {
