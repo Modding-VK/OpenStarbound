@@ -865,6 +865,12 @@ WorldGenerator::WorldGenerator(WorldServer* server)
   m_microDungeonFactory = make_shared<MicroDungeonFactory>();
 }
 
+struct LogicalCommitTemplate {
+  WorldTemplatePtr source;
+  uint64_t revision;
+  WorldGenerator::LogicalSamplingTemplate lent;
+};
+
 void WorldGenerator::logicalGenerationStarting() {
   m_logicalTemplates.open();
 }
@@ -919,11 +925,19 @@ ServerTile logicalSnapshotTile(WorldStorage* worldStorage, LogicalGenerationSnap
 
 }
 
-void WorldGenerator::captureLogicalGenerationSnapshot(WorldStorage*, LogicalGenerationSnapshot& snapshot) {
-  if (snapshot.stage != SectorGenerationLevel::MicroDungeons)
+void WorldGenerator::captureLogicalGenerationSnapshot(WorldStorage* worldStorage, LogicalGenerationSnapshot& snapshot) {
+  bool microDungeons = snapshot.stage == SectorGenerationLevel::MicroDungeons;
+  if (!microDungeons && snapshot.stage != SectorGenerationLevel::Finalize)
     return;
   MutexLocker locker(m_logicalStageMutex);
-  m_logicalQueuedPlacements[snapshot.sector] = queuedPlacementSnapshot();
+  if (microDungeons)
+    m_logicalQueuedPlacements[snapshot.sector] = queuedPlacementSnapshot();
+  if (!worldStorage->floatingDungeonWorld()) {
+    snapshot.commitSource = m_worldServer->worldTemplate();
+    snapshot.commitSourceRevision = snapshot.commitSource->generationRevision();
+    snapshot.commitSourceStore = templateStoreSnapshot(m_microDungeonTemplateCache,
+        snapshot.commitSource, snapshot.commitSourceRevision);
+  }
 }
 
 LogicalGenerationResult WorldGenerator::prepareLogicalGenerationStage(WorldStorage* worldStorage,
@@ -1144,14 +1158,35 @@ LogicalGenerationResult WorldGenerator::prepareLogicalGenerationStage(WorldStora
   return result;
 }
 
-void WorldGenerator::commitLogicalGenerationStage(WorldStorage* worldStorage, LogicalGenerationResult const& result) {
-  if (!worldStorage || !result.ready)
+void WorldGenerator::prepareLogicalCommit(LogicalGenerationSnapshot const& snapshot, LogicalGenerationResult& result) {
+  if (!snapshot.commitSource)
     return;
+  if (snapshot.stage == SectorGenerationLevel::MicroDungeons) {
+    MutexLocker locker(m_logicalStageMutex);
+    auto plans = m_logicalMicroDungeonPlans.ptr(snapshot.sector);
+    if (!plans || plans->empty())
+      return;
+  }
+  auto lease = m_logicalTemplates.acquireCommit();
+  auto use = cachedWorldTemplate(*lease, snapshot.commitSource, snapshot.commitSourceRevision,
+      snapshot.commitSourceStore, worldGenerationMemoryLedger());
+  result.commitTemplate = make_shared<LogicalCommitTemplate>(LogicalCommitTemplate{
+      snapshot.commitSource, snapshot.commitSourceRevision, LogicalSamplingTemplate(std::move(lease), std::move(use))});
+}
+
+bool WorldGenerator::commitLogicalGenerationStage(WorldStorage* worldStorage, LogicalGenerationResult const& result) {
+  if (!worldStorage || !result.ready)
+    return false;
+  if (auto const& prepared = result.commitTemplate) {
+    auto source = m_worldServer->worldTemplate();
+    if (source != prepared->source || source->generationRevision() != prepared->revision)
+      return false;
+  }
   if (worldStorage->floatingDungeonWorld() && result.stage != SectorGenerationLevel::Finalize) {
     MutexLocker locker(m_logicalStageMutex);
     m_logicalMicroDungeonPlans.remove(result.sector);
     m_logicalQueuedPlacements.remove(result.sector);
-    return;
+    return true;
   }
   if (result.stage == SectorGenerationLevel::MicroDungeons) {
     List<MicroDungeonPlan> plans;
@@ -1162,27 +1197,25 @@ void WorldGenerator::commitLogicalGenerationStage(WorldStorage* worldStorage, Lo
       m_logicalQueuedPlacements.remove(result.sector);
     }
     if (plans.empty())
-      return;
-    auto samplingTemplate = borrowLogicalTemplate(m_logicalTemplates.acquireCommit());
+      return true;
+    auto const& samplingTemplate = result.commitTemplate->lent;
     auto facade = make_shared<DungeonGeneratorWorld>(m_worldServer, false, samplingTemplate.value());
     for (auto const& plan : plans)
       applyMicroDungeonPlan(worldStorage, plan, facade, m_worldServer->explorationProfile(), false);
-    return;
+    return true;
   }
   if (result.stage == SectorGenerationLevel::CaveLiquid) {
     for (auto const& entry : result.extraTiles) {
       if (auto* tile = worldStorage->tileArray()->modifyTile(entry.first))
         *tile = entry.second;
     }
-    return;
+    return true;
   }
   if (result.stage == SectorGenerationLevel::Finalize) {
     if (result.tiles)
       worldStorage->tileArray()->loadSector(result.sector, make_unique<ServerTileSectorArray::Array>(*result.tiles));
-    if (!worldStorage->floatingDungeonWorld()) {
-      auto samplingTemplate = borrowLogicalTemplate(m_logicalTemplates.acquireCommit());
-      placeSectorBiomeItems(worldStorage, result.sector, samplingTemplate.value());
-    }
+    if (!worldStorage->floatingDungeonWorld())
+      placeSectorBiomeItems(worldStorage, result.sector, result.commitTemplate->lent.value());
     RectI sectorTiles = worldStorage->tileArray()->sectorRegion(result.sector);
     for (int x = sectorTiles.xMin(); x < sectorTiles.xMax(); ++x) {
       for (int y = sectorTiles.yMin(); y < sectorTiles.yMax(); ++y) {
@@ -1192,6 +1225,7 @@ void WorldGenerator::commitLogicalGenerationStage(WorldStorage* worldStorage, Lo
     }
     m_worldServer->activateLiquidRegion(sectorTiles);
   }
+  return true;
 }
 
 SectorGenerationResult WorldGenerator::generateSectorLevel(WorldStorage* worldStorage, Sector const& sector,

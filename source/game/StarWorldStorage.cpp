@@ -3284,6 +3284,8 @@ bool WorldStorage::advanceLogicalPhysicalSector(Sector const& sector) {
     return false;
 
   double commitStart = metrics ? Time::monotonicTime() : 0.0;
+  // Copying a world template takes tens of milliseconds. Do it before the lock.
+  m_generatorFacade->prepareLogicalCommit(snapshot, result);
   RecursiveMutexLocker locker(m_logicalWindowLiveMutex);
   auto metadata = m_sectorMetadata.ptr(sector);
   if (!metadata || metadata->generationLevel != level) {
@@ -3299,7 +3301,11 @@ bool WorldStorage::advanceLogicalPhysicalSector(Sector const& sector) {
     }
   }
   TileRevisionScope revisionScope(TileRevisionCause::WorldGeneration, m_tileArray->revisionTrackingEnabled());
-  m_generatorFacade->commitLogicalGenerationStage(this, result);
+  if (!m_generatorFacade->commitLogicalGenerationStage(this, result)) {
+    if (metrics)
+      LogicalGenerationMetrics::noteCommit(Time::monotonicTime() - commitStart);
+    return false;
+  }
   metadata->generationLevel = snapshot.stage;
   m_tileArray->markSectorDirty(sector);
   metadata->timeToLive = randomizedSectorTTL();

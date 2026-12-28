@@ -59,8 +59,8 @@ protected:
   }
 };
 
-// Borrows in both roles, as a logical stage does: compute without a lock, give
-// the slot back, then commit under the live lock.
+// Borrows in both roles, as a logical stage does: compute, give the slot back,
+// get the commit slot, and only then take the live lock.
 class LendingHost : public LogicalSectorHost {
 public:
   explicit LendingHost(Pool& pool) : m_pool(pool) {}
@@ -85,8 +85,8 @@ public:
         std::this_thread::sleep_for(std::chrono::milliseconds(1));
       --computing;
     }
-    std::lock_guard<std::mutex> live(m_live);
     auto lease = m_pool.acquireCommit();
+    std::lock_guard<std::mutex> lock(live);
     ++commits;
     return false;
   }
@@ -108,10 +108,10 @@ public:
   std::atomic<int> computing{0};
   std::atomic<int> refused{0};
   std::atomic<int> commits{0};
+  std::mutex live;
 
 private:
   Pool& m_pool;
-  std::mutex m_live;
 };
 
 }
@@ -149,8 +149,8 @@ TEST_F(LogicalTemplatePoolTest, LimitHoldsUnderLoadAndSlotsAreNeverShared) {
           use(*lease);
           --computing;
         }
-        std::lock_guard<std::mutex> lock(live);
         auto lease = pool.acquireCommit();
+        std::lock_guard<std::mutex> lock(live);
         use(*lease);
       }
     });
@@ -184,16 +184,55 @@ TEST_F(LogicalTemplatePoolTest, CommitDoesNotWaitWhenEveryComputeSlotIsLent) {
   EXPECT_FALSE(waiting.get());
 }
 
-TEST_F(LogicalTemplatePoolTest, NestedCommitExceedsTheLimitInsteadOfBlocking) {
+TEST_F(LogicalTemplatePoolTest, CommitsWaitInArrivalOrderAndShareOneSlot) {
   Pool pool(1);
+  std::vector<int> order;
+  std::vector<std::thread> threads;
   {
-    auto outer = pool.acquireCommit();
-    auto nested = std::async(std::launch::async, [&] { return bool(pool.acquireCommit()); });
-    ASSERT_EQ(nested.wait_for(std::chrono::seconds(10)), std::future_status::ready);
-    EXPECT_TRUE(nested.get());
-    EXPECT_EQ(Slot::alive.load(), 1);
+    auto held = pool.acquireCommit();
+    for (int i = 0; i < 6; ++i) {
+      threads.emplace_back([&, i] {
+        auto lease = pool.acquireCommit();
+        order.push_back(i);
+      });
+      ASSERT_TRUE(waitUntil([&] { return pool.usage().commitWaiting == size_t(i + 1); }));
+    }
+    // Waiting commits do not take a compute slot.
+    auto compute = std::async(std::launch::async, [&] { return bool(pool.acquireCompute()); });
+    ASSERT_EQ(compute.wait_for(std::chrono::seconds(10)), std::future_status::ready);
   }
-  EXPECT_EQ(pool.usage().idle, 1u);
+  for (auto& thread : threads)
+    thread.join();
+  EXPECT_EQ(order, (std::vector<int>{0, 1, 2, 3, 4, 5}));
+  EXPECT_EQ(Slot::peakAlive.load(), 2);
+}
+
+// The holder of the commit slot waits for the live lock, so the pool may close
+// with a whole queue of commits behind it.
+TEST_F(LogicalTemplatePoolTest, StopFinishesTheCommitsQueuedBehindTheLiveLock) {
+  Pool pool(4);
+  LendingHost host(pool);
+  host.hold = false;
+  LogicalSectorRuntime runtime(host);
+  List<Vec2U> regions;
+  for (unsigned i = 0; i < 6; ++i)
+    regions.append(Vec2U(i, 1));
+
+  std::unique_lock<std::mutex> live(host.live);
+  runtime.publishLogicalRegions(regions, 1);
+  ASSERT_TRUE(waitUntil([&] { return pool.usage().commitWaiting == 5; }));
+  EXPECT_EQ(pool.usage().computeLeases, 0u);
+
+  auto stopped = std::async(std::launch::async, [&] {
+    pool.close();
+    runtime.stop();
+  });
+  EXPECT_EQ(stopped.wait_for(std::chrono::milliseconds(50)), std::future_status::timeout);
+  live.unlock();
+  ASSERT_EQ(stopped.wait_for(std::chrono::seconds(10)), std::future_status::ready);
+  EXPECT_GE(host.commits.load(), 6);
+  EXPECT_EQ(pool.usage().commitLeases, 0u);
+  EXPECT_EQ(pool.usage().commitWaiting, 0u);
 }
 
 TEST_F(LogicalTemplatePoolTest, WaitersAreServedInArrivalOrder) {

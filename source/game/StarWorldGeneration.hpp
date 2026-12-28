@@ -147,7 +147,8 @@ public:
   bool prepareLogicalBaseTiles(WorldStorage* worldStorage, Sector const& sector, ServerTileSectorArray::Array& tiles) override;
   void captureLogicalGenerationSnapshot(WorldStorage* worldStorage, LogicalGenerationSnapshot& snapshot) override;
   LogicalGenerationResult prepareLogicalGenerationStage(WorldStorage* worldStorage, LogicalGenerationSnapshot const& snapshot) override;
-  void commitLogicalGenerationStage(WorldStorage* worldStorage, LogicalGenerationResult const& result) override;
+  void prepareLogicalCommit(LogicalGenerationSnapshot const& snapshot, LogicalGenerationResult& result) override;
+  bool commitLogicalGenerationStage(WorldStorage* worldStorage, LogicalGenerationResult const& result) override;
   void logicalGenerationStarting() override;
   void logicalGenerationStopping() override;
   void logicalGenerationStopped() override;
@@ -304,6 +305,7 @@ private:
     LogicalTemplates::Lease m_lease;
     std::optional<Use> m_use;
   };
+  friend struct LogicalCommitTemplate;
   // Empty when the lease is. Takes m_logicalStageMutex: do not hold it.
   LogicalSamplingTemplate borrowLogicalTemplate(LogicalTemplates::Lease lease);
   shared_ptr<WorldGenerationMemoryReservation> trackMemoryEstimate(

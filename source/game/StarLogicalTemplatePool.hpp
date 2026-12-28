@@ -14,14 +14,15 @@ namespace Star {
 // Lends a bounded number of slots to the logical sector threads, one thread at
 // a time. A slot keeps its contents between leases.
 //
-// Compute leases wait in arrival order, so never ask for one while holding a
-// lock that a lease holder may need. The commit lease has a slot of its own and
-// never waits, because the caller holds the live world lock.
+// Compute leases and the commit lease wait in separate queues, each in arrival
+// order. The commit lease has a slot of its own, and its holder goes on to take
+// the live world lock. So never ask for either lease with that lock held, nor
+// for the commit lease while holding a compute lease.
 //
 // The pool must outlive its leases.
 template <typename Slot>
 class LogicalTemplatePool {
-  enum class LeaseKind { Compute, Commit, Overflow };
+  enum class LeaseKind { Compute, Commit };
 
 public:
   static constexpr size_t MaximumComputeLeases = 8;
@@ -35,6 +36,7 @@ public:
     size_t commitLeases = 0;
     size_t idle = 0;
     size_t waiting = 0;
+    size_t commitWaiting = 0;
   };
 
   class Lease {
@@ -92,20 +94,22 @@ public:
     return Lease(this, std::move(waiter.slot), LeaseKind::Compute);
   }
 
-  // Works on a closed pool too: a stage already computed must still commit.
+  // Waits for the reserved slot. Works on a closed pool too: a stage already
+  // computed must still commit, and each holder leaves after one commit.
   Lease acquireCommit() {
-    std::lock_guard<std::mutex> lock(m_mutex);
-    // The live lock serializes commits, so the reserved slot is free here. If
-    // that ever changes, exceed the limit for one commit instead of waiting
-    // with the live lock held.
-    if (m_commitLeased)
-      return Lease(this, std::make_unique<Slot>(), LeaseKind::Overflow);
-    auto slot = takeSlot();
-    m_commitLeased = true;
-    return Lease(this, std::move(slot), LeaseKind::Commit);
+    std::unique_lock<std::mutex> lock(m_mutex);
+    if (!m_commitLeased) {
+      auto slot = takeSlot();
+      m_commitLeased = true;
+      return Lease(this, std::move(slot), LeaseKind::Commit);
+    }
+    Waiter waiter;
+    m_commitWaiters.push_back(&waiter);
+    waiter.wake.wait(lock, [&] { return waiter.done; });
+    return Lease(this, std::move(waiter.slot), LeaseKind::Commit);
   }
 
-  // Refuses new compute leases and wakes every waiter with an empty one.
+  // Refuses new compute leases and wakes every compute waiter with an empty one.
   void close() {
     std::lock_guard<std::mutex> lock(m_mutex);
     m_closed = true;
@@ -131,7 +135,8 @@ public:
 
   Usage usage() const {
     std::lock_guard<std::mutex> lock(m_mutex);
-    return {m_computeLeases, m_commitLeased ? 1u : 0u, m_idle.size(), m_waiters.size()};
+    return {m_computeLeases, m_commitLeased ? 1u : 0u, m_idle.size(), m_waiters.size(),
+        m_commitWaiters.size()};
   }
 
 private:
@@ -151,21 +156,20 @@ private:
 
   void giveBack(std::unique_ptr<Slot> slot, LeaseKind kind) noexcept {
     std::lock_guard<std::mutex> lock(m_mutex);
-    if (kind == LeaseKind::Overflow)
-      return;
-    if (kind == LeaseKind::Commit) {
-      m_commitLeased = false;
-    } else if (!m_waiters.empty()) {
+    auto& waiters = kind == LeaseKind::Commit ? m_commitWaiters : m_waiters;
+    if (!waiters.empty()) {
       // The lease passes on directly. A new arrival cannot overtake the queue.
-      auto waiter = m_waiters.front();
-      m_waiters.pop_front();
+      auto waiter = waiters.front();
+      waiters.pop_front();
       waiter->slot = std::move(slot);
       waiter->done = true;
       waiter->wake.notify_one();
       return;
-    } else {
-      --m_computeLeases;
     }
+    if (kind == LeaseKind::Commit)
+      m_commitLeased = false;
+    else
+      --m_computeLeases;
     m_idle.push_back(std::move(slot));
   }
 
@@ -173,6 +177,7 @@ private:
   mutable std::mutex m_mutex;
   std::vector<std::unique_ptr<Slot>> m_idle;
   std::deque<Waiter*> m_waiters;
+  std::deque<Waiter*> m_commitWaiters;
   size_t m_computeLeases = 0;
   bool m_commitLeased = false;
   bool m_closed = false;

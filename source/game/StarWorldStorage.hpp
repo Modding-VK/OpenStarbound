@@ -22,6 +22,9 @@ STAR_EXCEPTION(WorldStorageException, StarException);
 
 STAR_CLASS(EntityMap);
 STAR_STRUCT(WorldGeneratorFacade);
+STAR_CLASS(WorldTemplate);
+struct WorldGenerationJsonSnapshot;
+struct LogicalCommitTemplate;
 STAR_CLASS(WorldStorage);
 class WorldSectorThreads;
 
@@ -110,6 +113,10 @@ struct LogicalGenerationSnapshot {
   SectorGenerationLevel stage = SectorGenerationLevel::None;
   HashMap<ServerTileSectorArray::Sector, shared_ptr<ServerTileSectorArray::Array>> sectors;
   HashMap<ServerTileSectorArray::Sector, uint64_t> revisions;
+  // The world template the commit will sample. Empty when it samples none.
+  WorldTemplatePtr commitSource;
+  uint64_t commitSourceRevision = 0;
+  shared_ptr<WorldGenerationJsonSnapshot const> commitSourceStore;
 };
 
 struct LogicalGenerationResult {
@@ -118,6 +125,8 @@ struct LogicalGenerationResult {
   SectorGenerationLevel stage = SectorGenerationLevel::None;
   ServerTileSectorArray::ArrayPtr tiles;
   List<pair<Vec2I, ServerTile>> extraTiles;
+  // Destroy it after the live lock is released: the next commit waits for it.
+  shared_ptr<LogicalCommitTemplate> commitTemplate;
 };
 
 struct WorldGeneratorFacade {
@@ -165,8 +174,12 @@ struct WorldGeneratorFacade {
   virtual LogicalGenerationResult prepareLogicalGenerationStage(WorldStorage*, LogicalGenerationSnapshot const&) {
     return {};
   }
-  // Publishes a prepared stage. The caller holds the short commit lock.
-  virtual void commitLogicalGenerationStage(WorldStorage*, LogicalGenerationResult const&) {}
+  // Gets what the commit of a ready stage needs. May wait for another commit to
+  // finish, so the caller must not hold the live lock.
+  virtual void prepareLogicalCommit(LogicalGenerationSnapshot const&, LogicalGenerationResult&) {}
+  // Publishes a prepared stage. The caller holds the short commit lock. Returns
+  // false, with nothing published, when the stage must be computed again.
+  virtual bool commitLogicalGenerationStage(WorldStorage*, LogicalGenerationResult const&) { return true; }
 
   // Before the sector threads start, before they are joined and after they are
   // joined. Stopping must release every sector thread that waits on the facade.
