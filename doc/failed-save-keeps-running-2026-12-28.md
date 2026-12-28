@@ -1,9 +1,9 @@
 # A failed save no longer ends the game
 
-Date: 2026-12-28. Branch `cursor/survive-failed-final-save-4d5a`, on top of pull
-request 375 (`185f2472`). It also contains 371 (`52e14d9c`), 372 (`b11defdf`),
-374 (`ebca4b78`), because the tests need all of them. Updated after an independent
-review, on integration `a62ed698`.
+Date: 2026-12-28. Branch `cursor/survive-failed-final-save-4d5a`, on integration
+`b7e217c3`, which has pull requests 371, 372, 374 and 375. It also contains 381,
+[readable worlds stay in place](readable-worlds-stay-in-place-2026-12-28.md), which
+goes in first. Updated after an independent review.
 
 ## Problem
 
@@ -31,8 +31,9 @@ log says so, and the file stays at the last good save.
 
 If the server asks for a custom world while it has an unsaved update, the client
 tries to save it first. If that fails, it sends the file with the update applied.
-If the file had to be set aside, the update is dropped, because it is not a whole
-world. The log says so.
+If the file is damaged and was set aside, the update is dropped, because it is not
+a whole world. The log says so. If the file only could not be read, it stays in its
+place (381), and the update waits for the next request or the end of the session.
 
 Three cases could still lose data. All come from the review:
 
@@ -42,7 +43,9 @@ Three cases could still lose data. All come from the review:
 - **A new file cannot be created.** What was left refused every later save. When
   the server asked for that world, the file was set aside and the kept update,
   then the only copy, was dropped. Now a file that the call created is removed.
-  One that existed and was empty is empty again. Others are never touched.
+  One that existed and was empty is empty again. Others are never touched. This
+  does not conflict with 381: that rule is for files with content, which now open
+  even if they cannot be written. Creating a file still fails if it cannot be written.
 - **Another player is chosen after a failed save.** Only the current player was
   tried again. The content of each failed file now waits in `UnsavedFiles`.
   Deleting a player removes it from there.
@@ -107,4 +110,4 @@ written explicitly, or when the player list throws.
 
 ## Next step
 
-Second look of the reviewer at the changes above. Merge after 371, 372, 374 and 375.
+Second look of the reviewer at the changes above. Merge after 381.
