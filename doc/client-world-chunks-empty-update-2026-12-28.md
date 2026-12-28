@@ -102,16 +102,12 @@ exceção. A recusa acontece antes de tocar na base e não espera por nada.
 
 Isto foi conferido por leitura do código, não com o jogo aberto.
 
-### O que ainda pode passar
+### Corrigido depois
 
-Fechar a base também pode falhar, se ela tiver mais de 5% de espaço livre e o
-disco recusar a compactação. Nesse caso continua marcada como aberta e a leitura
-não é recusada. Só acontece depois de uma gravação boa, por isso apaga apenas o
-que foi criado desde então: no teste, 12 de 169. Fechar esta
-falha exige mexer nos pontos que desfazem a base, fora de `readChunks`.
-
-Há outro caminho, não corrigido aqui: se a nave não abrir por um erro
-passageiro, o servidor cria uma nave nova e ela substitui a guardada.
+Dois casos ficaram fora deste PR e estão em
+[Naves e mundos que não abrem](unreadable-ship-recovery-2026-12-28.md): a
+compactação que falha ao fechar a base, e a nave nova que substitui uma guardada
+que não abriu.
 
 ## Validação
 
@@ -134,5 +130,4 @@ Sem cobertura: as chamadas em `UniverseServer`, `WorldServerThread::readChunks`
 
 ## Próximo passo
 
-Revisão independente. Depois, decidir como guardar a nave antiga quando ela não
-abre.
+Ver [Naves e mundos que não abrem](unreadable-ship-recovery-2026-12-28.md).

@@ -17,6 +17,8 @@ BTreeDatabase::BTreeDatabase() {
   m_root = InvalidBlockIndex;
   m_rootIsLeaf = false;
   m_usingAltRoot = false;
+  m_rootUnconfirmed = false;
+  m_lastFreedCount = 0;
 }
 
 BTreeDatabase::BTreeDatabase(String const& contentIdentifier, size_t keySize)
@@ -112,6 +114,7 @@ bool BTreeDatabase::open() {
     m_device->open(IOMode::ReadWrite);
 
   m_open = true;
+  m_lastFreedCount = 0;
 
   if (m_device->size() > 0) {
     DataStreamIODevice ds(m_device);
@@ -130,8 +133,12 @@ bool BTreeDatabase::open() {
 
     readRoot();
 
-    if (m_device->isWritable())
+    if (m_device->isWritable()) {
+      // If another process stopped right after selecting this root, make sure
+      // that it is on the disk before anything the other root uses is changed.
+      m_device->sync();
       m_device->resize(m_deviceSize);
+    }
 
     return false;
 
@@ -244,7 +251,7 @@ uint32_t BTreeDatabase::freeBlockCount() {
     indexBlockIndex = indexBlock.nextFreeBlock;
   }
 
-  count += m_availableBlocks.size();
+  count += m_availableBlocks.size() + m_pendingFree.size();
 
   // Include untracked blocks at the end of the file in the free count.
   count += (m_device->size() - m_deviceSize) / m_blockSize;
@@ -291,23 +298,34 @@ void BTreeDatabase::commit() {
 
 void BTreeDatabase::rollback() {
   WriteLocker writeLocker(m_lock);
+  doRollback();
+}
 
-  m_availableBlocks.clear();
-  m_indexCache.clear();
-  m_uncommittedWrites.clear();
-  m_uncommitted.clear();
-
-  readRoot();
-
-  if (m_device->isWritable())
-    m_device->resize(m_deviceSize);
+void BTreeDatabase::rollbackAndClose() {
+  WriteLocker writeLocker(m_lock);
+  m_open = false;
+  doRollback();
 }
 
 void BTreeDatabase::close(bool closeDevice) {
   WriteLocker writeLocker(m_lock);
   if (m_open) {
-    if (!tryFlatten())
-      doCommit();
+    doCommit();
+
+    // Everything is saved by now, so failing to compact loses nothing.
+    try {
+      compact();
+    } catch (std::exception const& e) {
+      Logger::error("[BTreeDatabase] Could not compact '{}': {}", m_device->deviceName(), outputException(e, false));
+      m_availableBlocks.clear();
+      m_uncommittedWrites.clear();
+      m_uncommitted.clear();
+      try {
+        readRoot();
+      } catch (std::exception const& e) {
+        Logger::error("[BTreeDatabase] Could not read '{}' after that: {}", m_device->deviceName(), outputException(e, false));
+      }
+    }
 
     m_indexCache.clear();
 
@@ -1001,12 +1019,13 @@ auto BTreeDatabase::leafTailBlocks(BlockIndex leafPointer) -> List<BlockIndex> {
 }
 
 void BTreeDatabase::freeBlock(BlockIndex b) {
-  if (m_uncommitted.contains(b))
-    m_uncommitted.remove(b);
-  if (m_uncommittedWrites.contains(b))
-    m_uncommittedWrites.remove(b);
+  bool committed = !m_uncommitted.remove(b);
+  m_uncommittedWrites.remove(b);
 
-  m_availableBlocks.add(b);
+  if (committed)
+    m_pendingFree.add(b);
+  else
+    m_availableBlocks.add(b);
 }
 
 auto BTreeDatabase::reserveBlock() -> BlockIndex {
@@ -1017,7 +1036,8 @@ auto BTreeDatabase::reserveBlock() -> BlockIndex {
       FreeIndexBlock indexBlock = readFreeIndexBlock(m_headFreeIndexBlock);
       for (auto const& b : indexBlock.freeBlocks)
         m_availableBlocks.add(b);
-      m_availableBlocks.add(m_headFreeIndexBlock);
+      // The root on the device still needs the free index block itself.
+      m_pendingFree.add(m_headFreeIndexBlock);
       m_headFreeIndexBlock = indexBlock.nextFreeBlock;
     }
 
@@ -1035,8 +1055,9 @@ auto BTreeDatabase::reserveBlock() -> BlockIndex {
 
 auto BTreeDatabase::makeEndBlock() -> BlockIndex {
   BlockIndex blockCount = (m_deviceSize - HeaderSize) / m_blockSize;
+  if (m_device->size() < m_deviceSize + m_blockSize)
+    m_device->resize(m_deviceSize + m_blockSize);
   m_deviceSize += m_blockSize;
-  m_device->resize(m_deviceSize);
   return blockCount;
 }
 
@@ -1049,17 +1070,17 @@ void BTreeDatabase::writeRoot() {
   ds.write<BlockIndex>(m_root);
   ds.write<bool>(m_rootIsLeaf);
 
-  // Then flush all the pending changes.
+  // Flush it together with all the blocks it refers to.
   m_device->sync();
+}
 
-  // Then switch headers by writing the single bit that switches them
-  m_usingAltRoot = !m_usingAltRoot;
+void BTreeDatabase::selectRoot() {
+  m_rootUnconfirmed = true;
+  DataStreamIODevice ds(m_device);
   ds.seek(BTreeRootSelectorBit);
   ds.write(m_usingAltRoot);
-
-  // Then flush this single bit write to make sure it happens before anything
-  // else.
   m_device->sync();
+  m_rootUnconfirmed = false;
 }
 
 void BTreeDatabase::readRoot() {
@@ -1072,169 +1093,251 @@ void BTreeDatabase::readRoot() {
   m_deviceSize = ds.read<StreamOffset>();
   m_root = ds.read<BlockIndex>();
   m_rootIsLeaf = ds.read<bool>();
+  m_pendingFree.clear();
+
+  // Selecting a root failed before, so either one could be the current one on
+  // the disk. Do not cut off blocks that only the other one uses.
+  if (m_rootUnconfirmed)
+    m_deviceSize = max(m_deviceSize, m_device->size());
+}
+
+void BTreeDatabase::doRollback() {
+  m_availableBlocks.clear();
+  m_indexCache.clear();
+  m_uncommittedWrites.clear();
+  m_uncommitted.clear();
+
+  readRoot();
+
+  if (m_device->isWritable())
+    m_device->resize(m_deviceSize);
 }
 
 void BTreeDatabase::doCommit() {
-  if (m_availableBlocks.empty() && m_uncommitted.empty())
+  // Until this succeeds the previous root could still be the one on the disk,
+  // and the blocks that it uses must not change.
+  if (m_rootUnconfirmed)
+    selectRoot();
+
+  if (m_availableBlocks.empty() && m_pendingFree.empty() && m_uncommitted.empty())
     return;
 
-  if (!m_availableBlocks.empty()) {
-    // First, read the existing head FreeIndexBlock, if it exists
-    FreeIndexBlock indexBlock = FreeIndexBlock{InvalidBlockIndex, {}};
-
-    auto newBlock = [&]() -> BlockIndex {
-      if (!m_availableBlocks.empty())
-        return m_availableBlocks.takeFirst();
-      else
-        return makeEndBlock();
-    };
-
-    if (m_headFreeIndexBlock != InvalidBlockIndex)
-      indexBlock = readFreeIndexBlock(m_headFreeIndexBlock);
-    else
-      m_headFreeIndexBlock = newBlock();
-
-    // Then, we need to write all the available blocks to the FreeIndexBlock chain.
-    while (true) {
-      // If we have room on our current FreeIndexBlock, just add a block to it.
-      if (!m_availableBlocks.empty() && indexBlock.freeBlocks.size() < maxFreeIndexLength()) {
-        BlockIndex toAdd = m_availableBlocks.takeFirst();
-        indexBlock.freeBlocks.append(toAdd);
-      } else {
-        // Update the current head free index block.
-        writeFreeIndexBlock(m_headFreeIndexBlock, indexBlock);
-
-        // If we're out of blocks to free, then we're done
-        if (m_availableBlocks.empty())
-          break;
-
-        // If our head free index block is full, then
-        // need to write a new head free index block.
-        if (indexBlock.freeBlocks.size() >= maxFreeIndexLength()) {
-          indexBlock.nextFreeBlock = m_headFreeIndexBlock;
-          indexBlock.freeBlocks.clear();
-
-          m_headFreeIndexBlock = newBlock();
-          writeFreeIndexBlock(m_headFreeIndexBlock, indexBlock);
-        }
+  auto availableBlocks = m_availableBlocks;
+  auto pendingFree = m_pendingFree;
+  auto headFreeIndexBlock = m_headFreeIndexBlock;
+  List<BlockIndex> freeIndexBlocks;
+  List<BlockIndex> endBlocks;
+  try {
+    // Add to the existing head FreeIndexBlock if it has room, but in a new
+    // block. Full ones stay as they are.
+    if (m_headFreeIndexBlock != InvalidBlockIndex) {
+      FreeIndexBlock indexBlock = readFreeIndexBlock(m_headFreeIndexBlock);
+      if (indexBlock.freeBlocks.size() < maxFreeIndexLength()) {
+        m_availableBlocks.addAll(indexBlock.freeBlocks);
+        m_pendingFree.add(m_headFreeIndexBlock);
+        m_headFreeIndexBlock = indexBlock.nextFreeBlock;
       }
     }
+
+    // Pending blocks are listed first, because the list itself can only be
+    // written to available ones.
+    while (!m_availableBlocks.empty() || !m_pendingFree.empty()) {
+      if (m_availableBlocks.empty()) {
+        endBlocks.append(makeEndBlock());
+        m_availableBlocks.add(endBlocks.last());
+      }
+      BlockIndex block = m_availableBlocks.takeFirst();
+      freeIndexBlocks.append(block);
+      FreeIndexBlock indexBlock{m_headFreeIndexBlock, {}};
+      while (!m_pendingFree.empty() && indexBlock.freeBlocks.size() < maxFreeIndexLength())
+        indexBlock.freeBlocks.append(m_pendingFree.takeFirst());
+      while (!m_availableBlocks.empty() && indexBlock.freeBlocks.size() < maxFreeIndexLength())
+        indexBlock.freeBlocks.append(m_availableBlocks.takeFirst());
+      writeFreeIndexBlock(block, indexBlock);
+      m_headFreeIndexBlock = block;
+    }
+
+    commitWrites();
+    writeRoot();
+  } catch (...) {
+    // The previous root is still in use, so a later attempt has to start from
+    // the same free blocks.
+    m_headFreeIndexBlock = headFreeIndexBlock;
+    m_pendingFree = std::move(pendingFree);
+    m_availableBlocks = std::move(availableBlocks);
+    m_availableBlocks.addAll(endBlocks);
+    for (BlockIndex block : freeIndexBlocks)
+      m_uncommittedWrites.remove(block);
+    throw;
   }
 
-  
-  commitWrites(); 
-  writeRoot();
-  m_uncommitted.clear();
+  m_lastFreedCount = pendingFree.size();
+  switchRoot();
 }
 
 void BTreeDatabase::commitWrites() {
   for (auto& write : m_uncommittedWrites)
     m_device->writeFullAbsolute(HeaderSize + write.first * (StreamOffset)m_blockSize, write.second.ptr(), m_blockSize);
-
-  m_device->sync();
-  m_uncommittedWrites.clear();
 }
 
-bool BTreeDatabase::tryFlatten() {
-  if (m_headFreeIndexBlock == InvalidBlockIndex || m_rootIsLeaf || !m_device->isWritable())
-    return false;
-  
-  BlockIndex freeBlockCount = 0;
-  BlockIndex indexBlockIndex = m_headFreeIndexBlock;
-  while (indexBlockIndex != InvalidBlockIndex) {
-    FreeIndexBlock indexBlock = readFreeIndexBlock(indexBlockIndex);
-    freeBlockCount += 1 + indexBlock.freeBlocks.size();
-    indexBlockIndex = indexBlock.nextFreeBlock;
-  }
-
-  BlockIndex expectedBlockCount = (m_deviceSize - HeaderSize) / m_blockSize;
-  float free = float(freeBlockCount) / float(expectedBlockCount);
-  if (free < 0.05f)
-    return false;
-
-  Logger::info("[BTreeDatabase] File '{}' is {:.2f}% free space, flattening", m_device->deviceName(), free * 100.f);
-
-  indexBlockIndex = m_headFreeIndexBlock;
-  {
-    List<BlockIndex> availableBlocksList;
-    do {
-      FreeIndexBlock indexBlock = readFreeIndexBlock(indexBlockIndex);
-      availableBlocksList.appendAll(indexBlock.freeBlocks);
-      availableBlocksList.append(indexBlockIndex);
-      indexBlockIndex = indexBlock.nextFreeBlock;
-    } while (indexBlockIndex != InvalidBlockIndex);
-    m_headFreeIndexBlock = InvalidBlockIndex;
-
-    sort(availableBlocksList);
-    for (auto& availableBlock : availableBlocksList)
-      m_availableBlocks.insert(m_availableBlocks.end(), availableBlock);
-  }
-
-  BlockIndex count = 1; // 1 to include root index
-
-  double start = Time::monotonicTime();
-  auto index = m_impl.loadIndex(m_impl.rootPointer());
-  if (flattenVisitor(index, count)) {
-    m_impl.deleteIndex(index);
-    index->self = InvalidBlockIndex;
-    m_root = m_impl.storeIndex(index);
-  }
-
-  m_availableBlocks.clear();
-  m_device->resize(m_deviceSize = HeaderSize + (StreamOffset)m_blockSize * count);
-
-  m_indexCache.clear();
-  commitWrites();
-  writeRoot();
+void BTreeDatabase::switchRoot() {
+  m_uncommittedWrites.clear();
   m_uncommitted.clear();
+  m_usingAltRoot = !m_usingAltRoot;
+  selectRoot();
+}
 
-  Logger::info("[BTreeDatabase] Finished flattening '{}' in {:.2f} milliseconds", m_device->deviceName(), (Time::monotonicTime() - start) * 1000.f);
+void BTreeDatabase::compact() {
+  if (m_headFreeIndexBlock == InvalidBlockIndex || m_rootIsLeaf || !m_device->isWritable())
+    return;
+
+  auto blockCount = [this]() -> BlockIndex { return (m_deviceSize - HeaderSize) / m_blockSize; };
+
+  // A pass can only move blocks into space that the previous pass, or the last
+  // commit, left free. Each one frees the blocks it moved for the next.
+  unsigned const MaxPasses = 8;
+  double start = Time::monotonicTime();
+  BlockIndex blocksBefore = blockCount();
+  bool compacted = false;
+  for (unsigned pass = 0; pass != MaxPasses; ++pass) {
+    List<BlockIndex> freeBlocks;
+    List<BlockIndex> freeIndexBlocks;
+    BlockIndex next = m_headFreeIndexBlock;
+    while (next != InvalidBlockIndex) {
+      if (freeIndexBlocks.size() >= blockCount())
+        throw DBException("Free index block list does not end");
+      FreeIndexBlock indexBlock = readFreeIndexBlock(next);
+      freeBlocks.appendAll(indexBlock.freeBlocks);
+      freeIndexBlocks.append(next);
+      next = indexBlock.nextFreeBlock;
+    }
+
+    BlockIndex freeCount = freeBlocks.size() + freeIndexBlocks.size();
+    if (freeCount >= blockCount())
+      throw DBException("Free index block list is larger than the database");
+    if (pass == 0) {
+      // What the last commit freed is the space that the next one like it needs.
+      // Without that, a small file would be compacted every time it is saved.
+      float unused = float(freeCount - min(freeCount, m_lastFreedCount)) / float(blockCount());
+      if (unused < 0.05f)
+        return;
+      float free = float(freeCount) / float(blockCount());
+      Logger::info("[BTreeDatabase] File '{}' is {:.2f}% free space, compacting", m_device->deviceName(), free * 100.f);
+    }
+
+    if (!compactPass(std::move(freeBlocks), std::move(freeIndexBlocks)))
+      break;
+    compacted = true;
+  }
+
+  if (!compacted)
+    return;
+
+  // The root on the device no longer refers to anything past this size.
+  m_device->resize(m_deviceSize);
+  Logger::info("[BTreeDatabase] Finished compacting '{}' from {} to {} blocks in {:.2f} milliseconds",
+      m_device->deviceName(), blocksBefore, blockCount(), (Time::monotonicTime() - start) * 1000.f);
+}
+
+bool BTreeDatabase::compactPass(List<BlockIndex> freeBlocks, List<BlockIndex> freeIndexBlocks) {
+  BlockIndex blockCount = (m_deviceSize - HeaderSize) / m_blockSize;
+  BlockIndex usedCount = blockCount - freeBlocks.size() - freeIndexBlocks.size();
+  size_t listLength = maxFreeIndexLength();
+
+  // Moving a leaf also rewrites every index above it, and what remains free has
+  // to be listed again, all in blocks that the root on the device does not use.
+  size_t reserved = m_impl.indexLevels() + blockCount / listLength + 1;
+
+  // Aim slightly above the smallest possible size, so that there is always some
+  // space to work with.
+  BlockIndex end = usedCount + usedCount / 64 + 2 * reserved;
+  if (end >= blockCount)
+    return false;
+
+  // Until the new root is written, the previous one must stay readable. That
+  // includes its free index blocks and every block that gets moved.
+  m_pendingFree.addAll(freeIndexBlocks);
+  m_headFreeIndexBlock = InvalidBlockIndex;
+  List<BlockIndex> unusedBlocks;
+  for (BlockIndex b : freeBlocks) {
+    checkBlockIndex(b);
+    if (b < end)
+      m_availableBlocks.add(b);
+    else
+      unusedBlocks.append(b);
+  }
+
+  auto root = m_impl.loadIndex(m_impl.rootPointer());
+  bool moved = compactIndex(root, end, reserved);
+  if (moved)
+    m_root = m_impl.storeIndex(root);
+
+  // Also continue without moves when only free blocks are left at the end.
+  Set<BlockIndex> writable = m_availableBlocks;
+  writable.addAll(unusedBlocks);
+  Set<BlockIndex> remaining = writable;
+  remaining.addAll(m_pendingFree);
+  m_availableBlocks.clear();
+  m_pendingFree.clear();
+
+  blockCount = (m_deviceSize - HeaderSize) / m_blockSize;
+  BlockIndex newCount = blockCount;
+  while (remaining.contains(newCount - 1))
+    remaining.remove(--newCount);
+  if (!moved && newCount == blockCount) {
+    readRoot();
+    return false;
+  }
+
+  // List what is still free, in the lowest blocks that can be written. Using
+  // one past the new end makes the blocks before it part of the file again.
+  List<BlockIndex> listBlocks;
+  while (remaining.size() > listBlocks.size() * listLength) {
+    if (writable.empty())
+      throw DBException("No space to list the free blocks");
+    BlockIndex block = writable.takeFirst();
+    for (; newCount <= block; ++newCount)
+      remaining.add(newCount);
+    remaining.remove(block);
+    listBlocks.append(block);
+  }
+
+  for (BlockIndex block : listBlocks) {
+    FreeIndexBlock indexBlock{m_headFreeIndexBlock, {}};
+    while (!remaining.empty() && indexBlock.freeBlocks.size() < listLength)
+      indexBlock.freeBlocks.append(remaining.takeFirst());
+    writeFreeIndexBlock(block, indexBlock);
+    m_headFreeIndexBlock = block;
+  }
+
+  commitWrites();
+  m_deviceSize = HeaderSize + (StreamOffset)m_blockSize * newCount;
+  writeRoot();
+  switchRoot();
   return true;
 }
 
-bool BTreeDatabase::flattenVisitor(BTreeImpl::Index& index, BlockIndex& count) {
-  auto pointerCount = index->pointerCount();
-  count += pointerCount;
-  bool canStore = !m_availableBlocks.empty();
-
-  bool needsStore = false;
-  if (m_impl.indexLevel(index) == 0) {
-    for (size_t i = 0; i != pointerCount; ++i) {
-      auto indexPointer = index->pointer(i);
-      auto tailBlocks = leafTailBlocks(indexPointer);
-      if (canStore) {
-        bool leafNeedsStore = m_availableBlocks.first() < indexPointer;
-
-        if (!leafNeedsStore)
-          for (size_t i = 0; !leafNeedsStore && i != tailBlocks.size(); ++i)
-            if (m_availableBlocks.first() < tailBlocks[i])
-              leafNeedsStore = true;
-
-        if (leafNeedsStore) {
-          auto leaf = m_impl.loadLeaf(indexPointer);
-          m_impl.deleteLeaf(leaf);
-          leaf->self = InvalidBlockIndex;
-          index->updatePointer(i, m_impl.storeLeaf(leaf));
-          tailBlocks = leafTailBlocks(leaf->self);
-          needsStore = true;
-        }
-        canStore = !m_availableBlocks.empty();
+bool BTreeDatabase::compactIndex(BTreeImpl::Index const& index, BlockIndex end, size_t reserved) {
+  bool changed = false;
+  for (size_t i = 0; i != index->pointerCount(); ++i) {
+    BlockIndex pointer = index->pointer(i);
+    if (m_impl.indexLevel(index) == 0) {
+      auto tailBlocks = leafTailBlocks(pointer);
+      bool outside = pointer >= end || any(tailBlocks, [end](BlockIndex b) { return b >= end; });
+      if (outside && m_availableBlocks.size() > tailBlocks.size() + reserved) {
+        auto leaf = m_impl.loadLeaf(pointer);
+        index->updatePointer(i, m_impl.storeLeaf(leaf));
+        changed = true;
       }
-      count += tailBlocks.size();
-    }
-  } else {
-    for (size_t i = 0; i != pointerCount; ++i) {
-      auto childIndex = m_impl.loadIndex(index->pointer(i));
-      if (canStore && flattenVisitor(childIndex, count)) {
-        m_impl.deleteIndex(childIndex);
-        childIndex->self = InvalidBlockIndex;
-        index->updatePointer(i, m_impl.storeIndex(childIndex));
-        canStore = !m_availableBlocks.empty();
-        needsStore = true;
+    } else {
+      auto child = m_impl.loadIndex(pointer);
+      if (compactIndex(child, end, reserved)) {
+        index->updatePointer(i, m_impl.storeIndex(child));
+        changed = true;
       }
     }
   }
-  return needsStore || (canStore && m_availableBlocks.first() < index->self);
+  return changed || (index->self >= end && m_availableBlocks.size() > reserved);
 }
 
 void BTreeDatabase::checkIfOpen(char const* methodName, bool shouldBeOpen) const {

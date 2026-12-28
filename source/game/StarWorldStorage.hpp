@@ -238,6 +238,8 @@ public:
   static WorldChunks getWorldChunksUpdate(WorldChunks const& oldChunks, WorldChunks const& newChunks);
   static void applyWorldChunksUpdateToFile(String const& file, WorldChunks const& update);
   static WorldChunks getWorldChunksFromFile(String const& file);
+  // The content of a world file with these chunks.
+  static ByteArray worldChunksToBytes(WorldChunks const& chunks);
 
   // Create a new world of the given size.
   WorldStorage(Vec2U const& worldSize, IODevicePtr const& device, WorldGeneratorFacadePtr const& generatorFacade);
@@ -470,6 +472,9 @@ private:
   static void openDatabase(BTreeDatabase& db, IODevicePtr device);
 
   WorldStorage();
+
+  // Leaves the database closed, so readChunks refuses to return what is left.
+  void closeAfterFailure();
 
   bool belongsInSector(Sector const& sector, Vec2F const& position) const;
 

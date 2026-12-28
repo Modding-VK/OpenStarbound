@@ -5,6 +5,8 @@
 #include "StarRandom.hpp"
 #include "StarRoot.hpp"
 #include "StarServerClientContext.hpp"
+#include "StarThread.hpp"
+#include "StarWorldFileRecovery.hpp"
 #include "StarWorldGenerationTestDirectory.hpp"
 #include "StarWorldStorage.hpp"
 
@@ -149,6 +151,21 @@ protected:
     return File::relativeTo(directory.path(), "fixture.world");
   }
 
+  // Opens the stored ship as the server does and builds a new one if it fails.
+  Maybe<String> openShip(ServerClientContext& server, WorldChunks const& newShip, function<void()> open) {
+    auto keptAs = openWorldOrKeepChunks(serverShipFile(), server.shipChunks(), std::move(open));
+    if (keptAs)
+      server.updateShipChunks(newShip);
+    return keptAs;
+  }
+
+  String serverShipFile() const {
+    return File::relativeTo(directory.path(), "uuid.shipworld");
+  }
+  WorldChunks readCopy(String const& name) const {
+    return WorldStorage::getWorldChunksFromFile(File::relativeTo(directory.path(), name));
+  }
+
   // Sends the server update through the client and saves it as UniverseClient does.
   void sendUpdate(ServerClientContext& server) {
     client.readUpdate(server.writeUpdate(), NetCompatibilityRules());
@@ -290,4 +307,216 @@ TEST_F(ClientWorldChunksTest, ReadAfterAStorageFailureKeepsTheShipFile) {
   // The server opens the ship again from the kept entries.
   WorldStorage reopened(server.shipChunks(), nullptr);
   EXPECT_EQ(reopened.readChunks(), complete);
+}
+
+// Closing a database with enough free space also compacts it. If that failed,
+// the database stayed open and the next read was not refused.
+TEST_F(ClientWorldChunksTest, ReadAfterAFailedCompactionIsRefused) {
+  auto complete = withSectors(world.healthyChunks, 0, 168);
+  auto file = make_shared<FailingFile>(File::relativeTo(directory.path(), "fragmented.world"));
+  auto bytes = WorldStorage::worldChunksToBytes(complete);
+  file->writeFull(bytes.ptr(), bytes.size());
+
+  auto storage = make_unique<WorldStorage>(file, nullptr);
+  storage->setWorldMetadata(VersionedJson{"WorldMetadata", 1, JsonObject{{"fixture", hexEncode(Random::randBytes(400000))}}});
+  storage->sync();
+  storage->setWorldMetadata(fixtureMetadata());
+  storage->sync();
+  auto committed = storage->readChunks();
+  ASSERT_EQ(committed.size(), complete.size());
+
+  storage->setWorldMetadata(fixtureMetadata());
+  file->failing = true;
+  EXPECT_THROW(storage->sync(), WorldStorageException);
+  file->failing = false;
+  EXPECT_THROW(storage->readChunks(), WorldStorageException);
+
+  // What was committed before the failure is still in the file.
+  file->failing = true;
+  storage.reset();
+  file->failing = false;
+  file->seek(0);
+  WorldStorage reopened(file, nullptr);
+  EXPECT_EQ(reopened.readChunks(), committed);
+}
+
+// A server must not stop because one world cannot be written while it closes.
+TEST_F(ClientWorldChunksTest, FailedWriteWhileClosingDoesNotEndTheProcess) {
+  auto committed = world.storage.readChunks();
+  auto file = make_shared<FailingFile>(File::relativeTo(directory.path(), "closing.world"));
+  auto storage = make_unique<WorldStorage>(Vec2U(64, 64), file, nullptr);
+  storage->setWorldMetadata(fixtureMetadata());
+  file->failing = true;
+  storage.reset();
+  file->failing = false;
+  file->seek(0);
+  EXPECT_EQ(WorldStorage(file, nullptr).readChunks(), committed);
+}
+
+TEST_F(ClientWorldChunksTest, ShipThatOpensOnTheSecondTryIsNotReplaced) {
+  auto server = makeServer(stored);
+  WorldStorage::applyWorldChunksUpdateToFile(shipFile(), stored);
+  unsigned attempts = 0;
+  auto keptAs = openShip(server, world.healthyChunks, [&]() {
+    if (++attempts == 1)
+      throw IOException("fixture disk is busy");
+  });
+  sendUpdate(server);
+
+  EXPECT_FALSE(keptAs);
+  EXPECT_EQ(attempts, 2u);
+  EXPECT_TRUE(failedWorldCopies(serverShipFile()).empty());
+  EXPECT_EQ(WorldStorage::getWorldChunksFromFile(shipFile()), stored);
+}
+
+// The new ship removes the entries of the old one from the client's file.
+TEST_F(ClientWorldChunksTest, ShipThatDoesNotOpenIsKeptBeforeItIsReplaced) {
+  auto complete = withSectors(world.healthyChunks, 0, 168);
+  ASSERT_EQ(complete.size(), 169u);
+  auto server = makeServer(complete);
+  WorldStorage::applyWorldChunksUpdateToFile(shipFile(), complete);
+
+  auto keptAs = openShip(server, world.healthyChunks, [] { throw StarException("fixture failure"); });
+  sendUpdate(server);
+
+  ASSERT_TRUE(keptAs);
+  EXPECT_TRUE(keptAs->beginsWith("uuid.shipworld.") && keptAs->endsWith(".fail"));
+  EXPECT_EQ(WorldStorage::getWorldChunksFromFile(shipFile()).size(), 1u);
+  EXPECT_EQ(readCopy(*keptAs), complete);
+  WorldStorage reopened(readCopy(*keptAs), nullptr);
+  EXPECT_EQ(reopened.readChunks(), complete);
+}
+
+TEST_F(ClientWorldChunksTest, ShipThatCannotBeKeptIsNotReplaced) {
+  auto missing = File::relativeTo(File::relativeTo(directory.path(), "missing"), "uuid.shipworld");
+  EXPECT_THROW(openWorldOrKeepChunks(missing, stored, [] { throw StarException("fixture failure"); }), WorldStorageException);
+}
+
+// A mod can make every session fail. The first ship is the one worth having.
+TEST_F(ClientWorldChunksTest, RepeatedFailuresKeepTheFirstShip) {
+  auto played = withSectors(world.healthyChunks, 0, 168);
+  auto server = makeServer(played);
+  auto first = openShip(server, withSectors(world.healthyChunks, 0, 1), [] { throw StarException("fixture failure"); });
+  ASSERT_TRUE(first);
+
+  // Later this player owns a second large ship, which also fails once.
+  auto second = withSectors(world.healthyChunks, 60, 120);
+  Maybe<String> secondCopy, last;
+  for (uint8_t i = 0; i < 20; ++i) {
+    if (i == 5)
+      server.updateShipChunks(second);
+    last = keepFailedWorldChunks(serverShipFile(), server.shipChunks());
+    server.updateShipChunks(withSectors(world.healthyChunks, i + 1, 2));
+    if (i == 5)
+      secondCopy = last;
+  }
+
+  auto copies = failedWorldCopies(serverShipFile());
+  EXPECT_EQ(copies.size(), MaxFailedWorldCopies);
+  EXPECT_EQ(copies.first(), *first);
+  EXPECT_EQ(copies.last(), *last);
+  EXPECT_TRUE(copies.contains(*secondCopy));
+  EXPECT_EQ(readCopy(*first), played);
+  EXPECT_EQ(readCopy(*secondCopy), second);
+}
+
+// The new ship may fail too, so nothing reaches the client and the next session
+// starts with the same ship.
+TEST_F(ClientWorldChunksTest, TheSameShipIsKeptOnlyOnce) {
+  auto first = keepFailedWorldChunks(serverShipFile(), stored);
+  for (unsigned session = 0; session < 10; ++session)
+    EXPECT_EQ(keepFailedWorldChunks(serverShipFile(), stored), first);
+  EXPECT_EQ(failedWorldCopies(serverShipFile()), StringList{first});
+}
+
+// An entity that fails to start does so when its sector loads. By then the ship
+// is open, so the owner is disconnected but nothing is replaced.
+TEST_F(ClientWorldChunksTest, FailureAfterOpeningInEverySessionKeepsTheShipFile) {
+  WorldStorage::applyWorldChunksUpdateToFile(shipFile(), stored);
+  for (unsigned session = 0; session < 5; ++session) {
+    auto server = makeServer(loadWorldFileOrKeep(shipFile()).chunks);
+    unique_ptr<WorldStorage> ship;
+    EXPECT_FALSE(openShip(server, world.healthyChunks, [&]() { ship = make_unique<WorldStorage>(server.shipChunks(), nullptr); }));
+    server.updateShipChunks(ship->readChunks());
+    ship->queueSectorActivation({0, 0});
+    ship->queueSectorActivation({1, 0});
+    EXPECT_THROW(ship->generateQueue({}, 1.0, [](auto, auto) -> bool { throw StarException("fixture failure"); }),
+        WorldStorageException);
+    server.updateShipChunks(protectedRead(*ship));
+    sendUpdate(server);
+  }
+  EXPECT_TRUE(failedWorldCopies(shipFile()).empty());
+  EXPECT_TRUE(failedWorldCopies(serverShipFile()).empty());
+  EXPECT_EQ(WorldStorage::getWorldChunksFromFile(shipFile()), stored);
+}
+
+TEST_F(ClientWorldChunksTest, UnreadableFileIsRenamedAndNotDeleted) {
+  WorldStorage::applyWorldChunksUpdateToFile(shipFile(), stored);
+  auto damaged = File::readFile(shipFile());
+  damaged[0] = 'X';
+  File::writeFile(damaged, shipFile());
+
+  auto loaded = loadWorldFileOrKeep(shipFile());
+  EXPECT_TRUE(loaded.chunks.empty());
+  ASSERT_TRUE(loaded.keptAs);
+  EXPECT_FALSE(File::exists(shipFile()));
+
+  // Neither a new ship nor the backup rotation of the player files touches it.
+  for (unsigned i = 0; i < 5; ++i) {
+    WorldStorage::applyWorldChunksUpdateToFile(shipFile(), withSectors(world.healthyChunks, i, 2));
+    File::backupFileInSequence(shipFile(), 3, ".bak");
+  }
+  EXPECT_EQ(File::readFile(File::relativeTo(directory.path(), *loaded.keptAs)), damaged);
+  EXPECT_EQ(failedWorldCopies(shipFile()), StringList{*loaded.keptAs});
+}
+
+TEST_F(ClientWorldChunksTest, FileThatBecomesReadableIsNotRenamed) {
+  File::writeFile(String("another program is writing this file"), shipFile());
+  auto complete = File::relativeTo(directory.path(), "complete");
+  WorldStorage::applyWorldChunksUpdateToFile(complete, stored);
+  auto writer = Thread::invoke("fixtureWriter", [&]() {
+    Thread::sleep(50);
+    File::rename(complete, shipFile());
+  });
+
+  auto loaded = loadWorldFileOrKeep(shipFile());
+  writer.finish();
+  EXPECT_FALSE(loaded.keptAs);
+  EXPECT_EQ(loaded.chunks, stored);
+}
+
+TEST_F(ClientWorldChunksTest, FileThatCannotBeRenamedIsReportedAndLeftAlone) {
+  // The file can be created, but there is no room for the suffix of a copy.
+#ifdef STAR_SYSTEM_WINDOWS
+  // The whole path is limited to 259 characters, and the suffix takes 19.
+  size_t const limit = 250;
+  size_t used = File::relativeTo(directory.path(), ".world").size();
+  ASSERT_LT(used, limit);
+  String name('a', limit - used);
+#else
+  String name('a', 240);
+#endif
+  auto file = File::relativeTo(directory.path(), name + ".world");
+  String const damaged = "not a world";
+  File::writeFile(damaged, file);
+  EXPECT_THROW(loadWorldFileOrKeep(file), WorldStorageException);
+  EXPECT_EQ(File::readFileString(file), damaged);
+}
+
+TEST_F(ClientWorldChunksTest, MissingAndEmptyFilesAreNotKept) {
+  EXPECT_TRUE(loadWorldFileOrKeep(shipFile()).chunks.empty());
+  File::writeFile(String(), shipFile());
+  auto loaded = loadWorldFileOrKeep(shipFile());
+  EXPECT_TRUE(loaded.chunks.empty());
+  EXPECT_FALSE(loaded.keptAs);
+  EXPECT_TRUE(failedWorldCopies(shipFile()).empty());
+  WorldStorage::applyWorldChunksUpdateToFile(shipFile(), stored);
+  EXPECT_EQ(WorldStorage::getWorldChunksFromFile(shipFile()), stored);
+}
+
+TEST_F(ClientWorldChunksTest, OtherFilesAreNotTreatedAsCopies) {
+  for (auto name : {"uuid.shipworld.fail", "uuid.shipworld..fail", "uuid.shipworld.old.fail", "uuid.shipworld.12.fail.new",
+           "uuid.shipworld.bak1", "other.shipworld.12.fail", "uuid.shipworld.12.fail"})
+    File::writeFile(String("fixture"), File::relativeTo(directory.path(), name));
+  EXPECT_EQ(failedWorldCopies(serverShipFile()), StringList{"uuid.shipworld.12.fail"});
 }
