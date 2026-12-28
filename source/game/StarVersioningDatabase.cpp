@@ -40,6 +40,16 @@ void VersionedJson::writeFile(VersionedJson const& versionedJson, String const& 
   File::overwriteFileWithRename(ds.takeData(), filename);
 }
 
+bool VersionedJson::tryWriteFile(VersionedJson const& versionedJson, String const& filename) {
+  try {
+    writeFile(versionedJson, filename);
+    return true;
+  } catch (IOException const& e) {
+    Logger::error("Could not save {}: {}", filename, outputException(e, false));
+    return false;
+  }
+}
+
 void VersionedJson::writeSubVersioning(DataStream& ds, VersionedJson const& versionedJson) {
   ds.write(VersionedJson::SubVersioning);
   JsonObject subVersionsOut;

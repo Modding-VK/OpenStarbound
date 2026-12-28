@@ -87,8 +87,15 @@ Root::Root(Settings settings) : RootBase() {
     if (!File::isDirectory(oldLogDirectory))
       File::makeDirectory(oldLogDirectory);
 
-    File::backupFileInSequence(logFile, File::relativeTo(oldLogDirectory, *m_settings.logFile), m_settings.logFileBackups);
+    Maybe<String> backupError;
+    try {
+      File::backupFileInSequence(logFile, File::relativeTo(oldLogDirectory, *m_settings.logFile), m_settings.logFileBackups);
+    } catch (IOException const& e) {
+      backupError = String(strf("{}", outputException(e, false)));
+    }
     Logger::addSink(make_shared<FileLogSink>(logFile, m_settings.logLevel, true));
+    if (backupError)
+      Logger::warn("Root: Could not keep the previous log: {}", *backupError);
   }
   Logger::stdoutSink()->setLevel(m_settings.logLevel);
 
@@ -768,7 +775,13 @@ void Root::writeConfig() {
     if (m_lastRuntimeConfig != currentConfig) {
       if (m_runtimeConfigFile) {
         Logger::info("Root: Writing runtime configuration to '{}'", *m_runtimeConfigFile);
-        File::overwriteFileWithRename(m_configuration->printConfiguration(), *m_runtimeConfigFile);
+        // The maintenance thread tries again a few seconds later.
+        try {
+          File::overwriteFileWithRename(m_configuration->printConfiguration(), *m_runtimeConfigFile);
+        } catch (IOException const& e) {
+          Logger::error("Root: Could not save the configuration: {}", outputException(e, false));
+          return;
+        }
       }
       m_lastRuntimeConfig = currentConfig;
     }

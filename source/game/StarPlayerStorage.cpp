@@ -286,9 +286,14 @@ void PlayerStorage::backupCycle(Uuid const& uuid) {
   if (!File::isDirectory(m_backupDirectory))
     File::makeDirectory(m_backupDirectory);
 
-  File::backupFileInSequence(path(m_storageDirectory, "player"), path(m_backupDirectory, "player"), playerBackupFileCount, ".bak");
-  File::backupFileInSequence(path(m_storageDirectory, "shipworld"), path(m_backupDirectory, "shipworld"), playerBackupFileCount, ".bak");
-  File::backupFileInSequence(path(m_storageDirectory, "metadata"), path(m_backupDirectory, "metadata"), playerBackupFileCount, ".bak");
+  // Playing without a new backup is better than not playing.
+  for (auto extension : {"player", "shipworld", "metadata"}) {
+    try {
+      File::backupFileInSequence(path(m_storageDirectory, extension), path(m_backupDirectory, extension), playerBackupFileCount, ".bak");
+    } catch (IOException const& e) {
+      Logger::error("Could not back up {}: {}", path(m_storageDirectory, extension), outputException(e, false));
+    }
+  }
 }
 
 void PlayerStorage::setMetadata(String key, Json value) {

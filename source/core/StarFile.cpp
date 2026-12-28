@@ -103,14 +103,29 @@ void File::overwriteFileWithRename(String const& data, String const& filename, S
 }
 
 void File::backupFileInSequence(String const& initialFile, String const& targetFile, unsigned maximumBackups, String const& backupExtensionPrefix) {
-  for (unsigned i = maximumBackups; i > 0; --i) {
-    bool initial = i == 1;
-    String const& sourceFile = initial ? initialFile : targetFile;
-    String curExtension = initial ? "" : strf("{}{}", backupExtensionPrefix, i - 1);
-    String nextExtension = strf("{}{}", backupExtensionPrefix, i);
+  if (maximumBackups == 0 || !File::isFile(initialFile))
+    return;
 
-    if (File::isFile(sourceFile + curExtension))
-      File::copy(sourceFile + curExtension, targetFile + nextExtension);
+  auto backup = [&](unsigned i) {
+    return targetFile + strf("{}{}", backupExtensionPrefix, i);
+  };
+
+  String newBackup = backup(1) + ".new";
+  try {
+    File::copy(initialFile, newBackup);
+    File::open(newBackup, IOMode::ReadWrite)->sync();
+    for (unsigned i = maximumBackups; i > 1; --i) {
+      if (File::isFile(backup(i - 1)))
+        File::rename(backup(i - 1), backup(i));
+    }
+    File::rename(newBackup, backup(1));
+  } catch (...) {
+    try {
+      if (File::exists(newBackup))
+        File::remove(newBackup);
+    } catch (IOException const&) {
+    }
+    throw;
   }
 }
 
