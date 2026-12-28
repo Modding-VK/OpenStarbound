@@ -13,6 +13,7 @@ SET (star_core_tests_SOURCES
       gtest/gtest-all.cc
 
       core_tests_main.cpp
+      StarUnixIoFault.cpp
 
       algorithm_test.cpp
       block_allocator_test.cpp
@@ -65,6 +66,15 @@ IF(STAR_ENABLE_TRACY)
   TARGET_LINK_LIBRARIES(core_tests PRIVATE ${STAR_EXT_LIBS} Tracy::TracyClient)
 ELSE()
   TARGET_LINK_LIBRARIES(core_tests PRIVATE ${STAR_EXT_LIBS})
+ENDIF()
+IF(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+  TARGET_COMPILE_DEFINITIONS(core_tests PRIVATE STAR_TEST_WRAP_IO)
+  TARGET_LINK_OPTIONS(core_tests PRIVATE
+    -Wl,--wrap=read
+    -Wl,--wrap=write
+    -Wl,--wrap=open
+    -Wl,--wrap=open64
+    -Wl,--wrap=close)
 ENDIF()
 ADD_TEST (NAME core_tests WORKING_DIRECTORY ${CMAKE_RUNTIME_OUTPUT_DIRECTORY} COMMAND ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/core_tests)
 
@@ -536,12 +546,22 @@ ADD_EXECUTABLE(client_world_chunks_tests
   gtest/gtest-all.cc
   core_tests_main.cpp
   StarWorldGenerationTestDirectory.hpp
+  StarUnixIoFault.cpp
   client_world_chunks_test.cpp
   world_file_open_test.cpp)
 IF(STAR_ENABLE_TRACY)
   TARGET_LINK_LIBRARIES(client_world_chunks_tests PRIVATE ${STAR_EXT_LIBS} Tracy::TracyClient)
 ELSE()
   TARGET_LINK_LIBRARIES(client_world_chunks_tests PRIVATE ${STAR_EXT_LIBS})
+ENDIF()
+IF(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+  TARGET_COMPILE_DEFINITIONS(client_world_chunks_tests PRIVATE STAR_TEST_WRAP_IO)
+  TARGET_LINK_OPTIONS(client_world_chunks_tests PRIVATE
+    -Wl,--wrap=read
+    -Wl,--wrap=write
+    -Wl,--wrap=open
+    -Wl,--wrap=open64
+    -Wl,--wrap=close)
 ENDIF()
 ADD_TEST(NAME client_world_chunks COMMAND $<TARGET_FILE:client_world_chunks_tests>)
 SET_TESTS_PROPERTIES(client_world_chunks PROPERTIES LABELS "NoAssets" TIMEOUT 120)

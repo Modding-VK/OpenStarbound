@@ -110,22 +110,46 @@ namespace {
       });
     }
     size_t read(char* data, size_t len) override {
-      return watch([&]() { return File::read(data, len); });
+      return watch([&]() {
+        size_t got = File::read(data, len);
+        // A short read at the end is an incomplete file. Anywhere else the
+        // system did not finish the operation, so this is a file failure.
+        if (got < len && !File::atEnd())
+          throw IOException::format("could not read the whole request from '{}'", fileName());
+        return got;
+      });
     }
     size_t write(char const* data, size_t len) override {
-      return watch([&]() { return File::write(data, len); });
+      return watch([&]() {
+        size_t put = File::write(data, len);
+        if (put < len)
+          throw IOException::format("could not write the whole request to '{}'", fileName());
+        return put;
+      });
     }
     size_t readAbsolute(StreamOffset position, char* data, size_t len) override {
       return watch([&]() -> size_t {
         // Windows reports this as an error, but it only means that the file is
         // incomplete.
-        if (position >= File::size())
+        StreamOffset fileSize = File::size();
+        if (position >= fileSize)
           return 0;
-        return File::readAbsolute(position, data, len);
+        size_t got = File::readAbsolute(position, data, len);
+        if (got < len && position + (StreamOffset)got < fileSize)
+          throw IOException::format("could not read the whole request from '{}'", fileName());
+        return got;
       });
     }
     size_t writeAbsolute(StreamOffset position, char const* data, size_t len) override {
-      return watch([&]() { return File::writeAbsolute(position, data, len); });
+      return watch([&]() {
+        size_t put = File::writeAbsolute(position, data, len);
+        if (put < len)
+          throw IOException::format("could not write the whole request to '{}'", fileName());
+        return put;
+      });
+    }
+    bool atEnd() override {
+      return watch([&]() { return File::atEnd(); });
     }
     void sync() override {
       watch([&]() { File::sync(); });
