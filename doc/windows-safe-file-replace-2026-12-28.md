@@ -1,8 +1,8 @@
 # A failed save on Windows no longer damages the previous file
 
 Date: 2026-12-28. Branch `cursor/windows-safe-file-replace-4d5a`, on top of pull
-request 377, which contains 372 and 375. It needs 377 because that is where saving
-a player started to survive an error. Updated after an independent review.
+request 377, which contains 381. It needs 377 because that is where saving a player
+started to survive an error. Updated after an independent review.
 
 ## Problem
 
@@ -106,4 +106,5 @@ of 44 tests of files, databases and world updates pass.
 
 ## Next step
 
-Independent review. Merge after 371, 372, 374, 375 and 377.
+Independent review. Merge after 381 and 377, and only once `FileReplaceTest` passes on
+real Windows.
