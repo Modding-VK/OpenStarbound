@@ -1,7 +1,9 @@
 #include "StarClientContext.hpp"
 #include "StarEncode.hpp"
 #include "StarFile.hpp"
+#include "StarFileSizeLimit.hpp"
 #include "StarLogging.hpp"
+#include "StarPlayerStorage.hpp"
 #include "StarRandom.hpp"
 #include "StarRoot.hpp"
 #include "StarServerClientContext.hpp"
@@ -352,6 +354,27 @@ TEST_F(ClientWorldChunksTest, FailedWriteWhileClosingDoesNotEndTheProcess) {
   file->seek(0);
   EXPECT_EQ(WorldStorage(file, nullptr).readChunks(), committed);
 }
+
+#ifdef STAR_SYSTEM_FAMILY_UNIX
+TEST_F(ClientWorldChunksTest, FailuresWhileClosingWithAFullLogDiskDoNotEndTheProcess) {
+  auto logFile = File::relativeTo(directory.path(), "full.log");
+  auto log = make_shared<FileLogSink>(logFile, LogLevel::Error, true);
+  Logger::addSink(log);
+  auto file = make_shared<FailingFile>(File::relativeTo(directory.path(), "closing.world"));
+  auto storage = make_unique<WorldStorage>(Vec2U(64, 64), file, nullptr);
+  auto players = make_unique<PlayerStorage>(File::relativeTo(directory.path(), "players"));
+  storage->setWorldMetadata(fixtureMetadata());
+  file->failing = true;
+  {
+    Star::Test::FileSizeLimit limit(0);
+    ASSERT_TRUE(limit.active());
+    storage.reset();
+    players.reset();
+  }
+  EXPECT_EQ(File::fileSize(logFile), 0);
+  Logger::removeSink(log);
+}
+#endif
 
 TEST_F(ClientWorldChunksTest, ShipThatOpensOnTheSecondTryIsNotReplaced) {
   auto server = makeServer(stored);

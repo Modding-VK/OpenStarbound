@@ -54,6 +54,8 @@ private:
   String m_storageDirectory;
   String m_backupDirectory;
   OrderedHashMap<Uuid, Json> m_savedPlayersCache;
+  // Players whose last save failed, so their file is older than the cache.
+  Set<Uuid> m_unsavedPlayers;
   BiMap<Uuid, String> m_playerFileNames;
   JsonObject m_metadata;
 };

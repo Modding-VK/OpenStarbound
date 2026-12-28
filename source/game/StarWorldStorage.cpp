@@ -519,6 +519,25 @@ void WorldStorage::applyWorldChunksUpdate(IODevicePtr const& device, WorldChunks
   db.close();
 }
 
+bool WorldStorage::applyWorldChunksUpdateOrKeep(WorldChunks& unsaved, WorldChunks update, function<void(WorldChunks const&)> const& apply) {
+  if (unsaved.empty())
+    unsaved = std::move(update);
+  else
+    unsaved.merge(update, true);
+
+  if (unsaved.empty())
+    return true;
+
+  try {
+    apply(unsaved);
+  } catch (std::exception const& e) {
+    Logger::error("WorldStorage: Could not save {} changed world entries, keeping them for the next save: {}", unsaved.size(), outputException(e, false));
+    return false;
+  }
+  unsaved.clear();
+  return true;
+}
+
 WorldChunks WorldStorage::getWorldChunksFromFile(String const& file) {
   return getWorldChunks(File::open(file, IOMode::Read));
 }
