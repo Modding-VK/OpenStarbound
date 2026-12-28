@@ -1,4 +1,5 @@
 #include "StarBTreeDatabase.hpp"
+#include "StarBuffer.hpp"
 #include "StarFile.hpp"
 #include "StarRandom.hpp"
 
@@ -172,6 +173,89 @@ TEST(BTreeDatabaseTest, Consistency) {
   // in maximum index / leaf size calculations.
   for (size_t i = 0; i < 16; ++i)
     testBTreeDatabase(30, 2, 2, 2, 200 + i);
+}
+
+namespace {
+  // Refuses every change while failing is set, like a full or broken disk.
+  struct FailingBuffer : Buffer {
+    void resize(StreamOffset size) override {
+      check();
+      Buffer::resize(size);
+    }
+
+    size_t write(char const* data, size_t len) override {
+      check();
+      return Buffer::write(data, len);
+    }
+
+    size_t writeAbsolute(StreamOffset position, char const* data, size_t len) override {
+      check();
+      return Buffer::writeAbsolute(position, data, len);
+    }
+
+    void check() const {
+      if (failing)
+        throw IOException("Injected write failure");
+    }
+
+    bool failing = false;
+  };
+
+  void openInMemory(BTreeDatabase& db, IODevicePtr device) {
+    db.setBlockSize(256);
+    db.setAutoCommit(false);
+    db.setIODevice(device);
+    db.open();
+  }
+}
+
+// Closing a database with enough free space also compacts it, which shortens
+// the file first. After a failed write that must not happen: if the disk is
+// still failing, the last commit would be lost.
+TEST(BTreeDatabaseTest, CloseAfterFailedCommitKeepsTheLastCommit) {
+  for (bool stillFailing : {true, false}) {
+    SCOPED_TRACE(stillFailing);
+    auto device = make_shared<FailingBuffer>();
+    List<uint32_t> kept;
+
+    {
+      BTreeDatabase db("TestDB", 4);
+      openInMemory(db, device);
+      for (uint32_t k = 0; k < 600; ++k)
+        db.insert(toByteArray(k), genBlock(k));
+      db.commit();
+      for (uint32_t k = 0; k < 600; ++k) {
+        if (k % 3 == 0)
+          db.remove(toByteArray(k));
+        else
+          kept.append(k);
+      }
+      db.commit();
+      ASSERT_GT(db.freeBlockCount() * 20, db.totalBlockCount());
+      ByteArray committed = device->data();
+
+      for (uint32_t k = 1000; k < 1020; ++k)
+        db.insert(toByteArray(k), genBlock(k));
+      device->failing = true;
+      EXPECT_THROW(db.commit(), IOException);
+      device->failing = stillFailing;
+
+      try {
+        db.rollbackAndClose();
+      } catch (IOException const&) {
+        // Cutting the file back to its committed size can fail as well.
+      }
+      EXPECT_FALSE(db.isOpen());
+      EXPECT_EQ(device->data().left(committed.size()), committed);
+    }
+
+    device->failing = false;
+    BTreeDatabase db("TestDB", 4);
+    openInMemory(db, device);
+    checkAll(db, kept);
+    EXPECT_EQ(db.recordCount(), kept.size());
+    EXPECT_EQ(db.totalBlockCount(), db.freeBlockCount() + db.indexBlockCount() + db.leafBlockCount());
+  }
 }
 
 TEST(BTreeDatabaseTest, Threading) {
