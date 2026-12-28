@@ -18,6 +18,7 @@
 #include "StarLexicalCast.hpp"
 #include "StarListWidget.hpp"
 #include "StarRoot.hpp"
+#include "StarScrollArea.hpp"
 #include "StarTextBoxWidget.hpp"
 #include "StarWidget.hpp"
 #include "StarWorldThreadingExtras.hpp"
@@ -51,8 +52,13 @@ ExtrasMenu::ExtrasMenu(std::function<void()> openDiagnostics)
       applySaveIndicator(m_saveIndicatorButton->isChecked());
   });
   reader.registerCallback("openPerformanceMode", [=](Widget*) {
-    openThreadingChoice(ThreadingChoice::PerformanceMode);
+    togglePerformanceModeList();
   });
+  reader.registerCallback("pickPerformanceMode", [=](Widget* widget) {
+    if (widget)
+      pickPerformanceMode(widget->data().toString());
+  });
+  reader.registerCallback("performanceModeListCatch", [=](Widget*) {});
   reader.registerCallback("openSectorWorkers", [=](Widget*) {
     openThreadingChoice(ThreadingChoice::SectorWorkers);
   });
@@ -129,23 +135,25 @@ ExtrasMenu::ExtrasMenu(std::function<void()> openDiagnostics)
   auto config = Root::singleton().assets()->json("/interface/opensb/extras/extras.config");
   reader.construct(config.get("paneLayout"), this);
 
-  m_logoOverwriteButton = fetchChild<ButtonWidget>("extrasTabs.tabs.other.logoOverwriteCheckbox");
-  m_controllerInputButton = fetchChild<ButtonWidget>("extrasTabs.tabs.other.controllerInputCheckbox");
-  m_chatCommandAutocompleteButton = fetchChild<ButtonWidget>("extrasTabs.tabs.other.chatCommandAutocompleteCheckbox");
-  m_saveIndicatorButton = fetchChild<ButtonWidget>("extrasTabs.tabs.other.saveIndicatorCheckbox");
-  m_performanceModeButton = fetchChild<ButtonWidget>("extrasTabs.tabs.thread.threadScroll.performanceModeButton");
-  m_sectorWorkersButton = fetchChild<ButtonWidget>("extrasTabs.tabs.thread.threadScroll.sectorWorkersButton");
-  m_regionalSimButton = fetchChild<ButtonWidget>("extrasTabs.tabs.thread.threadScroll.regionalSimButton");
-  m_wiringAdmissionButton = fetchChild<ButtonWidget>("extrasTabs.tabs.thread.threadScroll.wiringAdmissionCheckbox");
-  m_wiringRegionStepHandoffButton = fetchChild<ButtonWidget>("extrasTabs.tabs.thread.threadScroll.wiringRegionStepHandoffCheckbox");
-  m_wiringRegionStepAsyncBarrierButton = fetchChild<ButtonWidget>("extrasTabs.tabs.thread.threadScroll.wiringRegionStepAsyncBarrierCheckbox");
-  m_wiringOwnerPhaseABButton = fetchChild<ButtonWidget>("extrasTabs.tabs.thread.threadScroll.wiringOwnerPhaseABCheckbox");
-  m_wiringResidualSectorOwnedButton = fetchChild<ButtonWidget>("extrasTabs.tabs.thread.threadScroll.wiringResidualSectorOwnedCheckbox");
-  m_regionShadowButton = fetchChild<ButtonWidget>("extrasTabs.tabs.thread.threadScroll.regionShadowCheckbox");
-  m_regionOwnerThreadMetricsButton = fetchChild<ButtonWidget>("extrasTabs.tabs.thread.threadScroll.regionOwnerThreadMetricsCheckbox");
-  m_npcShadowWorkersButton = fetchChild<ButtonWidget>("extrasTabs.tabs.thread.threadScroll.npcShadowWorkersButton");
-  m_logicalWindowSizeButton = fetchChild<ButtonWidget>("extrasTabs.tabs.thread.threadScroll.logicalWindowSizeButton");
-  m_logicalWindowPreviewButton = fetchChild<ButtonWidget>("extrasTabs.tabs.thread.threadScroll.logicalWindowPreviewCheckbox");
+  m_logoOverwriteButton = fetchChild<ButtonWidget>("extrasTabs.tabs.other.otherScroll.otherList.logoOverwriteBlock.logoOverwriteCheckbox");
+  m_controllerInputButton = fetchChild<ButtonWidget>("extrasTabs.tabs.other.otherScroll.otherList.controllerInputBlock.controllerInputCheckbox");
+  m_chatCommandAutocompleteButton = fetchChild<ButtonWidget>("extrasTabs.tabs.other.otherScroll.otherList.chatCommandAutocompleteBlock.chatCommandAutocompleteCheckbox");
+  m_saveIndicatorButton = fetchChild<ButtonWidget>("extrasTabs.tabs.other.otherScroll.otherList.saveIndicatorBlock.saveIndicatorCheckbox");
+  m_performanceModeButton = fetchChild<ButtonWidget>("extrasTabs.tabs.thread.threadScroll.threadList.performanceModeBlock.performanceModeButton");
+  m_sectorWorkersButton = fetchChild<ButtonWidget>("extrasTabs.tabs.thread.threadScroll.threadList.sectorWorkersBlock.sectorWorkersButton");
+  m_regionalSimButton = fetchChild<ButtonWidget>("extrasTabs.tabs.thread.threadScroll.threadList.regionalSimBlock.regionalSimButton");
+  m_wiringAdmissionButton = fetchChild<ButtonWidget>("extrasTabs.tabs.thread.threadScroll.threadList.wiringAdmissionBlock.wiringAdmissionCheckbox");
+  m_wiringRegionStepHandoffButton = fetchChild<ButtonWidget>("extrasTabs.tabs.thread.threadScroll.threadList.wiringRegionStepHandoffBlock.wiringRegionStepHandoffCheckbox");
+  m_wiringRegionStepAsyncBarrierButton = fetchChild<ButtonWidget>("extrasTabs.tabs.thread.threadScroll.threadList.wiringRegionStepAsyncBarrierBlock.wiringRegionStepAsyncBarrierCheckbox");
+  m_wiringOwnerPhaseABButton = fetchChild<ButtonWidget>("extrasTabs.tabs.thread.threadScroll.threadList.wiringOwnerPhaseABBlock.wiringOwnerPhaseABCheckbox");
+  m_wiringResidualSectorOwnedButton = fetchChild<ButtonWidget>("extrasTabs.tabs.thread.threadScroll.threadList.wiringResidualSectorOwnedBlock.wiringResidualSectorOwnedCheckbox");
+  m_regionShadowButton = fetchChild<ButtonWidget>("extrasTabs.tabs.thread.threadScroll.threadList.regionShadowBlock.regionShadowCheckbox");
+  m_regionOwnerThreadMetricsButton = fetchChild<ButtonWidget>("extrasTabs.tabs.thread.threadScroll.threadList.regionOwnerThreadMetricsBlock.regionOwnerThreadMetricsCheckbox");
+  m_npcShadowWorkersButton = fetchChild<ButtonWidget>("extrasTabs.tabs.thread.threadScroll.threadList.npcShadowWorkersBlock.npcShadowWorkersButton");
+  m_logicalWindowSizeButton = fetchChild<ButtonWidget>("extrasTabs.tabs.thread.threadScroll.threadList.logicalWindowSizeBlock.logicalWindowSizeButton");
+  m_logicalWindowPreviewButton = fetchChild<ButtonWidget>("extrasTabs.tabs.thread.threadScroll.threadList.logicalWindowPreviewBlock.logicalWindowPreviewCheckbox");
+  m_performanceModeList = fetchChild("extrasTabs.tabs.thread.threadScroll.threadList.performanceModeBlock.performanceModeList");
+  closePerformanceModeList();
   m_choiceMenu = fetchChild("choiceMenu");
   m_choiceTitle = fetchChild<LabelWidget>("choiceMenu.choiceTitle");
   m_choiceList = fetchChild<ListWidget>("choiceMenu.choiceScroll.choiceList");
@@ -156,21 +164,21 @@ ExtrasMenu::ExtrasMenu(std::function<void()> openDiagnostics)
     });
   }
   closeChoiceMenu();
-  m_syncCloudButton = fetchChild<ButtonWidget>("extrasTabs.tabs.cloud.syncCloudCheckbox");
-  m_oauthGoogleDriveButton = fetchChild<ButtonWidget>("extrasTabs.tabs.cloud.oauthGoogleDrive");
-  m_oauthOneDriveButton = fetchChild<ButtonWidget>("extrasTabs.tabs.cloud.oauthOneDrive");
-  m_oauthAccountLabel = fetchChild<LabelWidget>("extrasTabs.tabs.cloud.oauthAccountLabel");
-  m_syncCloudPathBox = fetchChild<TextBoxWidget>("extrasTabs.tabs.cloud.syncCloudPath");
-  m_browseSyncCloudButton = fetchChild<ButtonWidget>("extrasTabs.tabs.cloud.browseSyncCloudPath");
-  m_linkCloudFolderButton = fetchChild<ButtonWidget>("extrasTabs.tabs.cloud.linkCloudFolder");
-  m_applySyncCloudButton = fetchChild<ButtonWidget>("extrasTabs.tabs.cloud.applySyncCloud");
-  m_checkSyncCloudButton = fetchChild<ButtonWidget>("extrasTabs.tabs.cloud.checkSyncCloud");
-  m_syncCloudStatusLabel = fetchChild<LabelWidget>("extrasTabs.tabs.cloud.syncCloudStatus");
+  m_syncCloudButton = fetchChild<ButtonWidget>("extrasTabs.tabs.cloud.cloudScroll.cloudList.syncCloudBlock.syncCloudCheckbox");
+  m_oauthGoogleDriveButton = fetchChild<ButtonWidget>("extrasTabs.tabs.cloud.cloudScroll.cloudList.oauthBlock.oauthGoogleDrive");
+  m_oauthOneDriveButton = fetchChild<ButtonWidget>("extrasTabs.tabs.cloud.cloudScroll.cloudList.oauthBlock.oauthOneDrive");
+  m_oauthAccountLabel = fetchChild<LabelWidget>("extrasTabs.tabs.cloud.cloudScroll.cloudList.oauthBlock.oauthAccountLabel");
+  m_syncCloudPathBox = fetchChild<TextBoxWidget>("extrasTabs.tabs.cloud.cloudScroll.cloudList.cloudPathBlock.syncCloudPath");
+  m_browseSyncCloudButton = fetchChild<ButtonWidget>("extrasTabs.tabs.cloud.cloudScroll.cloudList.cloudPathBlock.browseSyncCloudPath");
+  m_linkCloudFolderButton = fetchChild<ButtonWidget>("extrasTabs.tabs.cloud.cloudScroll.cloudList.cloudActionsBlock.linkCloudFolder");
+  m_applySyncCloudButton = fetchChild<ButtonWidget>("extrasTabs.tabs.cloud.cloudScroll.cloudList.cloudActionsBlock.applySyncCloud");
+  m_checkSyncCloudButton = fetchChild<ButtonWidget>("extrasTabs.tabs.cloud.cloudScroll.cloudList.cloudActionsBlock.checkSyncCloud");
+  m_syncCloudStatusLabel = fetchChild<LabelWidget>("extrasTabs.tabs.cloud.cloudScroll.cloudList.cloudStatusBlock.syncCloudStatus");
   m_syncConflictLabel = fetchChild<LabelWidget>("syncConflictLabel");
   m_syncConflictLocalButton = fetchChild<ButtonWidget>("syncConflictLocal");
   m_syncConflictCloudButton = fetchChild<ButtonWidget>("syncConflictCloud");
   m_syncConflictIgnoreButton = fetchChild<ButtonWidget>("syncConflictIgnore");
-  m_showDiagnosticsButton = fetchChild<ButtonWidget>("extrasTabs.tabs.other.showDiagnostics");
+  m_showDiagnosticsButton = fetchChild<ButtonWidget>("extrasTabs.tabs.other.otherScroll.otherList.diagnosticsBlock.showDiagnostics");
   m_resetExtrasButton = fetchChild<ButtonWidget>("resetExtras");
   m_confirmResetButton = fetchChild<ButtonWidget>("confirmReset");
   m_cancelResetButton = fetchChild<ButtonWidget>("cancelReset");
@@ -183,6 +191,7 @@ ExtrasMenu::ExtrasMenu(std::function<void()> openDiagnostics)
 
 void ExtrasMenu::show() {
   Pane::show();
+  closePerformanceModeList();
   closeChoiceMenu();
   setResetConfirmVisible(false);
   setSyncConflictVisible(false);
@@ -191,6 +200,20 @@ void ExtrasMenu::show() {
 }
 
 bool ExtrasMenu::sendEvent(InputEvent const& event) {
+  if (m_performanceModeList && m_performanceModeList->active()) {
+    if (event.is<MouseButtonDownEvent>()) {
+      Vec2I mousePos = *context()->mousePosition(event);
+      bool const onList = m_performanceModeList->inMember(mousePos);
+      bool const onButton = m_performanceModeButton && m_performanceModeButton->inMember(mousePos);
+      if (!onList && !onButton)
+        closePerformanceModeList();
+      else if (onList && !onButton) {
+        // Keep a click on the open list from reaching the rows underneath.
+        Pane::sendEvent(event);
+        return true;
+      }
+    }
+  }
   if (m_choiceMenu && m_choiceMenu->active()) {
     if (event.is<MouseButtonDownEvent>()) {
       Vec2I mousePos = *context()->mousePosition(event);
@@ -489,6 +512,33 @@ void ExtrasMenu::closeChoiceMenu() {
     m_choiceMenu->hide();
 }
 
+void ExtrasMenu::closePerformanceModeList() {
+  if (m_performanceModeList)
+    m_performanceModeList->hide();
+}
+
+void ExtrasMenu::togglePerformanceModeList() {
+  closeChoiceMenu();
+  if (!m_performanceModeList)
+    return;
+  if (m_performanceModeList->active()) {
+    closePerformanceModeList();
+    return;
+  }
+  m_performanceModeList->show();
+  // The scroll area clips its content, so bring the whole list into view.
+  if (auto scroll = fetchChild<ScrollArea>("extrasTabs.tabs.thread.threadScroll")) {
+    int hidden = scroll->screenPosition()[1] - m_performanceModeList->screenPosition()[1];
+    if (hidden > 0)
+      scroll->scrollAreaBy({0, -hidden});
+  }
+}
+
+void ExtrasMenu::pickPerformanceMode(String const& mode) {
+  applyPerformanceMode(mode);
+  closePerformanceModeList();
+}
+
 void ExtrasMenu::populateChoiceMenu(StringList const& options, String const& current) {
   if (!m_choiceList)
     return;
@@ -507,6 +557,7 @@ void ExtrasMenu::populateChoiceMenu(StringList const& options, String const& cur
 }
 
 void ExtrasMenu::openThreadingChoice(ThreadingChoice choice) {
+  closePerformanceModeList();
   Json threading = worldThreadingJson();
   m_openChoice = choice;
   if (choice == ThreadingChoice::PerformanceMode) {
@@ -1059,6 +1110,7 @@ void ExtrasMenu::setResetConfirmVisible(bool visible) {
 }
 
 void ExtrasMenu::beginResetConfirm() {
+  closePerformanceModeList();
   closeChoiceMenu();
   setResetConfirmVisible(true);
 }
