@@ -820,7 +820,7 @@ void UniverseServer::updateShips() {
     auto newShipUpgrades = p.second->shipUpgrades();
     if (auto shipWorld = getWorld(ClientShipWorldId(p.second->playerUuid()))) {
       locker.unlock();
-      shipWorld->executeAction([&](WorldServerThread*, WorldServer* shipWorld) {
+      shipWorld->executeAction([&](WorldServerThread* shipWorldThread, WorldServer* shipWorld) {
         locker.lock();
         String species;
         Json jSpecies = shipWorld->getProperty("ship.species");
@@ -844,7 +844,11 @@ void UniverseServer::updateShips() {
             }
 
             p.second->setShipUpgrades(newShipUpgrades);
-            p.second->updateShipChunks(shipWorld->readChunks());
+            // WorldServerThread::readChunks returns nothing if the read fails. A
+            // ship always has chunks, and an empty update would erase them all.
+            auto shipChunks = shipWorldThread->readChunks();
+            if (!shipChunks.empty())
+              p.second->updateShipChunks(std::move(shipChunks));
           }
         }
         shipWorld->setProperty("ship.level", newShipUpgrades.shipLevel);

@@ -23,8 +23,8 @@ namespace {
 // lock in the order m_mutex, live lock, m_queueMutex.
 class LogicalWindowLiveGuard {
 public:
-  explicit LogicalWindowLiveGuard(WorldServer& server)
-    : m_server(server.logicalWindowPreviewEnabled() ? &server : nullptr) {
+  explicit LogicalWindowLiveGuard(WorldServer& server, bool evenWithPreviewOff = false)
+    : m_server(evenWithPreviewOff || server.logicalWindowPreviewEnabled() ? &server : nullptr) {
     if (m_server)
       m_server->lockLogicalWindowLive();
   }
@@ -399,8 +399,9 @@ void WorldServerThread::update(WorldServerFidelity fidelity) {
   RecursiveMutexLocker locker(m_mutex);
   // Packet handling runs before WorldServer::update. With the preview on,
   // sector threads may already be initializing Lua entities, so this tick
-  // holds the live lock for the whole world-thread update.
-  LogicalWindowLiveGuard liveGuard(*m_worldServer);
+  // holds the live lock for the whole world-thread update. WorldServer::update
+  // may turn the preview on, so take the lock even when it is still off.
+  LogicalWindowLiveGuard liveGuard(*m_worldServer, true);
   auto unerroredClientIds = m_worldServer->clientIds();
   for (auto clientId : unerroredClientIds) {
     RecursiveMutexLocker queueLocker(m_queueMutex);
