@@ -466,6 +466,9 @@ private:
 
   WorldStorage();
 
+  // Leaves the database closed, so readChunks refuses to return what is left.
+  void closeAfterFailure();
+
   bool belongsInSector(Sector const& sector, Vec2F const& position) const;
 
   // Generate a random TTL value in the configured range

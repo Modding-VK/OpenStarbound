@@ -291,16 +291,13 @@ void BTreeDatabase::commit() {
 
 void BTreeDatabase::rollback() {
   WriteLocker writeLocker(m_lock);
+  doRollback();
+}
 
-  m_availableBlocks.clear();
-  m_indexCache.clear();
-  m_uncommittedWrites.clear();
-  m_uncommitted.clear();
-
-  readRoot();
-
-  if (m_device->isWritable())
-    m_device->resize(m_deviceSize);
+void BTreeDatabase::rollbackAndClose() {
+  WriteLocker writeLocker(m_lock);
+  m_open = false;
+  doRollback();
 }
 
 void BTreeDatabase::close(bool closeDevice) {
@@ -1072,6 +1069,18 @@ void BTreeDatabase::readRoot() {
   m_deviceSize = ds.read<StreamOffset>();
   m_root = ds.read<BlockIndex>();
   m_rootIsLeaf = ds.read<bool>();
+}
+
+void BTreeDatabase::doRollback() {
+  m_availableBlocks.clear();
+  m_indexCache.clear();
+  m_uncommittedWrites.clear();
+  m_uncommitted.clear();
+
+  readRoot();
+
+  if (m_device->isWritable())
+    m_device->resize(m_deviceSize);
 }
 
 void BTreeDatabase::doCommit() {

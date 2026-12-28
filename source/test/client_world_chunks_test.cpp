@@ -309,6 +309,50 @@ TEST_F(ClientWorldChunksTest, ReadAfterAStorageFailureKeepsTheShipFile) {
   EXPECT_EQ(reopened.readChunks(), complete);
 }
 
+// Closing a database with enough free space also compacts it. If that failed,
+// the database stayed open and the next read was not refused.
+TEST_F(ClientWorldChunksTest, ReadAfterAFailedCompactionIsRefused) {
+  auto complete = withSectors(world.healthyChunks, 0, 168);
+  auto file = make_shared<FailingFile>(File::relativeTo(directory.path(), "fragmented.world"));
+  auto bytes = WorldStorage::worldChunksToBytes(complete);
+  file->writeFull(bytes.ptr(), bytes.size());
+
+  auto storage = make_unique<WorldStorage>(file, nullptr);
+  storage->setWorldMetadata(VersionedJson{"WorldMetadata", 1, JsonObject{{"fixture", hexEncode(Random::randBytes(400000))}}});
+  storage->sync();
+  storage->setWorldMetadata(fixtureMetadata());
+  storage->sync();
+  auto committed = storage->readChunks();
+  ASSERT_EQ(committed.size(), complete.size());
+
+  storage->setWorldMetadata(fixtureMetadata());
+  file->failing = true;
+  EXPECT_THROW(storage->sync(), WorldStorageException);
+  file->failing = false;
+  EXPECT_THROW(storage->readChunks(), WorldStorageException);
+
+  // What was committed before the failure is still in the file.
+  file->failing = true;
+  storage.reset();
+  file->failing = false;
+  file->seek(0);
+  WorldStorage reopened(file, nullptr);
+  EXPECT_EQ(reopened.readChunks(), committed);
+}
+
+// A server must not stop because one world cannot be written while it closes.
+TEST_F(ClientWorldChunksTest, FailedWriteWhileClosingDoesNotEndTheProcess) {
+  auto committed = world.storage.readChunks();
+  auto file = make_shared<FailingFile>(File::relativeTo(directory.path(), "closing.world"));
+  auto storage = make_unique<WorldStorage>(Vec2U(64, 64), file, nullptr);
+  storage->setWorldMetadata(fixtureMetadata());
+  file->failing = true;
+  storage.reset();
+  file->failing = false;
+  file->seek(0);
+  EXPECT_EQ(WorldStorage(file, nullptr).readChunks(), committed);
+}
+
 TEST_F(ClientWorldChunksTest, ShipThatOpensOnTheSecondTryIsNotReplaced) {
   auto server = makeServer(stored);
   WorldStorage::applyWorldChunksUpdateToFile(shipFile(), stored);
