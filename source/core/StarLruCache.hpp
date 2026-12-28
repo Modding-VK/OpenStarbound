@@ -66,6 +66,11 @@ using LruCache = LruCacheBase<OrderedMap<Key, Value, Compare, Allocator>>;
 template <typename Key, typename Value, typename Hash = Star::hash<Key>, typename Equals = std::equal_to<Key>, typename Allocator = BlockAllocator<pair<Key const, Value>, 1024>>
 using HashLruCache = LruCacheBase<OrderedHashMap<Key, Value, Hash, Equals, Allocator>>;
 
+// For owners that keep many caches of a few entries each. The default block
+// holds 1024 entries, and a cache that is used once keeps a whole block.
+template <typename Key, typename Value>
+using SmallHashLruCache = HashLruCache<Key, Value, Star::hash<Key>, std::equal_to<Key>, BlockAllocator<pair<Key const, Value>, 32>>;
+
 template <typename OrderedMapType>
 LruCacheBase<OrderedMapType>::LruCacheBase(size_t maxSize) {
   setMaxSize(maxSize);

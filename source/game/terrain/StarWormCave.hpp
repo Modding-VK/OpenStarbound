@@ -33,7 +33,7 @@ public:
 
 private:
   int m_sectorSize;
-  mutable HashLruCache<Vec2I, WormCaveSector> m_cache;
+  mutable SmallHashLruCache<Vec2I, WormCaveSector> m_cache;
 };
 
 }

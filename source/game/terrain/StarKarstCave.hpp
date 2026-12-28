@@ -54,8 +54,8 @@ private:
   int m_worldWidth;
   uint64_t m_seed;
 
-  mutable HashLruCache<int, LayerPerlins> m_layerPerlinsCache;
-  mutable HashLruCache<Vec2I, Sector> m_sectorCache;
+  mutable SmallHashLruCache<int, LayerPerlins> m_layerPerlinsCache;
+  mutable SmallHashLruCache<Vec2I, Sector> m_sectorCache;
 };
 
 }

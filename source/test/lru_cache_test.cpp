@@ -83,6 +83,24 @@ TEST(LruCacheTest, ProducerFailureLeavesTheCacheUsable) {
   EXPECT_EQ(cache.get(1, twice), 2);
 }
 
+TEST(LruCacheTest, SmallCacheReservesLessAndKeepsTheSameEntries) {
+  // More entries than one small block holds, so eviction also spans blocks.
+  Lru large(80);
+  SmallHashLruCache<int, int> small(80);
+  large.get(0, twice);
+  small.get(0, twice);
+  EXPECT_LT(small.allocatorStorageBytes() * 8, large.allocatorStorageBytes());
+
+  for (int i = 0; i < 1000; ++i) {
+    int key = (i * 37) % 131;
+    EXPECT_EQ(small.get(key, twice), large.get(key, twice));
+    if (i % 7 == 0)
+      EXPECT_EQ(small.remove(i % 131), large.remove(i % 131));
+  }
+  EXPECT_EQ(small.keys(), large.keys());
+  EXPECT_EQ(small.values(), large.values());
+}
+
 TEST(LruCacheTest, EmptyTtlCacheCanBeQueriedAndCleaned) {
   HashTtlCache<int, int> cache;
   cache.cleanup();
