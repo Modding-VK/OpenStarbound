@@ -82,6 +82,86 @@ namespace {
     }
   }
 
+  // Remembers whether the system refused an operation. The exceptions do not
+  // tell, because damaged content is reported with the same types.
+  class WatchedFile : public File {
+  public:
+    using File::File;
+
+    bool failed() const {
+      return m_failed;
+    }
+
+    void open(IOMode mode) override {
+      watch([&]() { File::open(mode); });
+    }
+    void seek(StreamOffset position, IOSeek mode = IOSeek::Absolute) override {
+      watch([&]() { File::seek(position, mode); });
+    }
+    StreamOffset size() override {
+      return watch([&]() { return File::size(); });
+    }
+    void resize(StreamOffset newSize) override {
+      watch([&]() {
+        File::resize(newSize);
+        // Windows does not report a full disk here.
+        if (File::size() < newSize)
+          throw IOException::format("could not extend file '{}'", fileName());
+      });
+    }
+    size_t read(char* data, size_t len) override {
+      return watch([&]() { return File::read(data, len); });
+    }
+    size_t write(char const* data, size_t len) override {
+      return watch([&]() { return File::write(data, len); });
+    }
+    size_t readAbsolute(StreamOffset position, char* data, size_t len) override {
+      return watch([&]() -> size_t {
+        // Windows reports this as an error, but it only means that the file is
+        // incomplete.
+        if (position >= File::size())
+          return 0;
+        return File::readAbsolute(position, data, len);
+      });
+    }
+    size_t writeAbsolute(StreamOffset position, char const* data, size_t len) override {
+      return watch([&]() { return File::writeAbsolute(position, data, len); });
+    }
+    void sync() override {
+      watch([&]() { File::sync(); });
+    }
+
+  private:
+    template <typename Operation>
+    auto watch(Operation&& operation) -> decltype(operation()) {
+      try {
+        return operation();
+      } catch (std::exception const&) {
+        m_failed = true;
+        throw;
+      }
+    }
+
+    atomic<bool> m_failed{false};
+  };
+
+  struct ReadResult {
+    Maybe<WorldChunks> chunks;
+    // The file could not be opened or read, so nothing is known about its content.
+    bool fileFailed;
+    String error;
+  };
+
+  ReadResult readWorldFile(String const& file) {
+    auto device = make_shared<WatchedFile>(file);
+    try {
+      device->open(IOMode::Read);
+      return {WorldStorage::getWorldChunks(device), false, {}};
+    } catch (std::exception const& e) {
+      return {{}, device->failed(), printException(e, false)};
+    }
+  }
+
   bool isEmptyFile(String const& file) {
     try {
       return File::fileSize(file) == 0;
@@ -145,18 +225,52 @@ Maybe<String> openWorldOrKeepChunks(String const& file, WorldChunks const& chunk
     if (attempt < OpenAttempts)
       Thread::sleep(RetryMilliseconds);
   }
+
+  // A world that is opened from chunks is first written to a temporary file.
+  try {
+    WorldStorage::applyWorldChunksUpdate(File::ephemeralFile(), chunks);
+  } catch (std::exception const& e) {
+    throw WorldStorageException(strf("World {} was not opened, because temporary files cannot be written", file), e);
+  }
   return keepFailedWorldChunks(file, chunks);
 }
 
+bool openWorldFile(String const& file, function<void(IODevicePtr const&)> open) {
+  bool fileFailed = false;
+  for (unsigned attempt = 1; attempt <= ReadAttempts; ++attempt) {
+    if (attempt > 1)
+      Thread::sleep(RetryMilliseconds);
+    auto device = make_shared<WatchedFile>(file);
+    try {
+      device->open(IOMode::ReadWrite);
+      open(device);
+      return true;
+    } catch (std::exception const& e) {
+      fileFailed = device->failed();
+      Logger::error("Could not open world file {}, attempt {} of {} : {}", file, attempt, ReadAttempts, outputException(e, false));
+    }
+  }
+
+  // Damaged content can also make a write fail, for example with an impossible
+  // file size. Only reading tells whether that is the case.
+  if (fileFailed) {
+    auto content = readWorldFile(file);
+    if (content.chunks || content.fileFailed)
+      throw WorldStorageException(strf("World file {} could not be opened, read or written, and was left in place", file));
+  }
+  return false;
+}
+
 WorldFileContents loadWorldFileOrKeep(String const& file) {
+  bool fileFailed = false;
   for (unsigned attempt = 1; attempt <= ReadAttempts; ++attempt) {
     if (!File::exists(file))
       return {};
-    try {
-      return {WorldStorage::getWorldChunksFromFile(file), {}};
-    } catch (std::exception const& e) {
-      Logger::error("Could not read world file {}, attempt {} of {} : {}", file, attempt, ReadAttempts, outputException(e, false));
-    }
+    auto content = readWorldFile(file);
+    if (content.chunks)
+      return {content.chunks.take(), {}};
+    fileFailed = content.fileFailed;
+    Logger::error("Could not read world file {}, attempt {} of {} : {}", file, attempt, ReadAttempts, content.error);
     if (attempt < ReadAttempts)
       Thread::sleep(RetryMilliseconds);
   }
@@ -164,6 +278,9 @@ WorldFileContents loadWorldFileOrKeep(String const& file) {
   // Nothing to keep, and it must not take the place of the oldest copy.
   if (isEmptyFile(file))
     return {};
+
+  if (fileFailed)
+    throw WorldStorageException(strf("World file {} could not be opened or read, and was left in place", file));
 
   try {
     auto name = nextCopyName(file, listCopies(file));
