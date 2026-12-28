@@ -2161,6 +2161,12 @@ void WorldStorage::sync() {
 }
 
 WorldChunks WorldStorage::readChunks() {
+  // Every storage failure rolls back and closes the database, but a closed
+  // database can still be read. The result may lack entries, and callers would
+  // take the missing ones as removed.
+  if (!m_db.isOpen())
+    throw WorldStorageException("WorldStorage::readChunks called after a storage failure closed the database");
+
   try {
     for (auto const& pair : m_sectorMetadata)
       syncSector(pair.first);

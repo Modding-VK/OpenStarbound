@@ -512,6 +512,22 @@ FOREACH(world_region_test_suite
     PROPERTIES LABELS "NoAssets" TIMEOUT 120)
 ENDFOREACH()
 
+# Ship and custom world updates from server to client save files. The Root uses
+# first-party fixture files, so it needs no installed game assets.
+ADD_EXECUTABLE(client_world_chunks_tests
+  $<TARGET_OBJECTS:star_extern> $<TARGET_OBJECTS:star_core> $<TARGET_OBJECTS:star_base> $<TARGET_OBJECTS:star_game>
+  gtest/gtest-all.cc
+  core_tests_main.cpp
+  StarWorldGenerationTestDirectory.hpp
+  client_world_chunks_test.cpp)
+IF(STAR_ENABLE_TRACY)
+  TARGET_LINK_LIBRARIES(client_world_chunks_tests PRIVATE ${STAR_EXT_LIBS} Tracy::TracyClient)
+ELSE()
+  TARGET_LINK_LIBRARIES(client_world_chunks_tests PRIVATE ${STAR_EXT_LIBS})
+ENDIF()
+ADD_TEST(NAME client_world_chunks COMMAND $<TARGET_FILE:client_world_chunks_tests>)
+SET_TESTS_PROPERTIES(client_world_chunks PROPERTIES LABELS "NoAssets" TIMEOUT 120)
+
 # Extra 1 S0 — Sector heat map flag/toggle (NoAssets; ¬sampling when OFF).
 ADD_EXECUTABLE(sector_heat_map_extra_tests
   $<TARGET_OBJECTS:star_extern> $<TARGET_OBJECTS:star_core> $<TARGET_OBJECTS:star_base>
