@@ -1,5 +1,7 @@
 #pragma once
 
+#include <optional>
+
 #include "StarOrderedMap.hpp"
 #include "StarBlockAllocator.hpp"
 
@@ -21,7 +23,7 @@ public:
   void setMaxSize(size_t maxSize);
 
   size_t currentSize() const;
-  size_t allocatorStorageBytes() const { return m_map.allocatorStorageBytes(); }
+  size_t allocatorStorageBytes() const { return m_map ? m_map->allocatorStorageBytes() : 0; }
 
   List<Key> keys() const;
   List<Value> values() const;
@@ -49,7 +51,12 @@ public:
   void clear();
 
 private:
-  OrderedMapType m_map;
+  OrderedMapType& storage();
+
+  // Created by the first insertion. A map with a BlockAllocator can reserve a
+  // whole block as soon as it is constructed: MSVC's std::list allocates its
+  // sentinel node there. A cache that is never used must not pay for that.
+  std::optional<OrderedMapType> m_map;
   size_t m_maxSize;
 };
 
@@ -58,6 +65,11 @@ using LruCache = LruCacheBase<OrderedMap<Key, Value, Compare, Allocator>>;
 
 template <typename Key, typename Value, typename Hash = Star::hash<Key>, typename Equals = std::equal_to<Key>, typename Allocator = BlockAllocator<pair<Key const, Value>, 1024>>
 using HashLruCache = LruCacheBase<OrderedHashMap<Key, Value, Hash, Equals, Allocator>>;
+
+// For owners that keep many caches of a few entries each. The default block
+// holds 1024 entries, and a cache that is used once keeps a whole block.
+template <typename Key, typename Value>
+using SmallHashLruCache = HashLruCache<Key, Value, Star::hash<Key>, std::equal_to<Key>, BlockAllocator<pair<Key const, Value>, 32>>;
 
 template <typename OrderedMapType>
 LruCacheBase<OrderedMapType>::LruCacheBase(size_t maxSize) {
@@ -73,53 +85,58 @@ template <typename OrderedMapType>
 void LruCacheBase<OrderedMapType>::setMaxSize(size_t maxSize) {
   m_maxSize = max<size_t>(maxSize, 1);
 
-  while (m_map.size() > m_maxSize)
-    m_map.removeFirst();
+  while (currentSize() > m_maxSize)
+    m_map->removeFirst();
 }
 
 template <typename OrderedMapType>
 size_t LruCacheBase<OrderedMapType>::currentSize() const {
-  return m_map.size();
+  return m_map ? m_map->size() : 0;
 }
 
 template <typename OrderedMapType>
 auto LruCacheBase<OrderedMapType>::keys() const -> List<Key> {
-  return m_map.keys();
+  return m_map ? m_map->keys() : List<Key>();
 }
 
 template <typename OrderedMapType>
 auto LruCacheBase<OrderedMapType>::values() const -> List<Value> {
-  return m_map.values();
+  return m_map ? m_map->values() : List<Value>();
 }
 
 template <typename OrderedMapType>
 auto LruCacheBase<OrderedMapType>::ptr(Key const& key) -> Value * {
-  auto i = m_map.find(key);
-  if (i == m_map.end())
+  if (!m_map)
     return nullptr;
-  i = m_map.toBack(i);
+  auto i = m_map->find(key);
+  if (i == m_map->end())
+    return nullptr;
+  i = m_map->toBack(i);
   return &i->second;
 }
 
 template <typename OrderedMapType>
 void LruCacheBase<OrderedMapType>::set(Key const& key, Value value) {
-  auto i = m_map.find(key);
-  if (i == m_map.end()) {
-    m_map.add(key, std::move(value));
+  auto& map = storage();
+  auto i = map.find(key);
+  if (i == map.end()) {
+    map.add(key, std::move(value));
   } else {
     i->second = std::move(value);
-    m_map.toBack(i);
+    map.toBack(i);
   }
 }
 
 template <typename OrderedMapType>
 bool LruCacheBase<OrderedMapType>::remove(Key const& key) {
-  return m_map.remove(key);
+  return m_map && m_map->remove(key);
 }
 
 template <typename OrderedMapType>
 void LruCacheBase<OrderedMapType>::removeWhere(function<bool(Key const&, Value&)> filter) {
-  eraseWhere(m_map, [&filter](auto& p) {
+  if (!m_map)
+    return;
+  eraseWhere(*m_map, [&filter](auto& p) {
       return filter(p.first, p.second);
     });
 }
@@ -127,13 +144,14 @@ void LruCacheBase<OrderedMapType>::removeWhere(function<bool(Key const&, Value&)
 template <typename OrderedMapType>
 template <typename Producer>
 auto LruCacheBase<OrderedMapType>::get(Key const& key, Producer producer) -> Value & {
-  auto i = m_map.find(key);
-  if (i == m_map.end()) {
-    while (m_map.size() > m_maxSize - 1)
-      m_map.removeFirst();
-    i = m_map.insert({key, producer(key)}).first;
+  auto& map = storage();
+  auto i = map.find(key);
+  if (i == map.end()) {
+    while (map.size() > m_maxSize - 1)
+      map.removeFirst();
+    i = map.insert({key, producer(key)}).first;
   } else {
-    i = m_map.toBack(i);
+    i = map.toBack(i);
   }
 
   return i->second;
@@ -141,7 +159,15 @@ auto LruCacheBase<OrderedMapType>::get(Key const& key, Producer producer) -> Val
 
 template <typename OrderedMapType>
 void LruCacheBase<OrderedMapType>::clear() {
-  m_map.clear();
+  if (m_map)
+    m_map->clear();
+}
+
+template <typename OrderedMapType>
+OrderedMapType& LruCacheBase<OrderedMapType>::storage() {
+  if (!m_map)
+    m_map.emplace();
+  return *m_map;
 }
 
 }
