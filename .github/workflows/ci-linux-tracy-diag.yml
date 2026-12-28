@@ -75,7 +75,25 @@ jobs:
           vcpkgJsonGlob: '**/source/vcpkg.json'
           vcpkgConfigurationJsonGlob: '**/source/vcpkg-configuration.json'
 
+      # Pull requests start from the package set saved by the integration branch: actions/cache also
+      # reads the base branch, which vcpkg-cache below does not. vcpkg still checks every archive.
+      - name: Name the shared vcpkg cache
+        id: vcpkg-shared
+        run: |
+          compiler="$(bash scripts/ci/vcpkg-cache.sh compiler "$(command -v cc)" "$(command -v c++)")"
+          echo "prefix=vcpkg-set-v1-${{ runner.os }}-${compiler}-${{ hashFiles('source/vcpkg.json', 'source/vcpkg-configuration.json', 'source/vcpkg-overlays/**', 'triplets/**', 'toolchains/**') }}-" >> "$GITHUB_OUTPUT"
+
+      - name: Restore shared vcpkg cache
+        id: vcpkg-shared-restore
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: .vcpkg-cache
+          key: ${{ steps.vcpkg-shared.outputs.prefix }}latest
+          restore-keys: ${{ steps.vcpkg-shared.outputs.prefix }}
+
+      # ci-integration.yml reads these entries too.
       - name: Restore vcpkg cache
+        if: ${{ github.event_name != 'pull_request' }}
         id: vcpkg-cache
         uses: TAServers/vcpkg-cache@4f07be616a4604dd29f3c6885975cf2c04abee71 # v3
         with:
@@ -88,12 +106,26 @@ jobs:
         uses: lukka/run-cmake@5d55ea7949e25f69f0ecb516d8d572297e03a956 # v10
         env:
           VCPKG_FEATURE_FLAGS: "binarycaching"
-          VCPKG_BINARY_SOURCES: "clear;files,${{ steps.vcpkg-cache.outputs.path }},readwrite"
+          VCPKG_BINARY_SOURCES: "clear;files,${{ github.workspace }}/.vcpkg-cache,readwrite"
         with:
           cmakeListsTxtPath: '${{ github.workspace }}/source/CMakeLists.txt'
           configurePreset: 'linux-tracy-ci'
           configurePresetAdditionalArgs: "['-DSTAR_USE_JEMALLOC=OFF']"
           buildPreset: 'linux-tracy-ci'
+
+      - name: Select vcpkg packages to share
+        id: vcpkg-pack
+        if: ${{ !cancelled() }}
+        run: |
+          id="$(bash scripts/ci/vcpkg-cache.sh pack build/linux-tracy .vcpkg-cache)"
+          echo "key=${id:+${{ steps.vcpkg-shared.outputs.prefix }}${id}}" >> "$GITHUB_OUTPUT"
+
+      - name: Save shared vcpkg cache
+        if: ${{ !cancelled() && steps.vcpkg-pack.outputs.key != '' && steps.vcpkg-pack.outputs.key != steps.vcpkg-shared-restore.outputs.cache-matched-key }}
+        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: .vcpkg-cache
+          key: ${{ steps.vcpkg-pack.outputs.key }}
 
       - name: Assert STAR_ENABLE_TRACY on in diagnostic cache
         run: |
@@ -110,7 +142,7 @@ jobs:
         uses: lukka/run-cmake@5d55ea7949e25f69f0ecb516d8d572297e03a956 # v10
         env:
           VCPKG_FEATURE_FLAGS: "binarycaching"
-          VCPKG_BINARY_SOURCES: "clear;files,${{ steps.vcpkg-cache.outputs.path }},readwrite"
+          VCPKG_BINARY_SOURCES: "clear;files,${{ github.workspace }}/.vcpkg-cache,readwrite"
         with:
           cmakeListsTxtPath: '${{ github.workspace }}/source/CMakeLists.txt'
           testPreset: 'linux-tracy-ci'
