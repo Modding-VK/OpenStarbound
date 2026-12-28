@@ -51,8 +51,13 @@ ExtrasMenu::ExtrasMenu(std::function<void()> openDiagnostics)
       applySaveIndicator(m_saveIndicatorButton->isChecked());
   });
   reader.registerCallback("openPerformanceMode", [=](Widget*) {
-    openThreadingChoice(ThreadingChoice::PerformanceMode);
+    togglePerformanceModeList();
   });
+  reader.registerCallback("pickPerformanceMode", [=](Widget* widget) {
+    if (widget)
+      pickPerformanceMode(widget->data().toString());
+  });
+  reader.registerCallback("performanceModeListCatch", [=](Widget*) {});
   reader.registerCallback("openSectorWorkers", [=](Widget*) {
     openThreadingChoice(ThreadingChoice::SectorWorkers);
   });
@@ -146,6 +151,8 @@ ExtrasMenu::ExtrasMenu(std::function<void()> openDiagnostics)
   m_npcShadowWorkersButton = fetchChild<ButtonWidget>("extrasTabs.tabs.thread.threadScroll.threadList.npcShadowWorkersBlock.npcShadowWorkersButton");
   m_logicalWindowSizeButton = fetchChild<ButtonWidget>("extrasTabs.tabs.thread.threadScroll.threadList.logicalWindowSizeBlock.logicalWindowSizeButton");
   m_logicalWindowPreviewButton = fetchChild<ButtonWidget>("extrasTabs.tabs.thread.threadScroll.threadList.logicalWindowPreviewBlock.logicalWindowPreviewCheckbox");
+  m_performanceModeList = fetchChild("extrasTabs.tabs.thread.threadScroll.threadList.performanceModeBlock.performanceModeList");
+  closePerformanceModeList();
   m_choiceMenu = fetchChild("choiceMenu");
   m_choiceTitle = fetchChild<LabelWidget>("choiceMenu.choiceTitle");
   m_choiceList = fetchChild<ListWidget>("choiceMenu.choiceScroll.choiceList");
@@ -183,6 +190,7 @@ ExtrasMenu::ExtrasMenu(std::function<void()> openDiagnostics)
 
 void ExtrasMenu::show() {
   Pane::show();
+  closePerformanceModeList();
   closeChoiceMenu();
   setResetConfirmVisible(false);
   setSyncConflictVisible(false);
@@ -191,6 +199,20 @@ void ExtrasMenu::show() {
 }
 
 bool ExtrasMenu::sendEvent(InputEvent const& event) {
+  if (m_performanceModeList && m_performanceModeList->active()) {
+    if (event.is<MouseButtonDownEvent>()) {
+      Vec2I mousePos = *context()->mousePosition(event);
+      bool const onList = m_performanceModeList->inMember(mousePos);
+      bool const onButton = m_performanceModeButton && m_performanceModeButton->inMember(mousePos);
+      if (!onList && !onButton)
+        closePerformanceModeList();
+      else if (onList && !onButton) {
+        // Keep a click on the open list from reaching the rows underneath.
+        Pane::sendEvent(event);
+        return true;
+      }
+    }
+  }
   if (m_choiceMenu && m_choiceMenu->active()) {
     if (event.is<MouseButtonDownEvent>()) {
       Vec2I mousePos = *context()->mousePosition(event);
@@ -489,6 +511,26 @@ void ExtrasMenu::closeChoiceMenu() {
     m_choiceMenu->hide();
 }
 
+void ExtrasMenu::closePerformanceModeList() {
+  if (m_performanceModeList)
+    m_performanceModeList->hide();
+}
+
+void ExtrasMenu::togglePerformanceModeList() {
+  closeChoiceMenu();
+  if (!m_performanceModeList)
+    return;
+  if (m_performanceModeList->active())
+    closePerformanceModeList();
+  else
+    m_performanceModeList->show();
+}
+
+void ExtrasMenu::pickPerformanceMode(String const& mode) {
+  applyPerformanceMode(mode);
+  closePerformanceModeList();
+}
+
 void ExtrasMenu::populateChoiceMenu(StringList const& options, String const& current) {
   if (!m_choiceList)
     return;
@@ -507,6 +549,7 @@ void ExtrasMenu::populateChoiceMenu(StringList const& options, String const& cur
 }
 
 void ExtrasMenu::openThreadingChoice(ThreadingChoice choice) {
+  closePerformanceModeList();
   Json threading = worldThreadingJson();
   m_openChoice = choice;
   if (choice == ThreadingChoice::PerformanceMode) {
@@ -1059,6 +1102,7 @@ void ExtrasMenu::setResetConfirmVisible(bool visible) {
 }
 
 void ExtrasMenu::beginResetConfirm() {
+  closePerformanceModeList();
   closeChoiceMenu();
   setResetConfirmVisible(true);
 }

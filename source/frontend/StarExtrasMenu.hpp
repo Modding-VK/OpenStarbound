@@ -57,6 +57,9 @@ private:
   void applyThreadingResetDefaults();
   void openThreadingChoice(ThreadingChoice choice);
   void closeChoiceMenu();
+  void closePerformanceModeList();
+  void togglePerformanceModeList();
+  void pickPerformanceMode(String const& mode);
   void populateChoiceMenu(StringList const& options, String const& current);
   void applyChoiceValue(String const& value);
   void setChoiceButtonText(ButtonWidgetPtr const& button, String const& value);
@@ -91,6 +94,7 @@ private:
   ButtonWidgetPtr m_chatCommandAutocompleteButton;
   ButtonWidgetPtr m_saveIndicatorButton;
   ButtonWidgetPtr m_performanceModeButton;
+  WidgetPtr m_performanceModeList;
   ButtonWidgetPtr m_sectorWorkersButton;
   ButtonWidgetPtr m_regionalSimButton;
   ButtonWidgetPtr m_wiringAdmissionButton;
