@@ -20,8 +20,8 @@ struct WorldGenerationBaseTileLookupValue {
 
 // Diagnostic capture of successful lookup observations, NOT an asset version,
 // content key, commit permission, or a snapshot of the whole terrain producer.
-// Callers own initialized tiles; no WorldTile copy (which normalizes cache and
-// omits biomeTransition), Root, pointers, heap, callbacks or exception is retained.
+// Callers own initialized tiles; no WorldTile copy (which normalizes cache),
+// Root, pointers, heap, callbacks or exception is retained.
 struct WorldGenerationBaseTileObservation {
   static constexpr unsigned ModelVersion = 1;
   unsigned modelVersion = ModelVersion;

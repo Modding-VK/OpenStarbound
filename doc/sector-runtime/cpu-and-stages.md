@@ -45,8 +45,8 @@ inclui revisões/geometria/versões, conservando bindings vivos. Isso é identid
 por admissão, não contexto puro/content key ou PreparedSector concluído. O
 [contrato](../sector-runtime-base-tiles-contract.md) cobre todos os campos
 inicializados de tiles válidos para diagnóstico. Auditoria adicional: WorldTile
-default/cópia não inicializa/copia biomeTransition; BaseTiles o sobrescreve nos
-tiles válidos. Não corrigido, não causa de crash estabelecida. Auditar os demais
+default/cópia não inicializava/copiava biomeTransition; corrigido em 28/12/2026
+para a terraformação com a janela lógica. Não é causa de crash estabelecida. Auditar os demais
 consumidores e compatibilidade antes de mudar snapshots ou eliminar cópias.
 
 Continuidade: [inputs escalares BaseTiles](../sector-runtime-h0-base-tile-inputs-2026-11-09.md).

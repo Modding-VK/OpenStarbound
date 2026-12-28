@@ -284,15 +284,15 @@ o runtime usa apenas o ticket. Custo do comparador é diagnóstico/NoAssets.
 
 ## Pré-condição de inicialização e cópia herdada
 
-Comparar apenas campos inicializados e entries ativas válidas. O construtor de
-WorldTile e seu operador de cópia **não inicializam/copiam biomeTransition**.
-BaseTiles preenche esse campo nos tiles válidos antes de devolver o produto;
+Comparar apenas campos inicializados e entries ativas válidas. Até 28/12/2026 o
+construtor de WorldTile e seu operador de cópia não inicializavam/copiavam
+biomeTransition; agora o fazem, porque a janela lógica gera setores a partir de
+cópias e a terraformação lê o campo. BaseTiles preenche esse campo nos tiles válidos antes de devolver o produto;
 isso não prova que toda origem/snapshot do motor esteja inicializada. Cópia de
 ServerTile também normaliza cache; não criar clones diagnósticos que alterem
 o objeto que se pretende medir.
 
-Essa semântica herdada não foi corrigida nesta etapa, nem atribuída a crashes
-anteriores. Fixtures preenchem os campos explicitamente e não leem bool indefinido.
+Essa omissão não é atribuída a crashes anteriores. Fixtures preenchem os campos explicitamente e não leem bool indefinido.
 ASan/UBSan não substituem MSan para detectar inicialização. Auditar consumidores
 e compatibilidade antes de alterar o construtor/cópias ou eliminar snapshots.
 

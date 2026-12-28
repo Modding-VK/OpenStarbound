@@ -197,10 +197,10 @@ TEST_F(LogicalWindowTerraformTest, EnteringAnExpandedZoneReturns) {
     // Nothing is generated yet, so the terraforming itself has to do it.
     server->addBiomeRegion({1000, SurfaceY}, "newbiome", "none", ZoneWidth);
     server->expandBiomeRegion({1000, SurfaceY}, ZoneWidth * 3);
-    server->generateRegion(surroundingsAt(1000).padded(ZoneWidth));
+    server->generateRegion(surroundingsAt(1000).padded(Vec2I(ZoneWidth, 0)));
   });
   expectGround(zoneAt(1000).padded(Vec2I(ZoneWidth, 0)), "newblock");
-  expectTilesFollowTheTemplate(surroundingsAt(1000).padded(ZoneWidth));
+  expectTilesFollowTheTemplate(surroundingsAt(1000).padded(Vec2I(ZoneWidth, 0)));
 }
 
 TEST_F(LogicalWindowTerraformTest, StoredTerraformSectorsCompleteAfterReopening) {
