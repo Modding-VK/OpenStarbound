@@ -3185,6 +3185,16 @@ bool WorldStorage::advanceLogicalPhysicalSector(Sector const& sector) {
     if (level == SectorGenerationLevel::Terraform) {
       if (!m_generatorFacade)
         return false;
+      // The load above can stop early. Reapplying the biome replaces the
+      // entities of this sector and reads the tiles around it, so wait for both.
+      // Do not skip unpublished neighbors here: a requested region is published
+      // with its halo, so only a sector at the outer edge keeps waiting.
+      if (sectorLoadLevel(sector) != SectorLoadLevel::Loaded)
+        return false;
+      for (auto const& neighbor : adjacentSectors(sector)) {
+        if (sectorLoadLevel(neighbor) < SectorLoadLevel::Entities)
+          return false;
+      }
       // Reapplying the biome replaces entities, so all of it needs the lock.
       TileRevisionScope revisionScope(TileRevisionCause::WorldGeneration, m_tileArray->revisionTrackingEnabled());
       m_generatorFacade->terraformSector(this, sector);
