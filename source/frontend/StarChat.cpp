@@ -126,7 +126,9 @@ void Chat::update(float dt) {
 
   if (m_acPreviewVisible) {
     String text = currentChat();
-    if (!hasFocus() || !text.beginsWith("/") || text.find(' ') != NPos || text.find('\t') != NPos)
+    bool held = m_commandAutocompleteApplied && text == *m_commandAutocompleteApplied;
+    bool spaced = text.find(' ') != NPos || text.find('\t') != NPos;
+    if (!hasFocus() || !text.beginsWith("/") || (spaced && !held))
       clearAcPreview();
   }
 
@@ -158,6 +160,8 @@ void Chat::startCommand() {
     m_textBox->focus();
     m_commandAutocompleteCycle = 0;
     m_commandAutocompletePrefix = "";
+    m_commandAutocompleteQuery.reset();
+    m_commandAutocompleteApplied.reset();
     clearAcPreview();
   }
 }
@@ -181,18 +185,31 @@ Maybe<String> Chat::tryAutocompleteCommand(StringList& matchedOut, size_t& selec
   String text = currentChat();
   if (!text.beginsWith("/"))
     return {};
-  String rest = text.substr(1);
-  if (rest.find(' ') != NPos) {
-    rest = rest.substr(0, rest.find(' '));
-  } else if (rest.find('\t') != NPos) {
-    rest = rest.substr(0, rest.find('\t'));
+  // While the box still shows the last Tab result, keep cycling from the
+  // text the player had typed. Otherwise the inserted token would become
+  // the filter and the next Tab could not advance.
+  bool held = m_commandAutocompleteApplied && text == *m_commandAutocompleteApplied && m_commandAutocompleteQuery;
+  String query = held ? *m_commandAutocompleteQuery : text;
+  if (!held) {
+    String rest = query.substr(1);
+    bool argument = rest.find(' ') != NPos || rest.find('\t') != NPos;
+    String key = rest;
+    if (!argument) {
+      if (rest.find(' ') != NPos)
+        key = rest.substr(0, rest.find(' '));
+      else if (rest.find('\t') != NPos)
+        key = rest.substr(0, rest.find('\t'));
+    }
+    // E3-R9: editing the command token mid-cycle resets the Tab index.
+    // Argument edits reset the same way, using the full typed line.
+    if (!key.equalsIgnoreCase(m_commandAutocompletePrefix)) {
+      m_commandAutocompleteCycle = 0;
+      m_commandAutocompletePrefix = key;
+    }
+    m_commandAutocompleteQuery = query;
+    m_commandAutocompleteApplied.reset();
   }
-  // E3-R9: editing the command token mid-cycle resets the Tab index.
-  if (!rest.equalsIgnoreCase(m_commandAutocompletePrefix)) {
-    m_commandAutocompleteCycle = 0;
-    m_commandAutocompletePrefix = rest;
-  }
-  return m_commandAutocomplete(text, m_commandAutocompleteCycle, matchedOut, selectedOut, reverse);
+  return m_commandAutocomplete(query, m_commandAutocompleteCycle, matchedOut, selectedOut, reverse);
 }
 
 void Chat::layoutAcPreview() {
@@ -219,14 +236,17 @@ void Chat::refreshAcPreview(StringList const& matched, size_t selectedIndex) {
     clearAcPreview();
     return;
   }
+  String chat = currentChat();
+  bool argumentPreview = chat.find(' ') != NPos || chat.find('\t') != NPos;
   String text;
   for (size_t i = 0; i < rows.size(); ++i) {
     if (i)
       text += "\n";
+    String shown = argumentPreview ? rows[i] : String("/") + rows[i];
     if (i == highlight)
-      text += strf("^yellow;> /{}^reset;", rows[i]);
+      text += strf("^yellow;> {}^reset;", shown);
     else
-      text += strf("^lightgray;  /{}", rows[i]);
+      text += strf("^lightgray;  {}", shown);
   }
   if (capped)
     text += strf("\n^darkgray;... +{} more", matched.size() - rows.size());
@@ -259,6 +279,8 @@ void Chat::stopChat() {
     m_timeChatLastActive = Time::monotonicMilliseconds();
     m_commandAutocompleteCycle = 0;
     m_commandAutocompletePrefix = "";
+    m_commandAutocompleteQuery.reset();
+    m_commandAutocompleteApplied.reset();
     clearAcPreview();
   }
 }
@@ -283,6 +305,8 @@ void Chat::clearCurrentChat() {
     m_chatPrevIndex = 0;
     m_commandAutocompleteCycle = 0;
     m_commandAutocompletePrefix = "";
+    m_commandAutocompleteQuery.reset();
+    m_commandAutocompleteApplied.reset();
     clearAcPreview();
   }
 }
@@ -512,6 +536,15 @@ bool Chat::sendEvent(InputEvent const& event) {
                   token = token.substr(0, token.size() - 1);
                 m_commandAutocompletePrefix = token;
               }
+              // Hold the typed query when Tab is cycling: argument picks have
+              // no trailing space, and command-name cycles end with a space.
+              String query = m_commandAutocompleteQuery.value("");
+              bool argumentCycle = query.find(' ') != NPos || query.find('\t') != NPos;
+              bool commandCycle = matched.size() > 1 && done.endsWith(" ");
+              if (argumentCycle || commandCycle)
+                m_commandAutocompleteApplied = done;
+              else
+                m_commandAutocompleteApplied.reset();
               refreshAcPreview(matched, selected);
               m_timeChatLastActive = Time::monotonicMilliseconds();
               return true;

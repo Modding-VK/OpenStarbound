@@ -11,6 +11,9 @@
     "run": "Usage /run <lua>. Executes a script on the player and outputs the return value to chat.",
     "debug": "Usage /debug [hud|perf|threads|heatmap [cpu|queue|n <N>]]. Toggle debug display, HUD, detailed perf, thread panel, or Sector heat map (Extra; OFF clears Extra state; cpu|queue switches grid view; n sets viewport gridN 1-16, default 8)."
   },
+  "adminCommands": {
+    "noclip": "Usage /noclip or /noclip speed <valor>. Requires admin. /noclip toggles noclip: flight without gravity or collision. /noclip speed <valor> enables noclip and sets the speed multiplier. Default multiplier is 4. Accepts a value greater than 0 up to 64. Values above 64 are capped at 64."
+  },
   "openSbCommands": {
     "swap": "Usage /swap [name]. Opens an interface to swap the current character. If a name or matching substring of a name is provided, directly swaps to that character.",
     "respawninworld": "Usage /respawninworld. Sets the respawn flag for the current world until you teleport away.",

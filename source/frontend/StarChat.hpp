@@ -3,6 +3,7 @@
 
 #include "StarBaseScriptPane.hpp"
 #include "StarChatTypes.hpp"
+#include "StarMaybe.hpp"
 
 namespace Star {
 
@@ -114,6 +115,10 @@ private:
   function<Maybe<String>(String const& text, size_t& cycle, StringList& matchedOut, size_t& selectedOut, bool reverse)> m_commandAutocomplete;
   size_t m_commandAutocompleteCycle = 0;
   String m_commandAutocompletePrefix; // E3-R9: reset cycle when token changes
+  // Held while Tab is cycling: the typed stem, so the next Tab does not
+  // treat the token just inserted as a new prefix filter.
+  Maybe<String> m_commandAutocompleteQuery;
+  Maybe<String> m_commandAutocompleteApplied;
 
   LabelWidgetPtr m_acPreviewLabel;
   bool m_acPreviewVisible = false;
