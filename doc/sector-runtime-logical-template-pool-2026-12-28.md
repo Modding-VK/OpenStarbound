@@ -15,8 +15,8 @@ Esta mudança troca essas cópias por um conjunto limitado, emprestado por etapa
 `LogicalTemplatePool` empresta templates, cada um a uma thread de cada vez.
 
 - **Cálculo:** um lugar por núcleo, até 8.
-- **Commit:** mais um lugar, reservado.
-- **Âmbito:** um conjunto por mundo. Um conjunto do processo faria o commit de um mundo esperar pelo de outro com o live lock seguro.
+- **Commit:** mais um lugar, reservado, com fila própria.
+- **Âmbito:** um conjunto por mundo. Assim o commit de um mundo não espera pelo de outro.
 - As cópias são criadas à medida que são precisas. Um mundo pequeno não cria nove.
 
 O empréstimo dura só a parte da etapa que consulta o template. O cache dentro de cada lugar continua a comparar a fonte e `generationRevision`, por isso uma mudança do template do mundo substitui a cópia no uso seguinte.
@@ -27,18 +27,42 @@ Uma cópia vazia tem 28 a 32 MB e chega a 53–63 MB depois de 24 regiões. Nove
 
 Em máquinas com mais de 8 núcleos, o limite passa a restringir o cálculo simultâneo que usa o template. Isso não foi medido.
 
+### O commit prepara a cópia antes do live lock
+
+Construir uma cópia demora cerca de 28 ms, e até 54 ms a frio. A primeira versão fazia-o dentro do commit, com o live lock seguro, até 9 vezes por versão do template. Agora a ordem é:
+
+1. No snapshot curto, com o live lock, regista-se o template do mundo e a sua revisão.
+2. O cálculo corre sem lock e devolve o seu lugar.
+3. A thread espera pelo lugar de commit e atualiza a cópia, ainda sem o live lock.
+4. Só então toma o live lock. Se o template do mundo mudou desde o passo 1, nada é publicado e a etapa repete-se.
+
+As etapas que não consultam o template no commit não pedem o lugar: BaseTiles, CaveLiquid e MicroDungeons sem planos.
+
+Com o live lock pode ainda correr `WorldTemplate::store()`, uma vez por versão do template: 2 a 5 ms.
+
 ### Bloqueio
 
 | Risco | Porque não acontece |
 | --- | --- |
-| Esperar por um template com o live lock seguro | O cálculo pede o template sem lock. O commit usa o lugar reservado e nunca espera |
-| Quem tem o template esperar pelo live lock | O cálculo devolve o template antes do commit |
-| Dois commits a pedir o lugar reservado | Os commits de um mundo são serializados pelo live lock. Se isso mudar, o segundo usa uma cópia temporária acima do limite, em vez de esperar |
-| `activateSector` dentro de um commit | Só a thread do mundo chega a `generateRegion`. No commit, `signalRegion` apenas anota interesse |
+| Esperar por um template com o live lock seguro | O cálculo e o commit pedem o template sem lock. Dentro do live lock ninguém pede um |
+| Quem tem o template esperar pelo live lock | Só acontece com o lugar de commit. É seguro porque quem segura o live lock nunca espera por esse lugar. O cálculo devolve o seu antes |
+| Dois commits a pedir o lugar reservado | O segundo espera na fila sem segurar lock nem lugar de cálculo |
 | Ordem com `m_logicalStageMutex` | É tomado com o empréstimo na mão, mas nunca se pede um template com ele seguro |
-| Espera sem fim | A fila é por ordem de chegada e o lugar passa direto ao primeiro. `close()` acorda todos |
+| Espera sem fim | A fila é por ordem de chegada e o lugar passa direto ao primeiro. `close()` acorda quem espera para calcular; a fila de commit esvazia-se sozinha |
 
 Ao parar as sector threads, o conjunto fecha primeiro. Quem esperava sai sem template e o setor não avança. Quem já calculou ainda pode fazer o commit. Depois do `join`, as cópias paradas são libertadas.
+
+### Riscos que já existiam na integração
+
+Ficam registados aqui, sem correção neste PR. Foram encontrados por leitura e não foram reproduzidos.
+
+- **Leitura do template sem trava.** As sector threads leem `m_worldTemplate` durante o cálculo sem o live lock. `setTemplate` pode trocá-lo, e `addBiomeRegion`, `expandBiomeRegion` e `setLayerEnvironmentBiome` podem alterá-lo ao mesmo tempo.
+- **Resultado de um template antigo.** Uma etapa em curso pode gravar um resultado calculado com o template anterior. A comparação do passo 4 evita-o em Finalize e em MicroDungeons com planos. BaseTiles, CaveLiquid e MicroDungeons sem planos continuam expostos.
+- **`world.setTemplate` dentro de um commit.** Se um script o chamar enquanto uma sector thread inicia uma entidade, o caminho `setTemplate`, `addClient`, `generateRegion` chega a `activateSector`. Essa thread esperaria pelo setor sem largar o live lock, e o mundo ficaria preso.
+
+### Prioridade
+
+O setor pedido por `activateSector` entra na fila de templates sem prioridade. A thread do mundo espera por ele enquanto os setores que chegaram antes calculam.
 
 ### O que continua por thread
 
@@ -65,6 +89,8 @@ Harness Linux x64, 4 núcleos, fora do repositório: `WorldTemplate`, `WorldLayo
 | Emprestadas, 8 + 1 | 1490–1694 MB | 1353–1412 MB | 2,8–4,0 s |
 
 - Uma thread com cópia própria custa cerca de 48 MB. Sem ela ficam cerca de 10 MB. São **cerca de 40 MB a menos por thread acima do limite**.
+- Construção de uma cópia, 40 repetições: mediana 28 ms, primeira 43–44 ms. Com 7 threads ocupadas em 4 núcleos: mediana 56 ms, máximo 81 ms. O JSON dos parâmetros do mundo ficou de fora, porque depende dos assets do jogo. É cerca de 1% da entrada.
+- Tempo de preparação da cópia com a trava do commit segura, 1920 commits, 2 corridas: antes, 79 e 89 ms no total, com máximo de 45 e 54 ms; depois, 0,2 ms no total. O tempo por ronda não mudou.
 - O terreno amostrado foi igual em todos os desenhos, ronda a ronda.
 - Os tempos têm ruído e sobrepõem-se. Não provam ganho nem perda. Com 4 núcleos, o limite real nesta máquina seria 4 + 1.
 
@@ -78,8 +104,9 @@ Artefacto de entrada: `template.json`, extraído de um save, 28/12/2026, 778475 
 
 ## Validação
 
-- `LogicalTemplatePoolTest`, 9 testes: limite sob carga, lugar nunca partilhado, commit sem espera, ordem de chegada, exceção, `stop()` com threads à espera e invalidação. Passam em 200 repetições. O ThreadSanitizer não acusou corrida em 10.
+- `LogicalTemplatePoolTest`, 10 testes: limite sob carga, lugar nunca partilhado, commit independente da fila de cálculo, ordem de chegada nas duas filas, exceção, `stop()` com threads à espera de cálculo e com commits parados no live lock, e invalidação. Passam em 200 repetições. O ThreadSanitizer não acusou corrida em 10.
 - `LentTemplatesMatchOneTemplatePerThread`, no alvo opcional com `Root` real: 16 threads com 3 cópias emprestadas dão os mesmos blocos que 16 cópias próprias. Passa em 20 repetições.
+- A troca do template entre a preparação e o live lock não tem teste automático: exigiria um `WorldServer` completo.
 - Compilação isolada em gcc dos ficheiros alterados e de `StarWorldServer.cpp`. O build completo e o Windows ficam para o CI.
 
 ## Próximos passos
