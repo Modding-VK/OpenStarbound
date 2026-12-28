@@ -85,8 +85,9 @@ These come from the review. "Before" is the first version of this pull request.
 | Failed write on Linux | leaves a `.new` file | leaves nothing |
 | Settings used while they are written (Linux) | wait for the write | do not wait |
 
-A failed write is simulated with memory that the system cannot read. On Linux, 44
-of 44 tests of files, databases and world updates pass.
+A failed write is simulated with memory that the system cannot read. On Linux every
+target links, the 173 test programs that need no assets pass, and so do 70 of 70
+tests of files, databases, settings and world updates.
 
 ## Limits
 
