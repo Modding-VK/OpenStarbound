@@ -2,6 +2,7 @@
 #include "StarBiomeDatabase.hpp"
 #include "StarLogicalWindowTestWorld.hpp"
 #include "StarMaterialDatabase.hpp"
+#include "StarObject.hpp"
 #include "StarWorldLayout.hpp"
 #include "StarWorldParameters.hpp"
 
@@ -16,6 +17,8 @@ namespace {
 class LogicalWindowTerraformTest : public Star::Test::LogicalWindowTestWorld {
 protected:
   static constexpr int SurfaceY = 100;
+  // A region border, so the tile above the ground is in another region.
+  static constexpr int OpenSurfaceY = 128;
   static constexpr int ZoneWidth = 64;
 
   void writeAssets() override {
@@ -23,26 +26,42 @@ protected:
     source.write("terrestrial_worlds.config", R"({"useSecondaryEnvironmentBiomeIndex": false})");
     writeBiome("oldbiome", "oldblock", 1);
     writeBiome("newbiome", "newblock", 2);
+    source.write("versioning.config", R"({"WorldMetadata": 1, "ObjectEntity": 1})");
+    source.write("surface.terrain", R"({"name": "surface", "type": "flatSurface"})");
     source.write("solid.terrain", R"({"name": "solid", "type": "constant", "value": 1})");
     source.write("none.terrain", R"({"name": "none", "type": "constant", "value": -1})");
   }
 
-  void writeBiome(String const& biome, String const& block, int materialId) {
-    source.write(biome + ".biome", Json(JsonObject{{"name", biome}, {"friendlyName", biome}, {"mainBlock", block}}).printJson());
-    source.write(block + ".material", Json(JsonObject{{"materialName", block}, {"materialId", materialId},
-        {"category", "fixture"}, {"damageTable", JsonObject{{"damageFactors", JsonObject()}, {"damageRecovery", 1}}}}).printJson());
+  // Each biome has its own block, grass and object, named after the biome.
+  void writeBiome(String const& biome, String const& block, int id) {
+    source.write(biome + ".biome", Json(JsonObject{{"name", biome}, {"friendlyName", biome}, {"mainBlock", block},
+        {"surfacePlaceables", JsonObject{
+          {"grassMod", JsonArray{biome + "grass"}}, {"grassModDensity", 1},
+          {"items", JsonArray{JsonObject{
+            {"mode", "floor"}, {"type", "object"},
+            {"distribution", JsonObject{{"type", "random"}, {"blockProbability", 0.5}}},
+            {"objectSets", JsonArray{JsonObject{{"pool", JsonArray{JsonArray{1, biome + "object"}}}}}}}}}}}}).printJson());
+    Json damageTable = JsonObject{{"damageFactors", JsonObject()}, {"damageRecovery", 1}};
+    source.write(block + ".material", Json(JsonObject{{"materialName", block}, {"materialId", id},
+        {"category", "fixture"}, {"damageTable", damageTable}}).printJson());
+    source.write(biome + ".matmod", Json(JsonObject{{"modName", biome + "grass"}, {"modId", id},
+        {"damageTable", damageTable}}).printJson());
+    source.write(biome + ".object", Json(JsonObject{{"objectName", biome + "object"}, {"biomePlaced", true},
+        {"hasObjectItem", false}, {"damageTable", damageTable},
+        {"orientations", JsonArray{JsonObject{{"image", ""}, {"anchors", JsonArray{"bottom"}}}}}}).printJson());
   }
 
-  void createTerrestrialWorld() {
+  // Solid ground, or ground up to OpenSurfaceY with air above it.
+  void createTerrestrialWorld(bool openSurface = false) {
     TerrestrialWorldParameters::TerrestrialRegion region;
     region.biome = "oldbiome";
-    region.blockSelector = "solid";
+    region.blockSelector = openSurface ? "surface" : "solid";
     for (auto selector : {&region.fgCaveSelector, &region.bgCaveSelector, &region.fgOreSelector, &region.bgOreSelector, &region.subBlockSelector})
       *selector = "none";
     auto layer = [&](int bottom) {
       TerrestrialWorldParameters::TerrestrialLayer result{};
       result.layerMinHeight = bottom;
-      result.layerBaseHeight = bottom;
+      result.layerBaseHeight = openSurface ? OpenSurfaceY : bottom;
       result.primaryRegion = region;
       result.primarySubRegion = region;
       result.secondaryRegionSizeRange = Vec2F(1, 1);
@@ -122,6 +141,16 @@ protected:
     bool active = server->regionActive(region);
     server->unlockLogicalWindowLive();
     return active;
+  }
+
+  StringList objectsIn(RectI const& region) {
+    StringList objects;
+    server->lockLogicalWindowLive();
+    for (auto const& object : server->query<Object>(RectF(region)))
+      objects.append(strf("{} at {}", object->name(), object->tilePosition()));
+    server->unlockLogicalWindowLive();
+    objects.sort();
+    return objects;
   }
 
   ByteArray tilesOf(RectI const& region) {
@@ -248,5 +277,46 @@ TEST_F(LogicalWindowTerraformTest, PreviewGivesTheSameTilesAsTheOrdinaryPath) {
     });
   }
   EXPECT_FALSE(tiles[0].empty());
+  EXPECT_EQ(tiles[0], tiles[1]);
+}
+
+// A sector can have its tiles before its entities and its neighbors. The biome
+// is only reapplied with all of them, or old objects and wrong grass remain.
+TEST_F(LogicalWindowTerraformTest, StoredSurfaceTerraformsWithItsNeighborsAndObjects) {
+  setPreview(false);
+  createTerrestrialWorld(true);
+  Vec2I position(1000, SurfaceY);
+  RectI around = RectI::withCenter({1000, OpenSurfaceY}, {ZoneWidth * 3, ZoneWidth * 2});
+  RectI zone = RectI::withCenter({1000, OpenSurfaceY}, {ZoneWidth - 4, 32});
+  server->generateRegion(around);
+  auto before = objectsIn(zone);
+  ASSERT_FALSE(before.empty());
+  server->addBiomeRegion(position, "newbiome", "none", ZoneWidth);
+  auto stored = thread->readChunks();
+  thread.reset();
+  server.reset();
+
+  List<ByteArray> tiles;
+  List<StringList> objects;
+  for (bool preview : {false, true}) {
+    setPreview(preview);
+    requireReturns("Entering a stored surface", [&] {
+      adoptWorld(make_shared<WorldServer>(stored));
+      server->generateRegion(around);
+    });
+    auto grass = root->materialDatabase()->modId("newbiomegrass");
+    for (int x = zone.xMin(); x < zone.xMax(); ++x)
+      EXPECT_EQ(server->getServerTile({x, OpenSurfaceY - 1}).foregroundMod, grass) << "at x = " << x;
+    for (auto const& object : objectsIn(zone))
+      EXPECT_TRUE(object.beginsWith("newbiomeobject")) << object.utf8Ptr();
+    tiles.append(tilesOf(around));
+    objects.append(objectsIn(around));
+    requireReturns("Closing the world", [&] {
+      thread.reset();
+      server.reset();
+    });
+  }
+  EXPECT_NE(objects[0], before);
+  EXPECT_EQ(objects[0], objects[1]);
   EXPECT_EQ(tiles[0], tiles[1]);
 }
