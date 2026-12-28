@@ -655,10 +655,16 @@ etapa acima.
   BaseTiles-only, sem escrita concorrente, TTL novo ou interesse implícito.
   Requer comparação de entrega, expirações, justiça e saves/mods.
 
+- [ ] Crash ao desconectar com `logicalWindowPreview` ligado (28/12/2026):
+  corrigidos a desreferência de entidade já removida e a trava viva em falta em
+  `removeClient`, `playerRevivePosition`, `sync` e `readChunks`. Falta a revisão
+  independente, repetir a rota no jogo e decidir sobre os quatro riscos
+  registrados; ver
+  [runtime-crash-remove-client-2026-12-28.md](runtime-crash-remove-client-2026-12-28.md).
+
 ## Política merge H4/H5 (timer + idle antecipado)
 1. Timer 15–20 min CONTINUA — ao vencer, merge lote mesmo com frentes ativas.
 2. Idle antecipado — todas frentes de dev idle antes do timer → merge imediato.
 3. Nunca tip-a-tip. 1 Build tip final se Build anterior terminal; sem spam.
 4. **H4 filtro material (02:02Z):** ignorar micro-lotes DenseUint32/rejectedDuplicates*;
    merge H4 só tips reais rumo a 50% (GL/terreno/bioma/WorldThread/multi-driver/ganho).
-

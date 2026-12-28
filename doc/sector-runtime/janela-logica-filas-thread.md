@@ -23,6 +23,7 @@ No SHA `3f46f54e`, a ponta da integração é o merge do PR #357. O runtime da j
 - Cada setor lógico publicado tem a própria sector thread. Essa thread processa BaseTiles, MicroDungeons, CaveLiquid e Finalize em cópia ou estado da região, sem o lock do mundo durante a etapa.
 - `WorldTemplate::getBlockInfo` grava `m_blockCache` e os caches dos seletores. Esses caches são da thread dona. A sector thread amostra um `WorldTemplate` privado, no mesmo isolamento de `workerWorldTemplate`, e não compartilha o template vivo com as outras sector threads.
 - O lock fica no snapshot curto, no commit curto, no update vivo e nas consultas de fato, renovação e TTL.
+- A desconexão de um cliente, a gravação periódica e a leitura de chunks também tomam esse lock, na ordem `m_mutex`, lock vivo, `m_queueMutex`. Ver o [crash de 28/12/2026](../runtime-crash-remove-client-2026-12-28.md).
 - O apply de microdungeon, a colocação de plantas e entidades e a ativação de líquido entram no commit curto, porque escrevem o mundo vivo.
 - Com o gate ligado, a borda da janela publicada avança quando o vizinho físico pertence a uma região fora do conjunto publicado. Vizinho publicado e ainda atrasado continua bloqueando. A região de fora não é gerada.
 - No teste Desktop da ponta `3f46f54e`, com `logicalWindowPreview` ligado e o jogador parado, a janela publicada terminou a geração, inclusive a borda. Esse teste confirma o comportamento em jogo dessa ponta. Não altera o gate, que permanece desligado por padrão.

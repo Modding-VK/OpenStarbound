@@ -552,18 +552,9 @@ List<PacketPtr> WorldServer::removeClient(ConnectionId clientId) {
   for (auto& p : m_scriptContexts)
     p.second->invoke("removeClient", clientId);
   
-  for (auto const& entityId : m_entityMap->entityIds()) {
-    if (connectionForEntity(entityId) == clientId)
-      removeEntity(entityId, false);
-    else if (entity(entityId)->originConnection() == clientId) {
-      if (canModify) {
-        // disown the entity so another connection doesn't replace them
-        entity(entityId)->setOriginConnection(ServerConnectionId);
-      } else {
-        removeEntity(entityId, false);
-      }
-    }
-  }
+  m_entityMap->releaseConnectionEntities(clientId, canModify, [this](EntityId entityId) {
+    removeEntity(entityId, false);
+  });
 
   for (auto const& uuid : m_entityMessageResponses.keys()) {
     auto& entry = m_entityMessageResponses[uuid];

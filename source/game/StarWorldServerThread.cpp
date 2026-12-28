@@ -15,6 +15,34 @@
 
 namespace Star {
 
+namespace {
+
+// With the logical window preview on, sector threads load and unload entities
+// and sectors under the live lock only.  m_mutex does not exclude them, so any
+// world thread or universe thread access to that state must hold both.  Always
+// lock in the order m_mutex, live lock, m_queueMutex.
+class LogicalWindowLiveGuard {
+public:
+  explicit LogicalWindowLiveGuard(WorldServer& server)
+    : m_server(server.logicalWindowPreviewEnabled() ? &server : nullptr) {
+    if (m_server)
+      m_server->lockLogicalWindowLive();
+  }
+
+  ~LogicalWindowLiveGuard() {
+    if (m_server)
+      m_server->unlockLogicalWindowLive();
+  }
+
+  LogicalWindowLiveGuard(LogicalWindowLiveGuard const&) = delete;
+  LogicalWindowLiveGuard& operator=(LogicalWindowLiveGuard const&) = delete;
+
+private:
+  WorldServer* m_server;
+};
+
+}
+
 WorldServerThread::WorldServerThread(WorldServerPtr server, WorldId worldId)
   : Thread("WorldServerThread: " + printWorldId(worldId)),
     m_worldServer(std::move(server)),
@@ -102,6 +130,7 @@ List<PacketPtr> WorldServerThread::removeClient(ConnectionId clientId) {
   if (!m_clients.contains(clientId))
     return {};
 
+  LogicalWindowLiveGuard liveGuard(*m_worldServer);
   RecursiveMutexLocker queueLocker(m_queueMutex);
 
   List<PacketPtr> outgoingPackets;
@@ -183,6 +212,7 @@ List<PacketPtr> WorldServerThread::pullOutgoingPackets(ConnectionId clientId) {
 Maybe<Vec2F> WorldServerThread::playerRevivePosition(ConnectionId clientId) const {
   try {
     RecursiveMutexLocker locker(m_mutex);
+    LogicalWindowLiveGuard liveGuard(*m_worldServer);
     if (auto player = m_worldServer->clientPlayer(clientId))
       return player->position() + player->feetOffset();
     return {};
@@ -253,6 +283,7 @@ WorldGenerationComputeSelectionRecord WorldServerThread::lastGpu05Selection() co
 WorldChunks WorldServerThread::readChunks() {
   try {
     RecursiveMutexLocker locker(m_mutex);
+    LogicalWindowLiveGuard liveGuard(*m_worldServer);
     return m_worldServer->readChunks();
   } catch (std::exception const& e) {
     Logger::error("WorldServerThread exception caught: {}", outputException(e, true));
@@ -369,18 +400,7 @@ void WorldServerThread::update(WorldServerFidelity fidelity) {
   // Packet handling runs before WorldServer::update. With the preview on,
   // sector threads may already be initializing Lua entities, so this tick
   // holds the live lock for the whole world-thread update.
-  bool logicalPreview = m_worldServer->logicalWindowPreviewEnabled();
-  struct LogicalWindowLiveGuard {
-    WorldServer* server = nullptr;
-    ~LogicalWindowLiveGuard() {
-      if (server)
-        server->unlockLogicalWindowLive();
-    }
-  } logicalWindowLiveGuard;
-  if (logicalPreview) {
-    m_worldServer->lockLogicalWindowLive();
-    logicalWindowLiveGuard.server = m_worldServer.get();
-  }
+  LogicalWindowLiveGuard liveGuard(*m_worldServer);
   auto unerroredClientIds = m_worldServer->clientIds();
   for (auto clientId : unerroredClientIds) {
     RecursiveMutexLocker queueLocker(m_queueMutex);
@@ -502,6 +522,7 @@ void WorldServerThread::update(WorldServerFidelity fidelity) {
 void WorldServerThread::sync() {
   STAR_TRACE_ZONE("WorldServerThread sync");
   RecursiveMutexLocker locker(m_mutex);
+  LogicalWindowLiveGuard liveGuard(*m_worldServer);
   Logger::debug("WorldServer: periodic sync to disk of world {}", m_worldId);
   m_worldServer->sync();
   // Extra 8 C1: world clock is the checkpoint master — request player flush after world commit.
