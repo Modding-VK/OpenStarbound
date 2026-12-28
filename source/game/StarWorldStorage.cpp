@@ -819,13 +819,13 @@ void WorldStorage::activateSector(Sector sector) {
       while (logicalWindowLiveDepth > 0)
         unlockLogicalWindowLive();
       while (true) {
-        bool active = false;
         {
           RecursiveMutexLocker locker(m_logicalWindowLiveMutex);
-          active = sectorActive(sector);
+          if (sectorActive(sector)) {
+            setSectorTimeToLive(sector, randomizedSectorTTL());
+            break;
+          }
         }
-        if (active)
-          break;
         Thread::yield();
       }
       if (heldDepth) {
@@ -833,7 +833,6 @@ void WorldStorage::activateSector(Sector sector) {
           lockLogicalWindowLive();
         pauseLogicalWindowThreads();
       }
-      setSectorTimeToLive(sector, randomizedSectorTTL());
       return;
     }
     auto threading = Root::singleton().configuration()->get("worldThreading", JsonObject());
@@ -3183,10 +3182,12 @@ bool WorldStorage::advanceLogicalPhysicalSector(Sector const& sector) {
     m_logicalNeighborRecursion = true;
     if (auto metadata = m_sectorMetadata.ptr(sector))
       level = metadata->generationLevel;
+    if (level >= SectorGenerationLevel::Complete)
+      return sectorActive(sector);
     if (level == SectorGenerationLevel::None) {
       prepared = m_tileArray->copySector(sector);
       revision = m_tileArray->sectorRevision(sector);
-    } else if (level < SectorGenerationLevel::Complete) {
+    } else {
       auto next = static_cast<SectorGenerationLevel>(static_cast<uint8_t>(level) + 1);
       if (next > SectorGenerationLevel::Complete)
         next = SectorGenerationLevel::Complete;
@@ -3276,9 +3277,6 @@ bool WorldStorage::advanceLogicalPhysicalSector(Sector const& sector) {
     }
     return sectorActive(sector);
   }
-
-  if (level >= SectorGenerationLevel::Complete)
-    return sectorActive(sector);
 
   if (!m_generatorFacade || snapshot.stage == SectorGenerationLevel::None)
     return false;
