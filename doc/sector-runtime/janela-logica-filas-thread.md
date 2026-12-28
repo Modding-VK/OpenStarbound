@@ -119,6 +119,8 @@ A sector thread dessa região:
 
 Não encurtar TTL e não ignorar keep-alive para caber num número de threads. Setor lógico que saiu da janela, mas ainda tem TTL, continua com a thread até o unload.
 
+A thread que termina o drain marca a própria região como terminada uma única vez, em `runRegion`, no mesmo passo em que confirma que nenhum setor ficou carregado. A partir dessa marca, uma nova publicação pode recolher a thread e criar outra para a mesma região, e a chave passa a pertencer à substituta. Antes de marcar, `runRegion` relê a publicação sob o mesmo mutex. Se a região voltou a ser publicada durante o passo, a thread fica: essa publicação encontrou-a viva e não criou outra, e `activateSector` publica só uma vez antes de esperar pelo setor. `RepublishDuringLastDrainPassKeepsTheRegionRunning` cobre esse caso. Depois da marca, a thread antiga não volta a marcar a região ao sair: uma segunda marca faria a publicação seguinte chamar `join` numa thread viva e publicada, com a thread do mundo presa. A saída por `stopping` não precisa de marca, porque `stop()` junta todas as threads. `stop()` muda o estado e avisa com o mutex do runtime seguro, e só depois faz `join` sem ele: sem o mutex, uma thread em pausa prestes a adormecer perdia o aviso. `StopWakesThreadThatIsAboutToSleepInPause` cobre esse instante. Uma exceção no passo não termina a thread: ela tenta de novo e segue o drain normal. `RepublishDuringThreadExitDoesNotJoinTheReplacement`, `StopCollectsThreadsThatNeverDrained` e `ExceptionKeepsRegionThreadCollectable` cobrem os três casos.
+
 `unloadAll` e o destrutor do mundo juntam as sector threads antes de `uninit` de entidade ou de script. `LuaEngine` é compartilhado e não admite `Npc::init` numa sector thread enquanto outra thread destrói estado Lua. `stop()` espera o `loadSectorToLevel` em voo, inclusive a inicialização de entidade.
 
 Com o gate ligado, a sector thread também inicializa entidades no commit de Finalize e em `loadSectorToLevel`. O `lua_State` do servidor não é seguro entre threads. `LuaEngine` serializa esse estado com um mutex recursivo, e o `ScriptCache` toma esse mutex antes do próprio. A thread do mundo segura o live lock durante o tratamento de pacotes e o resto do tick, além do `WorldServer::update`. `activateSector` solta todas as posses desse lock na thread atual para a sector thread concluir o setor, e depois restaura a mesma profundidade. Com `logicalWindowPreview` desligado, o caminho de `m_generationQueue` e a geração na thread do mundo permanecem iguais.
@@ -182,6 +184,7 @@ Arquivos da entrada: `source/frontend/StarExtrasMenu.cpp`, `source/frontend/Star
 | `sectorWorkers` confundido com sector thread | Controles separados no Extras |
 | Caminho legado | Gate desligado mantém `m_generationQueue` |
 | Cache de `WorldTemplate` compartilhado | Sector thread amostra um template privado; o template vivo fica com a thread do mundo |
+| Região publicada de novo durante a saída da thread antiga | Só o drain marca a região como terminada; a thread antiga não marca a chave da substituta |
 | Save & Quit com sector thread ainda em `Npc::init` | `unloadAll` junta as sector threads antes de destruir entidade ou script Lua |
 
 ## Ordem do runtime
