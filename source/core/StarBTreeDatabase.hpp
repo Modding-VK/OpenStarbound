@@ -88,6 +88,7 @@ public:
   uint32_t leafBlockCount();
 
   void commit();
+  // If this throws, the database is closed.
   void rollback();
 
   // For use after a failed write. Unlike close, writes nothing to the device,

@@ -564,8 +564,12 @@ bool WorldStorage::applyWorldChunksUpdateOrKeep(WorldChunks& unsaved, WorldChunk
 }
 
 WorldChunks WorldStorage::getWorldChunksFromFile(String const& file) {
+  return getWorldChunks(File::open(file, IOMode::Read));
+}
+
+WorldChunks WorldStorage::getWorldChunks(IODevicePtr const& device) {
   BTreeDatabase db;
-  openDatabase(db, File::open(file, IOMode::Read));
+  openDatabase(db, device);
 
   WorldChunks chunks;
   db.forAll([&chunks](ByteArray key, ByteArray value) { chunks.add(std::move(key), std::move(value)); });

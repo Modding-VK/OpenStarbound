@@ -1086,11 +1086,12 @@ void UniverseClient::handlePackets(List<PacketPtr> const& packets) {
           }
           if (auto unsaved = m_unsavedCustomWorldUpdates.ptr(clientCustomWorldRequest->name)) {
             // Without the file they changed, these entries are not a whole world.
-            if (world.keptAs || m_protectedCustomWorlds.contains(clientCustomWorldRequest->name)) {
-              Logger::error("UniverseClient: {} unsaved changes to custom world {} were lost, because the file they belong to could not be read",
+            // If the file is still in its place, they wait until it can be used.
+            if (world.keptAs) {
+              Logger::error("UniverseClient: {} unsaved changes to custom world {} were lost, because its file is damaged and was set aside",
                   unsaved->size(), clientCustomWorldRequest->name);
               m_unsavedCustomWorldUpdates.remove(clientCustomWorldRequest->name);
-            } else {
+            } else if (!m_protectedCustomWorlds.contains(clientCustomWorldRequest->name)) {
               world.chunks.merge(*unsaved, true);
             }
           }
