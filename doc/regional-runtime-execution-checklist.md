@@ -56,6 +56,7 @@ ServerTile private; SHARE_WITH + shared-sibling; independent-review; activation 
 [setores/s](sector-runtime-h4-gpu-m50-sector-throughput-2026-11-28.md) ·
 [NVIDIA ledger](sector-runtime-h4-gpu-m50-criteria-ledger-nvidia-2026-11-28.md).
 Painel: [progress.md](sector-runtime/progress.md).
+Memória da janela lógica: [templates emprestados](sector-runtime-logical-template-pool-2026-12-28.md).
 [contrato de cobertura/exclusões](sector-runtime-memory-envelope.md).
 Frente desta branch (`cursor/r2-regional-ops-9f77`): R2 AuthoritativeOps. O
 [cross-op sombra](sector-runtime-r2-cross-op-shadow-2026-11-27.md).

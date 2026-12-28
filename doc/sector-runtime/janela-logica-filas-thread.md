@@ -21,7 +21,7 @@ No SHA `3f46f54e`, a ponta da integração é o merge do PR #357. O runtime da j
 - `logicalWindowPreview` continua desligado por padrão. Com o gate desligado, `WorldServer::update` segue `generateQueue` e `m_generationQueue`.
 - Com o gate ligado, a thread do mundo publica a janela lógica e não escolhe o próximo setor físico.
 - Cada setor lógico publicado tem a própria sector thread. Essa thread processa BaseTiles, MicroDungeons, CaveLiquid e Finalize em cópia ou estado da região, sem o lock do mundo durante a etapa.
-- `WorldTemplate::getBlockInfo` grava `m_blockCache` e os caches dos seletores. Esses caches são da thread dona. A sector thread amostra um `WorldTemplate` privado, no mesmo isolamento de `workerWorldTemplate`, e não compartilha o template vivo com as outras sector threads.
+- `WorldTemplate::getBlockInfo` grava `m_blockCache` e os caches dos seletores. Esses caches são da thread dona. A sector thread pede emprestado um `WorldTemplate` privado durante a etapa e devolve-o antes do commit. Nenhuma cópia serve duas threads ao mesmo tempo. O limite por mundo é um lugar por núcleo, até 8, mais um reservado para o commit, que o pede e atualiza antes do live lock. Ver [templates emprestados](../sector-runtime-logical-template-pool-2026-12-28.md).
 - O lock fica no snapshot curto, no commit curto, no update vivo e nas consultas de fato, renovação e TTL.
 - A desconexão de um cliente, a gravação periódica e a leitura de chunks também tomam esse lock, na ordem `m_mutex`, lock vivo, `m_queueMutex`. Ver o [crash de 28/12/2026](../runtime-crash-remove-client-2026-12-28.md).
 - O apply de microdungeon, a colocação de plantas e entidades e a ativação de líquido entram no commit curto, porque escrevem o mundo vivo.
@@ -161,6 +161,7 @@ Arquivos da entrada: `source/frontend/StarExtrasMenu.cpp`, `source/frontend/Star
 | `source/game/StarWorldStorage.hpp` | filas atuais, preview de threads e `logicalSectorRegionPublished` |
 | `source/game/StarWorldStorage.cpp` | fila central, vizinhos, TTL, unload, `WorldSectorThreads` |
 | `source/game/StarLogicalSectorRuntime.hpp` | runtime da janela lógica e mapeamento do setor físico |
+| `source/game/StarLogicalTemplatePool.hpp` | templates emprestados às sector threads, com limite |
 | `source/game/StarLogicalSectorRuntime.cpp` | sector thread, fila da região e espera de vizinho publicado |
 | `source/test/logical_window_runtime_test.cpp` | borda com vizinho não publicado e vizinho publicado atrasado |
 | `source/game/StarWorldGeneration.cpp` | geração e commit atuais |

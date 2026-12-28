@@ -16,7 +16,10 @@
 #include "StarWorldGenerationNamePool.hpp"
 #include "StarWorldGenerationMemoryEstimate.hpp"
 #include "StarWorldGenerationPlacementQueue.hpp"
+#include "StarWorldGenerationWorkerCache.hpp"
+#include "StarLogicalTemplatePool.hpp"
 
+#include <optional>
 #include <vector>
 
 namespace Star {
@@ -141,10 +144,14 @@ public:
   List<Sector> readyMicroDungeonPlanSectors(WorldStorage* worldStorage) override;
   bool admitBaseTilesPreparation(WorldStorage* worldStorage, Sector const& sector) override;
   bool admitMicroDungeonPlanPreparation(WorldStorage* worldStorage, Sector const& sector) override;
-  void prepareLogicalBaseTiles(WorldStorage* worldStorage, Sector const& sector, ServerTileSectorArray::Array& tiles) override;
+  bool prepareLogicalBaseTiles(WorldStorage* worldStorage, Sector const& sector, ServerTileSectorArray::Array& tiles) override;
   void captureLogicalGenerationSnapshot(WorldStorage* worldStorage, LogicalGenerationSnapshot& snapshot) override;
   LogicalGenerationResult prepareLogicalGenerationStage(WorldStorage* worldStorage, LogicalGenerationSnapshot const& snapshot) override;
-  void commitLogicalGenerationStage(WorldStorage* worldStorage, LogicalGenerationResult const& result) override;
+  void prepareLogicalCommit(LogicalGenerationSnapshot const& snapshot, LogicalGenerationResult& result) override;
+  bool commitLogicalGenerationStage(WorldStorage* worldStorage, LogicalGenerationResult const& result) override;
+  void logicalGenerationStarting() override;
+  void logicalGenerationStopping() override;
+  void logicalGenerationStopped() override;
   void terraformSector(WorldStorage* worldStorage, Sector const& sector) override;
   void initEntity(WorldStorage* worldStorage, EntityId entityId, EntityPtr const& entity) override;
   void destructEntity(WorldStorage* worldStorage, EntityPtr const& entity) override;
@@ -272,8 +279,35 @@ private:
   };
   WorldGenerationJsonSnapshotPtr templateStoreSnapshot(TemplateStoreCache& cache,
       WorldTemplatePtr const& source, uint64_t revision);
-  // Per logical-sector thread: HashLruCache and selector caches stay owner-thread only.
-  WorldTemplatePtr logicalSamplingTemplate();
+
+  using LogicalTemplates = LogicalTemplatePool<WorldGenerationWorkerCache<WorldTemplate, WorldTemplate>>;
+  // A private template on loan to one thread. Its block cache and selector
+  // caches are mutable, so do not keep the pointer past this object.
+  class LogicalSamplingTemplate {
+  public:
+    using Use = WorldGenerationWorkerCache<WorldTemplate, WorldTemplate>::Use;
+    LogicalSamplingTemplate() = default;
+    LogicalSamplingTemplate(LogicalTemplates::Lease lease, Use use)
+      : m_lease(std::move(lease)), m_use(std::move(use)) {}
+
+    explicit operator bool() const {
+      return m_use.has_value();
+    }
+    WorldTemplatePtr const& value() const {
+      return m_use->value();
+    }
+    WorldTemplate* operator->() const {
+      return value().get();
+    }
+
+  private:
+    // The use measures the template when it ends, so it must end first.
+    LogicalTemplates::Lease m_lease;
+    std::optional<Use> m_use;
+  };
+  friend struct LogicalCommitTemplate;
+  // Empty when the lease is. Takes m_logicalStageMutex: do not hold it.
+  LogicalSamplingTemplate borrowLogicalTemplate(LogicalTemplates::Lease lease);
   shared_ptr<WorldGenerationMemoryReservation> trackMemoryEstimate(
       WorldGenerationMemoryClass kind, WorldGenerationSizeEstimate const& estimate);
   void retireBaseTileTask(shared_ptr<WorldGenerationTask> const& task, WorldGenerationTaskOutcome outcome);
@@ -317,6 +351,7 @@ private:
   double m_lastGenerationMemoryProfileTime = 0;
   TemplateStoreCache m_baseTileTemplateCache;
   TemplateStoreCache m_microDungeonTemplateCache;
+  LogicalTemplates m_logicalTemplates;
 };
 
 }
