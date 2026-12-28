@@ -298,6 +298,8 @@ corre. Não foi medido no jogo. Com o preview desligado, a trava não é tomada.
 
 **Achado A.** Continua aberto e ganha mais um ponto: as ações pedem a trava viva,
 e algumas correm com travas do universo ou do contexto do cliente.
+A primeira parte está corrigida em
+[universe-lock-cycle-2026-12-28.md](universe-lock-cycle-2026-12-28.md).
 
 ## Validação da continuação
 
