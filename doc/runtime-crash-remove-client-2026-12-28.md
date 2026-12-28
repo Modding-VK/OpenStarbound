@@ -117,8 +117,8 @@ Linux x64, g++, RelWithDebInfo, sem GUI e sem Tracy:
 
 ## Bloqueio ao desligar o preview durante a sessão
 
-Corrigido na branch `cursor/preview-off-live-lock-ebca`, empilhada sobre a deste
-crash.
+Corrigido na branch `cursor/preview-off-live-lock-ebca`, que já inclui a INT em
+`a93ed84d`, com os PRs #362, #363 e #364.
 
 **Causa.** `WorldServerThread::update` segura a trava viva quando
 `WorldServer::update` chama `setLogicalWindowPreview(false)`. Essa função esperava
@@ -168,9 +168,16 @@ etapas a meio, e alternar a opção 40 vezes com trabalho pendente.
 O tick que desliga a opção espera o fim da etapa em curso em cada região. Esse
 tempo não foi medido no jogo.
 
-**Dependência.** `LogicalSectorRuntime::stop` ainda pode perder o aviso para uma
-thread em pausa que esteja prestes a dormir. Isso é tratado no PR #362, que altera
-`StarLogicalSectorRuntime.cpp`. Este trabalho não toca nesse arquivo.
+**Junção com o PR #364.** A espera passa por `joinLogicalSectorRuntime`, que fecha
+o conjunto de moldes antes de parar as threads e liberta os moldes parados depois.
+Chamar `stop()` diretamente deixaria o conjunto aberto e os moldes na memória.
+
+**Dependência.** `LogicalSectorRuntime::stop` podia perder o aviso para uma thread
+em pausa prestes a dormir. O PR #362, já integrado, corrige isso.
+
+**Limite da contagem.** A contagem das posses é por thread, não por mundo. Uma
+thread que segurasse a trava do mundo A e parasse o mundo B soltaria a de B vezes a
+mais. Nenhum caminho atual faz isso.
 
 ## Achados da revisão independente
 
@@ -194,7 +201,9 @@ seguro, portanto este ponto também entra no achado A.
 **D.** `addClient` toma a trava viva depois de `generateRegion` e até o fim. Isso
 cobre os scripts e a inclusão em `m_clientInfo`. Tomá-la antes faria
 `activateSector` deixar as threads de região em pausa (risco 1 abaixo). A procura
-do ponto de partida, antes desse trecho, continua sem a trava.
+do ponto de partida, antes desse trecho, continua sem a trava, com uma exceção: a
+procura por entidade única. `loadUniqueEntity` carrega um setor e corre scripts, por
+isso `addClient` e `spawnTargetValid` tomam a trava só durante essa procura.
 
 ## Riscos encontrados e não alterados
 
@@ -206,29 +215,41 @@ Todos dependem do preview ligado e vêm da leitura do código, sem reprodução:
 2. **`updateAllEntities` e `forAllEntities` guardam ponteiros para dentro do
    mapa.** Se um script soltar a trava por `world.setTemplate` durante o ciclo,
    uma região pode apagar uma dessas entradas.
-3. **`executeAction`, `spawnTargetValid` e a primeira parte de `addClient` ainda
-   não tomam a trava viva.** `executeAction` corre ações arbitrárias, entre elas
+3. **`executeAction` e a procura do ponto de partida em `addClient` ainda não
+   tomam a trava viva.** `executeAction` corre ações arbitrárias, entre elas
    `setCentralStructure`, que altera tiles e entidades ao subir o nível da nave.
    Pede uma auditoria própria, junto com o risco 1.
 
 ## Validação da continuação
 
-Linux x64, g++, RelWithDebInfo, sem GUI e sem Tracy, sobre `aff263b6`:
+Linux x64, g++, RelWithDebInfo, sem GUI e sem Tracy, no código `b687b607`, que
+inclui a INT em `a93ed84d`:
 
 - compilação de todos os alvos dessa configuração;
-- suíte `NoAssets`, 171 de 171, com os seis primeiros testes novos;
-- `logical_window_preview_toggle_tests`, 9 de 9, e 100 repetições sem falha;
-- os mesmos nove com AddressSanitizer, 20 repetições sem erro de memória. A
+- suíte `NoAssets`, 172 de 172;
+- `logical_window_preview_toggle_tests`, 10 de 10, e 100 repetições com código de
+  saída 0;
+- os mesmos dez com AddressSanitizer, 20 repetições: 0 avisos, código de saída 0. A
   detecção de vazamentos ficou desligada;
+- os mesmos dez com ThreadSanitizer, a `-O1`, 20 repetições: 0 avisos, código de
+  saída 0. Não passam por `WorldServer` nem por Lua;
+- com `stop()` direto em vez de `joinLogicalSectorRuntime`, o teste do conjunto de
+  moldes falha nos 30 ciclos;
 - sem a verificação que impede trabalho novo, o teste correspondente falha: 16
-  setores são carregados depois do pedido.
+  setores são carregados depois do pedido. Medido antes da junção da INT.
 
-B e D não têm teste automático, porque exigem um `WorldServer` com os assets do
-jogo. O jogo não foi aberto.
+**Correção.** Uma versão anterior deste relatório dizia que os testes tinham
+passado com AddressSanitizer. Era falso: o `CMakeLists.txt` substitui
+`CMAKE_CXX_FLAGS_RELWITHDEBINFO` e apagou `-fsanitize`. A opção tem de ir em
+`CMAKE_CXX_FLAGS` e `CMAKE_C_FLAGS`, e o binário confirma-se com
+`nm <binário> | grep -c __asan_` (ou `__tsan_`).
+
+B, D e a trava em `loadUniqueEntity` não têm teste automático. O jogo não foi
+aberto.
 
 ## Próximos passos
 
-1. Revisão independente da branch empilhada, por ser mudança de threading.
+1. Revisão independente desta branch, por ser mudança de threading.
 2. Com autorização, no jogo: desconectar várias vezes durante a geração com o
    preview ligado, e ligar, desligar e ligar de novo na mesma sessão.
 3. Tratar os riscos 1 e 3 em conjunto antes de uma build de teste com o preview

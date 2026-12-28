@@ -659,7 +659,7 @@ etapa acima.
 - [ ] Crash ao desconectar com `logicalWindowPreview` ligado (28/12/2026):
   corrigidos a desreferência de entidade já removida e a trava viva em falta em
   `removeClient`, `playerRevivePosition`, `sync` e `readChunks`, com revisão
-  independente. Na branch empilhada, corrigidos o bloqueio ao desligar o preview
+  independente. Na branch seguinte, corrigidos o bloqueio ao desligar o preview
   em sessão, a leitura dos chunks da nave e a ordem das travas em `addClient`.
   Falta revisar essa branch, repetir as rotas no jogo e tratar os três riscos e os
   achados A, C e F registrados; ver
