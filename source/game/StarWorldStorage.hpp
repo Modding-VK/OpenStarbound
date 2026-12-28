@@ -474,6 +474,7 @@ private:
 
   // Leaves the database closed, so readChunks refuses to return what is left.
   void closeAfterFailure();
+  static void closeAfterFailure(BTreeDatabase& db);
 
   bool belongsInSector(Sector const& sector, Vec2F const& position) const;
 

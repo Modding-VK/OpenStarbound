@@ -71,11 +71,11 @@ jobs:
           vcpkgJsonGlob: '**/source/vcpkg.json'
           vcpkgConfigurationJsonGlob: '**/source/vcpkg-configuration.json'
 
-      #- name: Restore vcpkg cache
-      #  id: vcpkg-cache
-      #  uses: TAServers/vcpkg-cache@4f07be616a4604dd29f3c6885975cf2c04abee71 # v3
-      #  with:
-      #    token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Restore vcpkg cache
+        id: vcpkg-cache
+        uses: TAServers/vcpkg-cache@4f07be616a4604dd29f3c6885975cf2c04abee71 # v3
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Run CMake
         if: ${{ github.event_name != 'workflow_dispatch' || inputs.tracy != true }}
@@ -83,8 +83,8 @@ jobs:
         env:
           LLVMInstallDir: ${{ env.LLVM_PATH }}
           llvmX64: ${{ env.LLVM_PATH }}
-        #  VCPKG_FEATURE_FLAGS: "binarycaching"
-        #  VCPKG_BINARY_SOURCES: "clear;files,${{ steps.vcpkg-cache.outputs.path }},readwrite"
+          VCPKG_FEATURE_FLAGS: "binarycaching"
+          VCPKG_BINARY_SOURCES: "clear;files,${{ steps.vcpkg-cache.outputs.path }},readwrite"
         with:
           cmakeListsTxtPath: '${{ github.workspace }}/source/CMakeLists.txt'
           configurePreset: 'windows-release-ci'
@@ -97,6 +97,8 @@ jobs:
         env:
           LLVMInstallDir: ${{ env.LLVM_PATH }}
           llvmX64: ${{ env.LLVM_PATH }}
+          VCPKG_FEATURE_FLAGS: "binarycaching"
+          VCPKG_BINARY_SOURCES: "clear;files,${{ steps.vcpkg-cache.outputs.path }},readwrite"
         with:
           cmakeListsTxtPath: '${{ github.workspace }}/source/CMakeLists.txt'
           configurePreset: 'windows-tracy-ci'

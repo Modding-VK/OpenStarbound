@@ -4,6 +4,7 @@
 #include "StarUuid.hpp"
 #include "StarPlayerFactory.hpp"
 #include "StarThread.hpp"
+#include "StarUnsavedFiles.hpp"
 #include "StarWorldFileRecovery.hpp"
 #include "StarStatistics.hpp"
 
@@ -48,14 +49,15 @@ public:
 
 private:
   String const& uuidFileName(Uuid const& uuid);
+  String playerFile(Uuid const& uuid);
   void writeMetadata();
 
   mutable RecursiveMutex m_mutex;
   String m_storageDirectory;
   String m_backupDirectory;
   OrderedHashMap<Uuid, Json> m_savedPlayersCache;
-  // Players whose last save failed, so their file is older than the cache.
-  Set<Uuid> m_unsavedPlayers;
+  // Player files that are older than the cache, because saving them failed.
+  UnsavedFiles m_unsavedPlayers;
   BiMap<Uuid, String> m_playerFileNames;
   JsonObject m_metadata;
 };

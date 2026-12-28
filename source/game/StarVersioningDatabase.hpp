@@ -27,6 +27,8 @@ struct VersionedJson {
   // For files that are written again later. Logs the error and returns false if
   // the file could not be written, which leaves the previous one as it was.
   static bool tryWriteFile(VersionedJson const& versionedJson, String const& filename);
+  // What writeFile writes.
+  static ByteArray toFileData(VersionedJson const& versionedJson);
   static void writeSubVersioning(DataStream& ds, VersionedJson const& versionedJson);
   static void readSubVersioning(DataStream& ds, VersionedJson& versionedJson);
 

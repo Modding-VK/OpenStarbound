@@ -96,6 +96,7 @@ PlayerStorage::PlayerStorage(String const& storageDir) {
 }
 
 PlayerStorage::~PlayerStorage() {
+  m_unsavedPlayers.save();
   writeMetadata();
 }
 
@@ -168,21 +169,13 @@ Json PlayerStorage::savePlayer(PlayerPtr const& player) {
   if (!m_playerFileNames.hasLeftValue(uuid))
     m_playerFileNames.insert(uuid, uuid.hex());
   auto newPlayerData = player->diskStore();
-  if (playerCacheData != newPlayerData || m_unsavedPlayers.contains(uuid)) {
+  if (playerCacheData != newPlayerData) {
     playerCacheData = newPlayerData;
-    VersionedJson versionedJson = entityFactory->storeVersionedJson(EntityType::Player, playerCacheData);
-    auto fileName = strf("{}.player", uuidFileName(uuid));
-    // The player is still in memory, so the game goes on and the next save tries
-    // again.
-    try {
-      VersionedJson::writeFile(versionedJson, File::relativeTo(m_storageDirectory, fileName));
-      m_unsavedPlayers.remove(uuid);
-      Logger::debug("Saved player {} to {}", Text::stripEscapeCodes(player->name()), fileName);
-    } catch (IOException const& e) {
-      m_unsavedPlayers.add(uuid);
-      Logger::error("Could not save player {} to {}: {}", Text::stripEscapeCodes(player->name()), fileName, outputException(e, false));
-    }
+    m_unsavedPlayers.add(playerFile(uuid), VersionedJson::toFileData(entityFactory->storeVersionedJson(EntityType::Player, playerCacheData)));
   }
+  // Also when this player did not change. Another one, played before, may still
+  // wait for space on the disk.
+  m_unsavedPlayers.save();
   return newPlayerData;
 }
 
@@ -224,7 +217,7 @@ void PlayerStorage::deletePlayer(Uuid const& uuid) {
     throw PlayerException(strf("No such stored player with uuid '{}'", uuid.hex()));
 
   m_savedPlayersCache.remove(uuid);
-  m_unsavedPlayers.remove(uuid);
+  m_unsavedPlayers.forget(playerFile(uuid));
 
   auto uuidHex = uuid.hex();
   auto storagePrefix = File::relativeTo(m_storageDirectory, uuidHex);
@@ -315,6 +308,10 @@ String const& PlayerStorage::uuidFileName(Uuid const& uuid) {
     m_playerFileNames.insert(uuid, uuid.hex());
     return *m_playerFileNames.rightPtr(uuid);
   }
+}
+
+String PlayerStorage::playerFile(Uuid const& uuid) {
+  return File::relativeTo(m_storageDirectory, strf("{}.player", uuidFileName(uuid)));
 }
 
 void PlayerStorage::writeMetadata() {

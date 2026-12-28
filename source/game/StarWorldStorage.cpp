@@ -502,21 +502,46 @@ WorldChunks WorldStorage::getWorldChunksUpdate(WorldChunks const& oldChunks, Wor
 }
 
 void WorldStorage::applyWorldChunksUpdateToFile(String const& file, WorldChunks const& update) {
-  applyWorldChunksUpdate(File::open(file, IOMode::ReadWrite), update);
+  bool existed = File::exists(file);
+  auto device = File::open(file, IOMode::ReadWrite);
+  bool wasEmpty = device->size() == 0;
+  try {
+    applyWorldChunksUpdate(device, update);
+  } catch (...) {
+    // An unfinished new file would not open again, so later saves would fail
+    // too. Only take back what this call created.
+    if (wasEmpty) {
+      try {
+        if (existed)
+          device->open(IOMode::ReadWrite | IOMode::Truncate);
+        else
+          device->remove();
+      } catch (std::exception const& e) {
+        Logger::error("WorldStorage: Could not remove the unfinished file {}: {}", file, outputException(e, false));
+      }
+    }
+    throw;
+  }
 }
 
 void WorldStorage::applyWorldChunksUpdate(IODevicePtr const& device, WorldChunks const& update) {
   BTreeDatabase db;
   openDatabase(db, device);
 
-  for (auto const& p : update) {
-    if (p.second)
-      db.insert(p.first, *p.second);
-    else
-      db.remove(p.first);
+  try {
+    for (auto const& p : update) {
+      if (p.second)
+        db.insert(p.first, *p.second);
+      else
+        db.remove(p.first);
+    }
+    // The destructor would only log a failure.
+    db.close();
+  } catch (...) {
+    // The destructor would save the part of the update that was applied.
+    closeAfterFailure(db);
+    throw;
   }
-  // The destructor would only log a failure.
-  db.close();
 }
 
 bool WorldStorage::applyWorldChunksUpdateOrKeep(WorldChunks& unsaved, WorldChunks update, function<void(WorldChunks const&)> const& apply) {
@@ -2453,8 +2478,12 @@ WorldStorage::WorldStorage() {
 }
 
 void WorldStorage::closeAfterFailure() {
+  closeAfterFailure(m_db);
+}
+
+void WorldStorage::closeAfterFailure(BTreeDatabase& db) {
   try {
-    m_db.rollbackAndClose();
+    db.rollbackAndClose();
   } catch (std::exception const& e) {
     Logger::error("WorldStorage: Could not roll back after a failure: {}", outputException(e, false));
   }

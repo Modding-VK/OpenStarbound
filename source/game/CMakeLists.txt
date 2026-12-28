@@ -368,6 +368,7 @@ SET (star_game_HEADERS
     StarWorldRenderData.hpp
     StarWorldServer.hpp
     StarWorldServerThread.hpp
+    StarUnsavedFiles.hpp
     StarWorldFileRecovery.hpp
     StarWorldStorage.hpp
     StarWorldStructure.hpp
@@ -757,6 +758,7 @@ SET (star_game_SOURCES
     StarSectorSpawnIntent.cpp
     StarWorldServer.cpp
     StarWorldServerThread.cpp
+    StarUnsavedFiles.cpp
     StarWorldFileRecovery.cpp
     StarWorldStorage.cpp
     StarWorldStructure.cpp
