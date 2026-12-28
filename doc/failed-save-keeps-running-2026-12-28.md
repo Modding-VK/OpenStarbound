@@ -2,7 +2,8 @@
 
 Date: 2026-12-28. Branch `cursor/survive-failed-final-save-4d5a`, on top of pull
 request 375 (`185f2472`). It also contains 371 (`52e14d9c`), 372 (`b11defdf`),
-374 (`ebca4b78`) and integration `9cee5bb0`, because the tests need all of them.
+374 (`ebca4b78`), because the tests need all of them. Updated after an independent
+review, on integration `a62ed698`.
 
 ## Problem
 
@@ -16,8 +17,9 @@ these places. C++ ends a process when an exception leaves a destructor.
 | `~WorldServer` | Metadata and sectors are saved there, and that throws if the storage was already closed by a failure | Each step logs its error |
 | `~WorldStorage` and both constructors that take a file | Same destructor | Already solved in 372 and 374 |
 | `FileLogSink::log` | Threw when the log could not be written, also inside the handlers above and the one of every thread | The line is lost |
-| `PlayerStorage` | Saving the player or the player list threw, also from `~UniverseClient` and `~PlayerStorage` | Logged. The player is tried again on the next save |
+| `PlayerStorage` | Saving the player or the player list threw, also from `~UniverseClient` and `~PlayerStorage` | Logged. Every save, and closing, tries again all players that wait |
 | `~UniverseClient`, `~Root` | Save settings | Logged |
+| `Root` maintenance thread | Threw when changed settings could not be saved. The thread ended without a line in the log, and `~Root` threw the same error again | Logged. The thread goes on and tries again 5 seconds later |
 
 ## Kept updates
 
@@ -30,7 +32,23 @@ log says so, and the file stays at the last good save.
 If the server asks for a custom world while it has an unsaved update, the client
 tries to save it first. If that fails, it sends the file with the update applied.
 If the file had to be set aside, the update is dropped, because it is not a whole
-world.
+world. The log says so.
+
+Three cases could still lose data. All come from the review:
+
+- **A block cannot be read halfway through an update.** The destructor of the
+  database saved the part that was already applied. Now the database is rolled
+  back first, and the whole update waits for the next save.
+- **A new file cannot be created.** What was left refused every later save. When
+  the server asked for that world, the file was set aside and the kept update,
+  then the only copy, was dropped. Now a file that the call created is removed.
+  One that existed and was empty is empty again. Others are never touched.
+- **Another player is chosen after a failed save.** Only the current player was
+  tried again. The content of each failed file now waits in `UnsavedFiles`.
+  Deleting a player removes it from there.
+
+`Root::reload` also keeps the settings in memory when they could not be saved.
+Loading them again from the old file would lose the changes.
 
 ## Compatibility
 
@@ -55,7 +73,17 @@ had all of its previous entries in 6 of 6 sizes.
 The second row is the cost of 375: it does not write over blocks in use, so a
 save needs more free space.
 
-Automatic tests, on Linux: `WorldChunksUpdateFailureTest` (5),
+The cases from the review have these tests, which fail without the change:
+
+| Test | Without the change |
+|---|---|
+| `FailedReadDuringAnUpdateChangesNothing` | The file changes from the 20th read on |
+| `FileThatCannotBeCreatedIsNotLeftBehind` | The file stays |
+| `SettingsThatCannotBeSavedAreTriedAgainAndDoNotEndTheProcess` | Nothing in the log, never saved, and `~Root` ends the process |
+
+`UnsavedFilesTest` (4) covers what `PlayerStorage` uses for the players that wait.
+
+Older automatic tests, on Linux: `WorldChunksUpdateFailureTest` (5),
 `BTreeDatabaseCrashTest.FailedCloseInTheDestructorDoesNotEndTheProcess` and
 `ClientWorldChunksTest.FailuresWhileClosingWithAFullLogDiskDoNotEndTheProcess`.
 They fail when the log throws, when the destructor throws, when the update is not
@@ -63,7 +91,7 @@ written explicitly, or when the player list throws.
 
 ## Limits
 
-- `~WorldServer`, `~UniverseClient`, `~Root`, `savePlayer` and the calls in
+- `~WorldServer`, `~UniverseClient`, `savePlayer` and the calls in
   `UniverseClient` were compiled but have no automatic test. They need the game
   assets.
 - The player only learns about a failed save from the log.
@@ -74,6 +102,9 @@ written explicitly, or when the player list throws.
   reading the code, not reproduced.
 - Not run: the game, Windows and macOS.
 
+- A player file larger than the free space is tried again on every save, and each
+  try is one line in the log.
+
 ## Next step
 
-Independent review. Merge after 371, 372, 374 and 375.
+Second look of the reviewer at the changes above. Merge after 371, 372, 374 and 375.

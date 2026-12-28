@@ -374,8 +374,6 @@ ADD_EXECUTABLE(world_generation_contract_tests
   world_generation_payload_test.cpp
   world_generation_temporary_test.cpp
   world_generation_container_storage_test.cpp
-  StarFileSizeLimit.hpp
-  world_chunks_update_failure_test.cpp
   world_generation_json_storage_test.cpp
   block_allocator_exception_test.cpp
   world_region_coordinator_test.cpp
@@ -512,7 +510,6 @@ FOREACH(world_region_test_suite
     WorldGenerationJsonStorageTest
     WorldGenerationVariantJsonTest
     BlockAllocatorExceptionTest
-    WorldChunksUpdateFailureTest
     WorldRegionCoordinatorTest
     WorldRegionCrossOpTest
     WorldRegionEntityHandoffTest
@@ -540,7 +537,9 @@ ADD_EXECUTABLE(client_world_chunks_tests
   core_tests_main.cpp
   StarFileSizeLimit.hpp
   StarWorldGenerationTestDirectory.hpp
-  client_world_chunks_test.cpp)
+  client_world_chunks_test.cpp
+  unsaved_files_test.cpp
+  world_chunks_update_failure_test.cpp)
 IF(STAR_ENABLE_TRACY)
   TARGET_LINK_LIBRARIES(client_world_chunks_tests PRIVATE ${STAR_EXT_LIBS} Tracy::TracyClient)
 ELSE()

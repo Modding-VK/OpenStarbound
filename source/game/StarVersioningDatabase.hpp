@@ -24,6 +24,8 @@ struct VersionedJson {
   // safe write/flush/swap.
   static VersionedJson readFile(String const& filename);
   static void writeFile(VersionedJson const& versionedJson, String const& filename);
+  // What writeFile writes.
+  static ByteArray toFileData(VersionedJson const& versionedJson);
   static void writeSubVersioning(DataStream& ds, VersionedJson const& versionedJson);
   static void readSubVersioning(DataStream& ds, VersionedJson& versionedJson);
 
