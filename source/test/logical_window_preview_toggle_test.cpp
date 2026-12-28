@@ -27,6 +27,26 @@ struct CountingFacade : WorldGeneratorFacade {
   std::atomic<unsigned> preparations{0};
   std::atomic<bool> holdPreparation{false};
   std::atomic<unsigned> heldPreparations{0};
+  std::atomic<bool> holdStage{false};
+  std::atomic<unsigned> heldStages{0};
+  std::atomic<unsigned> commits{0};
+  // Set once the preview is off or the storage is gone. Only region threads
+  // call the logical functions, so any later call is work that outlived them.
+  std::atomic<bool> closed{false};
+  std::atomic<unsigned> lateCalls{0};
+
+  void noteLogicalCall() {
+    if (closed)
+      ++lateCalls;
+  }
+  static void waitWhile(std::atomic<bool>& hold, std::atomic<unsigned>& held) {
+    if (!hold)
+      return;
+    ++held;
+    while (hold)
+      std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    --held;
+  }
 
   SectorGenerationResult generateSectorLevel(WorldStorage*, Sector const&, SectorGenerationLevel, bool) override {
     return SectorGenerationResult{true, {}};
@@ -36,21 +56,25 @@ struct CountingFacade : WorldGeneratorFacade {
       ++sectorLoads;
   }
   void prepareLogicalBaseTiles(WorldStorage*, Sector const&, ServerTileSectorArray::Array&) override {
+    noteLogicalCall();
     ++preparations;
-    if (holdPreparation) {
-      ++heldPreparations;
-      while (holdPreparation)
-        std::this_thread::sleep_for(std::chrono::milliseconds(1));
-      --heldPreparations;
-    }
+    waitWhile(holdPreparation, heldPreparations);
+    noteLogicalCall();
   }
   LogicalGenerationResult prepareLogicalGenerationStage(WorldStorage*, LogicalGenerationSnapshot const& snapshot) override {
+    noteLogicalCall();
     ++preparations;
+    waitWhile(holdStage, heldStages);
+    noteLogicalCall();
     LogicalGenerationResult result;
     result.ready = true;
     result.sector = snapshot.sector;
     result.stage = snapshot.stage;
     return result;
+  }
+  void commitLogicalGenerationStage(WorldStorage*, LogicalGenerationResult const&) override {
+    noteLogicalCall();
+    ++commits;
   }
   void terraformSector(WorldStorage*, Sector const&) override {}
   void initEntity(WorldStorage*, EntityId, EntityPtr const&) override {}
@@ -95,8 +119,10 @@ protected:
   }
 
   void TearDown() override {
-    if (facade)
+    if (facade) {
       facade->holdPreparation = false;
+      facade->holdStage = false;
+    }
     storage.reset();
     root.reset();
     EXPECT_EQ(RootBase::singletonPtr(), nullptr);
@@ -288,6 +314,73 @@ TEST_F(LogicalWindowPreviewToggleTest, OffPublishesNothingAndOnRunsAgain) {
     EXPECT_EQ(facade->preparations, preparations);
     EXPECT_FALSE(sectorActive({6, 6}));
   }
+}
+
+// The lock is free during the join, so a stage that already started commits
+// into the live storage. Everything it uses must outlive it.
+TEST_F(LogicalWindowPreviewToggleTest, StageInProgressCommitsBeforeTheRequestReturns) {
+  facade->holdStage = true;
+  storage->setLogicalWindowPreview(true);
+  storage->publishLogicalWindow(firstRegions(), 1);
+  ASSERT_TRUE(waitFor([&] { return facade->heldStages > 0; }));
+  ASSERT_EQ(facade->commits, 0u);
+
+  requireReturns("Turning the preview off with stages in progress", [&] {
+    std::thread release([&] {
+      std::this_thread::sleep_for(std::chrono::milliseconds(50));
+      facade->holdStage = false;
+    });
+    storage->lockLogicalWindowLive();
+    storage->setLogicalWindowPreview(false);
+    facade->closed = true;
+    storage->unlockLogicalWindowLive();
+    release.join();
+  });
+  std::this_thread::sleep_for(std::chrono::milliseconds(50));
+  EXPECT_GT(facade->commits, 0u);
+  EXPECT_EQ(facade->lateCalls, 0u);
+}
+
+TEST_F(LogicalWindowPreviewToggleTest, DestroyingTheStorageWaitsForStagesInProgress) {
+  facade->holdStage = true;
+  storage->setLogicalWindowPreview(true);
+  storage->publishLogicalWindow(firstRegions(), 1);
+  ASSERT_TRUE(waitFor([&] { return facade->heldStages > 0; }));
+
+  requireReturns("Destroying the storage with stages in progress", [&] {
+    std::thread release([&] {
+      std::this_thread::sleep_for(std::chrono::milliseconds(50));
+      facade->holdStage = false;
+    });
+    storage.reset();
+    facade->closed = true;
+    release.join();
+  });
+  std::this_thread::sleep_for(std::chrono::milliseconds(50));
+  EXPECT_EQ(facade->lateCalls, 0u);
+}
+
+TEST_F(LogicalWindowPreviewToggleTest, RepeatedTogglesWithPendingWorkReturn) {
+  List<Vec2U> regions;
+  for (unsigned x = 0; x < 4; ++x) {
+    for (unsigned y = 0; y < 4; ++y)
+      regions.append(Vec2U(x, y));
+  }
+  requireReturns("Toggling the preview with pending work", [&] {
+    for (uint64_t cycle = 1; cycle <= 40; ++cycle) {
+      facade->closed = false;
+      storage->lockLogicalWindowLive();
+      storage->setLogicalWindowPreview(true);
+      storage->publishLogicalWindow(regions, cycle);
+      storage->unlockLogicalWindowLive();
+      std::this_thread::sleep_for(std::chrono::milliseconds(cycle % 5));
+      storage->lockLogicalWindowLive();
+      storage->setLogicalWindowPreview(false);
+      facade->closed = true;
+      storage->unlockLogicalWindowLive();
+    }
+  });
+  EXPECT_EQ(facade->lateCalls, 0u);
 }
 
 // With the preview off, sectors that region threads left unfinished go through
