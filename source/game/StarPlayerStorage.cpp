@@ -168,12 +168,20 @@ Json PlayerStorage::savePlayer(PlayerPtr const& player) {
   if (!m_playerFileNames.hasLeftValue(uuid))
     m_playerFileNames.insert(uuid, uuid.hex());
   auto newPlayerData = player->diskStore();
-  if (playerCacheData != newPlayerData) {
+  if (playerCacheData != newPlayerData || m_unsavedPlayers.contains(uuid)) {
     playerCacheData = newPlayerData;
     VersionedJson versionedJson = entityFactory->storeVersionedJson(EntityType::Player, playerCacheData);
     auto fileName = strf("{}.player", uuidFileName(uuid));
-    VersionedJson::writeFile(versionedJson, File::relativeTo(m_storageDirectory, fileName));
-    Logger::debug("Saved player {} to {}", Text::stripEscapeCodes(player->name()), fileName);
+    // The player is still in memory, so the game goes on and the next save tries
+    // again.
+    try {
+      VersionedJson::writeFile(versionedJson, File::relativeTo(m_storageDirectory, fileName));
+      m_unsavedPlayers.remove(uuid);
+      Logger::debug("Saved player {} to {}", Text::stripEscapeCodes(player->name()), fileName);
+    } catch (IOException const& e) {
+      m_unsavedPlayers.add(uuid);
+      Logger::error("Could not save player {} to {}: {}", Text::stripEscapeCodes(player->name()), fileName, outputException(e, false));
+    }
   }
   return newPlayerData;
 }
@@ -216,6 +224,7 @@ void PlayerStorage::deletePlayer(Uuid const& uuid) {
     throw PlayerException(strf("No such stored player with uuid '{}'", uuid.hex()));
 
   m_savedPlayersCache.remove(uuid);
+  m_unsavedPlayers.remove(uuid);
 
   auto uuidHex = uuid.hex();
   auto storagePrefix = File::relativeTo(m_storageDirectory, uuidHex);
@@ -311,7 +320,12 @@ void PlayerStorage::writeMetadata() {
   m_metadata["order"] = std::move(order);
 
   String filename = File::relativeTo(m_storageDirectory, "metadata");
-  File::overwriteFileWithRename(Json(m_metadata).printJson(0), filename);
+  // Only holds the order of the players, and is also written by the destructor.
+  try {
+    File::overwriteFileWithRename(Json(m_metadata).printJson(0), filename);
+  } catch (IOException const& e) {
+    Logger::error("Could not save the player list to {}: {}", filename, outputException(e, false));
+  }
 }
 
 }

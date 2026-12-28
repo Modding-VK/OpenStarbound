@@ -177,7 +177,11 @@ Root::~Root() {
 
   m_reloadListeners.clearAllListeners();
 
-  writeConfig();
+  try {
+    writeConfig();
+  } catch (std::exception const& e) {
+    Logger::error("Root: Could not save the configuration: {}", outputException(e, false));
+  }
 
   s_singleton.store(nullptr);
 }

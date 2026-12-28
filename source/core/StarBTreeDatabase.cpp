@@ -28,7 +28,12 @@ BTreeDatabase::BTreeDatabase(String const& contentIdentifier, size_t keySize)
 }
 
 BTreeDatabase::~BTreeDatabase() {
-  close();
+  // An exception leaving a destructor would end the process.
+  try {
+    close();
+  } catch (std::exception const& e) {
+    Logger::error("BTreeDatabase: Could not save the last changes while closing: {}", outputException(e, false));
+  }
 }
 
 uint32_t BTreeDatabase::blockSize() const {
