@@ -182,7 +182,7 @@ Arquivos da entrada: `source/frontend/StarExtrasMenu.cpp`, `source/frontend/Star
 | Escrita viva ainda central | Publicação paralela não é assumida enquanto a restrição do código existir |
 | `sectorWorkers` confundido com sector thread | Controles separados no Extras |
 | Caminho legado | Gate desligado mantém `m_generationQueue` |
-| Cache de `WorldTemplate` compartilhado | Sector thread usa um template emprestado só a ela; o template vivo fica com a thread do mundo |
+| Cache de `WorldTemplate` compartilhado | Sector thread amostra um template privado; o template vivo fica com a thread do mundo |
 | Save & Quit com sector thread ainda em `Npc::init` | `unloadAll` junta as sector threads antes de destruir entidade ou script Lua |
 
 ## Ordem do runtime
