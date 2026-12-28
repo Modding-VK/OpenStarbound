@@ -1,2 +1,4 @@
 source/extern/** linguist-vendored=true
 lib/** linguist-vendored=true
+# Also runs under Git Bash on Windows runners, which rejects CRLF scripts.
+scripts/ci/vcpkg-cache.sh text eol=lf
