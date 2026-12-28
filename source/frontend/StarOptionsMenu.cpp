@@ -257,7 +257,19 @@ void OptionsMenu::displayDiagnostics() {
 void OptionsMenu::displayExtras() {
   if (!m_extrasMenu)
     m_extrasMenu = make_shared<ExtrasMenu>([this]() { displayDiagnostics(); });
-  m_paneManager->displayPane(PaneLayer::ModalWindow, m_extrasMenu);
+
+  // Options stays displayed in the pane manager, only hidden, so closing
+  // Extras returns to it and the title screen does not leave its Options state.
+  float hiddenAtScale = context()->interfaceScale();
+  m_paneManager->displayPane(PaneLayer::ModalWindow, m_extrasMenu, [this, hiddenAtScale](PanePtr const&) {
+      if (!isDisplayed())
+        return;
+      // The pane manager does not reposition hidden panes when the scale changes.
+      if (anchor() == PaneAnchor::None && context()->interfaceScale() != hiddenAtScale)
+        setPosition((Vec2I(context()->windowInterfaceSize()) - size()) / 2 + centerOffset());
+      Pane::show();
+    });
+  hide();
 }
 
 bool OptionsMenu::agentOpenChild(String const& childName) {

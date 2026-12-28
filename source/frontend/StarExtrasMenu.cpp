@@ -315,7 +315,7 @@ void ExtrasMenu::syncGuiFromConf() {
     m_syncCloudButton->setChecked(syncCloud);
 
   Json threading = worldThreadingJson();
-  setChoiceButtonText(m_performanceModeButton, worldThreadingPerformanceMode(threading));
+  setChoiceButtonText(m_performanceModeButton, performanceModeLabel(worldThreadingPerformanceMode(threading)));
   setChoiceButtonText(m_sectorWorkersButton, toString(worldThreadingSectorWorkers(threading)));
   setChoiceButtonText(m_regionalSimButton, worldThreadingRegionalSim(threading));
   setChoiceButtonText(m_npcShadowWorkersButton, toString(worldThreadingNpcShadowWorkers(threading)));
@@ -477,9 +477,18 @@ void ExtrasMenu::setChoiceButtonText(ButtonWidgetPtr const& button, String const
     button->setText(value);
 }
 
+String ExtrasMenu::performanceModeLabel(String const& mode) const {
+  // Each option in the list is named after the value it stores.
+  if (m_performanceModeList) {
+    if (auto option = m_performanceModeList->fetchChild<ButtonWidget>(mode))
+      return option->getText();
+  }
+  return mode;
+}
+
 void ExtrasMenu::applyPerformanceMode(String const& mode) {
   writeWorldThreading(worldThreadingSetPerformanceMode(worldThreadingJson(), mode));
-  setChoiceButtonText(m_performanceModeButton, worldThreadingPerformanceMode(worldThreadingJson()));
+  setChoiceButtonText(m_performanceModeButton, performanceModeLabel(worldThreadingPerformanceMode(worldThreadingJson())));
 }
 
 void ExtrasMenu::applySectorWorkers(unsigned workers) {
