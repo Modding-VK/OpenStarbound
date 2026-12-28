@@ -1,4 +1,5 @@
 #include "StarFile.hpp"
+#include "StarLogicalTemplatePool.hpp"
 #include "StarLogicalWindow.hpp"
 #include "StarRoot.hpp"
 #include "StarWorldGenerationTestDirectory.hpp"
@@ -85,6 +86,49 @@ struct CountingFacade : WorldGeneratorFacade {
   bool entityPersistent(WorldStorage*, EntityPtr const&) const override { return false; }
   RpcPromise<Vec2I> enqueuePlacement(List<BiomeItemDistribution>, Maybe<DungeonId>) override {
     return RpcPromise<Vec2I>::createFailed("fixture has no placements");
+  }
+};
+
+struct PoolSlot {
+  std::atomic<unsigned> users{0};
+};
+
+// Borrows from the template pool at the same points as WorldGenerator.
+struct PoolFacade : CountingFacade {
+  using Pool = LogicalTemplatePool<PoolSlot>;
+  Pool pool{2};
+  std::atomic<unsigned> sharedSlots{0};
+
+  void use(PoolSlot& slot) {
+    if (slot.users++ > 0)
+      ++sharedSlots;
+    std::this_thread::sleep_for(std::chrono::microseconds(300));
+    --slot.users;
+  }
+
+  void logicalGenerationStarting() override { pool.open(); }
+  void logicalGenerationStopping() override { pool.close(); }
+  void logicalGenerationStopped() override { pool.releaseIdle(); }
+
+  bool prepareLogicalBaseTiles(WorldStorage* storage, Sector const& sector, ServerTileSectorArray::Array& tiles) override {
+    auto lease = pool.acquireCompute();
+    if (!lease)
+      return false;
+    use(*lease);
+    return CountingFacade::prepareLogicalBaseTiles(storage, sector, tiles);
+  }
+  LogicalGenerationResult prepareLogicalGenerationStage(WorldStorage* storage, LogicalGenerationSnapshot const& snapshot) override {
+    auto lease = pool.acquireCompute();
+    if (!lease)
+      return {};
+    use(*lease);
+    return CountingFacade::prepareLogicalGenerationStage(storage, snapshot);
+  }
+  void prepareLogicalCommit(LogicalGenerationSnapshot const&, LogicalGenerationResult& result) override {
+    auto lease = make_shared<Pool::Lease>(pool.acquireCommit());
+    use(**lease);
+    // Keeps the lease until the commit is over. Nothing here reads the type.
+    result.commitTemplate = shared_ptr<LogicalCommitTemplate>(lease, reinterpret_cast<LogicalCommitTemplate*>(lease.get()));
   }
 };
 
@@ -397,4 +441,54 @@ TEST_F(LogicalWindowPreviewToggleTest, OrdinaryActivationWorksAfterTurningOff) {
     EXPECT_TRUE(storage->sectorActive({1, 1}));
     storage->unlockLogicalWindowLive();
   });
+}
+
+TEST_F(LogicalWindowPreviewToggleTest, TurningOffClosesTheTemplatePool) {
+  auto poolFacade = make_shared<PoolFacade>();
+  storage = std::make_unique<WorldStorage>(Vec2U(256, 256), File::ephemeralFile(), poolFacade);
+  List<Vec2U> regions;
+  for (unsigned x = 0; x < 4; ++x) {
+    for (unsigned y = 0; y < 4; ++y)
+      regions.append(Vec2U(x, y));
+  }
+
+  requireReturns("Turning the preview off while threads wait for a template", [&] {
+    for (uint64_t cycle = 1; cycle <= 30; ++cycle) {
+      poolFacade->closed = false;
+      storage->lockLogicalWindowLive();
+      storage->lockLogicalWindowLive();
+      storage->setLogicalWindowPreview(true);
+      storage->publishLogicalWindow(regions, cycle);
+      storage->unlockLogicalWindowLive();
+      storage->unlockLogicalWindowLive();
+      std::this_thread::sleep_for(std::chrono::milliseconds(cycle % 7));
+
+      storage->lockLogicalWindowLive();
+      storage->lockLogicalWindowLive();
+      storage->setLogicalWindowPreview(false);
+      poolFacade->closed = true;
+      EXPECT_FALSE(poolFacade->pool.acquireCompute());
+      auto usage = poolFacade->pool.usage();
+      EXPECT_EQ(usage.computeLeases + usage.commitLeases + usage.waiting + usage.commitWaiting, 0u);
+      EXPECT_EQ(usage.idle, 0u);
+      storage->unlockLogicalWindowLive();
+      storage->unlockLogicalWindowLive();
+    }
+  });
+  EXPECT_EQ(poolFacade->lateCalls, 0u);
+  EXPECT_EQ(poolFacade->sharedSlots, 0u);
+
+  poolFacade->closed = false;
+  storage->setLogicalWindowPreview(true);
+  storage->publishLogicalWindow(regions, 100);
+  EXPECT_TRUE(waitFor([&] {
+    for (unsigned x = 0; x < 8; ++x) {
+      for (unsigned y = 0; y < 8; ++y) {
+        if (!sectorActive({x, y}))
+          return false;
+      }
+    }
+    return true;
+  }));
+  requireReturns("Destroying the storage with the preview on", [&] { storage.reset(); });
 }
