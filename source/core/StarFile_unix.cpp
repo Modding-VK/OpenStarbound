@@ -284,11 +284,23 @@ StreamOffset File::fsize(void* file) {
 }
 
 size_t File::pread(void* file, char* data, size_t len, StreamOffset position) {
-  return ::pread(fdFromHandle(file), data, len, position);
+  ssize_t ret;
+  do {
+    ret = ::pread(fdFromHandle(file), data, len, position);
+  } while (ret < 0 && errno == EINTR);
+  if (ret < 0)
+    throw IOException::format("pread error: {}", strerror(errno));
+  return ret;
 }
 
 size_t File::pwrite(void* file, char const* data, size_t len, StreamOffset position) {
-  return ::pwrite(fdFromHandle(file), data, len, position);
+  ssize_t ret;
+  do {
+    ret = ::pwrite(fdFromHandle(file), data, len, position);
+  } while (ret < 0 && errno == EINTR);
+  if (ret < 0)
+    throw IOException::format("pwrite error: {}", strerror(errno));
+  return ret;
 }
 
 void File::resize(void* f, StreamOffset size) {
