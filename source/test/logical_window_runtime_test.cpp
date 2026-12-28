@@ -184,6 +184,20 @@ public:
   std::atomic<unsigned> thrown{0};
 };
 
+// Holds the first drain pass after its last sector is unloaded, before the
+// thread decides to leave.
+class DrainGateLogicalHost : public FakeLogicalHost {
+public:
+  void servicePhysicalSectorLifetime(Vec2U const& sector, float dt) override {
+    FakeLogicalHost::servicePhysicalSectorLifetime(sector, dt);
+    if (!drainReached.exchange(true))
+      released.get_future().wait();
+  }
+
+  std::atomic<bool> drainReached{false};
+  std::promise<void> released;
+};
+
 template <typename Condition>
 bool waitUntil(Condition condition, std::chrono::seconds limit = std::chrono::seconds(5)) {
   auto deadline = std::chrono::steady_clock::now() + limit;
@@ -471,6 +485,30 @@ TEST(LogicalWindowRuntimeTest, RepublishDuringThreadExitDoesNotJoinTheReplacemen
   runtime.stop();
   next.get();
   EXPECT_EQ(runtime.threadCount(), 0u);
+}
+
+// activateSector publishes once and then waits for the sector, so a publish
+// that lands in the last drain pass must not be overwritten by it.
+TEST(LogicalWindowRuntimeTest, RepublishDuringLastDrainPassKeepsTheRegionRunning) {
+  DrainGateLogicalHost host;
+  LogicalSectorRuntime runtime(host);
+  List<Vec2U> regions;
+  regions.append(Vec2U(1, 1));
+  runtime.publishLogicalRegions(regions, 1);
+  bool loaded = waitUntil([&] { return host.physicalSectorLoaded(Vec2U(2, 2)); });
+  runtime.publishLogicalRegions({}, 2);
+  bool draining = waitUntil([&] { return host.drainReached.load(); });
+  bool unloaded = !host.physicalSectorLoaded(Vec2U(2, 2));
+  runtime.publishLogicalRegions(regions, 3);
+  host.released.set_value();
+  ASSERT_TRUE(loaded && draining && unloaded);
+  EXPECT_TRUE(waitUntil([&] { return host.physicalSectorLoaded(Vec2U(2, 2)); }))
+      << "the drain discarded the publish";
+  EXPECT_EQ(runtime.threadCount(), 1u);
+
+  // The thread that stayed still drains and leaves on the next unpublish.
+  runtime.publishLogicalRegions({}, 4);
+  EXPECT_TRUE(waitUntil([&] { return runtime.threadCount() == 0; }));
 }
 
 TEST(LogicalWindowRuntimeTest, StopCollectsThreadsThatNeverDrained) {

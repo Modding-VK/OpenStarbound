@@ -142,6 +142,10 @@ struct LogicalSectorRuntime::Impl {
       }
       if (!anyLoaded) {
         std::lock_guard<std::mutex> lock(mutex);
+        // Published again since this pass began. That publish found this
+        // thread and started no other, so leaving now would strand the region.
+        if (regionIsPublished(region))
+          return true;
         finished[key(region)] = true;
         published[key(region)] = false;
       }
