@@ -4925,7 +4925,11 @@ void WorldServer::setupForceRegions() {
 }
 
 void WorldServer::setTemplate(WorldTemplatePtr newTemplate) {
-  m_worldTemplate = std::move(newTemplate);
+  {
+    LogicalWindowLiveGuard logicalWindowLiveGuard(
+        m_worldStorage->logicalWindowPreviewEnabled() ? m_worldStorage.get() : nullptr);
+    m_worldTemplate = std::move(newTemplate);
+  }
   for (auto& client : clientIds()) {
     auto& info = m_clientInfo.get(client);
     bool local = info->info->local;
