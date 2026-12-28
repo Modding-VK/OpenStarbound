@@ -42,6 +42,15 @@ public:
   size_t size() const;
   List<EntityId> entityIds() const;
 
+  // Detaches every entity that belongs to a departing connection.  Entities in
+  // the connection's id space are always passed to the remove callback.  Server
+  // entities spawned by the connection are handed to the server when disown is
+  // true, and passed to the remove callback otherwise.
+  //
+  // Unlike the other callbacks in this class, the remove callback may remove
+  // any entity, including ones that have not been visited yet.
+  void releaseConnectionEntities(ConnectionId connection, bool disown, function<void(EntityId)> const& remove);
+
   // Iterates through the entity map optionally in the given order, updating
   // the spatial information for each entity along the way.
   void updateAllEntities(EntityCallback const& callback = {}, function<bool(EntityPtr const&, EntityPtr const&)> sortOrder = {});

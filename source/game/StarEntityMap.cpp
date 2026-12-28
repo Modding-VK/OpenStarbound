@@ -89,6 +89,26 @@ List<EntityId> EntityMap::entityIds() const {
   return m_spatialMap.keys();
 }
 
+void EntityMap::releaseConnectionEntities(ConnectionId connection, bool disown, function<void(EntityId)> const& remove) {
+  for (auto entityId : entityIds()) {
+    // Removing an entity runs its uninit scripts, which can unload or remove
+    // other entities, so an id from the copied list may already be gone.
+    auto entity = this->entity(entityId);
+    if (!entity)
+      continue;
+
+    if (connectionForEntity(entityId) == connection)
+      remove(entityId);
+    else if (entity->originConnection() == connection) {
+      // disown the entity so another connection doesn't replace them
+      if (disown)
+        entity->setOriginConnection(ServerConnectionId);
+      else
+        remove(entityId);
+    }
+  }
+}
+
 void EntityMap::updateAllEntities(EntityCallback const& callback, function<bool(EntityPtr const&, EntityPtr const&)> sortOrder) {
   auto updateEntityInfo = [&](SpatialMap::Entry const& entry) {
     auto const& entity = entry.value;
