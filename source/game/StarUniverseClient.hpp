@@ -156,6 +156,7 @@ private:
 
   // Shows a message in the chat, after joining if needed.
   void notifyPlayer(String const& text);
+  void loadSettings();
   void notifyWorldFileKept(String const& what, String const& keptAs);
 
   mutable RecursiveMutex m_mutex;
@@ -195,6 +196,9 @@ private:
   // Custom worlds whose file could be neither read nor renamed. Nothing is
   // written over them in this session.
   StringSet m_protectedCustomWorlds;
+  // Set while universeclient.dat could not be read, and then it is not written.
+  // The text is for the player.
+  Maybe<String> m_unreadSettings;
 
   Maybe<String> m_disconnectReason;
 

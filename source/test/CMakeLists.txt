@@ -529,14 +529,17 @@ FOREACH(world_region_test_suite
     PROPERTIES LABELS "NoAssets" TIMEOUT 120)
 ENDFOREACH()
 
-# Ship and custom world updates from server to client save files. The Root uses
+# Ship and custom world updates from server to client save files, and the state
+# files of the server and the client. The Root uses
 # first-party fixture files, so it needs no installed game assets.
 ADD_EXECUTABLE(client_world_chunks_tests
   $<TARGET_OBJECTS:star_extern> $<TARGET_OBJECTS:star_core> $<TARGET_OBJECTS:star_base> $<TARGET_OBJECTS:star_game>
   gtest/gtest-all.cc
   core_tests_main.cpp
   StarWorldGenerationTestDirectory.hpp
+  StarTestLockedFile.hpp
   client_world_chunks_test.cpp
+  state_file_test.cpp
   world_file_open_test.cpp)
 IF(STAR_ENABLE_TRACY)
   TARGET_LINK_LIBRARIES(client_world_chunks_tests PRIVATE ${STAR_EXT_LIBS} Tracy::TracyClient)

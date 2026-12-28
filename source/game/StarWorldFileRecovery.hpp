@@ -26,12 +26,25 @@ String keepFailedWorldChunks(String const& file, WorldChunks const& chunks);
 // not replace the world.
 Maybe<String> openWorldOrKeepChunks(String const& file, WorldChunks const& chunks, function<void()> open);
 
+// The file may be fine, but it could not be opened, read or written. It was left
+// in place.
+class WorldFileInaccessibleException : public WorldStorageException {
+public:
+  explicit WorldFileInaccessibleException(String const& file);
+
+  // Text for the player. Names the file, but not the directory.
+  String const& message() const;
+
+private:
+  String m_message;
+};
+
 // Calls open with this world file, and tries again if that fails. Returns false
 // if the world cannot be used, and then the caller can replace it.
 //
-// Throws if the file itself still cannot be opened, read or written, for example
-// because another program has it locked or the disk is full. The world may be
-// fine, so the caller must leave the file where it is.
+// Throws WorldFileInaccessibleException if the file itself still cannot be
+// opened, read or written, for example because another program has it locked or
+// the disk is full. Then the caller must leave the file where it is.
 bool openWorldFile(String const& file, function<void(IODevicePtr const&)> open);
 
 struct WorldFileContents {

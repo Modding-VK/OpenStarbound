@@ -12,6 +12,7 @@
 #include "StarPlayerLog.hpp"
 #include "StarAssets.hpp"
 #include "StarFile.hpp"
+#include "StarStateFile.hpp"
 #include "StarTime.hpp"
 #include "StarNetPackets.hpp"
 #include "StarTcp.hpp"
@@ -50,31 +51,32 @@ UniverseClient::UniverseClient(PlayerStoragePtr playerStorage, StatisticsPtr sta
   if (!m_storageDirectoryLock) {
     Logger::warn("Could not acquire lock for the universe client directory. Client custom worlds and consistent client uuid are disabled.");
   } else {
-    auto versioningDatabase = Root::singleton().versioningDatabase();
-    auto storageFile = File::relativeTo(m_storageDirectory, "universeclient.dat");
-    if (File::isFile(storageFile)) {
-      try {
-        auto settings = versioningDatabase->loadVersionedJson(VersionedJson::readFile(storageFile), "UniverseClientSettings");
-        m_uuid = Uuid(settings.getString("uuid"));
-      } catch (std::exception const& e) {
-        Logger::error("UniverseClient: Could not load universe settings file, loading defaults {}", outputException(e, false));
-        File::rename(storageFile, strf("{}.{}.fail", storageFile, Time::millisecondsSinceEpoch()));
-      }
-    } else {
-    }
+    loadSettings();
   }
   reset();
 }
 
 UniverseClient::~UniverseClient() {
   disconnect();
-  if (m_storageDirectoryLock) {
+  if (m_storageDirectoryLock && !m_unreadSettings) {
     auto versioningDatabase = Root::singleton().versioningDatabase();
     auto versionedSettings = versioningDatabase->makeCurrentVersionedJson("UniverseClientSettings",
     JsonObject{
       {"uuid",m_uuid.hex()}
     });
     VersionedJson::writeFile(versionedSettings, File::relativeTo(m_storageDirectory, "universeclient.dat"));
+  }
+}
+
+void UniverseClient::loadSettings() {
+  m_unreadSettings.reset();
+  try {
+    loadStateFile(File::relativeTo(m_storageDirectory, "universeclient.dat"), "UniverseClientSettings", [this](Json const& store) {
+        m_uuid = Uuid(store.getString("uuid"));
+      });
+  } catch (StateFileException const& e) {
+    Logger::error("UniverseClient: The client settings are not saved in this session: {}", e.message());
+    m_unreadSettings = e.message();
   }
 }
 
@@ -114,6 +116,12 @@ Maybe<String> UniverseClient::connect(UniverseConnection connection, bool allowA
   if (!m_mainPlayer)
     throw StarException("Cannot call UniverseClient::connect with no main player");
 
+  if (m_unreadSettings)
+    loadSettings();
+  // With another uuid the server would not know this player.
+  if (m_unreadSettings && root.configuration()->getPath("consistentClientUuid").optBool().value(false))
+    return *m_unreadSettings;
+
   WorldFileContents shipData;
   try {
     shipData = m_playerStorage->loadShipData(m_mainPlayer->uuid());
@@ -123,6 +131,8 @@ Maybe<String> UniverseClient::connect(UniverseConnection connection, bool allowA
   }
   if (shipData.keptAs)
     notifyWorldFileKept("Your ship file", *shipData.keptAs);
+  if (m_unreadSettings)
+    notifyPlayer(*m_unreadSettings);
 
   unsigned timeout = assets->json("/client.config:serverConnectTimeout").toUInt();
   Logger::info("UniverseClient: Connecting to server, packet timeout is {}ms", timeout);

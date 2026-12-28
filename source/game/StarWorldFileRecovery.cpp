@@ -172,6 +172,15 @@ namespace {
 
 }
 
+WorldFileInaccessibleException::WorldFileInaccessibleException(String const& file)
+  : WorldStorageException(strf("World file {} could not be opened, read or written, and was left in place", file)),
+    m_message(strf("The file {} could not be opened, read or written. Nothing in it was lost. Check that no other program is using it and that the disk is not full.",
+        File::baseName(file))) {}
+
+String const& WorldFileInaccessibleException::message() const {
+  return m_message;
+}
+
 StringList failedWorldCopies(String const& file) {
   StringList names;
   for (auto const& copy : listCopies(file))
@@ -256,7 +265,7 @@ bool openWorldFile(String const& file, function<void(IODevicePtr const&)> open) 
   if (fileFailed) {
     auto content = readWorldFile(file);
     if (content.chunks || content.fileFailed)
-      throw WorldStorageException(strf("World file {} could not be opened, read or written, and was left in place", file));
+      throw WorldFileInaccessibleException(file);
   }
   return false;
 }
