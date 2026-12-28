@@ -486,8 +486,17 @@ TEST_F(ClientWorldChunksTest, FileThatBecomesReadableIsNotRenamed) {
 }
 
 TEST_F(ClientWorldChunksTest, FileThatCannotBeRenamedIsReportedAndLeftAlone) {
-  // The name is valid, but there is no room for the suffix of a copy.
-  auto file = File::relativeTo(directory.path(), String('a', 240) + ".world");
+  // The file can be created, but there is no room for the suffix of a copy.
+#ifdef STAR_SYSTEM_WINDOWS
+  // The whole path is limited to 259 characters, and the suffix takes 19.
+  size_t const limit = 250;
+  size_t used = File::relativeTo(directory.path(), ".world").size();
+  ASSERT_LT(used, limit);
+  String name('a', limit - used);
+#else
+  String name('a', 240);
+#endif
+  auto file = File::relativeTo(directory.path(), name + ".world");
   String const damaged = "not a world";
   File::writeFile(damaged, file);
   EXPECT_THROW(loadWorldFileOrKeep(file), WorldStorageException);

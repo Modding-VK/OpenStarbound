@@ -122,8 +122,10 @@ jogo aberto.
 ## Risco que continua
 
 Uma compactação normal encolhe o ficheiro antes de gravar os blocos movidos. Uma
-falha nesse intervalo pode danificar um mundo gravado em disco. Vem do código
-original, foi visto por leitura e não foi corrigido aqui.
+falha nesse intervalo pode danificar um mundo gravado em disco. Uma gravação
+normal interrompida a meio tem o mesmo efeito. As duas situações já existiam,
+foram depois reproduzidas e são corrigidas à parte, em
+`crash-safe-world-commits-2026-12-28.md`.
 
 ## Próximo passo
 
