@@ -4,7 +4,7 @@
 
 Plano e contrato do runtime. O gate `logicalWindowPreview` fica desligado por padrão e preserva `m_generationQueue`. Com o gate ligado, a thread do mundo só publica setores lógicos e as sector threads processam o terreno.
 
-**Tip lido:** `cursor/integration-sector-runtime-7342` @ `7e0cc0ed72f7edd0fa170d3dc770fe47dc35d2d8`
+**Tip lido:** `cursor/integration-sector-runtime-7342` @ `3f46f54ee0ae1cc39450e82d8ebf051e365a7cf3`
 
 ## Regra nova
 
@@ -16,7 +16,7 @@ A thread do mundo não escolhe o próximo setor físico e não executa a geraç�
 
 ## Runtime na ponta atual
 
-No SHA `7e0cc0ed`, o runtime da janela lógica já entrou na integração pelo PR #349.
+No SHA `3f46f54e`, a ponta da integração é o merge do PR #357. O runtime da janela lógica entrou pelo PR #349. Depois disso, a INT absorveu o isolamento do `WorldTemplate`, o join das sector threads antes do teardown Lua, a serialização do `LuaEngine` no PR #356 e a libertação da borda quando o vizinho não está publicado.
 
 - `logicalWindowPreview` continua desligado por padrão. Com o gate desligado, `WorldServer::update` segue `generateQueue` e `m_generationQueue`.
 - Com o gate ligado, a thread do mundo publica a janela lógica e não escolhe o próximo setor físico.
@@ -24,8 +24,10 @@ No SHA `7e0cc0ed`, o runtime da janela lógica já entrou na integração pelo P
 - `WorldTemplate::getBlockInfo` grava `m_blockCache` e os caches dos seletores. Esses caches são da thread dona. A sector thread amostra um `WorldTemplate` privado, no mesmo isolamento de `workerWorldTemplate`, e não compartilha o template vivo com as outras sector threads.
 - O lock fica no snapshot curto, no commit curto, no update vivo e nas consultas de fato, renovação e TTL.
 - O apply de microdungeon, a colocação de plantas e entidades e a ativação de líquido entram no commit curto, porque escrevem o mundo vivo.
+- Com o gate ligado, a borda da janela publicada avança quando o vizinho físico pertence a uma região fora do conjunto publicado. Vizinho publicado e ainda atrasado continua bloqueando. A região de fora não é gerada.
+- No teste Desktop da ponta `3f46f54e`, com `logicalWindowPreview` ligado e o jogador parado, a janela publicada terminou a geração, inclusive a borda. Esse teste confirma o comportamento em jogo dessa ponta. Não altera o gate, que permanece desligado por padrão.
 
-O pool `worldSectorWorkerPool` continua auxiliar. Ele não substitui a sector thread da região lógica. O preview `WorldSectorThreads` continua observacional.
+O pool `worldSectorWorkerPool` continua auxiliar. Ele não substitui a sector thread da região lógica. O preview `WorldSectorThreads` continua observacional. `sectorWorkers` continua sendo esse pool auxiliar.
 
 ## Janela lógica
 
@@ -75,7 +77,13 @@ Quando o vizinho físico pertence a outra região lógica, as duas sector thread
 - nenhuma das duas pede à thread do mundo qual vizinho gerar em seguida;
 - a espera não forma ciclo: o nível anterior precede o nível seguinte;
 - vizinho publicado e ainda atrasado continua bloqueando;
-- vizinho cuja região não está publicada não prende a borda: nenhuma thread publicará esse fato, e a região de fora não é gerada.
+- vizinho cuja região não está publicada libera a borda: nenhuma thread publicará esse fato, e a região de fora não é gerada.
+
+Com o gate ligado, a mesma regra vale em `neighborsReady`, na carga e no avanço de geração do mundo vivo. `logicalSectorRegionPublished` decide se a região do vizinho está no conjunto publicado. Região ausente do conjunto é ignorada na espera. Região publicada sem fato, ou com nível anterior ainda baixo, deixa o setor à espera.
+
+Quando o halo do snapshot aponta para um setor não publicado e ainda não carregado, a cópia privada recebe tiles de fronteira `EmptyMaterialId`. Esses tiles ficam só no snapshot. Eles não entram no setor da região não publicada.
+
+`EdgeAdvancesWhenNeighborRegionIsUnpublished` cobre a borda que chega a Complete sem gerar o setor da região de fora. `PublishedDelayedNeighborStillBlocksEdge` cobre a vizinha publicada presa em nível 0: a borda permanece em BaseTiles e só chega a Complete depois da liberação.
 
 Dentro da mesma região lógica, a própria sector thread ordena os quatro setores físicos e o halo interno.
 
@@ -147,8 +155,11 @@ Arquivos da entrada: `source/frontend/StarExtrasMenu.cpp`, `source/frontend/Star
 | `source/game/StarWorldClientState.cpp` | interesse publicado pelo cliente |
 | `source/game/StarWorldServer.cpp` | com o gate ligado, publica o conjunto lógico; com o gate desligado, segue `generateQueue` |
 | `source/game/StarWorldServerThread.cpp` | thread do mundo |
-| `source/game/StarWorldStorage.hpp` | filas atuais e preview de threads |
+| `source/game/StarWorldStorage.hpp` | filas atuais, preview de threads e `logicalSectorRegionPublished` |
 | `source/game/StarWorldStorage.cpp` | fila central, vizinhos, TTL, unload, `WorldSectorThreads` |
+| `source/game/StarLogicalSectorRuntime.hpp` | runtime da janela lógica e mapeamento do setor físico |
+| `source/game/StarLogicalSectorRuntime.cpp` | sector thread, fila da região e espera de vizinho publicado |
+| `source/test/logical_window_runtime_test.cpp` | borda com vizinho não publicado e vizinho publicado atrasado |
 | `source/game/StarWorldGeneration.cpp` | geração e commit atuais |
 | `source/game/scripting/StarWorldLuaBindings.cpp` | `loadRegion` vira setor lógico no conjunto |
 | `source/frontend/StarExtrasMenu.cpp` | escolha THREAD |
@@ -159,11 +170,13 @@ Arquivos da entrada: `source/frontend/StarExtrasMenu.cpp`, `source/frontend/Star
 
 ## Riscos
 
-| Risco | Tratamento no plano |
+| Risco | Tratamento no runtime |
+| --- | --- |
 | Gate desligado | Caminho legado `m_generationQueue` permanece |
 | `N = 8` publica 64 sector threads | Teto do servidor e gate desligado por padrão |
 | Vários clientes com `N` diferente | A thread do mundo une os setores lógicos e o servidor limita `N` |
-| Vizinho em outra região | Coordenação só entre as duas sector threads |
+| Vizinho em outra região publicada | Coordenação só entre as duas sector threads; vizinho atrasado continua bloqueando |
+| Vizinho de região não publicada | A borda avança; a região de fora não é gerada |
 | Unload com trabalho em voo | A sector thread revoga o próprio trabalho |
 | Escrita viva ainda central | Publicação paralela não é assumida enquanto a restrição do código existir |
 | `sectorWorkers` confundido com sector thread | Controles separados no Extras |
@@ -187,7 +200,7 @@ Com o gate ligado, a thread do mundo publica a janela lógica, o halo de duas re
 
 O halo fica em duas regiões lógicas. Complete exige CaveLiquid na 3×3 física, CaveLiquid exige MicroDungeons, e MicroDungeons exige BaseTiles. A cadeia alcança três setores físicos. Uma região lógica tem dois setores físicos, então o setor externo da janela precisa da região vizinha e da região seguinte. Uma única região de halo não cobre o terceiro setor.
 
-Cada setor lógico publicado tem a própria thread e a própria fila dos setores físicos da região. A thread ordena essa fila, avança o terreno e publica nível, revisão e epoch. O vizinho de outra região publicada espera esse fato. Fato ausente de região publicada deixa o setor indisponível. Vizinho de região fora do conjunto publicado não bloqueia a borda e não entra em geração.
+Cada setor lógico publicado tem a própria thread e a própria fila dos setores físicos da região. A thread ordena essa fila, avança o terreno e publica nível, revisão e epoch. O vizinho de outra região publicada espera esse fato. Fato ausente de região publicada deixa o setor indisponível. Vizinho de região fora do conjunto publicado libera a borda e não entra em geração. Na ponta `3f46f54e`, o teste com o jogador parado confirmou que a janela publicada termina, inclusive a borda.
 
 Quando a região sai do conjunto, a thread deixa de renovar o TTL, respeita keep-alive e overlap no unload, e encerra depois que os setores físicos dela saem da memória.
 
