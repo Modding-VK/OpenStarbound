@@ -28,7 +28,12 @@ BTreeDatabase::BTreeDatabase(String const& contentIdentifier, size_t keySize)
 }
 
 BTreeDatabase::~BTreeDatabase() {
-  close();
+  // An exception leaving a destructor would end the process.
+  try {
+    close();
+  } catch (std::exception const& e) {
+    Logger::error("BTreeDatabase: Could not save the last changes while closing: {}", outputException(e, false));
+  }
 }
 
 uint32_t BTreeDatabase::blockSize() const {
@@ -136,8 +141,16 @@ bool BTreeDatabase::open() {
     if (m_device->isWritable()) {
       // If another process stopped right after selecting this root, make sure
       // that it is on the disk before anything the other root uses is changed.
-      m_device->sync();
-      m_device->resize(m_deviceSize);
+      // It is written again because the system may have dropped it after a failed
+      // sync. The database can be read either way, so a failure here must not
+      // look like a damaged file. The next commit tries again before it writes.
+      try {
+        selectRoot();
+        m_device->resize(m_deviceSize);
+      } catch (std::exception const& e) {
+        Logger::warn("[BTreeDatabase] Could not prepare '{}' for writing, trying again on the next commit: {}", m_device->deviceName(), outputException(e, false));
+        readRoot();
+      }
     }
 
     return false;
@@ -298,7 +311,12 @@ void BTreeDatabase::commit() {
 
 void BTreeDatabase::rollback() {
   WriteLocker writeLocker(m_lock);
+  // If this throws, only a part of the root may have been read, and closing must
+  // not commit or compact from that.
+  bool wasOpen = m_open;
+  m_open = false;
   doRollback();
+  m_open = wasOpen;
 }
 
 void BTreeDatabase::rollbackAndClose() {
@@ -1094,6 +1112,12 @@ void BTreeDatabase::readRoot() {
   m_root = ds.read<BlockIndex>();
   m_rootIsLeaf = ds.read<bool>();
   m_pendingFree.clear();
+
+  // Blocks that only the other root uses are free once this one is confirmed.
+  if (m_rootUnconfirmed) {
+    for (BlockIndex b = (m_deviceSize - HeaderSize) / m_blockSize; b < (m_device->size() - HeaderSize) / m_blockSize; ++b)
+      m_pendingFree.add(b);
+  }
 
   // Selecting a root failed before, so either one could be the current one on
   // the disk. Do not cut off blocks that only the other one uses.

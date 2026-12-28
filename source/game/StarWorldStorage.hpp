@@ -229,8 +229,11 @@ public:
   typedef ServerTileSectorArray::ArrayPtr TileArrayPtr;
 
   static WorldChunks getWorldChunksUpdate(WorldChunks const& oldChunks, WorldChunks const& newChunks);
+  // Both throw if the update could not be saved.
   static void applyWorldChunksUpdateToFile(String const& file, WorldChunks const& update);
+  static void applyWorldChunksUpdate(IODevicePtr const& device, WorldChunks const& update);
   static WorldChunks getWorldChunksFromFile(String const& file);
+  static WorldChunks getWorldChunks(IODevicePtr const& device);
   // The content of a world file with these chunks.
   static ByteArray worldChunksToBytes(WorldChunks const& chunks);
 

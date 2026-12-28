@@ -536,7 +536,8 @@ ADD_EXECUTABLE(client_world_chunks_tests
   gtest/gtest-all.cc
   core_tests_main.cpp
   StarWorldGenerationTestDirectory.hpp
-  client_world_chunks_test.cpp)
+  client_world_chunks_test.cpp
+  world_file_open_test.cpp)
 IF(STAR_ENABLE_TRACY)
   TARGET_LINK_LIBRARIES(client_world_chunks_tests PRIVATE ${STAR_EXT_LIBS} Tracy::TracyClient)
 ELSE()
