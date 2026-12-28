@@ -1,5 +1,6 @@
 #include "StarBiome.hpp"
 #include "StarBiomeDatabase.hpp"
+#include "StarTime.hpp"
 #include "StarLogicalWindowTestWorld.hpp"
 #include "StarMaterialDatabase.hpp"
 #include "StarObject.hpp"
@@ -73,6 +74,9 @@ protected:
     parameters->primaryBiome = "oldbiome";
     parameters->worldSize = Vec2U(2048, 256);
     parameters->gravity = 80;
+    // Required in game configurations. Without it, columns on a region border have
+    // no biome.
+    parameters->blendSize = 8;
     parameters->beamUpRule = BeamUpRule::Surface;
     parameters->coreLayer = layer(0);
     parameters->subsurfaceLayer = layer(32);
@@ -84,6 +88,8 @@ protected:
 
   void adoptWorld(WorldServerPtr world) {
     server = std::move(world);
+    // The universe server always sets one, and the sky needs it.
+    server->setReferenceClock(make_shared<Clock>());
     thread = std::make_unique<WorldServerThread>(server, InstanceWorldId("fixture"));
   }
 
