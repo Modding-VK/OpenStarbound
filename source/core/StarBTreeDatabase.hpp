@@ -252,12 +252,20 @@ private:
   BlockIndex makeEndBlock();
 
   void dirty();
+  // Writes the root that is not in use, without selecting it.
   void writeRoot();
+  // Makes the new root the current one, once it and its blocks are written.
+  void switchRoot();
+  void selectRoot();
   void readRoot();
   void doCommit();
   void commitWrites();
-  bool tryFlatten();
-  bool flattenVisitor(BTreeImpl::Index& index, BlockIndex& count);
+  // Shortens the file when enough of it is free. Nothing may be uncommitted.
+  void compact();
+  bool compactPass(List<BlockIndex> freeBlocks, List<BlockIndex> freeIndexBlocks);
+  // Moves the leaves and indexes that reach past end. Returns whether the given
+  // index has to be stored again.
+  bool compactIndex(BTreeImpl::Index const& index, BlockIndex end, size_t reserved);
 
   void doRollback();
   void checkIfOpen(char const* methodName, bool shouldBeOpen) const;
@@ -290,11 +298,18 @@ private:
   BlockIndex m_root;
   bool m_rootIsLeaf;
   bool m_usingAltRoot;
+  // Whether selecting the current root failed, so it may not be on the disk.
+  bool m_rootUnconfirmed;
   bool m_dirty;
 
   // Blocks that can be freely allocated and written to without violating
   // atomic consistency.
   Set<BlockIndex> m_availableBlocks;
+
+  // Blocks that are no longer used, but that the root on the device still
+  // refers to. Free from the next commit on.
+  Set<BlockIndex> m_pendingFree;
+  BlockIndex m_lastFreedCount;
 
   // Blocks that have been written in uncommitted portions of the tree.
   Set<BlockIndex> m_uncommitted;
