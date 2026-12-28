@@ -657,9 +657,11 @@ etapa acima.
 
 - [ ] Crash ao desconectar com `logicalWindowPreview` ligado (28/12/2026):
   corrigidos a desreferência de entidade já removida e a trava viva em falta em
-  `removeClient`, `playerRevivePosition`, `sync` e `readChunks`. Falta a revisão
-  independente, repetir a rota no jogo e decidir sobre os quatro riscos
-  registrados; ver
+  `removeClient`, `playerRevivePosition`, `sync` e `readChunks`, com revisão
+  independente. Na branch empilhada, corrigidos o bloqueio ao desligar o preview
+  em sessão, a leitura dos chunks da nave e a ordem das travas em `addClient`.
+  Falta revisar essa branch, repetir as rotas no jogo e tratar os três riscos e os
+  achados A, C e F registrados; ver
   [runtime-crash-remove-client-2026-12-28.md](runtime-crash-remove-client-2026-12-28.md).
 
 ## Política merge H4/H5 (timer + idle antecipado)
