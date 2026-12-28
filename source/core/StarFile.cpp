@@ -111,22 +111,49 @@ void File::backupFileInSequence(String const& initialFile, String const& targetF
   };
 
   String newBackup = backup(1) + ".new";
+  String oldestBackup = backup(maximumBackups) + ".old";
+  List<pair<String, String>> moves;
+  auto move = [&](String const& source, String const& target) {
+    File::rename(source, target);
+    moves.append({source, target});
+  };
+  auto tryRemove = [](String const& file) {
+    try {
+      if (File::exists(file))
+        File::remove(file);
+    } catch (IOException const&) {
+    }
+  };
+
   try {
     File::copy(initialFile, newBackup);
     File::open(newBackup, IOMode::ReadWrite)->sync();
-    for (unsigned i = maximumBackups; i > 1; --i) {
-      if (File::isFile(backup(i - 1)))
-        File::rename(backup(i - 1), backup(i));
+
+    // A gap is there because of an earlier failure. Moving the ones after it too
+    // would lose the oldest for nothing.
+    unsigned last = 1;
+    while (last <= maximumBackups && File::isFile(backup(last)))
+      ++last;
+    if (last > maximumBackups) {
+      move(backup(maximumBackups), oldestBackup);
+      last = maximumBackups;
     }
+    for (unsigned i = last; i > 1; --i)
+      move(backup(i - 1), backup(i));
     File::rename(newBackup, backup(1));
   } catch (...) {
+    // Stops if one cannot go back, because the next would then replace it.
     try {
-      if (File::exists(newBackup))
-        File::remove(newBackup);
+      while (!moves.empty()) {
+        File::rename(moves.last().second, moves.last().first);
+        moves.removeLast();
+      }
     } catch (IOException const&) {
     }
+    tryRemove(newBackup);
     throw;
   }
+  tryRemove(oldestBackup);
 }
 
 void File::backupFileInSequence(String const& targetFile, unsigned maximumBackups, String const& backupExtensionPrefix) {

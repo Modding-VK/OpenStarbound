@@ -61,7 +61,29 @@ TEST_F(FileReplaceTest, BackupsRotate) {
   EXPECT_EQ(names(), (StringList{"save", "save.bak1", "save.bak2"}));
 }
 
+TEST_F(FileReplaceTest, BackupsOnlyMoveIntoTheFirstGap) {
+  File::writeFile(String("new"), path("save"));
+  File::writeFile(String("b"), path("save.bak2"));
+  File::writeFile(String("c"), path("save.bak3"));
+  File::backupFileInSequence(path("save"), path("save"), 3, ".bak");
+  EXPECT_EQ(File::readFileString(path("save.bak1")), "new");
+  EXPECT_EQ(File::readFileString(path("save.bak2")), "b");
+  EXPECT_EQ(File::readFileString(path("save.bak3")), "c");
+  EXPECT_EQ(names(), (StringList{"save", "save.bak1", "save.bak2", "save.bak3"}));
+}
+
 #ifdef STAR_SYSTEM_FAMILY_UNIX
+TEST_F(FileReplaceTest, FailedWriteLeavesNoUnfinishedFile) {
+  File::writeFile(previous, path("save"));
+  {
+    Star::Test::FileSizeLimit limit(6000);
+    ASSERT_TRUE(limit.active());
+    EXPECT_THROW(File::overwriteFileWithRename(next, path("save")), IOException);
+  }
+  EXPECT_EQ(File::readFileString(path("save")), previous);
+  EXPECT_EQ(names(), StringList{"save"});
+}
+
 TEST_F(FileReplaceTest, FullDiskKeepsTheFileAndItsBackups) {
   File::writeFile(next, path("save"));
   File::writeFile(previous, path("save.bak1"));
@@ -175,5 +197,33 @@ TEST_F(FileReplaceTest, BackupHeldByAnotherProgramIsLeftAlone) {
   other.close();
   EXPECT_EQ(File::readFileString(path("save.bak1")), previous);
   EXPECT_EQ(names(), (StringList{"save", "save.bak1"}));
+}
+
+// Saves go on failing for as long as the other program holds one of the files.
+TEST_F(FileReplaceTest, FailedRotationKeepsEveryBackup) {
+  for (String held : {"save.bak1", "save.bak2", "save.bak3", "save.bak1.new"}) {
+    SCOPED_TRACE(held.utf8());
+    File::writeFile(String("new"), path("save"));
+    for (auto i : {"1", "2", "3"})
+      File::writeFile(String(i), path(strf("save.bak{}", i)));
+    if (!File::exists(path(held)))
+      File::writeFile(String("unfinished"), path(held));
+
+    // This mode allows writing, so even a held copy can be prepared.
+    OtherProgram other(path(held), FILE_SHARE_READ | FILE_SHARE_WRITE);
+    ASSERT_TRUE(other.active());
+    for (unsigned attempt = 0; attempt < 3; ++attempt) {
+      EXPECT_THROW(File::backupFileInSequence(path("save"), path("save"), 3, ".bak"), IOException);
+      for (auto i : {"1", "2", "3"})
+        ASSERT_EQ(File::readFileString(path(strf("save.bak{}", i))), i);
+    }
+    other.close();
+
+    File::backupFileInSequence(path("save"), path("save"), 3, ".bak");
+    EXPECT_EQ(File::readFileString(path("save.bak1")), "new");
+    EXPECT_EQ(File::readFileString(path("save.bak2")), "1");
+    EXPECT_EQ(File::readFileString(path("save.bak3")), "2");
+    EXPECT_EQ(names(), (StringList{"save", "save.bak1", "save.bak2", "save.bak3"}));
+  }
 }
 #endif

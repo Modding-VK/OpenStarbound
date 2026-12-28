@@ -438,8 +438,10 @@ void File::resize(void* f, StreamOffset size) {
   HANDLE file = (HANDLE)f;
   LARGE_INTEGER s;
   s.QuadPart = size;
-  SetFilePointerEx(file, s, NULL, 0);
-  SetEndOfFile(file);
+  if (!SetFilePointerEx(file, s, NULL, 0) || !SetEndOfFile(file)) {
+    auto error = GetLastError();
+    throw IOException::format("resize error: {}", error);
+  }
 }
 
 }
