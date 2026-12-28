@@ -76,7 +76,7 @@ protected:
     parameters->gravity = 80;
     // Required in game configurations. Without it, columns on a region border have
     // no biome.
-    parameters->blendSize = 8;
+    parameters->blendSize = 30;
     parameters->beamUpRule = BeamUpRule::Surface;
     parameters->coreLayer = layer(0);
     parameters->subsurfaceLayer = layer(32);
@@ -219,30 +219,49 @@ TEST_F(LogicalWindowTerraformTest, StoredTerraformSectorsCompleteAfterReopening)
   expectTilesFollowTheTemplate(surroundingsAt(1000));
 }
 
-// The sequence of a terraforming script, in the turn of the world thread that
-// runs scripts: wait for pregenerate*, then change the biome.
+// The sequence of /objects/terraformer/terraformer.lua, in the turn of the world
+// thread that runs scripts: add the biome, expand it several times, then change
+// the planet. It waits for pregenerate* before each biome change.
 TEST_F(LogicalWindowTerraformTest, PregenerateFinishesAfterEachChange) {
+  constexpr int Expansions = 4;
+  constexpr int FinalWidth = ZoneWidth + Expansions * 16;
   setPreview(true);
-  std::atomic<int> stage{0};
+  std::atomic<int> expansions{-1};
+  std::atomic<bool> finished{false};
   requireReturns("Creating the world", [&] { createTerrestrialWorld(); });
+  Vec2I position(1000, SurfaceY);
+  RectI finalZone = zoneAt(1000).padded(Vec2I((FinalWidth - ZoneWidth) / 2, 0));
   thread->setUpdateAction([&](WorldServerThread*, WorldServer* world) {
-    Vec2I position(1000, SurfaceY);
-    if (stage == 0 && world->pregenerateAddBiome(position, ZoneWidth)) {
-      world->addBiomeRegion(position, "newbiome", "none", ZoneWidth);
-      stage = 1;
-    } else if (stage == 1 && world->pregenerateExpandBiome(position, ZoneWidth + 16)) {
-      world->expandBiomeRegion(position, ZoneWidth + 16);
-      stage = 2;
-    } else if (stage == 2 && world->signalRegion(surroundingsAt(1000))) {
-      stage = 3;
+    if (expansions < 0) {
+      if (world->pregenerateAddBiome(position, ZoneWidth)) {
+        world->addBiomeRegion(position, "newbiome", "none", ZoneWidth);
+        expansions = 0;
+      }
+    } else if (expansions < Expansions) {
+      int width = ZoneWidth + (expansions + 1) * 16;
+      if (world->pregenerateExpandBiome(position, width)) {
+        world->expandBiomeRegion(position, width);
+        ++expansions;
+        if (expansions == Expansions) {
+          world->setPlanetType("newfixture", "newbiome");
+          world->setLayerEnvironmentBiome(position);
+        }
+      }
+    } else if (world->signalRegion(finalZone.padded(WorldSectorSize))) {
+      finished = true;
     }
   });
   thread->start();
-  EXPECT_TRUE(waitFor([&] { return stage == 3; })) << "stopped at stage " << stage;
+  EXPECT_TRUE(waitFor([&] { return finished.load(); })) << "stopped after " << expansions << " expansions";
   EXPECT_FALSE(thread->serverErrorOccurred());
   requireReturns("Stopping the world", [&] { thread->stop(); });
-  expectGround(zoneAt(1000).padded(Vec2I(8, 0)), "newblock");
-  expectTilesFollowTheTemplate(surroundingsAt(1000));
+  auto world = server->worldTemplate();
+  EXPECT_EQ(world->worldParameters()->typeName, "newfixture");
+  auto environment = world->environmentBiome(position[0], position[1]);
+  ASSERT_TRUE(environment);
+  EXPECT_EQ(environment->baseName, "newbiome");
+  expectGround(finalZone, "newblock");
+  expectTilesFollowTheTemplate(finalZone.padded(WorldSectorSize));
 }
 
 // Like the /addbiomeregion command: the caller holds no lock while the regions
