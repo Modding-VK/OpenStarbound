@@ -88,6 +88,10 @@ public:
   void commit();
   void rollback();
 
+  // For use after a failed write. Unlike close, writes nothing to the device,
+  // and the database is closed even if this throws.
+  void rollbackAndClose();
+
   void close(bool closeDevice = false);
 
 private:
@@ -255,6 +259,7 @@ private:
   bool tryFlatten();
   bool flattenVisitor(BTreeImpl::Index& index, BlockIndex& count);
 
+  void doRollback();
   void checkIfOpen(char const* methodName, bool shouldBeOpen) const;
   void checkBlockIndex(size_t blockIndex) const;
   void checkKeySize(ByteArray const& k) const;

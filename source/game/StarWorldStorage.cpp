@@ -554,21 +554,33 @@ WorldStorage::WorldStorage(WorldChunks const& chunks, WorldGeneratorFacadePtr co
 
   openDatabase(m_db, File::ephemeralFile());
 
-  for (auto const& p : chunks) {
-    if (p.second)
-      m_db.insert(p.first, *p.second);
+  Vec2U worldSize;
+  try {
+    for (auto const& p : chunks) {
+      if (p.second)
+        m_db.insert(p.first, *p.second);
+    }
+    worldSize = readWorldMetadata(*m_db.find(metadataKey())).worldSize;
+  } catch (std::exception const&) {
+    // Otherwise the database would try to write again from its destructor.
+    closeAfterFailure();
+    throw;
   }
-
-  Vec2U worldSize = readWorldMetadata(*m_db.find(metadataKey())).worldSize;
   m_tileArray = make_shared<ServerTileSectorArray>(worldSize);
   m_entityMap = make_shared<EntityMap>(worldSize, MinServerEntityId, MaxServerEntityId);
 }
 
 WorldStorage::~WorldStorage() {
   stopLogicalWindowThreads();
-  if (m_db.isOpen()) {
-    unloadAll(true);
-    m_db.close();
+  // An exception leaving a destructor would end the whole server.
+  try {
+    if (m_db.isOpen()) {
+      unloadAll(true);
+      m_db.close();
+    }
+  } catch (std::exception const& e) {
+    Logger::error("WorldStorage: Could not save the world while closing it: {}", outputException(e, false));
+    closeAfterFailure();
   }
 }
 
@@ -746,8 +758,7 @@ void WorldStorage::loadSector(Sector sector) {
     loadSectorToLevel(sector, SectorLoadLevel::Loaded);
     setSectorTimeToLive(sector, randomizedSectorTTL());
   } catch (std::exception const& e) {
-    m_db.rollback();
-    m_db.close();
+    closeAfterFailure();
     throw WorldStorageException(strf("Failed to load sector {}", sector), e);
   }
 }
@@ -858,8 +869,7 @@ void WorldStorage::activateSector(Sector sector) {
     }
     setSectorTimeToLive(sector, randomizedSectorTTL());
   } catch (std::exception const& e) {
-    m_db.rollback();
-    m_db.close();
+    closeAfterFailure();
     throw WorldStorageException(strf("Failed to load sector {}", sector), e);
   }
 }
@@ -917,8 +927,7 @@ void WorldStorage::triggerTerraformSector(Sector sector) {
       throw WorldStorageException(strf("Couldn't flag sector {} for terraforming; metadata unavailable", sector));
     }
   } catch (std::exception const& e) {
-    m_db.rollback();
-    m_db.close();
+    closeAfterFailure();
     throw WorldStorageException(strf("Failed to terraform sector {}", sector), e);
   }
 }
@@ -1968,8 +1977,7 @@ void WorldStorage::generateQueue(Maybe<size_t> sectorGenerationLevelLimit, doubl
         m_prefetchQueue.toBack(sector);
     }
   } catch (std::exception const& e) {
-    m_db.rollback();
-    m_db.close();
+    closeAfterFailure();
     throw WorldStorageException("WorldStorage generation failed while generating from queue", e);
   }
 }
@@ -2077,8 +2085,7 @@ void WorldStorage::tick(float dt, String const* worldId) {
         strf("{} active, {}/{} unloaded ({} held)", m_sectorMetadata.size(), unloaded, skipped + unloaded, skipped));
     }
   } catch (std::exception const& e) {
-    m_db.rollback();
-    m_db.close();
+    closeAfterFailure();
     throw WorldStorageException("WorldStorage exception during tick", e);
   }
 }
@@ -2139,8 +2146,7 @@ void WorldStorage::unloadAll(bool force) {
       cancelSavedTileDecode(sector, "unloadAll");
 
   } catch (std::exception const& e) {
-    m_db.rollback();
-    m_db.close();
+    closeAfterFailure();
     throw WorldStorageException("WorldStorage exception during unload", e);
   }
 }
@@ -2154,8 +2160,7 @@ void WorldStorage::sync() {
     ExplorationProfile::Scope commitTiming(m_explorationProfile.get(), "storage.sync.commit");
     m_db.commit();
   } catch (std::exception const& e) {
-    m_db.rollback();
-    m_db.close();
+    closeAfterFailure();
     throw WorldStorageException("WorldStorage exception during sync", e);
   }
 }
@@ -2173,8 +2178,7 @@ WorldChunks WorldStorage::readChunks() {
     return WorldChunks(chunks);
 
   } catch (std::exception const& e) {
-    m_db.rollback();
-    m_db.close();
+    closeAfterFailure();
     throw WorldStorageException("WorldStorage exception during readChunks", e);
   }
 }
@@ -2388,6 +2392,14 @@ WorldStorage::WorldStorage() {
     bool mailboxPreview = threading.getBool("logicalRegionThreadMailboxPreview",
         threading.getBool("sectorThreadMailboxPreview", false));
     m_sectorThreads = make_unique<WorldSectorThreads>(mailboxPreview);
+  }
+}
+
+void WorldStorage::closeAfterFailure() {
+  try {
+    m_db.rollbackAndClose();
+  } catch (std::exception const& e) {
+    Logger::error("WorldStorage: Could not roll back after a failure: {}", outputException(e, false));
   }
 }
 
