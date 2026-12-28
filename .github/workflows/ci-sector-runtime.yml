@@ -112,7 +112,7 @@ jobs:
           vcpkgJsonGlob: '**/source/vcpkg.json'
           vcpkgConfigurationJsonGlob: '**/source/vcpkg-configuration.json'
 
-      # Safe binary cache for this workflow only (build.yml Windows cache stays commented).
+      # build.yml restores these same packages, so runs on the integration branch keep them warm.
       - name: Restore vcpkg cache
         id: vcpkg-cache
         uses: TAServers/vcpkg-cache@4f07be616a4604dd29f3c6885975cf2c04abee71 # v3
