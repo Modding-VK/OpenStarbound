@@ -513,3 +513,40 @@ TEST(LogicalWindowRuntimeTest, ExceptionKeepsRegionThreadCollectable) {
   ASSERT_EQ(stopped.wait_for(std::chrono::seconds(10)), std::future_status::ready);
   EXPECT_EQ(runtime.threadCount(), 0u);
 }
+
+// The paused thread has checked the wait condition and still holds the mutex,
+// but is not asleep yet. A stop() that notifies without the mutex is lost here.
+TEST(LogicalWindowRuntimeTest, StopWakesThreadThatIsAboutToSleepInPause) {
+  FakeLogicalHost host;
+  LogicalSectorRuntime runtime(host);
+  std::promise<void> aboutToSleep;
+  std::promise<void> stopCalled;
+  auto stopCalledFuture = stopCalled.get_future();
+  bool entered = false;
+  runtime.setPauseWaitHook([&](Vec2U const&) {
+    if (entered)
+      return;
+    entered = true;
+    aboutToSleep.set_value();
+    stopCalledFuture.wait();
+    // Leaves time for an unlocked notification to go out. A correct stop() is
+    // blocked on the mutex meanwhile, so this never makes the test flaky.
+    std::this_thread::sleep_for(std::chrono::milliseconds(200));
+  });
+
+  runtime.pause();
+  List<Vec2U> regions;
+  regions.append(Vec2U(1, 1));
+  runtime.publishLogicalRegions(regions, 1);
+  ASSERT_EQ(aboutToSleep.get_future().wait_for(std::chrono::seconds(5)), std::future_status::ready);
+  auto stopped = std::async(std::launch::async, [&] {
+    stopCalled.set_value();
+    runtime.stop();
+  });
+  bool returned = stopped.wait_for(std::chrono::seconds(5)) == std::future_status::ready;
+  EXPECT_TRUE(returned) << "stop() lost its wakeup";
+  // Notifies again, so a regression fails instead of hanging.
+  runtime.resume(0.0f);
+  stopped.get();
+  EXPECT_EQ(runtime.threadCount(), 0u);
+}

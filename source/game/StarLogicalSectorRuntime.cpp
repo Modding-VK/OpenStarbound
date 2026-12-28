@@ -26,6 +26,7 @@ struct LogicalSectorRuntime::Impl {
   uint64_t epoch = 0;
   float pendingDt = 0.0f;
   std::function<void(Vec2U const&)> regionExitHook;
+  std::function<void(Vec2U const&)> pauseWaitHook;
 
   explicit Impl(LogicalSectorHost& host) : host(host) {}
 
@@ -197,7 +198,13 @@ struct LogicalSectorRuntime::Impl {
     while (!stopping.load()) {
       {
         std::unique_lock<std::mutex> lock(mutex);
-        wake.wait(lock, [&] { return stopping.load() || !paused.load(); });
+        wake.wait(lock, [&] {
+          if (stopping.load() || !paused.load())
+            return true;
+          if (pauseWaitHook)
+            pauseWaitHook(region);
+          return false;
+        });
         if (stopping.load())
           break;
       }
@@ -290,14 +297,22 @@ void LogicalSectorRuntime::resume(float dt) {
 void LogicalSectorRuntime::stop() {
   if (!m_impl)
     return;
-  m_impl->stopping.store(true);
-  m_impl->paused.store(false);
-  m_impl->wake.notify_all();
-  for (auto& entry : m_impl->threads) {
+  std::map<std::pair<unsigned, unsigned>, std::thread> threads;
+  {
+    // Change the wait condition under the mutex. Otherwise a paused thread
+    // that has already seen it false, but is not asleep yet, misses the
+    // notification and join never returns.
+    std::lock_guard<std::mutex> lock(m_impl->mutex);
+    m_impl->stopping.store(true);
+    m_impl->paused.store(false);
+    threads.swap(m_impl->threads);
+    m_impl->wake.notify_all();
+  }
+  // Join without the mutex: the threads need it to leave.
+  for (auto& entry : threads) {
     if (entry.second.joinable())
       entry.second.join();
   }
-  m_impl->threads.clear();
 }
 
 size_t LogicalSectorRuntime::threadCount() const {
@@ -336,6 +351,11 @@ MaybeLogicalFact LogicalSectorRuntime::fact(Vec2U const& sector) const {
 void LogicalSectorRuntime::setRegionExitHook(std::function<void(Vec2U const&)> hook) {
   std::lock_guard<std::mutex> lock(m_impl->mutex);
   m_impl->regionExitHook = std::move(hook);
+}
+
+void LogicalSectorRuntime::setPauseWaitHook(std::function<void(Vec2U const&)> hook) {
+  std::lock_guard<std::mutex> lock(m_impl->mutex);
+  m_impl->pauseWaitHook = std::move(hook);
 }
 
 void LogicalSectorRuntime::runRegionPass(Vec2U const& region) {
