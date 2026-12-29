@@ -704,7 +704,9 @@ etapa acima.
   thread. O mutex do `LuaEngine` continua preso durante a chamada Lua. A ordem
   `m_mainLock` / `m_luaLock` em `processChat` fica de fora. Falta a revisão
   independente. O CI Windows da cabeça `2ecc539b` falhou porque a fixture não
-  definia `allowAdminCommands` e `/enablespawning` lançava antes da espera; ver
+  definia `allowAdminCommands`. O da cabeça `ce3e4ef5` falhou porque
+  `/enablespawning` precisa de um jogador que o cliente da fixture não cria;
+  o caso da espera passou a `/setweather` com coordenada; ver
   [command-processor-world-waits-2026-12-29.md](command-processor-world-waits-2026-12-29.md).
 - [ ] Janela de late-output partilhada entre mundos (29/12/2026): os ponteiros
   de processo `s_sectorOwnedSkip` e `s_dirty` passam a estado de cada

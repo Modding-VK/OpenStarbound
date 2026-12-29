@@ -685,22 +685,26 @@ TEST_P(UniverseWorldLocksTest, CommandScriptCanBroadcastASlashCommand) {
   });
 }
 
-// The command waits for the ship world. That world's update then broadcasts a
-// slash command, which needs the CommandProcessor mutex the wait used to hold.
+// /setweather with a coordinate waits for that world. The fixture client never
+// creates a player entity, so a command that needs executeForClient cannot
+// succeed. The planet init broadcasts a slash command while the weather
+// command is still waiting.
 TEST_P(UniverseWorldLocksTest, WorldScriptCanBroadcastASlashCommandWhileACommandWaits) {
   universe->start();
   auto client = connect();
   universe->setAdmin(client.id, true);
-  requireReturns("Running a command while the ship broadcasts a slash command", [&] {
+  requireReturns("Running a command while the planet broadcasts a slash command", [&] {
     set("broadcast", "/serverwhoami");
-    set("gate", updateOf(client.ship()));
-    EXPECT_TRUE(reached(updateOf(client.ship())));
-    sendCommand(client, "/enablespawning");
+    set("gate", "init planet");
+    sendCommand(client, strf("/setweather clear {}", Planet.id()));
+    EXPECT_TRUE(reached("init planet"));
     letThreadsBlock();
+    EXPECT_FALSE(takeCommandResult(client).isValid());
+    EXPECT_NE(root->configuration()->get("broadcastDone"), Json(true));
     open();
     EXPECT_TRUE(waitFor([&] { return root->configuration()->get("broadcastDone") == Json(true); }));
     Maybe<String> result;
     EXPECT_TRUE(waitFor([&] { return (result = takeCommandResult(client)).isValid(); }));
-    EXPECT_EQ(result, Maybe<String>("enabled monster spawning"));
+    EXPECT_EQ(result, Maybe<String>(strf("set weather for {} to clear", Planet)));
   });
 }
