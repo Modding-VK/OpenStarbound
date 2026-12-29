@@ -2795,12 +2795,9 @@ Maybe<UniverseServer::WorldServerPromise> UniverseServer::celestialWorldPromise(
     WorldServerPtr worldServer;
     String storageFile = File::relativeTo(storageDirectory, strf("{}.world", celestialWorldId.filename()));
     if (File::isFile(storageFile)) {
-      try {
-        Logger::info("UniverseServer: Loading celestial world {}", celestialWorldId);
-        worldServer = make_shared<WorldServer>(File::open(storageFile, IOMode::ReadWrite));
-      } catch (std::exception const& e) {
-        Logger::error("UniverseServer: Could not load celestial world {}, removing! Cause: {}",
-                      celestialWorldId, outputException(e, false));
+      Logger::info("UniverseServer: Loading celestial world {}", celestialWorldId);
+      if (!openWorldFile(storageFile, [&](IODevicePtr const& device) { worldServer = make_shared<WorldServer>(device); })) {
+        Logger::error("UniverseServer: Could not load celestial world {}, removing!", celestialWorldId);
         File::rename(storageFile, strf("{}.{}.fail", storageFile, Time::millisecondsSinceEpoch()));
       }
     }
@@ -2876,13 +2873,10 @@ Maybe<UniverseServer::WorldServerPromise> UniverseServer::instanceWorldPromise(I
         identifier = strf("{}-{}", identifier, instanceWorldId.level.value());
       String storageFile = File::relativeTo(storageDirectory, strf("unique-{}.world", identifier));
       if (File::isFile(storageFile)) {
-        try {
-          Logger::info("UniverseServer: Loading persistent unique instance world {}", instanceWorldId.instance);
-          worldServer = make_shared<WorldServer>(File::open(storageFile, IOMode::ReadWrite));
-          worldExisted = true;
-        } catch (std::exception const& e) {
-          Logger::error("UniverseServer: Could not load persistent unique instance world {}, removing! Cause: {}",
-                        instanceWorldId.instance, outputException(e, false));
+        Logger::info("UniverseServer: Loading persistent unique instance world {}", instanceWorldId.instance);
+        worldExisted = openWorldFile(storageFile, [&](IODevicePtr const& device) { worldServer = make_shared<WorldServer>(device); });
+        if (!worldExisted) {
+          Logger::error("UniverseServer: Could not load persistent unique instance world {}, removing!", instanceWorldId.instance);
           File::rename(storageFile, strf("{}.{}.fail", storageFile, Time::millisecondsSinceEpoch()));
         }
       }
@@ -2896,16 +2890,11 @@ Maybe<UniverseServer::WorldServerPromise> UniverseServer::instanceWorldPromise(I
       uint64_t deleteTime = worldConfig.optInt("tempWorldDeleteTime").value(0);
       if (File::isFile(storageFile)) {
         if (m_tempWorldIndex.contains(instanceWorldId)) {
-          auto file = File::open(storageFile, IOMode::ReadWrite);
-          if (file->size() > 0) {
+          if (File::fileSize(storageFile) > 0) {
             Logger::info("UniverseServer: Loading temporary instance world {} from storage", instanceWorldId);
-            try {
-              worldServer = make_shared<WorldServer>(file);
-              worldExisted = true;
-            } catch (std::exception const& e) {
-              Logger::error("UniverseServer: Could not load temporary instance world '{}', re-creating cause: {}",
-                            instanceWorldId, outputException(e, false));
-            }
+            worldExisted = openWorldFile(storageFile, [&](IODevicePtr const& device) { worldServer = make_shared<WorldServer>(device); });
+            if (!worldExisted)
+              Logger::error("UniverseServer: Could not load temporary instance world '{}', re-creating", instanceWorldId);
           }
         } else {
           File::remove(storageFile);

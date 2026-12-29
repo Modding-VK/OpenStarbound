@@ -502,8 +502,12 @@ WorldChunks WorldStorage::getWorldChunksUpdate(WorldChunks const& oldChunks, Wor
 }
 
 void WorldStorage::applyWorldChunksUpdateToFile(String const& file, WorldChunks const& update) {
+  applyWorldChunksUpdate(File::open(file, IOMode::ReadWrite), update);
+}
+
+void WorldStorage::applyWorldChunksUpdate(IODevicePtr const& device, WorldChunks const& update) {
   BTreeDatabase db;
-  openDatabase(db, File::open(file, IOMode::ReadWrite));
+  openDatabase(db, device);
 
   for (auto const& p : update) {
     if (p.second)
@@ -511,11 +515,17 @@ void WorldStorage::applyWorldChunksUpdateToFile(String const& file, WorldChunks 
     else
       db.remove(p.first);
   }
+  // The destructor would only log a failure.
+  db.close();
 }
 
 WorldChunks WorldStorage::getWorldChunksFromFile(String const& file) {
+  return getWorldChunks(File::open(file, IOMode::Read));
+}
+
+WorldChunks WorldStorage::getWorldChunks(IODevicePtr const& device) {
   BTreeDatabase db;
-  openDatabase(db, File::open(file, IOMode::Read));
+  openDatabase(db, device);
 
   WorldChunks chunks;
   db.forAll([&chunks](ByteArray key, ByteArray value) { chunks.add(std::move(key), std::move(value)); });
