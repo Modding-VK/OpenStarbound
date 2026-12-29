@@ -8,6 +8,8 @@
 namespace Star {
 
 STAR_CLASS(UniverseServer);
+STAR_CLASS(WorldServer);
+STAR_CLASS(Player);
 STAR_CLASS(CommandProcessor);
 
 class CommandProcessor {
@@ -63,9 +65,17 @@ private:
 
   static const CaseInsensitiveStringMap<std::function<String(CommandProcessor*, ConnectionId, String)>> s_commandMap;
 
-  mutable Mutex m_mutex;
+  // Serializes command parsing and this processor's Lua root. Recursive so an
+  // adminBroadcast that starts with '/' can re-enter on the same thread.
+  // World waits drop every hold of this mutex; the LuaEngine mutex stays held
+  // for the whole Lua call.
+  mutable RecursiveMutex m_mutex;
 
   ServerCommandResult handleCommand(ConnectionId connectionId, String const& command, String const& argumentString);
+  bool executeForClient(ConnectionId connectionId, function<void(WorldServer*, PlayerPtr)> action);
+  bool setWeatherOnWorld(CelestialCoordinate const& coordinate, String const& weatherName, bool force);
+  unsigned releaseLockForWorldWait();
+  void restoreLockAfterWorldWait(unsigned depth);
   Maybe<String> adminCheck(ConnectionId connectionId, String const& commandDescription) const;
   Maybe<String> localCheck(ConnectionId connectionId, String const& commandDescription) const;
   LuaCallbacks makeCommandCallbacks();

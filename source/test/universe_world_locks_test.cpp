@@ -49,6 +49,12 @@ protected:
         root.setConfiguration("reached", nil)
         local call = root.getConfiguration("call")
         if call then universe[call]() end
+        local broadcast = root.getConfiguration("broadcast")
+        if broadcast then
+          -- A text that starts with '/' re-enters the command handler.
+          pcall(function() universe.adminBroadcast(broadcast) end)
+          root.setConfiguration("broadcastDone", true)
+        end
       end
 
       function init()
@@ -94,6 +100,15 @@ protected:
 
   void writeAssets() override {
     LogicalWindowTestWorld::writeAssets();
+    source.write("commands.lua", R"(
+      function command(name, connectionId, arguments)
+        if name == "fixturebroadcast" then
+          -- Same-thread re-entry while this command still holds the processor.
+          pcall(function() universe.adminBroadcast("/serverwhoami") end)
+          return "broadcast"
+        end
+      end
+    )");
     source.write("universe.lua", R"(
       function overrideWarp(action, clientId)
         local gate = root.getConfiguration("gateOnWarp")
@@ -116,7 +131,7 @@ protected:
       "updateMeasureWindow": 0.5, "fidelityDecrementScore": -5, "fidelityIncrementScore": 5,
       "worldStorageInterval": 60000,
       "luaGcPause": 1.5, "luaGcStepMultiplier": 1.0,
-      "scriptContexts": {"fixture": ["/universe.lua"]}, "commandProcessorScripts": [],
+      "scriptContexts": {"fixture": ["/universe.lua"]}, "commandProcessorScripts": ["/commands.lua"],
       "speciesShips": {"fixture": ["/ship0.structure", "/ship1.structure"]},
       "workerPoolThreads": 3, "networkWorkerThreads": 1,
       "mainWakeupInterval": 5, "clientWaitLimit": 30000, "connectionTimeout": 60000,
@@ -204,6 +219,9 @@ protected:
   void SetUp() override {
     LogicalWindowTestWorld::SetUp();
     root->configuration()->set("connectionSettings", JsonObject());
+    // The fixture Root does not load sbinit. Admin commands read these keys.
+    root->configuration()->set("allowAdminCommands", true);
+    root->configuration()->set("allowAdminCommandsFromAnyone", false);
     setPreview(GetParam());
     // A script that waits at a gate must not be stopped for running too long.
     root->configuration()->set("scriptInstructionLimit", 0);
@@ -355,6 +373,22 @@ protected:
     while (auto packet = client.connection->pullSingle()) {
       if (auto result = as<PlayerWarpResultPacket>(packet))
         return result->success;
+    }
+    return {};
+  }
+
+  void sendCommand(Client& client, String const& text) {
+    client.connection->pushSingle(make_shared<ChatSendPacket>(text, ChatSendMode::Broadcast));
+    client.connection->sendAll(10000);
+  }
+
+  Maybe<String> takeCommandResult(Client& client) {
+    client.connection->receive();
+    while (auto packet = client.connection->pullSingle()) {
+      if (auto chat = as<ChatReceivePacket>(packet)) {
+        if (chat->receivedMessage.context.mode == MessageContext::CommandResult)
+          return chat->receivedMessage.text;
+      }
     }
     return {};
   }
@@ -635,5 +669,42 @@ TEST_P(UniverseWorldLocksTest, SubWorldsOpenWhileAClientJoinsAndCloseWhenTheirCl
     open();
     finishConnection(joining);
     EXPECT_TRUE(waitFor([&] { return !worldHas(FirstInstance, subWorldClient); }));
+  });
+}
+
+// A Lua command holds the processor mutex and its LuaEngine mutex. Broadcasting
+// a slash command re-enters handleCommand on the same thread.
+TEST_P(UniverseWorldLocksTest, CommandScriptCanBroadcastASlashCommand) {
+  universe->start();
+  auto client = connect();
+  requireReturns("Broadcasting a slash command from a command script", [&] {
+    sendCommand(client, "/fixturebroadcast");
+    Maybe<String> result;
+    EXPECT_TRUE(waitFor([&] { return (result = takeCommandResult(client)).isValid(); }));
+    EXPECT_EQ(result, Maybe<String>("broadcast"));
+  });
+}
+
+// /setweather with a coordinate waits for that world. The fixture client never
+// creates a player entity, so a command that needs executeForClient cannot
+// succeed. Connecting starts the planet, so the init gate is set first. That
+// init broadcasts a slash command while the weather command is still waiting.
+TEST_P(UniverseWorldLocksTest, WorldScriptCanBroadcastASlashCommandWhileACommandWaits) {
+  universe->start();
+  set("broadcast", "/serverwhoami");
+  set("gate", "init planet");
+  auto client = connect();
+  universe->setAdmin(client.id, true);
+  requireReturns("Running a command while the planet broadcasts a slash command", [&] {
+    sendCommand(client, strf("/setweather clear {}", Planet.id()));
+    EXPECT_TRUE(reached("init planet"));
+    letThreadsBlock();
+    EXPECT_FALSE(takeCommandResult(client).isValid());
+    EXPECT_NE(root->configuration()->get("broadcastDone"), Json(true));
+    open();
+    EXPECT_TRUE(waitFor([&] { return root->configuration()->get("broadcastDone") == Json(true); }));
+    Maybe<String> result;
+    EXPECT_TRUE(waitFor([&] { return (result = takeCommandResult(client)).isValid(); }));
+    EXPECT_EQ(result, Maybe<String>(strf("set weather for {} to clear", Planet)));
   });
 }
