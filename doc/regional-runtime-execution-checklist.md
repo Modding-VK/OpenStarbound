@@ -664,6 +664,10 @@ etapa acima.
   Falta revisar essa branch, repetir as rotas no jogo e tratar os três riscos e os
   achados A, C e F registrados; ver
   [runtime-crash-remove-client-2026-12-28.md](runtime-crash-remove-client-2026-12-28.md).
+- [ ] Tabela de setores lida sem a trava viva com `logicalWindowPreview` ligado
+  (28/12/2026): corrigida e coberta por um teste com ThreadSanitizer. Falta a
+  revisão independente; ver
+  [sector-table-live-lock-2026-12-28.md](sector-table-live-lock-2026-12-28.md).
 
 ## Política merge H4/H5 (timer + idle antecipado)
 1. Timer 15–20 min CONTINUA — ao vencer, merge lote mesmo com frentes ativas.

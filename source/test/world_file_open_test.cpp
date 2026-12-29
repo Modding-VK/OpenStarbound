@@ -1,5 +1,6 @@
 #include "StarFile.hpp"
 #include "StarThread.hpp"
+#include "StarUnixIoFault.hpp"
 #include "StarWorldFileRecovery.hpp"
 #include "StarWorldGenerationTestDirectory.hpp"
 
@@ -144,6 +145,13 @@ protected:
   }
 };
 
+class ArmedIoFault {
+public:
+  ~ArmedIoFault() {
+    Star::Test::UnixIoFault::clear();
+  }
+};
+
 }
 
 TEST_F(WorldFileOpenTest, ReadableWorldIsOpenedOnce) {
@@ -189,6 +197,43 @@ TEST_F(WorldFileOpenTest, WorldThatCannotBeWrittenIsLeftAlone) {
     EXPECT_THROW(saveWorld(), WorldStorageException);
   }
   expectUntouched();
+}
+
+TEST_F(WorldFileOpenTest, InterruptedReadStillOpensTheWorld) {
+  if (!Star::Test::UnixIoFault::available())
+    GTEST_SKIP() << "this build cannot interrupt file reads";
+
+  ArmedIoFault armed;
+  Star::Test::UnixIoFault::interruptReads(file, 8);
+  EXPECT_TRUE(openWorld());
+  EXPECT_EQ(content, stored);
+  EXPECT_EQ(Star::Test::UnixIoFault::injected(), 8u);
+  expectUntouched();
+}
+
+TEST_F(WorldFileOpenTest, ShortReadLeavesTheWorldInPlace) {
+  if (!Star::Test::UnixIoFault::available())
+    GTEST_SKIP() << "this build cannot shorten file reads";
+
+  ArmedIoFault armed;
+  Star::Test::UnixIoFault::shortenReads(file);
+  EXPECT_THROW(openWorld(), WorldStorageException);
+  EXPECT_GT(Star::Test::UnixIoFault::injected(), 0u);
+  Star::Test::UnixIoFault::clear();
+  expectUntouched();
+}
+
+TEST_F(WorldFileOpenTest, ShortShipReadLeavesTheShipInPlace) {
+  if (!Star::Test::UnixIoFault::available())
+    GTEST_SKIP() << "this build cannot shorten file reads";
+
+  ArmedIoFault armed;
+  Star::Test::UnixIoFault::shortenReads(file);
+  EXPECT_THROW(loadWorldFileOrKeep(file), WorldStorageException);
+  EXPECT_GT(Star::Test::UnixIoFault::injected(), 0u);
+  Star::Test::UnixIoFault::clear();
+  expectUntouched();
+  EXPECT_EQ(loadWorldFileOrKeep(file).chunks, stored);
 }
 
 TEST_F(WorldFileOpenTest, DamagedWorldCanBeReplaced) {
