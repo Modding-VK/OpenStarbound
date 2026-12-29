@@ -10,7 +10,6 @@
 #include <dlfcn.h>
 #include <dirent.h>
 #include <pthread.h>
-#include <thread>
 #ifdef STAR_SYSTEM_FREEBSD
 #include <pthread_np.h>
 #endif
@@ -227,39 +226,20 @@ struct RecursiveMutexImpl {
 #endif
       pthread_mutex_lock(&mutex);
     }
-    noteHeld();
   }
 
   void unlock() {
-    noteReleased();
     pthread_mutex_unlock(&mutex);
   }
 
   bool tryLock() {
-    if (pthread_mutex_trylock(&mutex) == 0) {
-      noteHeld();
+    if (pthread_mutex_trylock(&mutex) == 0)
       return true;
-    } else
+    else
       return false;
   }
 
-  unsigned holds() const {
-    return owner == std::this_thread::get_id() ? depth : 0;
-  }
-
-  void noteHeld() {
-    if (depth++ == 0)
-      owner = std::this_thread::get_id();
-  }
-
-  void noteReleased() {
-    if (--depth == 0)
-      owner = std::thread::id();
-  }
-
   pthread_mutex_t mutex;
-  std::thread::id owner;
-  unsigned depth = 0;
 };
 
 void Thread::sleepPrecise(unsigned msecs) {
@@ -431,10 +411,6 @@ bool RecursiveMutex::tryLock() {
 
 void RecursiveMutex::unlock() {
   m_impl->unlock();
-}
-
-unsigned RecursiveMutex::holds() const {
-  return m_impl->holds();
 }
 
 }

@@ -1,6 +1,6 @@
 # `world.setTemplate` enquanto espera setores
 
-**Data:** 29/12/2026. **Branch:** `cursor/lua-settemplate-mutex-wait-bf76`, a partir do tip `73caa14f8e293477bbf62776455d40a927b94405` de `cursor/integration-sector-runtime-7342`. Sem merge.
+**Data:** 29/12/2026. **Branch:** `cursor/lua-settemplate-mutex-wait-bf76`, a partir do tip `73caa14f8e293477bbf62776455d40a927b94405` de `cursor/integration-sector-runtime-7342`. Sem merge. A cabeça `3bf472b0` foi bloqueada pela revisão independente; esta nota descreve a correção seguinte.
 
 Contexto: residuais depois da [PR #383](https://github.com/Modding-VK/OpenStarbound/pull/383), secção «Residuais depois da #383» do backlog. A [PR #389](https://github.com/Modding-VK/OpenStarbound/pull/389) soltou as travas do chat e do contexto do cliente e deixou `world.setTemplate` para uma mudança separada. `logicalWindowPreview` continua desligado por padrão.
 
@@ -13,7 +13,7 @@ Dois riscos vizinhos, os dois com o preview ligado:
 - um script de entidade dentro de `updateAllEntities` que chame `world.setTemplate` soltava a trava viva no meio do ciclo e podia deixar o mapa com uma referência invalidada;
 - um script de entidade numa thread de região que chamasse `world.setTemplate` com clientes presentes esperava em `activateSector` pelo setor que essa mesma thread ainda estava a confirmar.
 
-O critério do mutex é o da #389: soltar a trava antes da espera e repor a mesma profundidade depois.
+O mutex do `LuaEngine` serializa um único `lua_State` partilhado pelos scripts de mundo e de entidade. Não se larga esse mutex a meio de uma chamada Lua.
 
 ## O que o tip ainda fazia
 
@@ -23,35 +23,39 @@ O critério do mutex é o da #389: soltar a trava antes da espera e repor a mesm
 
 A thread de região confirma o setor com a trava viva. Se o `init` chamar `world.setTemplate`, a espera pelo mesmo setor não pode terminar nessa thread.
 
+A primeira versão desta branch, `3bf472b0`, soltava o mutex do Lua durante a espera. A revisão independente bloqueou-a: a thread de região passava a correr Lua no mesmo `lua_State` com a chamada do mundo ainda aberta.
+
 ## Alteração
 
-- `RecursiveMutex` passa a contar as posses da thread atual. `LuaEngine` solta todas as posses do mutex do estado e repõe a mesma profundidade.
-- `WorldServer::generateRegion` solta o mutex do `LuaEngine` antes de `activateSector` e volta a tomá-lo depois, também se a espera lançar. Qualquer espera de `generateRegion` feita a partir de Lua usa o mesmo caminho, não só `setTemplate`.
-- Se `setTemplate` corre numa thread de região, ou durante `updateAllEntities` / `forAllEntities` do servidor, o template muda na hora e os clientes só voltam a ser adicionados quando essa thread já pode esperar. `flushPendingTemplateRebind` corre depois do ciclo de entidades, no fim do update, no fim do tratamento de pacotes e no fim de `executeAction`.
+- O callback Lua `world.setTemplate` chama `setTemplateFromLua`. Com o preview ligado, o template muda sob a trava viva e os clientes só voltam a ser adicionados depois de o callback Lua ter voltado. O mutex do `LuaEngine` permanece preso durante toda a chamada, e essa chamada já não espera setores.
+- A thread do mundo faz `flushPendingTemplateRebind` depois do ciclo de entidades, no fim do update, no fim do tratamento de pacotes e no fim de `executeAction`. O flush corre já fora do callback Lua, por isso `generateRegion` pode esperar sem largar o mutex do Lua a meio da chamada.
+- Uma thread de região que chame `setTemplate` também só troca o template. Não espera pelo setor que ainda está a confirmar.
+- O pendente é escrito e lido sob a trava viva, para a thread do mundo ver a troca feita pela thread de região.
+- Com o preview desligado, `world.setTemplate` continua a repor os clientes antes de o script voltar. Não há adiamento nesse modo.
+
+Um pacote de admin continua a chamar `setTemplate` em C++, fora de Lua. Com o preview ligado, essa espera não segura o mutex do Lua, e a thread de região pode iniciar entidades.
 
 ### Ordem do modo padrão
 
-Com o preview desligado não há threads de região e `activateSector` não espera. Soltar e repor o mutex do Lua não muda o resultado. Um `setTemplate` fora de um ciclo de entidades continua a repor os clientes antes de voltar, como no tip.
+Com o preview desligado, o caminho é o do tip: o template muda e os clientes são repostos antes de `setTemplate` voltar, incluindo quando o pedido vem de um script de entidade.
 
-Com o preview ligado, um script de mundo ou um pacote de admin ainda repõe os clientes antes de `setTemplate` voltar. Um script de entidade, no ciclo do mundo ou numa thread de região, vê o template novo na hora; os clientes voltam a entrar no mundo no fim desse ciclo ou desse tick. Saves, protocolo e o nome da API Lua não mudam.
+Com o preview ligado, o script Lua vê o template novo na hora; os clientes voltam a entrar depois de o callback ter voltado. Saves, protocolo e o nome da API Lua não mudam.
 
 ## Compatibilidade
 
 Mods, formato de saves e protocolo multiplayer não mudam. A API Lua mantém `world.setTemplate` e `world.template`. O fallback de CPU e o caminho com `logicalWindowPreview` desligado geram o terreno na thread do mundo, como antes. Não há caminho GPU nesta correção.
 
-A diferença observável, só com o preview ligado, é o adiamento da reposição dos clientes quando o pedido vem de um ciclo de entidades ou de uma thread de região. O resto do mesmo script ainda vê os clientes antigos até esse ponto.
+A diferença observável, só com o preview ligado, é o adiamento da reposição dos clientes quando o pedido vem de Lua. O resto do mesmo script ainda vê os clientes antigos até esse callback voltar.
 
 ## Evidência e limites
 
-Leitura do código no tip `73caa14f8e293477bbf62776455d40a927b94405`, do relatório `doc/chat-client-context-world-waits-2026-12-29.md` e de `doc/runtime-crash-remove-client-2026-12-28.md`.
+Leitura do código no tip `73caa14f8e293477bbf62776455d40a927b94405`, da revisão da cabeça `3bf472b0` e de `doc/runtime-crash-remove-client-2026-12-28.md`.
 
-O teste `logical_window_settemplate_wait` cobre três casos com o preview ligado, um cliente e o template reposto por Lua: script de mundo, `update` de stagehand e `init` de stagehand carregado por thread de região. Sem a correção, o primeiro caso prende o mutex do Lua e o terceiro prende a thread de região. Esta máquina não tem `VCPKG_ROOT` nem Ninja, por isso o binário do teste não foi ligado aqui. Não houve jogo, Tracy nem disparo de GitHub Actions.
+O teste `logical_window_settemplate_wait` cobre três casos com o preview ligado, um cliente e o template reposto por Lua: script de mundo, `update` de stagehand e `init` de stagehand carregado por thread de região. Sem o adiamento, o primeiro caso prende o mutex do Lua e o terceiro prende a thread de região. Esta máquina não tem `VCPKG_ROOT` nem Ninja, por isso o binário do teste não foi ligado aqui. Não houve jogo, Tracy nem disparo de GitHub Actions.
 
 Ficam de fora:
 
-- copiar `EntityPtr` no mapa em vez de ponteiros para as entradas: o adiamento evita soltar a trava viva durante o ciclo, mas o mapa continua a não ser seguro para remoção concorrente se outro caminho soltar essa trava no meio da iteração;
-- `activateSector` chamado diretamente, sem passar por `generateRegion`, ainda não solta o mutex do Lua;
-- um `unlock` do mutex recursivo sem posse continua a ser um erro de quem chama;
+- copiar `EntityPtr` no mapa em vez de ponteiros para as entradas: o adiamento evita soltar a trava viva durante o ciclo quando o pedido vem de Lua, mas o mapa continua a não ser seguro para remoção concorrente se outro caminho soltar essa trava no meio da iteração;
 - o mutex do `CommandProcessor` e a ordem `m_mainLock` / `m_luaLock` em `processChat`, já deixados de fora pela #389.
 
 A checklist registra esta correção à espera de revisão independente.

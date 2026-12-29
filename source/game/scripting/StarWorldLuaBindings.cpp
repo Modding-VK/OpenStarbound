@@ -635,7 +635,7 @@ namespace LuaBindings {
       callbacks.registerCallback("setTemplate", [serverWorld, caller](Json worldTemplate) {
         if (serverWorld->connectionHasPermission(callerConnection(caller), WorldPermissionType::Build)) {
           auto newTemplate = make_shared<WorldTemplate>(worldTemplate);
-          serverWorld->setTemplate(newTemplate);
+          serverWorld->setTemplateFromLua(newTemplate);
         }
       });
       callbacks.registerCallback("permissionConnection", [caller]() {

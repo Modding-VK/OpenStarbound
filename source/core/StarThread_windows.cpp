@@ -8,7 +8,6 @@
 #include <stdio.h>
 #include <process.h>
 #include <locale.h>
-#include <thread>
 
 namespace Star {
 
@@ -361,39 +360,17 @@ struct RecursiveMutexImpl {
 
   void lock() {
     EnterCriticalSection(&criticalSection);
-    noteHeld();
   }
 
   void unlock() {
-    noteReleased();
     LeaveCriticalSection(&criticalSection);
   }
 
   bool tryLock() {
-    if (TryEnterCriticalSection(&criticalSection)) {
-      noteHeld();
-      return true;
-    }
-    return false;
-  }
-
-  unsigned holds() const {
-    return owner == std::this_thread::get_id() ? depth : 0;
-  }
-
-  void noteHeld() {
-    if (depth++ == 0)
-      owner = std::this_thread::get_id();
-  }
-
-  void noteReleased() {
-    if (--depth == 0)
-      owner = std::thread::id();
+    return TryEnterCriticalSection(&criticalSection);
   }
 
   CRITICAL_SECTION criticalSection;
-  std::thread::id owner;
-  unsigned depth = 0;
 };
 
 void Thread::sleepPrecise(unsigned msecs) {
@@ -595,10 +572,6 @@ void RecursiveMutex::unlock() {
     printStack(str.c_str());
   }
   #endif
-}
-
-unsigned RecursiveMutex::holds() const {
-  return m_impl->holds();
 }
 
 }

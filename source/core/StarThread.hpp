@@ -210,11 +210,6 @@ public:
 
   void unlock();
 
-  // Recursive holds of the calling thread. Zero when this thread does not
-  // own the mutex. Used to release the LuaEngine lock around a world wait
-  // and restore the same depth afterwards.
-  unsigned holds() const;
-
 private:
   unique_ptr<RecursiveMutexImpl> m_impl;
   #ifdef STAR_MUTEX_LOG

@@ -67,9 +67,9 @@ protected:
 
 }
 
-// A Lua world.setTemplate with a client present waits in activateSector. The
-// LuaEngine mutex must be free or a region thread that inits an entity cannot
-// finish the sector.
+// A Lua world.setTemplate with a client present must return without waiting
+// for sectors on the shared lua_State. The world thread re-adds the client
+// after the callback.
 TEST_F(LogicalWindowSetTemplateWaitTest, WorldScriptSetTemplateReturnsWithAClient) {
   thread->start();
   requireReturns("Adding a client", [&] {
