@@ -242,14 +242,13 @@ size_t File::fread(void* file, char* data, size_t len) {
     return 0;
 
   auto fd = fdFromHandle(file);
-  auto ret = ::read(fd, data, len);
-  if (ret < 0) {
-    if (errno == EAGAIN || errno == EINTR)
-      return 0;
+  ssize_t ret;
+  do {
+    ret = ::read(fd, data, len);
+  } while (ret < 0 && errno == EINTR);
+  if (ret < 0)
     throw IOException::format("Read error: {}", strerror(errno));
-  } else {
-    return ret;
-  }
+  return ret;
 }
 
 size_t File::fwrite(void* file, char const* data, size_t len) {
@@ -257,14 +256,13 @@ size_t File::fwrite(void* file, char const* data, size_t len) {
     return 0;
 
   auto fd = fdFromHandle(file);
-  auto ret = ::write(fd, data, len);
-  if (ret < 0) {
-    if (errno == EAGAIN || errno == EINTR)
-      return 0;
+  ssize_t ret;
+  do {
+    ret = ::write(fd, data, len);
+  } while (ret < 0 && errno == EINTR);
+  if (ret < 0)
     throw IOException::format("Write error: {}", strerror(errno));
-  } else {
-    return ret;
-  }
+  return ret;
 }
 
 void File::fsync(void* file) {

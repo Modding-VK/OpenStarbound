@@ -1,6 +1,7 @@
 #include "StarFile.hpp"
 #include "StarString.hpp"
 #include "StarFormat.hpp"
+#include "StarUnixIoFault.hpp"
 
 #include "gtest/gtest.h"
 
@@ -105,6 +106,48 @@ private:
   bool m_active;
 };
 
+}
+
+TEST(FileTest, InterruptedSequentialIoRetries) {
+  if (!Star::Test::UnixIoFault::available())
+    GTEST_SKIP() << "this build cannot interrupt file reads";
+
+  auto dir = File::temporaryDirectory();
+  auto path = File::relativeTo(dir, "file");
+  File::writeFile(String("abcdef"), path);
+
+  Star::Test::UnixIoFault::interruptReads(path, 3);
+  EXPECT_EQ(File::readFileString(path), "abcdef");
+  EXPECT_EQ(Star::Test::UnixIoFault::injected(), 3u);
+  Star::Test::UnixIoFault::clear();
+
+  Star::Test::UnixIoFault::interruptWrites(path, 3);
+  File::writeFile(String("xyz"), path);
+  EXPECT_EQ(Star::Test::UnixIoFault::injected(), 3u);
+  Star::Test::UnixIoFault::clear();
+  EXPECT_EQ(File::readFileString(path), "xyz");
+
+  File::removeDirectoryRecursive(dir);
+}
+
+TEST(FileTest, ShortSequentialReadIsReturned) {
+  if (!Star::Test::UnixIoFault::available())
+    GTEST_SKIP() << "this build cannot shorten file reads";
+
+  auto dir = File::temporaryDirectory();
+  auto path = File::relativeTo(dir, "file");
+  File::writeFile(String("abcdef"), path);
+
+  Star::Test::UnixIoFault::shortenReads(path);
+  auto file = File::open(path, IOMode::Read);
+  char buffer[4] = {};
+  EXPECT_EQ(file->read(buffer, 4), 1u);
+  EXPECT_EQ(buffer[0], 'a');
+  EXPECT_EQ(Star::Test::UnixIoFault::injected(), 1u);
+  Star::Test::UnixIoFault::clear();
+
+  file->close();
+  File::removeDirectoryRecursive(dir);
 }
 
 TEST(FileTest, WritePastTheAvailableSpaceStops) {

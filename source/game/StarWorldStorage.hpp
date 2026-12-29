@@ -1,6 +1,7 @@
 #pragma once
 
 #include <array>
+#include <atomic>
 
 #include "StarBTreeDatabase.hpp"
 #include "StarVersioningDatabase.hpp"
@@ -561,7 +562,9 @@ private:
   unique_ptr<LogicalSectorHost> m_logicalHost;
   unique_ptr<LogicalSectorRuntime> m_logicalSectorRuntime;
   mutable RecursiveMutex m_logicalWindowLiveMutex;
-  bool m_logicalWindowPreview = false;
+  // Changed under the live lock. Callers read it first, to decide whether to
+  // take that lock.
+  std::atomic<bool> m_logicalWindowPreview{false};
   bool m_logicalNeighborRecursion = true;
   float m_logicalWindowDelta = 0.0f;
   uint64_t m_logicalWindowEpoch = 0;
