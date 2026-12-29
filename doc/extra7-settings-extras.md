@@ -22,7 +22,8 @@ still lists category `gamepad` (dual-path, Q7).
 - **OTHER** holds the previous Extra checkboxes plus **Diagnostics**, which
   opens `ExplorationProfilingMenu` (same lazy pane as before via
   `OptionsMenu::displayDiagnostics`).
-- Lazy modal (`PaneLayer::ModalWindow`).
+- Lazy modal (`PaneLayer::ModalWindow`). Options is hidden while Extras is open
+  and comes back when Extras closes.
 - Agent UI: `ExtrasMenu` · `ExplorationProfilingMenu` / `Diagnostics` still
   openable directly (Agent path unchanged).
 - OT-327: Options volume rows realigned (Tunes/Music/Sound above Graphics /
@@ -45,7 +46,7 @@ the Options TOOLS buttons and nests Diagnostics under Extras.
 | `opensbChatCommandAutocomplete` | `true` | OTHER · Chat command autocomplete (Tab) | Extra 3; OFF disables Tab `/` autocomplete (`Chat::tryAutocompleteCommand` returns empty). Privilege filter unchanged when ON. |
 | `opensbShowSaveIndicator` | `true` | OTHER · Show Saving indicator | Extra 8 U1 HUD text during C1 flush; immediate bool (same pattern as chat AC). |
 | `opensbSyncCloud` / path / provider / accountLabel | `false` / `""` / `""` / `""` | CLOUD · Sync Cloud (Extra 8) | See `doc/extra8-cloud-save.md`. Sidecar + **Browse…** + mutex **Google Drive \| OneDrive** (Q2b=C) + live PKCE; relaunch. Player guide: `doc/extra8-sync-cloud-player-guide.md`. |
-| `worldThreading.performanceMode` | `legacy` | THREAD · list `legacy` / `adaptive` / `aggressive` / `dynamic` | Written immediately. Sector worker pool is process-static, so the new mode applies after **relaunch**. |
+| `worldThreading.performanceMode` | `legacy` | THREAD · list `legacy` / `adaptive` / `aggressive` / `dynamic`; the button shows the same caption as the list | Written immediately. Sector worker pool is process-static, so the new mode applies after **relaunch**. |
 | `worldThreading.sectorWorkers` | `0` | THREAD · list `0`…`32` | `0` keeps automatic workers when `performanceMode` is adaptive/aggressive/dynamic. Pool applies after **relaunch**. |
 | `worldThreading.regionalSim` | `on` | THREAD · list `off` / `shadow` / `on` | Re-read each `WorldServer` tick. |
 | `worldThreading.npcShadowWorkers` | `0` | THREAD · list `0` / `1` / `2` | NPC shadow pool is process-static; applies after **relaunch**. |

@@ -63,6 +63,7 @@ private:
   void populateChoiceMenu(StringList const& options, String const& current);
   void applyChoiceValue(String const& value);
   void setChoiceButtonText(ButtonWidgetPtr const& button, String const& value);
+  String performanceModeLabel(String const& mode) const;
   void selectOAuthProvider(CloudOAuthProvider provider, bool enabled);
   void browseSyncCloudPath();
   void linkCloudFolder();
