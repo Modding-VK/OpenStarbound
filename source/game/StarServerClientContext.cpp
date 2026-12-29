@@ -35,9 +35,15 @@ ServerClientContext::ServerClientContext(ConnectionId clientId, Maybe<HostAddres
 
   m_rpc.registerHandler("world.containerPutItems", [this](Json const& args) -> Json {
       List<ItemDescriptor> overflow = args.getArray("items").transformed(construct<ItemDescriptor>());
-      RecursiveMutexLocker locker(m_mutex);
-      if (m_worldThread) {
-        m_worldThread->executeAction([args, &overflow](WorldServerThread*, WorldServer* server) {
+      WorldServerThreadPtr worldThread;
+      {
+        RecursiveMutexLocker locker(m_mutex);
+        worldThread = m_worldThread;
+      }
+      // Waiting for the world must not keep m_mutex. A script on that world can
+      // query this client, and that query takes the same mutex.
+      if (worldThread) {
+        worldThread->executeAction([args, &overflow](WorldServerThread*, WorldServer* server) {
           EntityId entityId = args.getInt("entityId");
           Json items = args.get("items");
           auto itemDatabase = Root::singleton().itemDatabase();
@@ -49,17 +55,31 @@ ServerClientContext::ServerClientContext(ConnectionId clientId, Maybe<HostAddres
             }
           }
         });
+        RecursiveMutexLocker locker(m_mutex);
+        // Revalidate after the wait. The overflow list stays the result of the
+        // action on the world copied before that wait.
+        if (!m_worldThread || m_worldThread != worldThread)
+          worldThread.reset();
       }
       return overflow.transformed(mem_fn(&ItemDescriptor::toJson));
     });
 
   m_rpc.registerHandler("universe.setFlag", [this](Json const& args) -> Json {
       auto flagName = args.toString();
-      RecursiveMutexLocker locker(m_mutex);
-      if (m_worldThread) {
-        m_worldThread->executeAction([flagName](WorldServerThread*, WorldServer* server) {
+      WorldServerThreadPtr worldThread;
+      {
+        RecursiveMutexLocker locker(m_mutex);
+        worldThread = m_worldThread;
+      }
+      if (worldThread) {
+        worldThread->executeAction([flagName](WorldServerThread*, WorldServer* server) {
           server->universeSettings()->setFlag(flagName);
         });
+        RecursiveMutexLocker locker(m_mutex);
+        // Revalidate after the wait. The flag stays applied on the world
+        // copied before that wait.
+        if (!m_worldThread || m_worldThread != worldThread)
+          worldThread.reset();
       }
       return Json();
     });
@@ -211,7 +231,10 @@ void ServerClientContext::updateShipChunks(WorldChunks newShipChunks) {
 }
 
 void ServerClientContext::readUpdate(ByteArray data) {
-  RecursiveMutexLocker locker(m_mutex);
+  // RPC handlers run on the network thread. Holding m_mutex here would keep it
+  // across a world wait inside world.containerPutItems or universe.setFlag.
+  // JsonRpc serializes its own queues, and each handler locks m_mutex for the
+  // client state it reads.
   m_rpc.receive(data);
 }
 

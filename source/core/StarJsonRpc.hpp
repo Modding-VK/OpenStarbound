@@ -3,6 +3,7 @@
 #include "StarJson.hpp"
 #include "StarByteArray.hpp"
 #include "StarRpcPromise.hpp"
+#include "StarThread.hpp"
 
 namespace Star {
 
@@ -42,6 +43,9 @@ public:
   void receive(ByteArray const& inbuffer);
 
 private:
+  // Handlers run without this mutex. A server handler may wait for a world,
+  // and the universe thread may call send() while that wait is in progress.
+  mutable Mutex m_mutex;
   JsonRpcHandlers m_handlers;
   Map<uint64_t, RpcPromiseKeeper<Json>> m_pendingResponse;
   List<Json> m_pending;

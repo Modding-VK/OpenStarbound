@@ -683,6 +683,12 @@ etapa acima.
   [universe-lock-remaining-waits-2026-12-29.md](universe-lock-remaining-waits-2026-12-29.md).
   Falta a revisão independente; ver também
   [universe-lock-cycle-2026-12-28.md](universe-lock-cycle-2026-12-28.md).
+- [ ] Travas do chat e do contexto do cliente presas enquanto um comando ou um
+  RPC espera um mundo (29/12/2026): `handleCommand` solta o mutex do chat antes
+  do comando, e `world.containerPutItems` e `universe.setFlag` esperam sem o
+  mutex de `ServerClientContext`. `world.setTemplate` fica para uma mudança
+  separada. Falta a revisão independente; ver
+  [chat-client-context-world-waits-2026-12-29.md](chat-client-context-world-waits-2026-12-29.md).
 - [ ] Janela de late-output partilhada entre mundos (29/12/2026): os ponteiros
   de processo `s_sectorOwnedSkip` e `s_dirty` passam a estado de cada
   `WorldServer`. Falta a revisão independente; ver
