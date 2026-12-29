@@ -200,8 +200,9 @@ private:
   template <typename T>
   static shared_ptr<T> loadMemberFunction(shared_ptr<T>& ptr, Mutex& mutex, char const* name, function<shared_ptr<T>()> loadFunction);
 
-  // m_configurationMutex must be held when calling
-  void writeConfig();
+  // m_configurationMutex must be held when calling. Returns false if the file
+  // could not be written, which is logged.
+  bool writeConfig();
 
   Settings m_settings;
   std::shared_ptr<GenerationVersionClock> m_generationSources = std::make_shared<GenerationVersionClock>();

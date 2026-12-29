@@ -1,7 +1,9 @@
 #include "StarClientContext.hpp"
 #include "StarEncode.hpp"
 #include "StarFile.hpp"
+#include "StarFileSizeLimit.hpp"
 #include "StarLogging.hpp"
+#include "StarPlayerStorage.hpp"
 #include "StarRandom.hpp"
 #include "StarRoot.hpp"
 #include "StarServerClientContext.hpp"
@@ -99,7 +101,7 @@ struct FixtureRoot {
   Star::Test::GenerationTestDirectory storage;
   std::unique_ptr<Root> root;
 
-  FixtureRoot() {
+  explicit FixtureRoot(Maybe<String> runtimeConfigFile = {}) {
     assets.write("_metadata", "{\"name\":\"client-world-chunks-fixture\"}");
     assets.write("preload.config", "[]");
     assets.write("client.config", "{\"defaultFootstepSound\":\"\"}");
@@ -111,6 +113,7 @@ struct FixtureRoot {
     settings.assetsSettings.workerPoolSize = 0;
     settings.assetSources = {assets.path()};
     settings.storageDirectory = storage.path();
+    settings.runtimeConfigFile = std::move(runtimeConfigFile);
     settings.defaultConfiguration = JsonObject{
         {"configurationVersion", 1}, {"safe", JsonObject{{"allowRemoteAssets", false}}}};
     settings.logLevel = LogLevel::Error;
@@ -352,6 +355,71 @@ TEST_F(ClientWorldChunksTest, FailedWriteWhileClosingDoesNotEndTheProcess) {
   file->seek(0);
   EXPECT_EQ(WorldStorage(file, nullptr).readChunks(), committed);
 }
+
+#ifdef STAR_SYSTEM_FAMILY_UNIX
+TEST_F(ClientWorldChunksTest, FailuresWhileClosingWithAFullLogDiskDoNotEndTheProcess) {
+  auto logFile = File::relativeTo(directory.path(), "full.log");
+  auto log = make_shared<FileLogSink>(logFile, LogLevel::Error, true);
+  Logger::addSink(log);
+  auto file = make_shared<FailingFile>(File::relativeTo(directory.path(), "closing.world"));
+  auto storage = make_unique<WorldStorage>(Vec2U(64, 64), file, nullptr);
+  auto players = make_unique<PlayerStorage>(File::relativeTo(directory.path(), "players"));
+  storage->setWorldMetadata(fixtureMetadata());
+  file->failing = true;
+  {
+    Star::Test::FileSizeLimit limit(0);
+    ASSERT_TRUE(limit.active());
+    storage.reset();
+    players.reset();
+  }
+  EXPECT_EQ(File::fileSize(logFile), 0);
+  Logger::removeSink(log);
+}
+
+// The maintenance thread saves changed settings every few seconds.
+TEST(RootConfigurationTest, SettingsThatCannotBeSavedAreTriedAgainAndDoNotEndTheProcess) {
+  class SaveErrors : public LogSink {
+  public:
+    void log(char const* message, LogLevel level) override {
+      if (level == LogLevel::Error && String(message).contains("Could not save the configuration"))
+        ++count;
+    }
+    std::atomic<unsigned> count{0};
+  };
+  auto errors = make_shared<SaveErrors>();
+  Logger::addSink(errors);
+  auto waitFor = [](function<bool()> condition) {
+    for (unsigned i = 0; i < 600 && !condition(); ++i)
+      Thread::sleep(50);
+    return condition();
+  };
+
+  {
+    FixtureRoot fixture(String("fixture.config"));
+    auto file = File::relativeTo(fixture.storage.path(), "fixture.config");
+    auto saved = [&]() -> Json {
+      return File::isFile(file) ? Json::parseJson(File::readFileString(file)).get("marker", {}) : Json();
+    };
+    {
+      Star::Test::FileSizeLimit limit(0);
+      ASSERT_TRUE(limit.active());
+      fixture.root->configuration()->set("marker", 1);
+      EXPECT_TRUE(waitFor([&]() { return errors->count > 0; }));
+      fixture.root->reload();
+      EXPECT_EQ(fixture.root->configuration()->get("marker", {}), Json(1));
+    }
+    EXPECT_TRUE(waitFor([&]() { return saved() == Json(1); }));
+
+    Star::Test::FileSizeLimit limit(0);
+    ASSERT_TRUE(limit.active());
+    fixture.root->configuration()->set("marker", 2);
+    auto before = errors->count.load();
+    fixture.root.reset();
+    EXPECT_GT(errors->count, before);
+  }
+  Logger::removeSink(errors);
+}
+#endif
 
 TEST_F(ClientWorldChunksTest, ShipThatOpensOnTheSecondTryIsNotReplaced) {
   auto server = makeServer(stored);

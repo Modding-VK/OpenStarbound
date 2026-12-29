@@ -96,6 +96,7 @@ PlayerStorage::PlayerStorage(String const& storageDir) {
 }
 
 PlayerStorage::~PlayerStorage() {
+  m_unsavedPlayers.save();
   writeMetadata();
 }
 
@@ -170,11 +171,11 @@ Json PlayerStorage::savePlayer(PlayerPtr const& player) {
   auto newPlayerData = player->diskStore();
   if (playerCacheData != newPlayerData) {
     playerCacheData = newPlayerData;
-    VersionedJson versionedJson = entityFactory->storeVersionedJson(EntityType::Player, playerCacheData);
-    auto fileName = strf("{}.player", uuidFileName(uuid));
-    VersionedJson::writeFile(versionedJson, File::relativeTo(m_storageDirectory, fileName));
-    Logger::debug("Saved player {} to {}", Text::stripEscapeCodes(player->name()), fileName);
+    m_unsavedPlayers.add(playerFile(uuid), VersionedJson::toFileData(entityFactory->storeVersionedJson(EntityType::Player, playerCacheData)));
   }
+  // Also when this player did not change. Another one, played before, may still
+  // wait for space on the disk.
+  m_unsavedPlayers.save();
   return newPlayerData;
 }
 
@@ -216,6 +217,7 @@ void PlayerStorage::deletePlayer(Uuid const& uuid) {
     throw PlayerException(strf("No such stored player with uuid '{}'", uuid.hex()));
 
   m_savedPlayersCache.remove(uuid);
+  m_unsavedPlayers.forget(playerFile(uuid));
 
   auto uuidHex = uuid.hex();
   auto storagePrefix = File::relativeTo(m_storageDirectory, uuidHex);
@@ -303,6 +305,10 @@ String const& PlayerStorage::uuidFileName(Uuid const& uuid) {
   }
 }
 
+String PlayerStorage::playerFile(Uuid const& uuid) {
+  return File::relativeTo(m_storageDirectory, strf("{}.player", uuidFileName(uuid)));
+}
+
 void PlayerStorage::writeMetadata() {
   JsonArray order;
   for (auto const& p : m_savedPlayersCache)
@@ -311,7 +317,12 @@ void PlayerStorage::writeMetadata() {
   m_metadata["order"] = std::move(order);
 
   String filename = File::relativeTo(m_storageDirectory, "metadata");
-  File::overwriteFileWithRename(Json(m_metadata).printJson(0), filename);
+  // Only holds the order of the players, and is also written by the destructor.
+  try {
+    File::overwriteFileWithRename(Json(m_metadata).printJson(0), filename);
+  } catch (IOException const& e) {
+    Logger::error("Could not save the player list to {}: {}", filename, outputException(e, false));
+  }
 }
 
 }

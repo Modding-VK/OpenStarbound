@@ -41,7 +41,12 @@ void FileLogSink::log(char const* msg, LogLevel level) {
   STAR_TRACE_ZONE("FileLogSink write");
   MutexLocker locker(m_logMutex);
   auto line = strf("[{}] [{}] {}\n", Time::printCurrentDateAndTime("<hours>:<minutes>:<seconds>.<millis>"), LogLevelNames.getRight(level), msg);
-  m_output->write(line.data(), line.size());
+  // Errors are often logged while handling another one, or in a destructor. The
+  // disk of the log may be the one that failed, so the line is lost instead.
+  try {
+    m_output->write(line.data(), line.size());
+  } catch (std::exception const&) {
+  }
 }
 
 void Logger::addSink(LogSinkPtr s) {

@@ -32,7 +32,7 @@ BTreeDatabase::~BTreeDatabase() {
   try {
     close();
   } catch (std::exception const& e) {
-    Logger::error("BTreeDatabase: Could not save the last changes while closing: {}", outputException(e, false));
+    Logger::error("BTreeDatabase: Could not save the last changes to '{}' while closing: {}", m_device->deviceName(), outputException(e, false));
   }
 }
 

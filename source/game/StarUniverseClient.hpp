@@ -158,6 +158,10 @@ private:
   void notifyPlayer(String const& text);
   void notifyWorldFileKept(String const& what, String const& keptAs);
 
+  // Also save what could not be saved before.
+  void saveShipUpdate(WorldChunks update);
+  void saveCustomWorldUpdate(String const& name, WorldChunks update);
+
   mutable RecursiveMutex m_mutex;
 
   PlayerStoragePtr m_playerStorage;
@@ -195,6 +199,8 @@ private:
   // Custom worlds whose file could be neither read nor renamed. Nothing is
   // written over them in this session.
   StringSet m_protectedCustomWorlds;
+  WorldChunks m_unsavedShipUpdate;
+  StringMap<WorldChunks> m_unsavedCustomWorldUpdates;
 
   Maybe<String> m_disconnectReason;
 

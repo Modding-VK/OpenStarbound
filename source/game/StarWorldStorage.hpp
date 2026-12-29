@@ -233,6 +233,10 @@ public:
   // Both throw if the update could not be saved.
   static void applyWorldChunksUpdateToFile(String const& file, WorldChunks const& update);
   static void applyWorldChunksUpdate(IODevicePtr const& device, WorldChunks const& update);
+  // An update only has the entries that changed, so later ones do not make up for
+  // one that was lost. Applies everything in unsaved together with this update. If
+  // that fails, logs it, keeps all of it in unsaved and returns false.
+  static bool applyWorldChunksUpdateOrKeep(WorldChunks& unsaved, WorldChunks update, function<void(WorldChunks const&)> const& apply);
   static WorldChunks getWorldChunksFromFile(String const& file);
   static WorldChunks getWorldChunks(IODevicePtr const& device);
   // The content of a world file with these chunks.
@@ -472,6 +476,7 @@ private:
 
   // Leaves the database closed, so readChunks refuses to return what is left.
   void closeAfterFailure();
+  static void closeAfterFailure(BTreeDatabase& db);
 
   bool belongsInSector(Sector const& sector, Vec2F const& position) const;
 

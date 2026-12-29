@@ -102,56 +102,61 @@ Root::Root(Settings settings) : RootBase() {
       MutexLocker locker(m_maintenanceStopMutex);
       while (!m_stopMaintenanceThread) {
         int64_t workStart = WorkerPool::monitoring() ? Time::monotonicMicroseconds() : 0;
-        m_reloadListeners.clearExpiredListeners();
+        try {
+          m_reloadListeners.clearExpiredListeners();
 
-        {
-          MutexLocker locker(m_objectDatabaseMutex);
-          if (ObjectDatabasePtr objectDb = m_objectDatabase) {
-            locker.unlock();
-            objectDb->cleanup();
+          {
+            MutexLocker locker(m_objectDatabaseMutex);
+            if (ObjectDatabasePtr objectDb = m_objectDatabase) {
+              locker.unlock();
+              objectDb->cleanup();
+            }
           }
-        }
-        {
-          MutexLocker locker(m_itemDatabaseMutex);
-          if (ItemDatabasePtr itemDb = m_itemDatabase) {
-            locker.unlock();
-            itemDb->cleanup();
+          {
+            MutexLocker locker(m_itemDatabaseMutex);
+            if (ItemDatabasePtr itemDb = m_itemDatabase) {
+              locker.unlock();
+              itemDb->cleanup();
+            }
           }
-        }
-        {
-          MutexLocker locker(m_monsterDatabaseMutex);
-          if (MonsterDatabasePtr monsterDb = m_monsterDatabase) {
-            locker.unlock();
-            monsterDb->cleanup();
+          {
+            MutexLocker locker(m_monsterDatabaseMutex);
+            if (MonsterDatabasePtr monsterDb = m_monsterDatabase) {
+              locker.unlock();
+              monsterDb->cleanup();
+            }
           }
-        }
-        {
-          MutexLocker locker(m_assetsMutex);
-          if (AssetsPtr assets = m_assets) {
-            locker.unlock();
-            assets->cleanup();
+          {
+            MutexLocker locker(m_assetsMutex);
+            if (AssetsPtr assets = m_assets) {
+              locker.unlock();
+              assets->cleanup();
+            }
           }
-        }
-        {
-          MutexLocker locker(m_tenantDatabaseMutex);
-          if (TenantDatabasePtr tenantDb = m_tenantDatabase) {
-            locker.unlock();
-            tenantDb->cleanup();
+          {
+            MutexLocker locker(m_tenantDatabaseMutex);
+            if (TenantDatabasePtr tenantDb = m_tenantDatabase) {
+              locker.unlock();
+              tenantDb->cleanup();
+            }
           }
-        }
-        {
-          MutexLocker locker(m_imageMetadataDatabaseMutex);
-          if (ImageMetadataDatabasePtr imgMetaDb = m_imageMetadataDatabase) {
-            locker.unlock();
-            imgMetaDb->cleanup();
+          {
+            MutexLocker locker(m_imageMetadataDatabaseMutex);
+            if (ImageMetadataDatabasePtr imgMetaDb = m_imageMetadataDatabase) {
+              locker.unlock();
+              imgMetaDb->cleanup();
+            }
           }
-        }
 
-        Random::addEntropy();
+          Random::addEntropy();
 
-        {
-          MutexLocker locker(m_configurationMutex);
-          writeConfig();
+          {
+            MutexLocker locker(m_configurationMutex);
+            writeConfig();
+          }
+        } catch (std::exception const& e) {
+          // Otherwise nothing is cleaned up or saved in the rest of the session.
+          Logger::error("Root: Maintenance failed, trying again later: {}", outputException(e, false));
         }
 
         if (workStart)
@@ -173,11 +178,20 @@ Root::~Root() {
     m_stopMaintenanceThread = true;
     m_maintenanceStopCondition.signal();
   }
-  m_maintenanceThread.finish();
+  // An exception leaving a destructor would end the process.
+  try {
+    m_maintenanceThread.finish();
+  } catch (std::exception const& e) {
+    Logger::error("Root: The maintenance thread failed: {}", outputException(e, false));
+  }
 
   m_reloadListeners.clearAllListeners();
 
-  writeConfig();
+  try {
+    writeConfig();
+  } catch (std::exception const& e) {
+    Logger::error("Root: Could not save the configuration: {}", outputException(e, false));
+  }
 
   s_singleton.store(nullptr);
 }
@@ -262,7 +276,8 @@ void Root::reload() {
     MutexLocker configurationLock(m_configurationMutex);
     MutexLocker assetsLock(m_assetsMutex);
 
-    writeConfig();
+    // Without its file, loading the configuration again would lose the changes.
+    bool configurationSaved = writeConfig();
 
     m_entityFactory.reset();
     m_speciesDatabase.reset();
@@ -303,7 +318,8 @@ void Root::reload() {
     m_radioMessageDatabase.reset();
     m_collectionDatabase.reset();
     m_assets.reset();
-    m_configuration.reset();
+    if (configurationSaved)
+      m_configuration.reset();
   }
 
   m_reloadListeners.trigger();
@@ -758,17 +774,24 @@ StringList Root::scanForAssetSources(StringList const& directories, StringList c
   return sourcePaths;
 }
 
-void Root::writeConfig() {
+bool Root::writeConfig() {
   if (m_configuration) {
     auto currentConfig = m_configuration->currentConfiguration();
     if (m_lastRuntimeConfig != currentConfig) {
       if (m_runtimeConfigFile) {
         Logger::info("Root: Writing runtime configuration to '{}'", *m_runtimeConfigFile);
-        File::overwriteFileWithRename(m_configuration->printConfiguration(), *m_runtimeConfigFile);
+        // The maintenance thread tries again a few seconds later.
+        try {
+          File::overwriteFileWithRename(m_configuration->printConfiguration(), *m_runtimeConfigFile);
+        } catch (IOException const& e) {
+          Logger::error("Root: Could not save the configuration: {}", outputException(e, false));
+          return false;
+        }
       }
       m_lastRuntimeConfig = currentConfig;
     }
   }
+  return true;
 }
 
 template <typename T, typename... Params>
