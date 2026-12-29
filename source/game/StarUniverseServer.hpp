@@ -185,6 +185,8 @@ private:
   void flyShips();
   void arriveShips();
   void respondToCelestialRequests();
+  // Scripts run with the Lua lock and can take the main lock. Do not hold the
+  // main lock while taking the Lua lock.
   void processChat();
   void clearBrokenWorlds();
   void handleWorldMessages();

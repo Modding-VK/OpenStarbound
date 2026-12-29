@@ -126,6 +126,20 @@ protected:
           end
         end
       end
+
+      function acceptConnection(clientId)
+        if root.getConfiguration("acceptGate") ~= "acceptConnection" then return end
+        root.setConfiguration("reachedAccept", "acceptConnection")
+        while root.getConfiguration("acceptGate") == "acceptConnection" do end
+        root.setConfiguration("reachedAccept", nil)
+        -- Scripts run with the Lua lock. This call takes the main lock.
+        universe.activeWorlds()
+        root.setConfiguration("acceptCalledMain", true)
+      end
+
+      function chatMessage(clientId, message, sendMode, data)
+        return nil
+      end
     )");
     source.write("universe_server.config", R"({
       "updateMeasureWindow": 0.5, "fidelityDecrementScore": -5, "fidelityIncrementScore": 5,
@@ -230,6 +244,7 @@ protected:
 
   void TearDown() override {
     open();
+    openAccept();
     LogicalWindowTestWorld::TearDown();
     clients.clear();
   }
@@ -246,6 +261,15 @@ protected:
 
   bool reached(String const& where) {
     return waitFor([&] { return root->configuration()->get("reached") == Json(where); });
+  }
+
+  void openAccept() {
+    set("acceptGate", {});
+    EXPECT_TRUE(waitFor([&] { return !root->configuration()->get("reachedAccept"); }));
+  }
+
+  bool reachedAccept() {
+    return waitFor([&] { return root->configuration()->get("reachedAccept") == Json("acceptConnection"); });
   }
 
   // Long enough for another thread to block on what the stopped script holds.
@@ -391,6 +415,18 @@ protected:
       }
     }
     return {};
+  }
+
+  bool sawBroadcast(Client& client, String const& text) {
+    client.connection->receive();
+    while (auto packet = client.connection->pullSingle()) {
+      if (auto chat = as<ChatReceivePacket>(packet)) {
+        if (chat->receivedMessage.context.mode == MessageContext::Broadcast
+            && chat->receivedMessage.text == text)
+          return true;
+      }
+    }
+    return false;
   }
 };
 
@@ -706,5 +742,34 @@ TEST_P(UniverseWorldLocksTest, WorldScriptCanBroadcastASlashCommandWhileACommand
     Maybe<String> result;
     EXPECT_TRUE(waitFor([&] { return (result = takeCommandResult(client)).isValid(); }));
     EXPECT_EQ(result, Maybe<String>(strf("set weather for {} to clear", Planet)));
+  });
+}
+
+// processChat must not take the Lua lock while it holds the main lock. A
+// joining client runs acceptConnection with the Lua lock and then takes the
+// main lock. The warp keeps the universe thread past updateLua, so chat is
+// processed on the same tick after the world gate opens.
+TEST_P(UniverseWorldLocksTest, ChatScriptsDoNotTakeTheLuaLockWhileHoldingTheMainLock) {
+  universe->start();
+  auto client = connect();
+  openInstance(FirstInstance);
+  requireReturns("Processing chat while a joining client holds the Lua lock", [&] {
+    warpAndStopAt(client, WarpToWorld(FirstInstance), updateOf(FirstInstance));
+    set("acceptGate", "acceptConnection");
+    sendCommand(client, "lock-order");
+    auto joining = requestConnection();
+    EXPECT_TRUE(reachedAccept());
+    letThreadsBlock();
+    EXPECT_FALSE(sawBroadcast(client, "lock-order"));
+    open();
+    EXPECT_TRUE(waitFor([&] { return universe->clientWorld(client.id) == WorldId(FirstInstance); }));
+    // Give processChat time to wait for the Lua lock the joining client holds.
+    letThreadsBlock();
+    EXPECT_FALSE(sawBroadcast(client, "lock-order"));
+    openAccept();
+    joining = finishConnection(joining);
+    EXPECT_TRUE(waitFor([&] { return root->configuration()->get("acceptCalledMain") == Json(true); }));
+    EXPECT_TRUE(waitFor([&] { return sawBroadcast(client, "lock-order"); }));
+    EXPECT_TRUE(waitFor([&] { return universe->clientWorld(joining.id) == joining.ship(); }));
   });
 }
