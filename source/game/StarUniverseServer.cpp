@@ -170,33 +170,60 @@ void UniverseServer::stop() {
 }
 
 void UniverseServer::setPause(bool pause) {
-  ReadLocker clientsLocker(m_clientsLock);
-  // Pausing is disabled for multiplayer
-  if (m_clients.size() > 1)
-    pause = false;
+  auto applyPause = [this](bool pause) {
+    *m_pause = pause;
+    if (pause)
+      m_universeClock->stop();
+    else
+      m_universeClock->start();
 
-  if (pause == *m_pause)
-    return;
-
-  *m_pause = pause;
-
-  if (pause)
-    m_universeClock->stop();
-  else
-    m_universeClock->start();
-
-  RecursiveMutexLocker locker(m_mainLock);
-  for (auto const& worldId : m_worlds.keys()) {
-    if (auto world = getWorld(worldId)) {
-      locker.unlock();
-      world->executeAction([&pause](WorldServerThread *, WorldServer *world) {world->setPause(pause);});
-      locker.lock();
+    List<WorldId> worldIds;
+    {
+      RecursiveMutexLocker locker(m_mainLock);
+      worldIds = m_worlds.keys();
     }
-  }
-  locker.unlock();
+    // World scripts can call the universe, so these waits must not hold its locks.
+    for (auto const& worldId : worldIds) {
+      WorldServerThreadPtr world;
+      {
+        RecursiveMutexLocker locker(m_mainLock);
+        world = getWorld(worldId);
+      }
+      if (world)
+        world->executeAction([pause](WorldServerThread*, WorldServer* world) { world->setPause(pause); });
+    }
+  };
 
-  for (auto& p : m_clients)
-    m_connectionServer->sendPackets(p.first, {make_shared<PausePacket>(*m_pause, GlobalTimescale)});
+  {
+    ReadLocker clientsLocker(m_clientsLock);
+    // Pausing is disabled for multiplayer
+    if (m_clients.size() > 1)
+      pause = false;
+
+    if (pause == *m_pause)
+      return;
+  }
+
+  applyPause(pause);
+
+  List<ConnectionId> clientIds;
+  bool multiplayerJoined = false;
+  {
+    ReadLocker clientsLocker(m_clientsLock);
+    // A second client can join while the worlds are paused without the locks.
+    multiplayerJoined = pause && m_clients.size() > 1;
+    if (!multiplayerJoined)
+      clientIds = m_clients.keys();
+  }
+  if (multiplayerJoined) {
+    applyPause(false);
+    ReadLocker clientsLocker(m_clientsLock);
+    clientIds = m_clients.keys();
+  }
+
+  bool paused = *m_pause;
+  for (auto clientId : clientIds)
+    m_connectionServer->sendPackets(clientId, {make_shared<PausePacket>(paused, GlobalTimescale)});
 }
 
 void UniverseServer::setTimescale(float timescale) {
@@ -443,21 +470,25 @@ CelestialDatabasePtr UniverseServer::celestialDatabase() {
 }
 
 bool UniverseServer::executeForClient(ConnectionId clientId, function<void(WorldServer*, PlayerPtr)> action) {
-  RecursiveMutexLocker locker(m_mainLock);
-  ReadLocker clientsLocker(m_clientsLock);
-  bool success = false;
-  if (auto clientContext = m_clients.value(clientId)) {
-    if (auto currentWorld = clientContext->playerWorld()) {
-      locker.unlock();
-      currentWorld->executeAction([clientId, action, &success, &locker](WorldServerThread*, WorldServer* worldServer) {
-        locker.lock();
-        if (auto player = worldServer->clientPlayer(clientId)) {
-          action(worldServer, player);
-          success = true;
-        }
-      });
-    }
+  WorldServerThreadPtr currentWorld;
+  {
+    RecursiveMutexLocker locker(m_mainLock);
+    ReadLocker clientsLocker(m_clientsLock);
+    if (auto clientContext = m_clients.value(clientId))
+      currentWorld = clientContext->playerWorld();
   }
+  if (!currentWorld)
+    return false;
+
+  // The command and any script it runs can call the universe. Do not hold its
+  // locks while waiting for the world, and do not take them inside the action.
+  bool success = false;
+  currentWorld->executeAction([clientId, action, &success](WorldServerThread*, WorldServer* worldServer) {
+    if (auto player = worldServer->clientPlayer(clientId)) {
+      action(worldServer, player);
+      success = true;
+    }
+  });
   return success;
 }
 
@@ -759,28 +790,35 @@ void UniverseServer::processUniverseFlags() {
     }
   }
 
-  eraseWhere(m_pendingFlagActions, [&](pair<WorldId, UniverseFlagAction> const& p) {
-    if (p.first.is<InstanceWorldId>() && instanceWorldStoredOrActive(p.first.get<InstanceWorldId>())) {
+  size_t index = 0;
+  while (index < m_pendingFlagActions.size()) {
+    auto pending = m_pendingFlagActions[index];
+    if (pending.first.is<InstanceWorldId>() && instanceWorldStoredOrActive(pending.first.get<InstanceWorldId>())) {
       // world is stored or active; perform flag actions once it loads
-      if (auto maybeTargetWorld = triggerWorldCreation(p.first)) {
+      if (auto maybeTargetWorld = triggerWorldCreation(pending.first)) {
         if (auto targetWorld = maybeTargetWorld.value()) {
-          if (p.second.is<PlaceDungeonFlagAction>()) {
-            auto placeDungeonAction = p.second.get<PlaceDungeonFlagAction>();
-            locker.unlock();
+          clientsLocker.unlock();
+          locker.unlock();
+          if (pending.second.is<PlaceDungeonFlagAction>()) {
+            auto placeDungeonAction = pending.second.get<PlaceDungeonFlagAction>();
+            // Placing the dungeon waits for the world. Its scripts can call the universe.
             targetWorld->executeAction([&](WorldServerThread*, WorldServer* worldServer) {
               worldServer->placeDungeon(placeDungeonAction.dungeonId, placeDungeonAction.targetPosition, 0);
             });
-            locker.lock();
           }
-          return true;
+          locker.lock();
+          clientsLocker.lock();
+          // This list only changes on the server thread, so the entry is still here.
+          m_pendingFlagActions.eraseAt(index);
+          continue;
         }
       }
-      return false;
+      ++index;
     } else {
       // world hasn't yet been created; flag actions will be handled by normal creation
-      return true;
+      m_pendingFlagActions.eraseAt(index);
     }
-  });
+  }
 }
 
 void UniverseServer::sendPendingChat() {
@@ -1213,43 +1251,56 @@ void UniverseServer::flyShips() {
     }
   }
 
-  eraseWhere(m_pendingFlights, [this, &locker](pair<ConnectionId const, tuple<Vec3I, SystemLocation, Json>> const& p) {
-    ConnectionId clientId = p.first;
-    Vec3I system = get<0>(p.second);
-    SystemLocation location = get<1>(p.second);
-    Json settings = get<2>(p.second);
+  auto flightIds = m_pendingFlights.keys();
+  for (auto clientId : flightIds) {
+    if (!m_pendingFlights.contains(clientId))
+      continue;
+
+    auto flight = m_pendingFlights.get(clientId);
+    Vec3I system = get<0>(flight);
+    SystemLocation location = get<1>(flight);
+    Json settings = get<2>(flight);
 
     auto clientContext = m_clients.value(clientId);
-    if (!clientContext)
-      return true;
+    if (!clientContext) {
+      m_pendingFlights.remove(clientId);
+      continue;
+    }
 
     auto clientSystem = clientContext->systemWorld();
     if (!clientSystem)
       system = Vec3I();
 
-    if (system != Vec3I() && clientContext->shipCoordinate().location() == system && clientContext->shipLocation() == location)
-      return true;
+    if (system != Vec3I() && clientContext->shipCoordinate().location() == system && clientContext->shipLocation() == location) {
+      m_pendingFlights.remove(clientId);
+      continue;
+    }
 
     // if the ship is flying to another system do nothing
     // if the ship is flying within the target system, just update the ship destination
     if (m_pendingArrivals.contains(clientId)) {
-      return true;
+      m_pendingFlights.remove(clientId);
+      continue;
     }
 
     auto maybeClientShip = triggerWorldCreation(ClientShipWorldId(clientContext->playerUuid()));
     if (!maybeClientShip)
-      return false;// ship is not loaded yet
+      continue;// ship is not loaded yet
     auto clientShip = *maybeClientShip;
-    if (!clientShip)
-      return true;// ship is broken
+    if (!clientShip) {
+      m_pendingFlights.remove(clientId);
+      continue;// ship is broken
+    }
 
     CelestialCoordinate destination = location.maybe<CelestialCoordinate>().value(CelestialCoordinate(system));
     bool turnedBack = false;
     bool interstellar = clientSystem ? clientContext->shipCoordinate().location() != system : true;
     if (!interstellar) {
       // don't fly to null locations in the same system
-      if (!location)
-        return true;
+      if (!location) {
+        m_pendingFlights.remove(clientId);
+        continue;
+      }
 
       clientSystem->setClientDestination(clientId, location);
     } else if (system != Vec3I()) {
@@ -1257,7 +1308,7 @@ void UniverseServer::flyShips() {
       String error;
       try {
         if (!triggerSystemWorldCreation(system))
-          return false;
+          continue;
       } catch (StateFileException const& e) {
         error = e.message();
       } catch (std::exception const& e) {
@@ -1292,45 +1343,67 @@ void UniverseServer::flyShips() {
       Logger::info("Flying ship for player {} to {}", clientId, destination);
 
     bool startInWarp = system == Vec3I();
+    clientsLocker.unlock();
     locker.unlock();
+    // Starting the flight and reading the ship clients wait for the world.
+    // Its scripts can call the universe, so neither lock is held here.
     clientShip->executeAction([&](WorldServerThread*, WorldServer* worldServer) {
       worldServer->startFlyingSky(interstellar, startInWarp, settings);
     });
 
     auto clients = clientShip->clients();
     locker.lock();
+    clientsLocker.lock();
 
-    if (!turnedBack)
-      clientContext->setShipCoordinate(CelestialCoordinate(system));
-    clientContext->setOrbitWarpAction({});
-    for (auto clientId : clients) {
-      if (auto& clientContext = m_clients.get(clientId))
-        clientContext->setOrbitWarpAction({});
+    if (auto currentContext = m_clients.value(clientId)) {
+      if (!turnedBack)
+        currentContext->setShipCoordinate(CelestialCoordinate(system));
+      currentContext->setOrbitWarpAction({});
+    }
+    for (auto shipClientId : clients) {
+      if (auto shipClientContext = m_clients.value(shipClientId))
+        shipClientContext->setOrbitWarpAction({});
     }
 
-    m_pendingArrivals.set(clientId, destination);
-
-    return true;
-  });
+    if (m_clients.contains(clientId) && m_pendingFlights.contains(clientId)) {
+      m_pendingArrivals.set(clientId, destination);
+      m_pendingFlights.remove(clientId);
+    } else {
+      m_pendingFlights.remove(clientId);
+    }
+  }
 }
 
 void UniverseServer::arriveShips() {
   RecursiveMutexLocker locker(m_mainLock);
   ReadLocker clientsLocker(m_clientsLock);
+  auto arrivalIds = m_pendingArrivals.keys();
 
-  eraseWhere(m_pendingArrivals, [this, &locker](pair<ConnectionId const, CelestialCoordinate>& p) {
-    auto& clientId = p.first;
-    auto& coordinate = p.second;
+  for (auto clientId : arrivalIds) {
+    if (!m_pendingArrivals.contains(clientId))
+      continue;
 
-    if (!coordinate)
+    auto coordinate = m_pendingArrivals.get(clientId);
+    if (!coordinate) {
+      clientsLocker.unlock();
+      locker.unlock();
       coordinate = nextStarterWorld().value();
+      locker.lock();
+      clientsLocker.lock();
+      if (!m_pendingArrivals.contains(clientId))
+        continue;
+      if (coordinate)
+        m_pendingArrivals[clientId] = coordinate;
+    }
 
     if (!coordinate)
-      return false;
+      continue;
 
     auto clientContext = m_clients.value(clientId);
-    if (!clientContext)
-      return true;
+    if (!clientContext) {
+      m_pendingArrivals.remove(clientId);
+      continue;
+    }
 
     auto clientSystem = clientContext->systemWorld();
     if (!clientSystem) {
@@ -1341,10 +1414,11 @@ void UniverseServer::arriveShips() {
         Logger::error("UniverseServer: Could not load system {}: {}", coordinate.location(), outputException(e, true));
         auto stateFileError = as<StateFileException>(&e);
         m_pendingDisconnections[clientId] = stateFileError ? stateFileError->message() : String("The destination of the ship could not be loaded.");
-        return true;
+        m_pendingArrivals.remove(clientId);
+        continue;
       }
       if (!clientSystem)
-        return false;
+        continue;
 
       if (coordinate.isSystem())
         clientSystem->addClient(clientId, clientContext->playerUuid(), clientContext->shipUpgrades().shipSpeed, {});
@@ -1356,12 +1430,12 @@ void UniverseServer::arriveShips() {
 
     auto location = clientSystem->clientShipLocation(clientId);
     if (!location)
-      return false;
+      continue;
 
     // The planet can close again while the ship is created below, so it is
     // only needed once.
     if (!coordinate.isSystem() && clientContext->shipCoordinate() != coordinate && !triggerWorldCreation(CelestialWorldId(coordinate)))
-      return false;
+      continue;
 
     // world is loaded, ship has arrived
     clientContext->setShipCoordinate(coordinate);
@@ -1369,26 +1443,31 @@ void UniverseServer::arriveShips() {
 
     auto maybeClientShip = triggerWorldCreation(ClientShipWorldId(clientContext->playerUuid()));
     if (!maybeClientShip)
-      return false;
+      continue;
 
     Logger::info("UniverseServer: Arriving ship for player {} at {}", clientId, coordinate);
 
     if (auto clientShip = maybeClientShip.take()) {
       auto skyParameters = clientSystem->clientSkyParameters(clientId);
+      auto warpAction = clientSystem->clientWarpAction(clientId);
+      clientsLocker.unlock();
       locker.unlock();
+      // Stopping the flight and reading the ship clients wait for the world.
+      // Its scripts can call the universe, so neither lock is held here.
       clientShip->executeAction([&](WorldServerThread*, WorldServer* worldServer) {
         worldServer->stopFlyingSkyAt(skyParameters);
       });
       auto clients = clientShip->clients();
       locker.lock();
+      clientsLocker.lock();
 
       for (auto shipClientId : clients) {
-        if (auto& clientContext = m_clients.get(shipClientId))
-          clientContext->setOrbitWarpAction(clientSystem->clientWarpAction(clientId));
+        if (auto shipClientContext = m_clients.value(shipClientId))
+          shipClientContext->setOrbitWarpAction(warpAction);
       }
     }
-    return true;
-  });
+    m_pendingArrivals.remove(clientId);
+  }
 }
 
 void UniverseServer::respondToCelestialRequests() {
