@@ -169,6 +169,24 @@ void mergeNodeReadFromChanges(SectorNodeRead& dst, List<InputChange> const& chan
   for (auto const& ch : changes)
     writeNodeLevel(dst, ch.tile, ch.nodeIndex, ch.level, ch.stale);
 }
+
+// Holds the live lock of the given storage for one scope. Null takes nothing.
+class LogicalWindowLiveGuard {
+public:
+  explicit LogicalWindowLiveGuard(WorldStorage* storage) : m_storage(storage) {
+    if (m_storage)
+      m_storage->lockLogicalWindowLive();
+  }
+  ~LogicalWindowLiveGuard() {
+    if (m_storage)
+      m_storage->unlockLogicalWindowLive();
+  }
+  LogicalWindowLiveGuard(LogicalWindowLiveGuard const&) = delete;
+  LogicalWindowLiveGuard& operator=(LogicalWindowLiveGuard const&) = delete;
+
+private:
+  WorldStorage* m_storage;
+};
 }
 
 EnumMap<WorldServerFidelity> const WorldServerFidelityNames{
@@ -238,9 +256,19 @@ WorldServer::~WorldServer() {
     p.second->uninit();
 
   m_spawner.uninit();
-  writeMetadata();
+  // An exception leaving a destructor would end the whole server. The storage
+  // is already closed here if the world stopped because it could not be saved.
+  try {
+    writeMetadata();
+  } catch (std::exception const& e) {
+    Logger::error("WorldServer: Could not save the metadata of world {} while closing it: {}", m_worldId, outputException(e, false));
+  }
   m_scriptContexts.clear();
-  m_worldStorage->unloadAll(true);
+  try {
+    m_worldStorage->unloadAll(true);
+  } catch (std::exception const& e) {
+    Logger::error("WorldServer: Could not save world {} while closing it: {}", m_worldId, outputException(e, false));
+  }
 }
 
 void WorldServer::setWorldId(String worldId) {
@@ -339,7 +367,14 @@ void WorldServer::setPause(bool pause) {
     m_referenceClock->start();
 }
 
+void WorldServer::stopSectorThreads() {
+  m_worldStorage->stopLogicalWindowThreads();
+}
+
 void WorldServer::initLua(UniverseServer* universe) {
+  // A script may generate terrain, which starts sector threads that share the
+  // LuaEngine and the callbacks set here.
+  LogicalWindowLiveGuard liveGuard(m_worldStorage->logicalWindowPreviewEnabled() ? m_worldStorage.get() : nullptr);
   m_luaThreadCallbacks["universe"] = LuaBindings::makeUniverseServerCallbacks(universe);
   m_luaThreadCallbacks["celestial"] = LuaBindings::makeCelestialCallbacks(universe);
   m_luaRoot->addCallbacks("universe",m_luaThreadCallbacks["universe"]);
@@ -358,6 +393,8 @@ void WorldServer::initLua(UniverseServer* universe) {
 }
 
 WorldStructure WorldServer::setCentralStructure(WorldStructure centralStructure) {
+  // generateRegion releases this while it waits for the sector threads.
+  LogicalWindowLiveGuard liveGuard(m_worldStorage->logicalWindowPreviewEnabled() ? m_worldStorage.get() : nullptr);
   removeCentralStructure();
 
   m_centralStructure = std::move(centralStructure);
@@ -453,8 +490,11 @@ void WorldServer::removeCentralStructure() {
 }
 
 bool WorldServer::spawnTargetValid(SpawnTarget const& spawnTarget) const {
-  if (spawnTarget.is<SpawnTargetUniqueEntity>())
+  if (spawnTarget.is<SpawnTargetUniqueEntity>()) {
+    // This loads a sector and runs entity scripts on the calling thread.
+    LogicalWindowLiveGuard liveGuard(m_worldStorage->logicalWindowPreviewEnabled() ? m_worldStorage.get() : nullptr);
     return (bool)m_entityMap->get<WarpTargetEntity>(m_worldStorage->loadUniqueEntity(spawnTarget.get<SpawnTargetUniqueEntity>()));
+  }
   return true;
 }
 
@@ -463,6 +503,7 @@ bool WorldServer::addClient(ConnectionId clientId, SpawnTarget const& spawnTarge
   if (m_clientInfo.contains(clientId))
     return false;
 
+  auto liveStorage = m_worldStorage->logicalWindowPreviewEnabled() ? m_worldStorage.get() : nullptr;
   Vec2F playerStart;
   if (spawnTarget.is<SpawnTargetPosition>()) {
     playerStart = spawnTarget.get<SpawnTargetPosition>();
@@ -470,6 +511,8 @@ bool WorldServer::addClient(ConnectionId clientId, SpawnTarget const& spawnTarge
     auto targetX = spawnTarget.get<SpawnTargetX>();
     playerStart = findPlayerSpaceStart(targetX);
   } else if (spawnTarget.is<SpawnTargetUniqueEntity>()) {
+    // Same as spawnTargetValid. Release it before generateRegion.
+    LogicalWindowLiveGuard liveGuard(liveStorage);
     if (auto target = m_entityMap->get<WarpTargetEntity>(m_worldStorage->loadUniqueEntity(spawnTarget.get<SpawnTargetUniqueEntity>())))
       playerStart = target->position() + target->footPosition();
     else
@@ -484,6 +527,10 @@ bool WorldServer::addClient(ConnectionId clientId, SpawnTarget const& spawnTarge
   RectF spawnRegion = RectF(playerStart, playerStart).padded(m_serverConfig.getInt("playerStartInitialGenRadius"));
   generateRegion(RectI::integral(spawnRegion));
   m_spawner.activateEmptyRegion(spawnRegion);
+
+  // Region threads take the live lock before the LuaEngine, and they read
+  // m_clientInfo. The addClient scripts must use the same order.
+  LogicalWindowLiveGuard liveGuard(liveStorage);
 
   InterpolationTracker tracker;
   if (isLocal)
@@ -1169,6 +1216,9 @@ void WorldServer::recordSectorHeatMapTick(double busySeconds) {
       ++activeCount;
     }
     if (!anchor) {
+      // Sector threads add entities under the live lock. Nothing else here is
+      // shared with them, so do not hold it for the rest of the sample.
+      LogicalWindowLiveGuard liveGuard(m_worldStorage->logicalWindowPreviewEnabled() ? m_worldStorage.get() : nullptr);
       if (auto player = get<Player>(pair.second->clientState.playerId())) {
         if (auto sector = m_worldStorage->sectorForPosition(Vec2I(player->position())))
           anchor = *sector;
@@ -1298,20 +1348,11 @@ void WorldServer::update(float dt) {
   auto logicalThreadingAtStart = Root::singleton().configuration()->get("worldThreading", JsonObject());
   bool logicalPreviewAtStart = logicalThreadingAtStart.getBool("logicalWindowPreview", false);
   m_worldStorage->setLogicalWindowPreview(logicalPreviewAtStart);
-  struct LogicalWindowLiveGuard {
-    WorldStorage* storage = nullptr;
-    ~LogicalWindowLiveGuard() {
-      if (storage)
-        storage->unlockLogicalWindowLive();
-    }
-  } logicalWindowLiveGuard;
-  if (logicalPreviewAtStart) {
-    // The live lock covers this update and the short commit. Sector threads
-    // keep preparing terrain outside that lock.
-    m_worldStorage->lockLogicalWindowLive();
-    logicalWindowLiveGuard.storage = m_worldStorage.get();
+  // The live lock covers this update and the short commit. Sector threads
+  // keep preparing terrain outside that lock.
+  LogicalWindowLiveGuard logicalWindowLiveGuard(logicalPreviewAtStart ? m_worldStorage.get() : nullptr);
+  if (logicalPreviewAtStart)
     m_worldStorage->setLogicalWindowDelta(dt);
-  }
   double updateStartedAt = Time::monotonicTime();
   bool wasPerformanceOverlayActive = performanceOverlayActive();
   bool performanceEnabled = WorldPerformanceOverlay::enabled();
@@ -3230,7 +3271,7 @@ bool WorldServer::placeDungeon(String const& dungeonName, Vec2I const& position,
     auto worldGenerator = make_shared<WorldGenerator>(this);
     for (auto position : generateResult->second) {
       if (ServerTile* tile = modifyServerTile(position))
-        worldGenerator->replaceBiomeBlocks(tile);
+        worldGenerator->replaceBiomeBlocks(tile, m_worldTemplate);
     }
     placed = true;
   }
@@ -3242,6 +3283,11 @@ bool WorldServer::placeDungeon(String const& dungeonName, Vec2I const& position,
 }
 
 void WorldServer::addBiomeRegion(Vec2I const& position, String const& biomeName, String const& subBlockSelector, int width) {
+  // Sectors reach the Terraform level before the template changes. Hold the lock
+  // until both are done, or a region thread reapplies the old biome.
+  LogicalWindowLiveGuard logicalWindowLiveGuard(
+      m_worldStorage->logicalWindowPreviewEnabled() ? m_worldStorage.get() : nullptr);
+
   width = std::min(width, (int)m_worldTemplate->size()[0]);
 
   auto regions = m_worldTemplate->previewAddBiomeRegion(position, width);
@@ -3260,6 +3306,10 @@ void WorldServer::addBiomeRegion(Vec2I const& position, String const& biomeName,
 }
 
 void WorldServer::expandBiomeRegion(Vec2I const& position, int newWidth) {
+  // Same as addBiomeRegion.
+  LogicalWindowLiveGuard logicalWindowLiveGuard(
+      m_worldStorage->logicalWindowPreviewEnabled() ? m_worldStorage.get() : nullptr);
+
   newWidth = std::min(newWidth, (int)m_worldTemplate->size()[0]);
 
   auto regions = m_worldTemplate->previewExpandBiomeRegion(position, newWidth);
@@ -3298,6 +3348,9 @@ bool WorldServer::pregenerateExpandBiome(Vec2I const& position, int newWidth) {
 }
 
 void WorldServer::setLayerEnvironmentBiome(Vec2I const& position) {
+  LogicalWindowLiveGuard logicalWindowLiveGuard(
+      m_worldStorage->logicalWindowPreviewEnabled() ? m_worldStorage.get() : nullptr);
+
   auto biomeName = m_worldTemplate->setLayerEnvironmentBiome(position);
 
   auto layoutJson = m_worldTemplate->worldLayout()->toJson();
@@ -3306,6 +3359,9 @@ void WorldServer::setLayerEnvironmentBiome(Vec2I const& position) {
 }
 
 void WorldServer::setPlanetType(String const& planetType, String const& primaryBiomeName) {
+  LogicalWindowLiveGuard logicalWindowLiveGuard(
+      m_worldStorage->logicalWindowPreviewEnabled() ? m_worldStorage.get() : nullptr);
+
   if (auto terrestrialParameters = as<TerrestrialWorldParameters>(m_worldTemplate->worldParameters())) {
     if (terrestrialParameters->typeName != planetType) {
       auto newTerrestrialParameters = make_shared<TerrestrialWorldParameters>(*terrestrialParameters);
@@ -3558,6 +3614,9 @@ void WorldServer::init(bool firstTime) {
   setTileProtection(ProtectedZeroGDungeonId, true);
 
   try {
+    // The first generateRegion starts sector threads. It releases this while it
+    // waits for them.
+    LogicalWindowLiveGuard liveGuard(m_worldStorage->logicalWindowPreviewEnabled() ? m_worldStorage.get() : nullptr);
     m_spawner.init(make_shared<SpawnerWorld>(this));
 
     RandomSource rnd = RandomSource(m_worldTemplate->worldSeed());
@@ -3613,6 +3672,7 @@ void WorldServer::init(bool firstTime) {
     m_worldStorage->unloadAll(true);
     throw WorldServerException("Exception encountered initializing world", e);
   }
+  stopSectorThreads();
 }
 
 Maybe<unsigned> WorldServer::shouldRunThisStep(String const& timingConfiguration) {
@@ -4662,11 +4722,19 @@ Vec2F WorldServer::findPlayerStart(Maybe<Vec2F> firstTry) {
 
   static const Set<DungeonId> allowedSpawnDungeonIds = {NoDungeonId, SpawnDungeonId, ConstructionDungeonId, DestroyedBlockDungeonId};
 
+  // Sector threads change tiles and use the world template under the live lock.
+  // Take it for each read, and leave it free while generateRegion waits.
+  auto liveStorage = m_worldStorage->logicalWindowPreviewEnabled() ? m_worldStorage.get() : nullptr;
+  auto sensibleStart = [&] {
+    LogicalWindowLiveGuard liveGuard(liveStorage);
+    return Vec2F(m_worldTemplate->findSensiblePlayerStart().value(Vec2I(0, m_worldTemplate->surfaceLevel())));
+  };
+
   Vec2F pos;
   if (firstTry)
     pos = *firstTry;
   else
-    pos = Vec2F(m_worldTemplate->findSensiblePlayerStart().value(Vec2I(0, m_worldTemplate->surfaceLevel())));
+    pos = sensibleStart();
 
   CollisionSet collideWithAnything{CollisionKind::Null, CollisionKind::Block, CollisionKind::Dynamic, CollisionKind::Platform, CollisionKind::Slippery};
   for (int t = 0; t < maximumTries; ++t) {
@@ -4675,6 +4743,7 @@ Vec2F WorldServer::findPlayerStart(Maybe<Vec2F> firstTry) {
     for (int i = 0; i < maximumVerticalSearch; ++i) {
       RectF spawnRect = RectF(pos[0] - spawnRectSize[0] / 2, pos[1], pos[0] + spawnRectSize[0] / 2, pos[1] + spawnRectSize[1]);
       generateRegion(RectI::integral(spawnRect));
+      LogicalWindowLiveGuard liveGuard(liveStorage);
       if (rectTileCollision(RectI::integral(spawnRect), collideWithAnything)) {
         foundGround = true;
         break;
@@ -4687,13 +4756,17 @@ Vec2F WorldServer::findPlayerStart(Maybe<Vec2F> firstTry) {
       // out and try again if we can't signal the region or we are stuck in a
       // dungeon.
       for (int i = 0; i < maximumVerticalSearch; ++i) {
-        if (m_tileArray->tile(Vec2I::floor(pos)).liquid.liquid != EmptyLiquidId)
-          break;
+        {
+          LogicalWindowLiveGuard liveGuard(liveStorage);
+          if (m_tileArray->tile(Vec2I::floor(pos)).liquid.liquid != EmptyLiquidId)
+            break;
+        }
 
         RectF spawnRect = RectF(pos[0] - spawnRectSize[0] / 2, pos[1], pos[0] + spawnRectSize[0] / 2, pos[1] + spawnRectSize[1]);
 
         generateRegion(RectI::integral(spawnRect));
 
+        LogicalWindowLiveGuard liveGuard(liveStorage);
         auto tileDungeonId = getServerTile(Vec2I::floor(pos)).dungeonId;
 
         if (!allowedSpawnDungeonIds.contains(tileDungeonId))
@@ -4706,7 +4779,7 @@ Vec2F WorldServer::findPlayerStart(Maybe<Vec2F> firstTry) {
       }
     }
 
-    pos = Vec2F(m_worldTemplate->findSensiblePlayerStart().value(Vec2I(0, m_worldTemplate->surfaceLevel())));
+    pos = sensibleStart();
   }
 
   return pos;
@@ -4720,10 +4793,12 @@ Vec2F WorldServer::findPlayerSpaceStart(float targetX) {
   Vec2F basePos = Vec2F(targetX, m_geometry.height() * 0.5);
 
   CollisionSet collideWithAnything{CollisionKind::Null, CollisionKind::Block, CollisionKind::Dynamic, CollisionKind::Platform, CollisionKind::Slippery};
+  auto liveStorage = m_worldStorage->logicalWindowPreviewEnabled() ? m_worldStorage.get() : nullptr;
   for (int t = 0; t < maximumTries; ++t) {
     Vec2F testPos = m_geometry.limit(basePos + Vec2F::withAngle(Random::randf() * 2 * Constants::pi, t * distanceIncrement));
     RectF testRect = RectF::withCenter(testPos, testRectSize);
     generateRegion(RectI::integral(testRect));
+    LogicalWindowLiveGuard liveGuard(liveStorage);
     if (!rectTileCollision(RectI::integral(testRect), collideWithAnything))
       return testPos;
   }
@@ -4889,7 +4964,11 @@ void WorldServer::setupForceRegions() {
 }
 
 void WorldServer::setTemplate(WorldTemplatePtr newTemplate) {
-  m_worldTemplate = std::move(newTemplate);
+  {
+    LogicalWindowLiveGuard logicalWindowLiveGuard(
+        m_worldStorage->logicalWindowPreviewEnabled() ? m_worldStorage.get() : nullptr);
+    m_worldTemplate = std::move(newTemplate);
+  }
   for (auto& client : clientIds()) {
     auto& info = m_clientInfo.get(client);
     bool local = info->info->local;

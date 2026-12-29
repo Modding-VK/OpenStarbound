@@ -866,8 +866,6 @@ WorldGenerator::WorldGenerator(WorldServer* server)
 }
 
 struct LogicalCommitTemplate {
-  WorldTemplatePtr source;
-  uint64_t revision;
   WorldGenerator::LogicalSamplingTemplate lent;
 };
 
@@ -883,28 +881,22 @@ void WorldGenerator::logicalGenerationStopped() {
   m_logicalTemplates.releaseIdle();
 }
 
-WorldGenerator::LogicalSamplingTemplate WorldGenerator::borrowLogicalTemplate(LogicalTemplates::Lease lease) {
+WorldGenerator::LogicalSamplingTemplate WorldGenerator::borrowLogicalTemplate(LogicalTemplates::Lease lease,
+    LogicalGenerationSnapshot const& snapshot) {
   if (!lease)
     return {};
-  auto source = m_worldServer->worldTemplate();
-  starAssert(source);
-  auto revision = source->generationRevision();
-  WorldGenerationJsonSnapshotPtr store;
-  {
-    MutexLocker locker(m_logicalStageMutex);
-    store = templateStoreSnapshot(m_microDungeonTemplateCache, source, revision);
-  }
-  auto use = cachedWorldTemplate(*lease, source, revision, store, worldGenerationMemoryLedger());
+  auto use = cachedWorldTemplate(*lease, snapshot.templateSource, snapshot.templateRevision,
+      snapshot.templateStore, worldGenerationMemoryLedger());
   return LogicalSamplingTemplate(std::move(lease), std::move(use));
 }
 
-bool WorldGenerator::prepareLogicalBaseTiles(WorldStorage* worldStorage, Sector const& sector,
+bool WorldGenerator::prepareLogicalBaseTiles(WorldStorage* worldStorage, LogicalGenerationSnapshot const& snapshot,
     ServerTileSectorArray::Array& tiles) {
   auto materialDatabase = Root::singleton().materialDatabase();
-  auto planet = borrowLogicalTemplate(m_logicalTemplates.acquireCompute());
+  auto planet = borrowLogicalTemplate(m_logicalTemplates.acquireCompute(), snapshot);
   if (!planet)
     return false;
-  prepareBaseTileArray(planet.value(), materialDatabase, worldStorage->tileArray()->sectorRegion(sector), tiles);
+  prepareBaseTileArray(planet.value(), materialDatabase, worldStorage->tileArray()->sectorRegion(snapshot.sector), tiles);
   return true;
 }
 
@@ -926,18 +918,15 @@ ServerTile logicalSnapshotTile(WorldStorage* worldStorage, LogicalGenerationSnap
 }
 
 void WorldGenerator::captureLogicalGenerationSnapshot(WorldStorage* worldStorage, LogicalGenerationSnapshot& snapshot) {
-  bool microDungeons = snapshot.stage == SectorGenerationLevel::MicroDungeons;
-  if (!microDungeons && snapshot.stage != SectorGenerationLevel::Finalize)
-    return;
   MutexLocker locker(m_logicalStageMutex);
-  if (microDungeons)
+  if (snapshot.stage == SectorGenerationLevel::MicroDungeons)
     m_logicalQueuedPlacements[snapshot.sector] = queuedPlacementSnapshot();
-  if (!worldStorage->floatingDungeonWorld()) {
-    snapshot.commitSource = m_worldServer->worldTemplate();
-    snapshot.commitSourceRevision = snapshot.commitSource->generationRevision();
-    snapshot.commitSourceStore = templateStoreSnapshot(m_microDungeonTemplateCache,
-        snapshot.commitSource, snapshot.commitSourceRevision);
-  }
+  snapshot.templateSource = m_worldServer->worldTemplate();
+  snapshot.templateRevision = snapshot.templateSource->generationRevision();
+  snapshot.templateStore = templateStoreSnapshot(m_microDungeonTemplateCache,
+      snapshot.templateSource, snapshot.templateRevision);
+  snapshot.commitSamplesTemplate = !worldStorage->floatingDungeonWorld()
+      && (snapshot.stage == SectorGenerationLevel::MicroDungeons || snapshot.stage == SectorGenerationLevel::Finalize);
 }
 
 LogicalGenerationResult WorldGenerator::prepareLogicalGenerationStage(WorldStorage* worldStorage,
@@ -954,8 +943,6 @@ LogicalGenerationResult WorldGenerator::prepareLogicalGenerationStage(WorldStora
   }
 
   if (snapshot.stage == SectorGenerationLevel::MicroDungeons) {
-    auto templateSource = m_worldServer->worldTemplate();
-    auto templateRevision = templateSource->generationRevision();
     List<QueuedMicroDungeonPlacementSnapshot> queued;
     {
       MutexLocker locker(m_logicalStageMutex);
@@ -963,11 +950,11 @@ LogicalGenerationResult WorldGenerator::prepareLogicalGenerationStage(WorldStora
     }
     auto tileArray = worldStorage->tileArray();
     RectI sectorTiles = tileArray->sectorRegion(snapshot.sector);
-    MicroDungeonPlanSnapshot planSnapshot{{}, {}, templateRevision, snapshot.sector,
+    MicroDungeonPlanSnapshot planSnapshot{{}, {}, snapshot.templateRevision, snapshot.sector,
         sectorTiles, sectorTiles.padded(WorldSectorSize - 1), {}, {}, queued};
     List<MicroDungeonPlan> stored;
     {
-      auto samplingTemplate = borrowLogicalTemplate(m_logicalTemplates.acquireCompute());
+      auto samplingTemplate = borrowLogicalTemplate(m_logicalTemplates.acquireCompute(), snapshot);
       if (!samplingTemplate)
         return result;
       auto plans = planMicroDungeons(samplingTemplate.value(), planSnapshot,
@@ -991,7 +978,7 @@ LogicalGenerationResult WorldGenerator::prepareLogicalGenerationStage(WorldStora
     MaterialId biomeBlock = EmptyMaterialId;
     {
       // The flood below works on the snapshot only. Do not keep the loan for it.
-      auto planet = borrowLogicalTemplate(m_logicalTemplates.acquireCompute());
+      auto planet = borrowLogicalTemplate(m_logicalTemplates.acquireCompute(), snapshot);
       if (!planet)
         return result;
       RectI sectorTiles = worldStorage->tileArray()->sectorRegion(snapshot.sector);
@@ -1116,7 +1103,7 @@ LogicalGenerationResult WorldGenerator::prepareLogicalGenerationStage(WorldStora
 
   if (snapshot.stage == SectorGenerationLevel::Finalize) {
     auto materialDatabase = Root::singleton().materialDatabase();
-    auto planet = borrowLogicalTemplate(m_logicalTemplates.acquireCompute());
+    auto planet = borrowLogicalTemplate(m_logicalTemplates.acquireCompute(), snapshot);
     if (!planet)
       return result;
     auto tileArray = worldStorage->tileArray();
@@ -1144,10 +1131,10 @@ LogicalGenerationResult WorldGenerator::prepareLogicalGenerationStage(WorldStora
           if (!isRealMaterial(tile.background))
             tile.backgroundColorVariant = DefaultMaterialColorVariant;
         }
-        replaceBiomeBlocks(&tile);
+        replaceBiomeBlocks(&tile, planet.value());
         placeBiomeGrassFromTiles(&tile, position,
             logicalSnapshotTile(worldStorage, snapshot, position + Vec2I(0, 1)),
-            logicalSnapshotTile(worldStorage, snapshot, position + Vec2I(0, -1)));
+            logicalSnapshotTile(worldStorage, snapshot, position + Vec2I(0, -1)), planet.value());
         tile.updateCollision(biomeForegroundCollision(materialDatabase, tile.foreground, tile.foreground, tile.collision));
       }
     }
@@ -1159,7 +1146,7 @@ LogicalGenerationResult WorldGenerator::prepareLogicalGenerationStage(WorldStora
 }
 
 void WorldGenerator::prepareLogicalCommit(LogicalGenerationSnapshot const& snapshot, LogicalGenerationResult& result) {
-  if (!snapshot.commitSource)
+  if (!snapshot.commitSamplesTemplate)
     return;
   if (snapshot.stage == SectorGenerationLevel::MicroDungeons) {
     MutexLocker locker(m_logicalStageMutex);
@@ -1167,21 +1154,18 @@ void WorldGenerator::prepareLogicalCommit(LogicalGenerationSnapshot const& snaps
     if (!plans || plans->empty())
       return;
   }
-  auto lease = m_logicalTemplates.acquireCommit();
-  auto use = cachedWorldTemplate(*lease, snapshot.commitSource, snapshot.commitSourceRevision,
-      snapshot.commitSourceStore, worldGenerationMemoryLedger());
   result.commitTemplate = make_shared<LogicalCommitTemplate>(LogicalCommitTemplate{
-      snapshot.commitSource, snapshot.commitSourceRevision, LogicalSamplingTemplate(std::move(lease), std::move(use))});
+      borrowLogicalTemplate(m_logicalTemplates.acquireCommit(), snapshot)});
+}
+
+bool WorldGenerator::logicalTemplateCurrent(LogicalGenerationSnapshot const& snapshot) const {
+  auto live = m_worldServer->worldTemplate();
+  return live == snapshot.templateSource && live->generationRevision() == snapshot.templateRevision;
 }
 
 bool WorldGenerator::commitLogicalGenerationStage(WorldStorage* worldStorage, LogicalGenerationResult const& result) {
   if (!worldStorage || !result.ready)
     return false;
-  if (auto const& prepared = result.commitTemplate) {
-    auto source = m_worldServer->worldTemplate();
-    if (source != prepared->source || source->generationRevision() != prepared->revision)
-      return false;
-  }
   if (worldStorage->floatingDungeonWorld() && result.stage != SectorGenerationLevel::Finalize) {
     MutexLocker locker(m_logicalStageMutex);
     m_logicalMicroDungeonPlans.remove(result.sector);
@@ -1613,34 +1597,34 @@ List<WorldGenerator::QueuedMicroDungeonPlacementSnapshot> WorldGenerator::queued
   return result;
 }
 
-void WorldGenerator::replaceBiomeBlocks(ServerTile* tile) {
+void WorldGenerator::replaceBiomeBlocks(ServerTile* tile, WorldTemplatePtr const& worldTemplate) {
   auto materialDatabase = Root::singleton().materialDatabase();
   MaterialId oldForeground = tile->foreground;
 
-  if (auto blockBiome = m_worldServer->worldTemplate()->biome(tile->blockBiomeIndex)) {
+  if (auto blockBiome = worldTemplate->biome(tile->blockBiomeIndex)) {
     if (tile->foreground == BiomeMaterialId) {
       tile->foreground = blockBiome->mainBlock;
-      tile->foregroundHueShift = m_worldServer->worldTemplate()->biomeMaterialHueShift(tile->blockBiomeIndex, tile->foreground);
+      tile->foregroundHueShift = worldTemplate->biomeMaterialHueShift(tile->blockBiomeIndex, tile->foreground);
     } else if ((tile->foreground >= Biome1MaterialId) && (tile->foreground <= Biome5MaterialId)) {
       auto& subblocks = blockBiome->subBlocks;
       if (subblocks.size())
         tile->foreground = subblocks[(tile->foreground - Biome1MaterialId) % subblocks.size()];
       else
         tile->foreground = blockBiome->mainBlock;
-      tile->foregroundHueShift = m_worldServer->worldTemplate()->biomeMaterialHueShift(tile->blockBiomeIndex, tile->foreground);
+      tile->foregroundHueShift = worldTemplate->biomeMaterialHueShift(tile->blockBiomeIndex, tile->foreground);
     }
 
     if (tile->background == BiomeMaterialId) {
       tile->background = blockBiome->mainBlock;
       tile->backgroundHueShift =
-          m_worldServer->worldTemplate()->biomeMaterialHueShift(tile->blockBiomeIndex, tile->background);
+          worldTemplate->biomeMaterialHueShift(tile->blockBiomeIndex, tile->background);
     } else if ((tile->background >= Biome1MaterialId) && (tile->background <= Biome5MaterialId)) {
       auto& subblocks = blockBiome->subBlocks;
       if (subblocks.size())
         tile->background = subblocks[(tile->background - Biome1MaterialId) % subblocks.size()];
       else
         tile->background = blockBiome->mainBlock;
-      tile->backgroundHueShift = m_worldServer->worldTemplate()->biomeMaterialHueShift(tile->blockBiomeIndex, tile->background);
+      tile->backgroundHueShift = worldTemplate->biomeMaterialHueShift(tile->blockBiomeIndex, tile->background);
     }
   } else {
     if (isBiomeMaterial(tile->foreground)) {
@@ -2360,7 +2344,7 @@ void WorldGenerator::applyMicroDungeonPlan(WorldStorage* worldStorage, MicroDung
   }
   for (auto position : generateResult->second) {
     if (ServerTile* tile = m_worldServer->modifyServerTile(position)) {
-      replaceBiomeBlocks(tile);
+      replaceBiomeBlocks(tile, m_worldServer->worldTemplate());
       tile->dungeonId = dungeonId.value(tile->dungeonId);
     }
   }
@@ -2526,7 +2510,7 @@ void WorldGenerator::prepareSector(WorldStorage* worldStorage, ServerTileSectorA
       if (!isRealMaterial(tile->background))
         tile->backgroundColorVariant = DefaultMaterialColorVariant;
 
-      replaceBiomeBlocks(tile);
+      replaceBiomeBlocks(tile, m_worldServer->worldTemplate());
       placeBiomeGrass(worldStorage, tile, position);
 
       tile->updateCollision(biomeForegroundCollision(materialDatabase, tile->foreground, tile->foreground, tile->collision));
@@ -2606,7 +2590,7 @@ void WorldGenerator::prepareSectorBiomeBlocks(WorldStorage* worldStorage, Server
       Vec2I position(x, y);
       ServerTile* tile = tileArray->modifyTile(position);
 
-      replaceBiomeBlocks(tile);
+      replaceBiomeBlocks(tile, m_worldServer->worldTemplate());
       placeBiomeGrass(worldStorage, tile, position);
 
       tile->updateCollision(biomeForegroundCollision(materialDatabase, tile->foreground, tile->foreground, tile->collision));
@@ -2617,12 +2601,12 @@ void WorldGenerator::prepareSectorBiomeBlocks(WorldStorage* worldStorage, Server
 void WorldGenerator::placeBiomeGrass(WorldStorage* worldStorage, ServerTile* tile, Vec2I const& position) {
   placeBiomeGrassFromTiles(tile, position,
       worldStorage->tileArray()->tile(position + Vec2I(0, 1)),
-      worldStorage->tileArray()->tile(position + Vec2I(0, -1)));
+      worldStorage->tileArray()->tile(position + Vec2I(0, -1)), m_worldServer->worldTemplate());
 }
 
 void WorldGenerator::placeBiomeGrassFromTiles(ServerTile* tile, Vec2I const& position,
-    ServerTile const& tileAbove, ServerTile const& tileBelow) {
-  if (auto blockBiome = m_worldServer->worldTemplate()->biome(tile->blockBiomeIndex)) {
+    ServerTile const& tileAbove, ServerTile const& tileBelow, WorldTemplatePtr const& worldTemplate) {
+  if (auto blockBiome = worldTemplate->biome(tile->blockBiomeIndex)) {
     // determine layer for grass mod calculation
     TileLayer modLayer = tile->foreground != EmptyMaterialId ? TileLayer::Foreground : TileLayer::Background;
 
@@ -2644,11 +2628,11 @@ void WorldGenerator::placeBiomeGrassFromTiles(ServerTile* tile, Vec2I const& pos
       // determine the proper grass mod or lack thereof
       ModId grassModId = NoModId;
       if (isFloor) {
-        auto grassChance = staticRandomFloat(m_worldServer->worldTemplate()->worldSeed(), position[0], position[1]);
+        auto grassChance = staticRandomFloat(worldTemplate->worldSeed(), position[0], position[1]);
         if (isRealMod(placeables->grassMod) && grassChance <= placeables->grassModDensity)
           grassModId = placeables->grassMod;
       } else if (isCeiling) {
-        auto grassChance = staticRandomFloat(m_worldServer->worldTemplate()->worldSeed(), position[0], position[1]);
+        auto grassChance = staticRandomFloat(worldTemplate->worldSeed(), position[0], position[1]);
         if (isRealMod(placeables->ceilingGrassMod) && grassChance <= placeables->ceilingGrassModDensity)
           grassModId = placeables->ceilingGrassMod;
       }
@@ -2664,8 +2648,8 @@ void WorldGenerator::placeBiomeGrassFromTiles(ServerTile* tile, Vec2I const& pos
     }
 
     // update hue shifts appropriately
-    tile->foregroundModHueShift = m_worldServer->worldTemplate()->biomeModHueShift(tile->blockBiomeIndex, tile->foregroundMod);
-    tile->backgroundModHueShift = m_worldServer->worldTemplate()->biomeModHueShift(tile->blockBiomeIndex, tile->backgroundMod);
+    tile->foregroundModHueShift = worldTemplate->biomeModHueShift(tile->blockBiomeIndex, tile->foregroundMod);
+    tile->backgroundModHueShift = worldTemplate->biomeModHueShift(tile->blockBiomeIndex, tile->backgroundMod);
   }
 }
 

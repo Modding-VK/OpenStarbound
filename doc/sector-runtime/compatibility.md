@@ -142,8 +142,8 @@ não conteúdo/contexto profundo; não usar como autorização ou cache key. Com
 diagnóstico cobre campos inicializados, inclusive dano privado, com modos de cache
 explícitos e sem mudar o objeto. Constructor/reset de dano movidos sem alterar
 corpos; codecs e layout de TileDamageStatus permanecem iguais. biomeTransition
-herdado não inicializado/copiado foi registrado, não corrigido nem atribuído a
-crashes. Assets/mods/saves/multiplayer e replay completo continuam não validados.
+herdado não inicializado/copiado foi registrado, não atribuído a crashes, e corrigido
+em 28/12/2026 ([terraformação](../terraform-with-preview-2026-12-28.md)). Assets/mods/saves/multiplayer e replay completo continuam não validados.
 
 O [adaptador de inputs BaseTiles](../sector-runtime-h0-base-tile-inputs-2026-11-09.md)
 conserva writes/consultas foreground→background→líquido e o estado parcial antes
@@ -236,7 +236,7 @@ classifica em código PureKernel/PreparedDependency/AuthoritativeCallback para o
 recorte H0 (BaseTiles, sombra, candidatos, Perlin, defaults auditados, Assets/
 Root, fila/handoff). PureKernel não invoca script nem muta o mundo vivo;
 callbacks autoritativos exigem thread dona; MultiRegionEffect fica fora do
-catálogo H0. `readsUninitializedDefault` registra biomeTransition/horizonClouds/
+catálogo H0. `readsUninitializedDefault` registra horizonClouds/
 baseHeight/Perlin Uninitialized sem normalizar constructors. A
 [expansão](../sector-runtime-h0-effect-boundary-expand-2026-11-27.md) e o
 [fecho razoável](../sector-runtime-h0-effect-boundary-complete-2026-11-27.md)
@@ -255,7 +255,7 @@ miss preserva a falha herdada; hotReload não troca a config retida pelo templat
 Sem mudança de RNG, ordem de floats, seleção, formato ou default. Constant/
 FlatSurface e layout reais sobre metadata controlada produzem arrays completos,
 mas não aprovam planeta/mods/save/multiplayer. Perlin/caches mutáveis e defaults
-baseHeight/regionLiquids seguem auditoria, além de biomeTransition/horizonClouds.
+baseHeight/regionLiquids seguem auditoria, além de horizonClouds.
 Cada leitor usa grafo privado; const não autoriza compartilhar os demais caches.
 
 ## MOD-02 — Equivalência e versionamento

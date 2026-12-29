@@ -197,6 +197,15 @@ WorldChunks ServerClientContext::shipChunks() const {
 
 void ServerClientContext::updateShipChunks(WorldChunks newShipChunks) {
   RecursiveMutexLocker locker(m_mutex);
+  if (newShipChunks.empty() && !m_shipChunks.empty()) {
+    // Periodic storage can repeat a failed read, so report it once until a
+    // read succeeds.
+    if (!m_emptyShipUpdateReported)
+      Logger::error("Ignoring empty ship update for client '{}', keeping the last {} ship chunks", m_playerUuid.hex(), m_shipChunks.size());
+    m_emptyShipUpdateReported = true;
+    return;
+  }
+  m_emptyShipUpdateReported = false;
   m_shipChunksUpdate.merge(WorldStorage::getWorldChunksUpdate(m_shipChunks, newShipChunks), true);
   m_shipChunks = std::move(newShipChunks);
 }
@@ -372,6 +381,13 @@ void ServerClientContext::updateCustomWorldChunks(String name, WorldChunks newWo
     m_customWorlds.add(name,CustomWorld());
   }
   auto &world = m_customWorlds.get(name);
+  if (newWorldChunks.empty() && !world.chunks.empty()) {
+    if (!world.emptyUpdateReported)
+      Logger::error("Ignoring empty update of custom world '{}' for client '{}', keeping the last {} chunks", name, m_playerUuid.hex(), world.chunks.size());
+    world.emptyUpdateReported = true;
+    return;
+  }
+  world.emptyUpdateReported = false;
   world.chunksUpdate.merge(WorldStorage::getWorldChunksUpdate(world.chunks, newWorldChunks), true);
   world.chunks = std::move(newWorldChunks);
 }

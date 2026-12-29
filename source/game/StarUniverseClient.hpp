@@ -153,7 +153,16 @@ private:
 
   void handlePackets(List<PacketPtr> const& packets);
   void reset();
-  
+
+  // Shows a message in the chat, after joining if needed.
+  void notifyPlayer(String const& text);
+  void loadSettings();
+  void notifyWorldFileKept(String const& what, String const& keptAs);
+
+  // Also save what could not be saved before.
+  void saveShipUpdate(WorldChunks update);
+  void saveCustomWorldUpdate(String const& name, WorldChunks update);
+
   mutable RecursiveMutex m_mutex;
 
   PlayerStoragePtr m_playerStorage;
@@ -188,6 +197,14 @@ private:
   int64_t m_storageTriggerDeadline;
 
   List<ChatReceivedMessage> m_pendingMessages;
+  // Custom worlds whose file could be neither read nor renamed. Nothing is
+  // written over them in this session.
+  StringSet m_protectedCustomWorlds;
+  // Set while universeclient.dat could not be read, and then it is not written.
+  // The text is for the player.
+  Maybe<String> m_unreadSettings;
+  WorldChunks m_unsavedShipUpdate;
+  StringMap<WorldChunks> m_unsavedCustomWorldUpdates;
 
   Maybe<String> m_disconnectReason;
 

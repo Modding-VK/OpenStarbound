@@ -90,6 +90,10 @@ public:
   void setReferenceClock(ClockPtr clock);
 
   void initLua(UniverseServer* universe);
+  // Generating terrain starts sector threads. Call this after generating in a
+  // world that is still being set up, because the setup calls take no lock. The
+  // next generation or update starts them again.
+  void stopSectorThreads();
 
   // Give this world a central structure.  If there is a previous central
   // structure it is removed first.  Returns the structure with transformed

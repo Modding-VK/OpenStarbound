@@ -43,7 +43,7 @@ void CloudStorageConfig::clearRemoteFolderLink() {
   remoteFolderLinkedPath = "";
 }
 
-void CloudStorageConfig::save(String const& searchDirectory, CloudStorageConfig const& config) {
+bool CloudStorageConfig::save(String const& searchDirectory, CloudStorageConfig const& config) {
   JsonObject obj{
     {"enabled", config.enabled},
     {"path", config.path},
@@ -56,8 +56,14 @@ void CloudStorageConfig::save(String const& searchDirectory, CloudStorageConfig 
     {"note", "Extra 8 Sync Cloud — relaunch required after changing path; provider is mutex (Drive|OneDrive); remoteFolder* are non-secret API link fields (H0); clear remoteFolder* when path changes (P0-6′)"}
   };
   String file = File::relativeTo(searchDirectory, sidecarFileName());
-  File::overwriteFileWithRename(Json(obj).printJson(2), file);
+  try {
+    File::overwriteFileWithRename(Json(obj).printJson(2), file);
+  } catch (IOException const& e) {
+    Logger::error("OpenStarbound Sync Cloud: could not write {}: {}", file, outputException(e, false));
+    return false;
+  }
   Logger::info("OpenStarbound Sync Cloud: wrote {}", file);
+  return true;
 }
 
 bool CloudStorageConfig::detectExistingSave(String const& storagePath) {

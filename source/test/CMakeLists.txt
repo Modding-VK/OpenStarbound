@@ -13,10 +13,12 @@ SET (star_core_tests_SOURCES
       gtest/gtest-all.cc
 
       core_tests_main.cpp
+      StarUnixIoFault.cpp
 
       algorithm_test.cpp
       block_allocator_test.cpp
       blocks_along_line_test.cpp
+      btree_database_crash_test.cpp
       btree_database_test.cpp
       btree_test.cpp
       byte_array_test.cpp
@@ -24,6 +26,8 @@ SET (star_core_tests_SOURCES
       color_test.cpp
       container_test.cpp
       encode_test.cpp
+      StarFileSizeLimit.hpp
+      file_replace_test.cpp
       file_test.cpp
       hash_test.cpp
       host_address_test.cpp
@@ -64,6 +68,12 @@ IF(STAR_ENABLE_TRACY)
   TARGET_LINK_LIBRARIES(core_tests PRIVATE ${STAR_EXT_LIBS} Tracy::TracyClient)
 ELSE()
   TARGET_LINK_LIBRARIES(core_tests PRIVATE ${STAR_EXT_LIBS})
+ENDIF()
+IF(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+  TARGET_COMPILE_DEFINITIONS(core_tests PRIVATE STAR_TEST_WRAP_IO)
+  TARGET_LINK_OPTIONS(core_tests PRIVATE
+    -Wl,--wrap=read
+    -Wl,--wrap=write)
 ENDIF()
 ADD_TEST (NAME core_tests WORKING_DIRECTORY ${CMAKE_RUNTIME_OUTPUT_DIRECTORY} COMMAND ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/core_tests)
 
@@ -116,6 +126,54 @@ ELSE()
 ENDIF()
 ADD_TEST(NAME entity_map COMMAND $<TARGET_FILE:entity_map_tests>)
 SET_TESTS_PROPERTIES(entity_map PROPERTIES LABELS "NoAssets" TIMEOUT 120)
+
+# Real WorldStorage and region threads under a Root with first-party fixture
+# files, so it needs no installed game assets.
+ADD_EXECUTABLE(logical_window_preview_toggle_tests
+  $<TARGET_OBJECTS:star_extern> $<TARGET_OBJECTS:star_core> $<TARGET_OBJECTS:star_base> $<TARGET_OBJECTS:star_game>
+  gtest/gtest-all.cc
+  core_tests_main.cpp
+  StarWorldGenerationTestDirectory.hpp
+  logical_window_preview_toggle_test.cpp)
+IF(STAR_ENABLE_TRACY)
+  TARGET_LINK_LIBRARIES(logical_window_preview_toggle_tests PRIVATE ${STAR_EXT_LIBS} Tracy::TracyClient)
+ELSE()
+  TARGET_LINK_LIBRARIES(logical_window_preview_toggle_tests PRIVATE ${STAR_EXT_LIBS})
+ENDIF()
+ADD_TEST(NAME logical_window_preview_toggle COMMAND $<TARGET_FILE:logical_window_preview_toggle_tests>)
+SET_TESTS_PROPERTIES(logical_window_preview_toggle PROPERTIES LABELS "NoAssets" TIMEOUT 120)
+
+# Real WorldServer, world thread and region threads under the same kind of Root.
+ADD_EXECUTABLE(logical_window_world_actions_tests
+  $<TARGET_OBJECTS:star_extern> $<TARGET_OBJECTS:star_core> $<TARGET_OBJECTS:star_base> $<TARGET_OBJECTS:star_game>
+  gtest/gtest-all.cc
+  core_tests_main.cpp
+  StarLogicalWindowTestWorld.hpp
+  StarWorldGenerationTestDirectory.hpp
+  logical_window_world_actions_test.cpp)
+IF(STAR_ENABLE_TRACY)
+  TARGET_LINK_LIBRARIES(logical_window_world_actions_tests PRIVATE ${STAR_EXT_LIBS} Tracy::TracyClient)
+ELSE()
+  TARGET_LINK_LIBRARIES(logical_window_world_actions_tests PRIVATE ${STAR_EXT_LIBS})
+ENDIF()
+ADD_TEST(NAME logical_window_world_actions COMMAND $<TARGET_FILE:logical_window_world_actions_tests>)
+SET_TESTS_PROPERTIES(logical_window_world_actions PROPERTIES LABELS "NoAssets" TIMEOUT 120)
+
+# A running UniverseServer with local clients on the same fixture files.
+ADD_EXECUTABLE(universe_world_locks_tests
+  $<TARGET_OBJECTS:star_extern> $<TARGET_OBJECTS:star_core> $<TARGET_OBJECTS:star_base> $<TARGET_OBJECTS:star_game>
+  gtest/gtest-all.cc
+  core_tests_main.cpp
+  StarLogicalWindowTestWorld.hpp
+  StarWorldGenerationTestDirectory.hpp
+  universe_world_locks_test.cpp)
+IF(STAR_ENABLE_TRACY)
+  TARGET_LINK_LIBRARIES(universe_world_locks_tests PRIVATE ${STAR_EXT_LIBS} Tracy::TracyClient)
+ELSE()
+  TARGET_LINK_LIBRARIES(universe_world_locks_tests PRIVATE ${STAR_EXT_LIBS})
+ENDIF()
+ADD_TEST(NAME universe_world_locks COMMAND $<TARGET_FILE:universe_world_locks_tests>)
+SET_TESTS_PROPERTIES(universe_world_locks PROPERTIES LABELS "NoAssets" TIMEOUT 300)
 
 # Ownership and geometry contracts must be runnable without game assets or a
 # mutable game Root/World. The Assets lifecycle suite supplies a configuration-
@@ -511,6 +569,36 @@ FOREACH(world_region_test_suite
   SET_TESTS_PROPERTIES(world_generation_contract_${world_region_test_suite}
     PROPERTIES LABELS "NoAssets" TIMEOUT 120)
 ENDFOREACH()
+
+# Ship and custom world updates from server to client save files, and the state
+# files of the server and the client. The Root uses
+# first-party fixture files, so it needs no installed game assets.
+ADD_EXECUTABLE(client_world_chunks_tests
+  $<TARGET_OBJECTS:star_extern> $<TARGET_OBJECTS:star_core> $<TARGET_OBJECTS:star_base> $<TARGET_OBJECTS:star_game>
+  gtest/gtest-all.cc
+  core_tests_main.cpp
+  StarFileSizeLimit.hpp
+  StarWorldGenerationTestDirectory.hpp
+  StarTestLockedFile.hpp
+  StarUnixIoFault.cpp
+  client_world_chunks_test.cpp
+  unsaved_files_test.cpp
+  world_chunks_update_failure_test.cpp
+  state_file_test.cpp
+  world_file_open_test.cpp)
+IF(STAR_ENABLE_TRACY)
+  TARGET_LINK_LIBRARIES(client_world_chunks_tests PRIVATE ${STAR_EXT_LIBS} Tracy::TracyClient)
+ELSE()
+  TARGET_LINK_LIBRARIES(client_world_chunks_tests PRIVATE ${STAR_EXT_LIBS})
+ENDIF()
+IF(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+  TARGET_COMPILE_DEFINITIONS(client_world_chunks_tests PRIVATE STAR_TEST_WRAP_IO)
+  TARGET_LINK_OPTIONS(client_world_chunks_tests PRIVATE
+    -Wl,--wrap=read
+    -Wl,--wrap=write)
+ENDIF()
+ADD_TEST(NAME client_world_chunks COMMAND $<TARGET_FILE:client_world_chunks_tests>)
+SET_TESTS_PROPERTIES(client_world_chunks PROPERTIES LABELS "NoAssets" TIMEOUT 120)
 
 # Extra 1 S0 — Sector heat map flag/toggle (NoAssets; ¬sampling when OFF).
 ADD_EXECUTABLE(sector_heat_map_extra_tests
@@ -1262,6 +1350,38 @@ ADD_TEST(NAME world_threading_extras
   COMMAND $<TARGET_FILE:world_threading_extras_tests>
     --gtest_filter=WorldThreadingExtrasTest.*)
 SET_TESTS_PROPERTIES(world_threading_extras PROPERTIES LABELS "NoAssets" TIMEOUT 60)
+
+# Real WorldServer and region threads on first-party fixture files.
+ADD_EXECUTABLE(logical_window_sector_table_tests
+  $<TARGET_OBJECTS:star_extern> $<TARGET_OBJECTS:star_core> $<TARGET_OBJECTS:star_base> $<TARGET_OBJECTS:star_game>
+  gtest/gtest-all.cc
+  core_tests_main.cpp
+  StarLogicalWindowTestWorld.hpp
+  StarWorldGenerationTestDirectory.hpp
+  logical_window_sector_table_test.cpp)
+IF(STAR_ENABLE_TRACY)
+  TARGET_LINK_LIBRARIES(logical_window_sector_table_tests PRIVATE ${STAR_EXT_LIBS} Tracy::TracyClient)
+ELSE()
+  TARGET_LINK_LIBRARIES(logical_window_sector_table_tests PRIVATE ${STAR_EXT_LIBS})
+ENDIF()
+ADD_TEST(NAME logical_window_sector_table COMMAND $<TARGET_FILE:logical_window_sector_table_tests>)
+SET_TESTS_PROPERTIES(logical_window_sector_table PROPERTIES LABELS "NoAssets" TIMEOUT 120)
+
+# Terraforming with the logical window preview.
+ADD_EXECUTABLE(logical_window_terraform_tests
+  $<TARGET_OBJECTS:star_extern> $<TARGET_OBJECTS:star_core> $<TARGET_OBJECTS:star_base> $<TARGET_OBJECTS:star_game>
+  gtest/gtest-all.cc
+  core_tests_main.cpp
+  StarLogicalWindowTestWorld.hpp
+  StarWorldGenerationTestDirectory.hpp
+  logical_window_terraform_test.cpp)
+IF(STAR_ENABLE_TRACY)
+  TARGET_LINK_LIBRARIES(logical_window_terraform_tests PRIVATE ${STAR_EXT_LIBS} Tracy::TracyClient)
+ELSE()
+  TARGET_LINK_LIBRARIES(logical_window_terraform_tests PRIVATE ${STAR_EXT_LIBS})
+ENDIF()
+ADD_TEST(NAME logical_window_terraform COMMAND $<TARGET_FILE:logical_window_terraform_tests>)
+SET_TESTS_PROPERTIES(logical_window_terraform PROPERTIES LABELS "NoAssets" TIMEOUT 300)
 
 # Extra 4 — Agent UI ids/protocol (NoAssets; H4 inventory scheme + MCP bridge).
 # Protocol-only TU (StarAgentUi.cpp); widget walk lives in StarAgentUiWidgets.cpp.

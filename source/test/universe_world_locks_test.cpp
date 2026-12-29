@@ -1,0 +1,639 @@
+#include "StarLogicalWindowTestWorld.hpp"
+#include "StarNetPackets.hpp"
+
+#include <atomic>
+
+using namespace Star;
+
+namespace {
+
+InstanceWorldId const FirstInstance("first");
+InstanceWorldId const SecondInstance("second");
+CelestialCoordinate const Planet(Vec3I(0, 0, 1), 1);
+
+// A running UniverseServer with local clients. World scripts stop where the
+// test asks, so each test can choose what happens while a world is busy.
+//
+// Configuration keys shared with the scripts:
+//   gate        where a script must stop, as "<function> <world>"
+//   reached     the gate where a script is stopped now
+//   call        universe function that the script calls after the gate opens
+//   gateOnWarp  gate to close from the overrideWarp script, which runs just
+//               before the universe asks the worlds about the warp
+class UniverseWorldLocksTest : public Star::Test::LogicalWindowTestWorld, public testing::WithParamInterface<bool> {
+protected:
+  struct Client {
+    ConnectionId id;
+    Uuid uuid;
+    std::shared_ptr<UniverseConnection> connection;
+
+    WorldId ship() const { return ClientShipWorldId(uuid); }
+  };
+
+  List<Client> clients;
+
+  String worldScript() const override {
+    return R"(
+      local clients = {}
+      local updates = 0
+
+      local function kind()
+        if world.getProperty("ship.level") then return "ship" end
+        return world.getProperty("ephemeral") ~= nil and "instance" or "planet"
+      end
+
+      local function stopAt(where)
+        if root.getConfiguration("gate") ~= where then return end
+        root.setConfiguration("reached", where)
+        while root.getConfiguration("gate") == where do end
+        root.setConfiguration("reached", nil)
+        local call = root.getConfiguration("call")
+        if call then universe[call]() end
+      end
+
+      function init()
+        if kind() == "instance" then world.setExpiryTime(3600) end
+        message.setHandler("clients", function()
+          local ids = jarray()
+          for id in pairs(clients) do ids[#ids + 1] = id end
+          return ids
+        end)
+        message.setHandler("updates", function() return updates end)
+        stopAt("init " .. kind())
+        universe.activeWorlds()
+      end
+
+      function update()
+        updates = updates + 1
+        stopAt("update " .. world.id())
+      end
+
+      function addClient(id)
+        clients[id] = true
+        stopAt("addClient " .. world.id())
+      end
+
+      function removeClient(id)
+        clients[id] = nil
+        stopAt("removeClient " .. world.id())
+      end
+    )";
+  }
+
+  String stagehandScript() const override {
+    return R"(
+      function init()
+        script.setUpdateDelta(0)
+        if root.getConfiguration("stagehandCalls") then
+          universe.activeWorlds()
+          root.setConfiguration("stagehandCalls", false)
+        end
+      end
+    )";
+  }
+
+  void writeAssets() override {
+    LogicalWindowTestWorld::writeAssets();
+    source.write("universe.lua", R"(
+      function overrideWarp(action, clientId)
+        local gate = root.getConfiguration("gateOnWarp")
+        if gate then
+          root.setConfiguration("gateOnWarp", nil)
+          root.setConfiguration("gate", gate)
+          if gate == "overrideWarp" then
+            root.setConfiguration("reached", gate)
+            while root.getConfiguration("gate") == gate do end
+            root.setConfiguration("reached", nil)
+            universe.isAdmin(clientId)
+            universe.activeWorlds()
+          else
+            while root.getConfiguration("reached") ~= gate do end
+          end
+        end
+      end
+    )");
+    source.write("universe_server.config", R"({
+      "updateMeasureWindow": 0.5, "fidelityDecrementScore": -5, "fidelityIncrementScore": 5,
+      "worldStorageInterval": 60000,
+      "luaGcPause": 1.5, "luaGcStepMultiplier": 1.0,
+      "scriptContexts": {"fixture": ["/universe.lua"]}, "commandProcessorScripts": [],
+      "speciesShips": {"fixture": ["/ship0.structure", "/ship1.structure"]},
+      "workerPoolThreads": 3, "networkWorkerThreads": 1,
+      "mainWakeupInterval": 5, "clientWaitLimit": 30000, "connectionTimeout": 60000,
+      "serverAssetsMismatchMessage": "", "clientAssetsMismatchMessage": "",
+      "clockUpdatePacketInterval": 1000, "queuedFlightWaitTime": 0,
+      "clearBrokenWorldsInterval": 1000, "universeStorageInterval": 3600000,
+      "maxPendingConnections": 4, "introInstance": {}, "defaultWorldCoordinate": "0:0:1:1"
+    })");
+    source.write("instance_worlds.config", R"({
+      "first": {"type": "FloatingDungeon", "dungeonWorld": "fixture"},
+      "second": {"type": "FloatingDungeon", "dungeonWorld": "fixture"}
+    })");
+    source.write("versioning.config", R"({
+      "WorldMetadata": 1, "StagehandEntity": 1, "ClientContext": 1, "System": 1,
+      "UniverseSettings": 1, "TempWorldIndex": 1, "CelestialChunk": 1
+    })");
+    source.write("celestial.config", R"({
+      "planetOrbitalLevels": 1, "satelliteOrbitalLevels": 1, "chunkSize": 1,
+      "xyCoordRange": [0, 1], "zCoordRange": [1, 2],
+      "systemProbability": 1, "constellationProbability": 0,
+      "constellationLineCountRange": [0, 0], "constellationMaxTries": 0,
+      "maximumConstellationLineLength": 0, "minimumConstellationLineLength": 0,
+      "minimumConstellationMagnitude": 1, "minimumConstellationLineCloseness": 0,
+      "systemTypePerlin": {"type": "perlin"}, "systemTypeBins": [[-1000, "fixture"]],
+      "systemTypes": {"fixture": {
+        "baseParameters": {"typeName": "fixture", "magnitude": 0}, "variationParameters": [{}],
+        "orbitRegions": [{
+          "regionName": "fixture", "orbitRange": [1, 1], "bodyProbability": 1,
+          "planetaryTypes": [[1, "fixture"]], "satelliteTypes": []
+        }]
+      }},
+      "planetaryTypes": {"fixture": {
+        "satelliteProbability": 0, "maxSatelliteCount": 0, "variationParameters": [{}],
+        "baseParameters": {"worldType": "FloatingDungeon", "dungeonWorld": "fixture"}
+      }},
+      "satelliteTypes": {}, "commitInterval": 60, "floatingDungeonHorizons": {}
+    })");
+    File::writeFile(String(R"({
+      "planetarySuffixes": ["I"], "satelliteSuffixes": ["a"],
+      "systemPrefixNames": [[1, ""]], "systemNames": [[1, "Fixture"]], "systemSuffixNames": [[1, ""]]
+    })"), File::relativeTo(File::relativeTo(source.path(), "celestial"), "names.config"));
+    source.write("systemworld.config", R"({
+      "starGravitationalConstant": 1, "planetGravitationalConstant": 1,
+      "planetSizes": [], "emptyOrbitSize": 1, "unvisitablePlanetSize": 1,
+      "floatingDungeonWorldSizes": {"fixture": 1}, "starSize": 1,
+      "planetaryOrbitPadding": [1, 1], "satelliteOrbitPadding": [1, 1], "arrivalRange": [1, 1],
+      "objectSpawnPadding": 1, "clientObjectSpawnPadding": 1, "objectSpawnInterval": [1000000, 1000000],
+      "objectSpawnCycle": 0, "minObjectOrbitTime": 1, "asteroidBeamDistance": 1,
+      "emptySkyParameters": {"seed": 1}, "initialObjectPools": [[1, [0, []]]], "objectSpawnPool": [],
+      "clientShip": {"orbitDistance": 1, "departTime": 0, "spaceDepartTime": 0}
+    })");
+    // Ships fly to the planet as soon as their client connects.
+    source.write("sky.config", R"({
+      "stars": {"frames": 1, "list": [], "hyperlist": []}, "dayTransitionTime": 1, "skyLevelExponent": 1,
+      "flyMaxVelocity": 1, "starVelocityFactor": 1, "correctionPower": 1, "flashTimer": 0, "flyingTimer": 0,
+      "speedupTime": 1, "slowdownTime": 1, "hyperspaceSpeedupTime": 1, "hyperspaceSlowdownTime": 1,
+      "enterHyperspaceAudioLeadIn": 0, "exitHyperspaceAudioLeadIn": 0, "arrivalAudio": "", "engineAudio": "",
+      "enterHyperspaceAudio": "", "exitHyperspaceAudio": "", "hyperspaceAudio": "",
+      "arrivalOrigin": {"offset": [0, 0], "rotation": 0}, "arrivalPath": [{"offset": [0, 0], "rotation": 0, "time": 1}],
+      "disembarkOrigin": {"offset": [0, 0], "rotation": 0}, "disembarkPath": [{"offset": [0, 0], "rotation": 0, "time": 1}],
+      "spaceArrivalOrigin": {"offset": [0, 0], "rotation": 0}, "spaceArrivalPath": [{"offset": [0, 0], "rotation": 0, "time": 1}],
+      "spaceDisembarkOrigin": {"offset": [0, 0], "rotation": 0}, "spaceDisembarkPath": [{"offset": [0, 0], "rotation": 0, "time": 1}]
+    })");
+    auto ships = File::relativeTo(source.path(), "ships");
+    File::makeDirectory(ships);
+    File::writeFile(String("{}"), File::relativeTo(ships, "shipupgrades.config"));
+    // The second level adds one block, far from the part that is already loaded.
+    for (int level : {0, 1}) {
+      source.write(strf("ship{}.structure", level), strf(R"({{
+        "config": {{"worldSize": [2048, 256], "shipUpgrades": {{"shipLevel": {}}}}},
+        "blockImage": "ship{}.png",
+        "blockKey": [
+          {{"value": [255, 255, 255, 255], "anchor": true, "foregroundBlock": true, "flags": ["playerSpawn"]}},
+          {{"value": [255, 0, 0, 255], "foregroundBlock": true}}
+        ]
+      }})", level, level));
+      auto image = Image::filled({level ? 400u : 1u, 1}, Vec4B(0, 0, 0, 0), PixelFormat::RGBA32);
+      image.set(0, 0, Vec4B::filled(255));
+      if (level)
+        image.set(399, 0, Vec4B(255, 0, 0, 255));
+      image.writePng(File::open(File::relativeTo(source.path(), strf("ship{}.png", level)), IOMode::Write | IOMode::Truncate));
+    }
+  }
+
+  void SetUp() override {
+    LogicalWindowTestWorld::SetUp();
+    root->configuration()->set("connectionSettings", JsonObject());
+    setPreview(GetParam());
+    // A script that waits at a gate must not be stopped for running too long.
+    root->configuration()->set("scriptInstructionLimit", 0);
+    createUniverse();
+  }
+
+  void TearDown() override {
+    open();
+    LogicalWindowTestWorld::TearDown();
+    clients.clear();
+  }
+
+  void set(String const& key, Json const& value) {
+    root->configuration()->set(key, value);
+  }
+
+  // Returns once the script has left, so that the same gate can close again.
+  void open() {
+    set("gate", {});
+    EXPECT_TRUE(waitFor([&] { return !root->configuration()->get("reached"); }));
+  }
+
+  bool reached(String const& where) {
+    return waitFor([&] { return root->configuration()->get("reached") == Json(where); });
+  }
+
+  // Long enough for another thread to block on what the stopped script holds.
+  static void letThreadsBlock() {
+    std::this_thread::sleep_for(std::chrono::milliseconds(300));
+  }
+
+  static String updateOf(WorldId const& world) { return "update " + printWorldId(world); }
+
+  // Returns once the server only has to add the client.
+  Client requestConnection(Uuid const& uuid = Uuid(), unsigned shipLevel = 0, WorldChunks const& shipChunks = {}) {
+    Client client{0, uuid, std::make_shared<UniverseConnection>(universe->addLocalClient())};
+    auto protocolRequest = make_shared<ProtocolRequestPacket>(StarProtocolVersion);
+    protocolRequest->setCompressionMode(PacketCompressionMode::Enabled);
+    client.connection->pushSingle(protocolRequest);
+    client.connection->sendAll(10000);
+    client.connection->receiveAny(30000);
+    auto response = as<ProtocolResponsePacket>(client.connection->pullSingle());
+    EXPECT_TRUE(response && response->allowed);
+    ShipUpgrades upgrades;
+    upgrades.shipLevel = shipLevel;
+    client.connection->pushSingle(make_shared<ClientConnectPacket>(ByteArray(), true, uuid, "Fixture", "fixture",
+        shipChunks, upgrades, true, ""));
+    client.connection->sendAll(10000);
+    return client;
+  }
+
+  Client finishConnection(Client client) {
+    EXPECT_TRUE(waitFor([&] {
+      client.connection->receive();
+      while (auto packet = client.connection->pullSingle()) {
+        if (auto success = as<ConnectSuccessPacket>(packet)) {
+          client.id = success->clientId;
+          return true;
+        }
+      }
+      return false;
+    }));
+    clients.append(client);
+    return client;
+  }
+
+  Client connect(Uuid const& uuid = Uuid(), unsigned shipLevel = 0, WorldChunks const& shipChunks = {}) {
+    Client client;
+    requireReturns("Connecting a client", [&] {
+      client = finishConnection(requestConnection(uuid, shipLevel, shipChunks));
+      EXPECT_TRUE(waitFor([&] { return universe->clientWorld(client.id) == client.ship(); }));
+    });
+    return client;
+  }
+
+  // A world that closes before its next update never answers, so ask again.
+  Maybe<Json> ask(WorldId const& world, String const& message) {
+    Maybe<Json> result;
+    requireReturns("Asking a world", [&] {
+      auto answer = universe->sendWorldMessage(world, message);
+      auto asked = std::chrono::steady_clock::now();
+      waitFor([&] {
+        if (!answer.finished() && std::chrono::steady_clock::now() - asked > std::chrono::seconds(5)) {
+          answer = universe->sendWorldMessage(world, message);
+          asked = std::chrono::steady_clock::now();
+        }
+        return answer.finished();
+      });
+      EXPECT_FALSE(answer.failed()) << answer.error().value().utf8();
+      result = answer.result();
+    });
+    return result;
+  }
+
+  // A new world can close until the end of its first update, whatever its
+  // expiry time is.
+  void openInstance(WorldId const& world) {
+    requireReturns("Opening an instance world", [&] {
+      EXPECT_TRUE(waitFor([&] { return ask(world, "updates").value(0).toInt() > 1; }));
+    });
+  }
+
+  // As the world scripts see it.
+  bool worldHas(WorldId const& world, ConnectionId clientId) {
+    auto ids = ask(world, "clients");
+    return ids && ids->toArray().contains(Json(clientId));
+  }
+
+  void warp(Client const& client, WarpAction const& action) {
+    universe->clientWarpPlayer(client.id, action);
+  }
+
+  void warpAndArrive(Client const& client, WorldId const& world) {
+    requireReturns("Warping a client", [&] {
+      warp(client, WarpToWorld(world));
+      EXPECT_TRUE(waitFor([&] { return universe->clientWorld(client.id) == world; }));
+    });
+  }
+
+  // Closing an idle world also runs overrideWarp for the pending warps, and
+  // that would use up gateOnWarp. Wait for the first flight and close the
+  // worlds that it leaves behind. Flights also wait for the ship with the
+  // clients lock, which these tests do not cover.
+  void waitForIdleWorldsToClose() {
+    requireReturns("Closing idle worlds", [&] {
+      EXPECT_TRUE(waitFor([&] {
+        for (auto const& client : clients) {
+          if (!universe->isConnectedClient(client.id))
+            continue;
+          if (universe->clientShipCoordinate(client.id) != Planet)
+            return false;
+          if (universe->clientWorld(client.id) != client.ship() && universe->isWorldActive(client.ship()))
+            return false;
+        }
+        return !universe->isWorldActive(CelestialWorldId(Planet));
+      }));
+    });
+  }
+
+  void warpAndStopAt(Client const& client, WarpAction const& action, String const& gate) {
+    waitForIdleWorldsToClose();
+    set("gateOnWarp", gate);
+    warp(client, action);
+    EXPECT_TRUE(reached(gate));
+  }
+
+  Maybe<bool> takeWarpResult(Client const& client) {
+    client.connection->receive();
+    while (auto packet = client.connection->pullSingle()) {
+      if (auto result = as<PlayerWarpResultPacket>(packet))
+        return result->success;
+    }
+    return {};
+  }
+};
+
+INSTANTIATE_TEST_SUITE_P(Preview, UniverseWorldLocksTest, testing::Bool(),
+    [](testing::TestParamInfo<bool> const& info) { return info.param ? "On" : "Off"; });
+
+}
+
+TEST_P(UniverseWorldLocksTest, ClientsConnectWarpAndLeave) {
+  universe->start();
+  auto client = connect();
+  warpAndArrive(client, FirstInstance);
+  EXPECT_TRUE(worldHas(FirstInstance, client.id));
+  EXPECT_TRUE(waitFor([&] { return takeWarpResult(client).isValid(); }));
+  requireReturns("Leaving", [&] {
+    universe->disconnectClient(client.id, "");
+    EXPECT_TRUE(waitFor([&] { return universe->numberOfClients() == 0; }));
+    EXPECT_FALSE(worldHas(FirstInstance, client.id));
+  });
+}
+
+// The world script waits for the main lock while the universe waits for the
+// world. One player is enough, because a player can warp to itself.
+TEST_P(UniverseWorldLocksTest, WarpToPlayerWaitsForAWorldWithoutTheMainLock) {
+  universe->start();
+  auto client = connect();
+  warpAndArrive(client, FirstInstance);
+  // Otherwise the request is denied, because the client has no team.
+  universe->setAdmin(client.id, true);
+  // The ship and the instance.
+  for (unsigned i = 0; i < 2; ++i)
+    EXPECT_TRUE(waitFor([&] { return takeWarpResult(client).isValid(); }));
+  requireReturns("Warping to a player in a busy world", [&] {
+    set("call", "activeWorlds");
+    warpAndStopAt(client, WarpToPlayer(client.uuid), updateOf(FirstInstance));
+    letThreadsBlock();
+    open();
+    // Without a player entity there is no position to warp to.
+    Maybe<bool> result;
+    EXPECT_TRUE(waitFor([&] { return (result = takeWarpResult(client)).isValid(); }));
+    EXPECT_EQ(result, Maybe<bool>(false));
+    EXPECT_TRUE(worldHas(FirstInstance, client.id));
+  });
+}
+
+// A client that joins waits to write the client list. From then on nobody can
+// start reading it, so a script in the world would wait for the warp to end.
+TEST_P(UniverseWorldLocksTest, WarpWaitsForAWorldWithoutTheClientsLock) {
+  universe->start();
+  auto client = connect();
+  openInstance(FirstInstance);
+  requireReturns("Warping to a busy world while a client joins", [&] {
+    set("call", "numberOfClients");
+    warpAndStopAt(client, WarpToWorld(FirstInstance), updateOf(FirstInstance));
+    auto joining = requestConnection();
+    letThreadsBlock();
+    open();
+    joining = finishConnection(joining);
+    EXPECT_TRUE(waitFor([&] { return universe->clientWorld(client.id) == WorldId(FirstInstance); }));
+    EXPECT_TRUE(waitFor([&] { return universe->clientWorld(joining.id) == joining.ship(); }));
+  });
+}
+
+TEST_P(UniverseWorldLocksTest, OverrideWarpScriptsCanReadTheClientsWhileAClientJoins) {
+  universe->start();
+  auto client = connect();
+  requireReturns("Running overrideWarp while a client joins", [&] {
+    warpAndStopAt(client, WarpToWorld(FirstInstance), "overrideWarp");
+    auto joining = requestConnection();
+    letThreadsBlock();
+    open();
+    joining = finishConnection(joining);
+    EXPECT_TRUE(waitFor([&] { return universe->clientWorld(client.id) == WorldId(FirstInstance); }));
+  });
+}
+
+// The joining thread disconnects the first client, which also runs scripts.
+TEST_P(UniverseWorldLocksTest, OverrideWarpScriptsCanUseTheMainLockWhileTheirClientIsReplaced) {
+  universe->start();
+  auto client = connect();
+  requireReturns("Running overrideWarp while its client is replaced", [&] {
+    warpAndStopAt(client, WarpToWorld(FirstInstance), "overrideWarp");
+    auto joining = requestConnection(client.uuid);
+    letThreadsBlock();
+    open();
+    joining = finishConnection(joining);
+    EXPECT_TRUE(waitFor([&] { return universe->clientWorld(joining.id) == joining.ship(); }));
+    EXPECT_FALSE(universe->isConnectedClient(client.id));
+    EXPECT_FALSE(worldHas(FirstInstance, client.id));
+  });
+}
+
+TEST_P(UniverseWorldLocksTest, ShipUpdatesWaitForTheShipWithoutTheClientsLock) {
+  universe->start();
+  auto client = connect();
+  waitForIdleWorldsToClose();
+  requireReturns("Updating a busy ship while clients join", [&] {
+    set("call", "numberOfClients");
+    for (unsigned i = 0; i < 3; ++i) {
+      set("gate", updateOf(client.ship()));
+      EXPECT_TRUE(reached(updateOf(client.ship())));
+      letThreadsBlock();
+      auto joining = requestConnection();
+      letThreadsBlock();
+      open();
+      finishConnection(joining);
+    }
+  });
+}
+
+// With the preview on, a sector thread loads the stagehand and runs its init
+// script while the upgrade waits for that sector.
+TEST_P(UniverseWorldLocksTest, ShipUpgradesWaitForSectorsWithoutTheMainLock) {
+  WorldChunks ship;
+  requireReturns("Preparing a ship", [&] {
+    server = make_shared<WorldServer>(Vec2U(2048, 256), File::ephemeralFile());
+    server->setCentralStructure(WorldStructure(String("/ship0.structure")));
+    server->setProperty("ship.level", 0);
+    server->setProperty("ship.species", "fixture");
+    auto stagehand = Root::singleton().stagehandDatabase()->createStagehand("fixture");
+    Vec2I position(1024 + 399, 130);
+    stagehand->setPosition(Vec2F(position));
+    server->generateRegion(RectI::withSize(position, {1, 1}));
+    server->addEntity(stagehand);
+    thread = std::make_unique<WorldServerThread>(server, InstanceWorldId("ship"));
+    thread->unloadAll(true);
+    ship = thread->readChunks();
+    thread.reset();
+    server.reset();
+  });
+  ASSERT_FALSE(ship.empty());
+  set("stagehandCalls", true);
+  universe->start();
+  auto client = connect(Uuid(), 1, ship);
+  requireReturns("Upgrading the ship", [&] {
+    EXPECT_TRUE(waitFor([&] { return root->configuration()->get("stagehandCalls") == Json(false); }));
+    EXPECT_TRUE(universe->isWorldActive(client.ship()));
+    EXPECT_TRUE(worldHas(client.ship(), client.id));
+  });
+}
+
+// Every world script here calls universe.activeWorlds() in init.
+TEST_P(UniverseWorldLocksTest, WeatherCommandsWaitForANewWorldWithoutTheMainLock) {
+  universe->start();
+  requireReturns("Creating a world to list its weather", [&] { universe->weatherList(Planet); });
+  EXPECT_TRUE(waitFor([&] { return !universe->isWorldActive(CelestialWorldId(Planet)); }));
+  requireReturns("Creating a world to set its weather", [&] { EXPECT_TRUE(universe->setWeather(Planet, "clear")); });
+}
+
+TEST_P(UniverseWorldLocksTest, ShipsArriveWhenTheirWorldMustBeCreatedAgain) {
+  universe->start();
+  openInstance(FirstInstance);
+  set("gate", "init planet");
+  auto client = connect();
+  requireReturns("Arriving with the ship closed", [&] {
+    EXPECT_TRUE(reached("init planet"));
+    warp(client, WarpToWorld(FirstInstance));
+    EXPECT_TRUE(waitFor([&] { return universe->clientWorld(client.id) == WorldId(FirstInstance); }));
+    EXPECT_TRUE(waitFor([&] { return !universe->isWorldActive(client.ship()); }));
+    EXPECT_NE(universe->clientShipCoordinate(client.id), Planet);
+    open();
+    EXPECT_TRUE(waitFor([&] { return universe->clientShipCoordinate(client.id) == Planet; }));
+    EXPECT_TRUE(worldHas(FirstInstance, client.id));
+  });
+}
+
+// An administrator that joins with the same UUID disconnects the first client
+// from another thread.
+TEST_P(UniverseWorldLocksTest, ClientsThatLeaveDuringAWarpAreNotLeftInTheWorld) {
+  universe->start();
+  openInstance(FirstInstance);
+  auto client = connect();
+  for (String const& gate : {updateOf(FirstInstance), "addClient " + printWorldId(FirstInstance), "removeClient " + printWorldId(client.ship())}) {
+    SCOPED_TRACE(gate.utf8());
+    waitForIdleWorldsToClose();
+    requireReturns("Leaving during a warp", [&] {
+      if (gate.beginsWith("update")) {
+        warpAndStopAt(client, WarpToWorld(FirstInstance), gate);
+      } else {
+        set("gate", gate);
+        warp(client, WarpToWorld(FirstInstance));
+        EXPECT_TRUE(reached(gate));
+      }
+      auto joining = requestConnection(client.uuid);
+      letThreadsBlock();
+      open();
+      auto leaving = client.id;
+      client = finishConnection(joining);
+      EXPECT_FALSE(universe->isConnectedClient(leaving));
+      EXPECT_TRUE(waitFor([&] { return universe->clientWorld(client.id) == client.ship(); }));
+      EXPECT_FALSE(worldHas(FirstInstance, leaving));
+      EXPECT_EQ(universe->numberOfClients(), 1u);
+    });
+  }
+}
+
+TEST_P(UniverseWorldLocksTest, ANewerWarpRequestIsKept) {
+  universe->start();
+  openInstance(FirstInstance);
+  openInstance(SecondInstance);
+  auto client = connect();
+  requireReturns("Asking for another warp during a warp", [&] {
+    warpAndStopAt(client, WarpToWorld(FirstInstance), updateOf(FirstInstance));
+    letThreadsBlock();
+    warp(client, WarpToWorld(SecondInstance));
+    open();
+    EXPECT_TRUE(waitFor([&] { return universe->clientWorld(client.id) != client.ship(); }));
+  });
+  auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+  while (universe->clientWorld(client.id) != WorldId(SecondInstance) && std::chrono::steady_clock::now() < deadline)
+    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+  EXPECT_EQ(universe->clientWorld(client.id), WorldId(SecondInstance));
+  EXPECT_FALSE(worldHas(FirstInstance, client.id));
+}
+
+// A value of the wrong type here makes WorldServer::addClient throw in worlds
+// with a dungeon, after the client has already left its previous world.
+TEST_P(UniverseWorldLocksTest, AFailedWarpSendsTheClientToItsShip) {
+  universe->start();
+  openInstance(FirstInstance);
+  auto client = connect();
+  set("compatibility", JsonObject{{"customDungeonWorld", "fixture"}});
+  requireReturns("Failing to warp", [&] {
+    warp(client, WarpToWorld(FirstInstance));
+    EXPECT_TRUE(waitFor([&] { return !universe->isWorldActive(FirstInstance); }));
+    EXPECT_TRUE(waitFor([&] { return worldHas(client.ship(), client.id); }));
+    EXPECT_EQ(universe->clientWorld(client.id), client.ship());
+  });
+}
+
+// The owner of a ship leaves, which closes the ship, while a guest warps to it.
+TEST_P(UniverseWorldLocksTest, AWorldThatClosesDuringAWarpSendsTheClientBack) {
+  universe->start();
+  auto owner = connect();
+  auto guest = connect();
+  requireReturns("Closing the target of a warp", [&] {
+    warpAndStopAt(guest, WarpToWorld(owner.ship()), updateOf(owner.ship()));
+    auto joining = requestConnection(owner.uuid);
+    letThreadsBlock();
+    open();
+    joining = finishConnection(joining);
+    auto settled = [&](Client const& client) {
+      auto world = universe->clientWorld(client.id);
+      return world && worldHas(world, client.id);
+    };
+    EXPECT_TRUE(waitFor([&] { return settled(guest) && settled(joining); }));
+  });
+}
+
+TEST_P(UniverseWorldLocksTest, SubWorldsOpenWhileAClientJoinsAndCloseWhenTheirClientLeaves) {
+  universe->start();
+  openInstance(FirstInstance);
+  auto client = connect();
+  auto subWorldClient = mainToSubWorldConnectionId(client.id);
+  String const gate = "addClient " + printWorldId(FirstInstance);
+  requireReturns("Opening a subworld while a client joins", [&] {
+    set("call", "numberOfClients");
+    set("gate", gate);
+    client.connection->pushSingle(make_shared<ClientSubWorldRequest>(ClientSubWorldId(1), FirstInstance));
+    client.connection->sendAll(10000);
+    EXPECT_TRUE(reached(gate));
+    auto joining = requestConnection();
+    letThreadsBlock();
+    open();
+    finishConnection(joining);
+    EXPECT_TRUE(worldHas(FirstInstance, subWorldClient));
+  });
+  waitForIdleWorldsToClose();
+  requireReturns("Leaving while a subworld opens", [&] {
+    set("gate", gate);
+    client.connection->pushSingle(make_shared<ClientSubWorldRequest>(ClientSubWorldId(1), FirstInstance));
+    client.connection->sendAll(10000);
+    EXPECT_TRUE(reached(gate));
+    auto joining = requestConnection(client.uuid);
+    letThreadsBlock();
+    open();
+    finishConnection(joining);
+    EXPECT_TRUE(waitFor([&] { return !worldHas(FirstInstance, subWorldClient); }));
+  });
+}

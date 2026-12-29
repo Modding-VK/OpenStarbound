@@ -103,15 +103,57 @@ void File::overwriteFileWithRename(String const& data, String const& filename, S
 }
 
 void File::backupFileInSequence(String const& initialFile, String const& targetFile, unsigned maximumBackups, String const& backupExtensionPrefix) {
-  for (unsigned i = maximumBackups; i > 0; --i) {
-    bool initial = i == 1;
-    String const& sourceFile = initial ? initialFile : targetFile;
-    String curExtension = initial ? "" : strf("{}{}", backupExtensionPrefix, i - 1);
-    String nextExtension = strf("{}{}", backupExtensionPrefix, i);
+  if (maximumBackups == 0 || !File::isFile(initialFile))
+    return;
 
-    if (File::isFile(sourceFile + curExtension))
-      File::copy(sourceFile + curExtension, targetFile + nextExtension);
+  auto backup = [&](unsigned i) {
+    return targetFile + strf("{}{}", backupExtensionPrefix, i);
+  };
+
+  String newBackup = backup(1) + ".new";
+  String oldestBackup = backup(maximumBackups) + ".old";
+  List<pair<String, String>> moves;
+  auto move = [&](String const& source, String const& target) {
+    File::rename(source, target);
+    moves.append({source, target});
+  };
+  auto tryRemove = [](String const& file) {
+    try {
+      if (File::exists(file))
+        File::remove(file);
+    } catch (IOException const&) {
+    }
+  };
+
+  try {
+    File::copy(initialFile, newBackup);
+    File::open(newBackup, IOMode::ReadWrite)->sync();
+
+    // A gap is there because of an earlier failure. Moving the ones after it too
+    // would lose the oldest for nothing.
+    unsigned last = 1;
+    while (last <= maximumBackups && File::isFile(backup(last)))
+      ++last;
+    if (last > maximumBackups) {
+      move(backup(maximumBackups), oldestBackup);
+      last = maximumBackups;
+    }
+    for (unsigned i = last; i > 1; --i)
+      move(backup(i - 1), backup(i));
+    File::rename(newBackup, backup(1));
+  } catch (...) {
+    // Stops if one cannot go back, because the next would then replace it.
+    try {
+      while (!moves.empty()) {
+        File::rename(moves.last().second, moves.last().first);
+        moves.removeLast();
+      }
+    } catch (IOException const&) {
+    }
+    tryRemove(newBackup);
+    throw;
   }
+  tryRemove(oldestBackup);
 }
 
 void File::backupFileInSequence(String const& targetFile, unsigned maximumBackups, String const& backupExtensionPrefix) {

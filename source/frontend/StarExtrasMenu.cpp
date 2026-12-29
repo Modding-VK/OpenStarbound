@@ -981,7 +981,11 @@ void ExtrasMenu::applySyncCloudSidecar() {
   configuration->set("opensbSyncCloudRemoteFolderName", config.remoteFolderName);
   configuration->set("opensbSyncCloudRemoteFolderLinkedPath", config.remoteFolderLinkedPath);
 
-  CloudStorageConfig::save(bootSearchDirectory(), config);
+  if (!CloudStorageConfig::save(bootSearchDirectory(), config)) {
+    if (m_syncCloudStatusLabel)
+      m_syncCloudStatusLabel->setText("Could not save, try Apply again");
+    return;
+  }
   String status;
   if (!config.enabled) {
     CloudRemoteFs::parkAll();

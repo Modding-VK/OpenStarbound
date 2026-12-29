@@ -16,20 +16,37 @@
 #include "StarSecureRandom.hpp"
 #include "StarSha256.hpp"
 #include "StarSky.hpp"
+#include "StarStateFile.hpp"
 #include "StarTcp.hpp"
 #include "StarTeamManager.hpp"
 #include "StarUniverseServerLuaBindings.hpp"
 #include "StarCelestialLuaBindings.hpp"
 #include "StarVersioningDatabase.hpp"
+#include "StarWorldFileRecovery.hpp"
 #include "StarExplorationProfile.hpp"
 #include "StarTrace.hpp"
 #include "StarStoryTrace.hpp"
 
 namespace Star {
 
+namespace {
+
+  int64_t const PendingSystemWorldTimeout = 10000;
+  String const ShipFailedMessage = "Your ship could not be opened. Nothing in it was lost.";
+
+  Map<InstanceWorldId, pair<int64_t, int64_t>> parseTempWorldIndex(Json const& store) {
+    Map<InstanceWorldId, pair<int64_t, int64_t>> index;
+    for (auto const& p : store.iterateObject())
+      index.insert(parseWorldId(p.first).get<InstanceWorldId>(), {(int64_t)p.second.get(0).toUInt(), (int64_t)p.second.get(1).toUInt()});
+    return index;
+  }
+
+}
+
 UniverseServer::UniverseServer(String const& storageDir, bool const& isLocal)
     : Thread("UniverseServer"),
       m_workerPool("UniverseServerWorkerPool"),
+      m_systemWorldPool("UniverseServerSystemWorldPool"),
       m_clients(MinClientConnectionId, MaxClientConnectionId) {
   m_isLocal = isLocal;
   
@@ -89,6 +106,7 @@ UniverseServer::UniverseServer(String const& storageDir, bool const& isLocal)
 
   m_teamManager = make_shared<TeamManager>();
   m_workerPool.start(universeConfig.getUInt("workerPoolThreads"));
+  m_systemWorldPool.start(1);
 
   m_commandProcessor = make_shared<CommandProcessor>(this);
   m_chatProcessor = make_shared<ChatProcessor>();
@@ -113,6 +131,7 @@ UniverseServer::~UniverseServer() {
     m_storyProfile->report(true);
   storyProfileLocker.unlock();
   m_workerPool.stop();
+  m_systemWorldPool.stop();
 
   RecursiveMutexLocker locker(m_mainLock);
   WriteLocker clientsLocker(m_clientsLock);
@@ -554,11 +573,8 @@ bool UniverseServer::updatePlanetType(CelestialCoordinate const& coordinate, Str
 }
 
 bool UniverseServer::setWeather(CelestialCoordinate const& coordinate, String const& weatherName, bool force) {
-  RecursiveMutexLocker locker(m_mainLock);
-
   if (!coordinate.isNull() && m_celestialDatabase->coordinateValid(coordinate)) {
     if (auto world = createWorld(CelestialWorldId(coordinate))) {
-      locker.unlock();
       world->executeAction([weatherName, force](WorldServerThread*, WorldServer* ws) { ws->setWeather(weatherName, force); });
       return true;
     }
@@ -568,12 +584,9 @@ bool UniverseServer::setWeather(CelestialCoordinate const& coordinate, String co
 }
 
 StringList UniverseServer::weatherList(CelestialCoordinate const& coordinate) {
-  RecursiveMutexLocker locker(m_mainLock);
-
   StringList result;
   if (!coordinate.isNull() && m_celestialDatabase->coordinateValid(coordinate)) {
     if (auto world = createWorld(CelestialWorldId(coordinate))) {
-      locker.unlock();
       world->executeAction([&result](WorldServerThread*, WorldServer* ws) { result = ws->weatherList(); });
     }
   }
@@ -671,6 +684,7 @@ void UniverseServer::run() {
 
   try {
     m_workerPool.stop();
+    m_systemWorldPool.stop();
 
     if (tcpServer) {
       Logger::info("UniverseServer: Stopping TCP Server");
@@ -812,23 +826,31 @@ void UniverseServer::updateTeams() {
 }
 
 void UniverseServer::updateShips() {
-  RecursiveMutexLocker locker(m_mainLock);
+  RecursiveMutexLocker locker(m_mainLock, false);
   ReadLocker clientsLocker(m_clientsLock);
+  auto clients = m_clients.values();
+  clientsLocker.unlock();
 
-  for (auto const& p : m_clients) {
-    auto newShipUpgrades = p.second->shipUpgrades();
-    if (auto shipWorld = getWorld(ClientShipWorldId(p.second->playerUuid()))) {
-      locker.unlock();
-      shipWorld->executeAction([&](WorldServerThread*, WorldServer* shipWorld) {
-        locker.lock();
+  for (auto const& clientContext : clients) {
+    auto newShipUpgrades = clientContext->shipUpgrades();
+    locker.lock();
+    clientsLocker.lock();
+    auto shipWorld = getWorld(ClientShipWorldId(clientContext->playerUuid()));
+    clientsLocker.unlock();
+    locker.unlock();
+
+    if (shipWorld) {
+      // An upgrade waits for the sectors it generates, and their scripts can
+      // call the universe. Do not hold its locks here.
+      shipWorld->executeAction([&](WorldServerThread* shipWorldThread, WorldServer* shipWorld) {
         String species;
         Json jSpecies = shipWorld->getProperty("ship.species");
         if (jSpecies.isType(Json::Type::String))
           species = jSpecies.toString();
         else
-          shipWorld->setProperty("ship.species", species = p.second->shipSpecies());
+          shipWorld->setProperty("ship.species", species = clientContext->shipSpecies());
 
-        p.second->setShipSpecies(species);
+        clientContext->setShipSpecies(species);
         auto const& speciesShips = m_speciesShips.get(species);
         Json jOldShipLevel = shipWorld->getProperty("ship.level");
         unsigned newShipLevel = min<unsigned>(speciesShips.size() - 1, newShipUpgrades.shipLevel);
@@ -842,8 +864,12 @@ void UniverseServer::updateShips() {
               newShipUpgrades.apply(shipStructure.configValue("shipUpgrades"));
             }
 
-            p.second->setShipUpgrades(newShipUpgrades);
-            p.second->updateShipChunks(shipWorld->readChunks());
+            clientContext->setShipUpgrades(newShipUpgrades);
+            // WorldServerThread::readChunks returns nothing if the read fails. A
+            // ship always has chunks, and an empty update would erase them all.
+            auto shipChunks = shipWorldThread->readChunks();
+            if (!shipChunks.empty())
+              clientContext->updateShipChunks(std::move(shipChunks));
           }
         }
         shipWorld->setProperty("ship.level", newShipUpgrades.shipLevel);
@@ -853,9 +879,9 @@ void UniverseServer::updateShips() {
       });
     }
 
-    if (auto systemWorld = p.second->systemWorld()) {
+    if (auto systemWorld = clientContext->systemWorld()) {
       float speed = newShipUpgrades.shipSpeed;
-      systemWorld->executeClientShipAction(p.first, [speed](SystemClientShip* ship) {
+      systemWorld->executeClientShipAction(clientContext->clientId(), [speed](SystemClientShip* ship) {
         if (ship)
           ship->setSpeed(speed);
       });
@@ -956,6 +982,7 @@ void UniverseServer::reapConnections() {
       }
     }
   }
+  clientsLocker.unlock();
 
   locker.lock();
   // Once connections are waiting to close, send any pending data and wait up
@@ -989,132 +1016,182 @@ void UniverseServer::processPlanetTypeChanges() {
 
 void UniverseServer::warpPlayers() {
   RecursiveMutexLocker locker(m_mainLock);
+  auto warpClients = m_pendingPlayerWarps.keys();
+  auto subWorldClients = m_pendingSubWorlds.keys();
+  locker.unlock();
+
+  for (auto clientId : warpClients)
+    warpPlayer(clientId);
+  for (auto clientId : subWorldClients)
+    openSubWorlds(clientId);
+}
+
+ServerClientContextPtr UniverseServer::beginWarp(ConnectionId clientId) {
+  RecursiveMutexLocker locker(m_mainLock);
   ReadLocker clientsLocker(m_clientsLock);
+  if (m_disconnectingClients.contains(clientId))
+    return {};
+  auto clientContext = m_clients.value(clientId);
+  if (clientContext)
+    m_warpingClient = clientId;
+  return clientContext;
+}
 
-  for (auto const& clientId : m_pendingPlayerWarps.keys()) {
-    auto& warp = m_pendingPlayerWarps.get(clientId);
-    WarpAction warpAction = warp.first;
-    bool deploy = warp.second;
+void UniverseServer::endWarp() {
+  RecursiveMutexLocker locker(m_mainLock);
+  m_warpingClient.reset();
+}
 
-    auto clientContext = m_clients.value(clientId);
-    if (!clientContext)
-      continue;
+void UniverseServer::warpPlayer(ConnectionId clientId) {
+  auto clientContext = beginWarp(clientId);
+  if (!clientContext)
+    return;
+  auto warpGuard = finally([this]() { endWarp(); });
 
-    if (auto toPlayerUuid = warpAction.ptr<WarpToPlayer>()) {
-      bool authorized = clientContext->isAdmin() || !m_secureWarps;
-      if (!authorized) {
-        auto requesterTeam = m_teamManager->getTeam(clientContext->playerUuid());
-        auto targetTeam = m_teamManager->getTeam(*toPlayerUuid);
-        if (requesterTeam && targetTeam && *requesterTeam == *targetTeam)
-          authorized = true;
-      }
-      if (!authorized) {
-        Logger::warn("UniverseServer: Denied WarpToPlayer from client {} ({}) to UUID {}",
-                     clientId, clientContext->descriptiveName(), toPlayerUuid->hex());
-        m_connectionServer->sendPackets(clientId, {make_shared<PlayerWarpResultPacket>(false, warpAction, true)});
-        m_pendingPlayerWarps.remove(clientId);
-        continue;
-      }
+  // The request leaves the map here, so that one that arrives during this
+  // attempt, or the way back after a failure, is not removed with it.
+  RecursiveMutexLocker locker(m_mainLock);
+  auto request = m_pendingPlayerWarps.maybeTake(clientId);
+  locker.unlock();
+  if (!request)
+    return;
+  WarpAction warpAction = request->first;
+  bool deploy = request->second;
+
+  if (auto toPlayerUuid = warpAction.ptr<WarpToPlayer>()) {
+    bool authorized = clientContext->isAdmin() || !m_secureWarps;
+    if (!authorized) {
+      auto requesterTeam = m_teamManager->getTeam(clientContext->playerUuid());
+      auto targetTeam = m_teamManager->getTeam(*toPlayerUuid);
+      if (requesterTeam && targetTeam && *requesterTeam == *targetTeam)
+        authorized = true;
     }
-
-    WarpToWorld warpToWorld = resolveWarpAction(warpAction, clientId, deploy);
-
-    if (auto maybeToWorld = triggerWorldCreation(warpToWorld.world)) {
-      Logger::info("UniverseServer: Warping player {} to {}", clientId, printWarpAction(warpToWorld));
-      if (auto toWorld = maybeToWorld.value()) {
-        locker.unlock();
-        if (toWorld->spawnTargetValid(warpToWorld.target)) {
-          if (auto currentWorld = clientContext->playerWorld()) {
-            if (auto playerRevivePosition = currentWorld->playerRevivePosition(clientId))
-              clientContext->setPlayerReturnWarp(WarpToWorld{currentWorld->worldId(), SpawnTargetPosition(*playerRevivePosition)});
-            clientContext->clearPlayerWorld();
-            m_connectionServer->sendPackets(clientId, currentWorld->removeClient(clientId));
-            m_chatProcessor->leaveChannel(clientId, printWorldId(currentWorld->worldId()));
-          }
-          clientContext->setOrbitWarpAction({});
-
-          // having stale world ids in the client context is bad,
-          // make sure it's at least null until the next client context update
-          sendClientContextUpdate(clientContext);
-
-          // Checking the spawn target validity then adding the client is not
-          // perfect, it can still become invalid in between, if we fail at
-          // adding the client we need to warp them back.
-          bool clientAdded = toWorld && toWorld->addClient(clientId, warpToWorld.target, !clientContext->remoteAddress(), clientContext->canBecomeAdmin(), clientContext->netRules());
-
-          locker.lock();
-          if (clientAdded) {
-            clientContext->setPlayerWorld(toWorld);
-            m_chatProcessor->joinChannel(clientId, printWorldId(warpToWorld.world));
-
-            if (warpToWorld.world.is<ClientShipWorldId>()) {
-              if (auto clientId = getClientForUuid(warpToWorld.world.get<ClientShipWorldId>())) {
-                if (auto systemWorld = m_clients.get(*clientId)->systemWorld())
-                  clientContext->setOrbitWarpAction(systemWorld->clientWarpAction(*clientId));
-              }
-            }
-          } else if (auto returnWarp = clientContext->playerReturnWarp()) {
-            Logger::info("UniverseServer: Warping player {} failed, returning to '{}'", clientId, printWarpAction(returnWarp));
-            m_pendingPlayerWarps[clientId] = {returnWarp, false};
-          } else {
-            Logger::info("UniverseServer: Warping player {} failed, returning to ship", clientId);
-            m_pendingPlayerWarps[clientId] = {WarpAlias::OwnShip, false};
-          }
-          m_connectionServer->sendPackets(clientId, {make_shared<PlayerWarpResultPacket>(true, warpAction, false)});
-          m_pendingPlayerWarps.remove(clientId);
-        } else {
-          Logger::info("UniverseServer: Warping player {} failed, invalid spawn target '{}'", clientId, printSpawnTarget(warpToWorld.target));
-          locker.lock();
-          m_connectionServer->sendPackets(clientId, {make_shared<PlayerWarpResultPacket>(false, warpAction, true)});
-          m_pendingPlayerWarps.remove(clientId);
-        }
-      } else {
-        Logger::info("UniverseServer: Warping player {} failed, invalid world '{}' or world failed to load", clientId, printWorldId(warpToWorld.world));
-        m_connectionServer->sendPackets(clientId, {make_shared<PlayerWarpResultPacket>(false, warpAction, false)});
-        m_pendingPlayerWarps.remove(clientId);
-      }
-    } else {
-      // If the world is not created yet, just wait for it to create.
-      //m_pendingPlayerWarps[clientId] = {warpAction, deploy}; // Bott: ...there's no point to setting it again like this since it's already set. Nothing above removes it by this point.
+    if (!authorized) {
+      Logger::warn("UniverseServer: Denied WarpToPlayer from client {} ({}) to UUID {}",
+                   clientId, clientContext->descriptiveName(), toPlayerUuid->hex());
+      m_connectionServer->sendPackets(clientId, {make_shared<PlayerWarpResultPacket>(false, warpAction, true)});
+      // This request may have replaced the way back after a failed warp.
+      locker.lock();
+      ReadLocker clientsLocker(m_clientsLock);
+      warpFailed(clientId, warpAction, {}, false);
+      return;
     }
   }
-  
-  for (auto const& clientId : m_pendingSubWorlds.keys()) {
-    auto& pendingSubWorlds = m_pendingSubWorlds.get(clientId);
-    auto clientContext = m_clients.value(clientId);
-    if (!clientContext)
-      continue;
 
-    for (auto const& swid : pendingSubWorlds.keys()) {
-      auto& worldId = pendingSubWorlds.get(swid);
-      if (auto maybeToWorld = triggerWorldCreation(worldId)) {
-        Logger::info("UniverseServer: Sending player {} subworld {} to {}", clientId, swid, printWorldId(worldId));
-        if (auto toWorld = maybeToWorld.value()) {
-          locker.unlock();
+  WarpToWorld warpToWorld = resolveWarpAction(warpAction, clientId, deploy);
 
-          bool clientAdded = toWorld && toWorld->addClient(mainToSubWorldConnectionId(clientId), SpawnTarget(), !clientContext->remoteAddress(), clientContext->canBecomeAdmin(), clientContext->netRules(), swid);
+  ReadLocker clientsLocker(m_clientsLock, false);
+  locker.lock();
+  clientsLocker.lock();
+  auto maybeToWorld = triggerWorldCreation(warpToWorld.world);
+  if (!maybeToWorld) {
+    // If the world is not created yet, try again on the next update.
+    m_pendingPlayerWarps.insert({clientId, request.take()});
+    return;
+  }
+  clientsLocker.unlock();
+  locker.unlock();
 
-          locker.lock();
-          if (clientAdded) {
-            clientContext->setSubWorld(swid,toWorld);
-            //m_chatProcessor->joinChannel(clientId, printWorldId(warpToWorld.world));
-            
-          } else {
-            Logger::info("UniverseServer: Player {} subworld {} failed", clientId, swid);
-            m_connectionServer->sendPackets(clientId, {make_shared<ClientSubWorldReject>(swid)});
-          }
-        } else {
-          Logger::info("UniverseServer: Player {} subworld {} failed, invalid world '{}' or world failed to load", clientId, swid, printWorldId(worldId));
-          m_connectionServer->sendPackets(clientId, {make_shared<ClientSubWorldReject>(swid)});
-        }
-        pendingSubWorlds.remove(swid);
-      } else {
-        // If the world is not created yet, wait for it to create.
+  Logger::info("UniverseServer: Warping player {} to {}", clientId, printWarpAction(warpToWorld));
+  auto toWorld = maybeToWorld.take();
+  if (!toWorld) {
+    Logger::info("UniverseServer: Warping player {} failed, invalid world '{}' or world failed to load", clientId, printWorldId(warpToWorld.world));
+    locker.lock();
+    clientsLocker.lock();
+    m_connectionServer->sendPackets(clientId, {make_shared<PlayerWarpResultPacket>(false, warpAction, false)});
+    warpFailed(clientId, warpAction, warpToWorld.world, false);
+    return;
+  }
+
+  // World scripts can call the universe, so these calls must not hold its
+  // locks. The client stays connected until endWarp. The world can stop, and
+  // then shutdownInactiveWorlds sends its clients to their ships.
+  if (!toWorld->spawnTargetValid(warpToWorld.target)) {
+    Logger::info("UniverseServer: Warping player {} failed, invalid spawn target '{}'", clientId, printSpawnTarget(warpToWorld.target));
+    locker.lock();
+    clientsLocker.lock();
+    m_connectionServer->sendPackets(clientId, {make_shared<PlayerWarpResultPacket>(false, warpAction, true)});
+    warpFailed(clientId, warpAction, warpToWorld.world, true);
+    return;
+  }
+
+  if (auto currentWorld = clientContext->playerWorld()) {
+    if (auto playerRevivePosition = currentWorld->playerRevivePosition(clientId))
+      clientContext->setPlayerReturnWarp(WarpToWorld{currentWorld->worldId(), SpawnTargetPosition(*playerRevivePosition)});
+    clientContext->clearPlayerWorld();
+    m_connectionServer->sendPackets(clientId, currentWorld->removeClient(clientId));
+    m_chatProcessor->leaveChannel(clientId, printWorldId(currentWorld->worldId()));
+  }
+  clientContext->setOrbitWarpAction({});
+
+  // having stale world ids in the client context is bad,
+  // make sure it's at least null until the next client context update
+  sendClientContextUpdate(clientContext);
+
+  // Checking the spawn target validity then adding the client is not
+  // perfect, it can still become invalid in between, if we fail at
+  // adding the client we need to warp them back.
+  bool clientAdded = toWorld->addClient(clientId, warpToWorld.target, !clientContext->remoteAddress(), clientContext->canBecomeAdmin(), clientContext->netRules());
+
+  locker.lock();
+  clientsLocker.lock();
+  if (clientAdded) {
+    clientContext->setPlayerWorld(toWorld);
+    m_chatProcessor->joinChannel(clientId, printWorldId(warpToWorld.world));
+
+    if (warpToWorld.world.is<ClientShipWorldId>()) {
+      if (auto ownerId = getClientForUuid(warpToWorld.world.get<ClientShipWorldId>())) {
+        if (auto systemWorld = m_clients.get(*ownerId)->systemWorld())
+          clientContext->setOrbitWarpAction(systemWorld->clientWarpAction(*ownerId));
       }
     }
-    if (pendingSubWorlds.empty()) {
+  }
+  m_connectionServer->sendPackets(clientId, {make_shared<PlayerWarpResultPacket>(true, warpAction, false)});
+  if (!clientAdded) {
+    Logger::info("UniverseServer: Warping player {} failed, could not be added to world '{}'", clientId, printWorldId(warpToWorld.world));
+    warpFailed(clientId, warpAction, warpToWorld.world, true);
+  }
+}
+
+void UniverseServer::openSubWorlds(ConnectionId clientId) {
+  auto clientContext = beginWarp(clientId);
+  if (!clientContext)
+    return;
+  auto warpGuard = finally([this]() { endWarp(); });
+
+  RecursiveMutexLocker locker(m_mainLock);
+  ReadLocker clientsLocker(m_clientsLock);
+  for (auto const& request : m_pendingSubWorlds.value(clientId)) {
+    auto swid = request.first;
+    auto const& worldId = request.second;
+    auto maybeToWorld = triggerWorldCreation(worldId);
+    if (!maybeToWorld)
+      continue; // If the world is not created yet, wait for it to create.
+
+    auto pending = m_pendingSubWorlds.ptr(clientId);
+    if (!pending || pending->value(swid) != worldId)
+      continue; // Cancelled or replaced during the previous one.
+    pending->remove(swid);
+    if (pending->empty())
       m_pendingSubWorlds.remove(clientId);
+
+    clientsLocker.unlock();
+    locker.unlock();
+
+    Logger::info("UniverseServer: Sending player {} subworld {} to {}", clientId, swid, printWorldId(worldId));
+    auto toWorld = maybeToWorld.take();
+    if (!toWorld) {
+      Logger::info("UniverseServer: Player {} subworld {} failed, invalid world '{}' or world failed to load", clientId, swid, printWorldId(worldId));
+      m_connectionServer->sendPackets(clientId, {make_shared<ClientSubWorldReject>(swid)});
+    } else if (toWorld->addClient(mainToSubWorldConnectionId(clientId), SpawnTarget(), !clientContext->remoteAddress(), clientContext->canBecomeAdmin(), clientContext->netRules(), swid)) {
+      clientContext->setSubWorld(swid, toWorld);
+    } else {
+      Logger::info("UniverseServer: Player {} subworld {} failed", clientId, swid);
+      m_connectionServer->sendPackets(clientId, {make_shared<ClientSubWorldReject>(swid)});
     }
+
+    locker.lock();
+    clientsLocker.lock();
   }
 }
 
@@ -1167,6 +1244,7 @@ void UniverseServer::flyShips() {
       return true;// ship is broken
 
     CelestialCoordinate destination = location.maybe<CelestialCoordinate>().value(CelestialCoordinate(system));
+    bool turnedBack = false;
     bool interstellar = clientSystem ? clientContext->shipCoordinate().location() != system : true;
     if (!interstellar) {
       // don't fly to null locations in the same system
@@ -1175,17 +1253,40 @@ void UniverseServer::flyShips() {
 
       clientSystem->setClientDestination(clientId, location);
     } else if (system != Vec3I()) {
-      // changing systems
-      clientSystem->removeClient(clientId);
-      clientContext->setSystemWorld({});
+      // changing systems, but only once the new one is ready
+      String error;
+      try {
+        if (!triggerSystemWorldCreation(system))
+          return false;
+      } catch (StateFileException const& e) {
+        error = e.message();
+      } catch (std::exception const& e) {
+        Logger::error("UniverseServer: Could not load system {}: {}", system, outputException(e, true));
+        error = "The destination could not be loaded.";
+      }
 
-      if (location)
-        m_queuedFlights.set(clientId, {make_tuple(system, location, settings), {}});
+      if (error.empty()) {
+        clientSystem->removeClient(clientId);
+        clientContext->setSystemWorld({});
 
-      destination = CelestialCoordinate(system);
+        if (location)
+          m_queuedFlights.set(clientId, {make_tuple(system, location, settings), {}});
+
+        destination = CelestialCoordinate(system);
+      } else {
+        // The client waits for the flight to start and has already paid for it,
+        // so the ship leaves and arrives where it was.
+        turnedBack = true;
+        destination = clientContext->shipCoordinate();
+        if (destination.location() != clientSystem->location())
+          destination = CelestialCoordinate(clientSystem->location());
+        notifyClient(clientId, strf("{} The ship went back to where it was.", error));
+      }
     }
 
-    if (destination.isNull())
+    if (turnedBack)
+      Logger::info("Returning ship for player {} to {}", clientId, destination);
+    else if (destination.isNull())
       Logger::info("Flying ship for player {} to new starter world", clientId);
     else
       Logger::info("Flying ship for player {} to {}", clientId, destination);
@@ -1199,7 +1300,8 @@ void UniverseServer::flyShips() {
     auto clients = clientShip->clients();
     locker.lock();
 
-    clientContext->setShipCoordinate(CelestialCoordinate(system));
+    if (!turnedBack)
+      clientContext->setShipCoordinate(CelestialCoordinate(system));
     clientContext->setOrbitWarpAction({});
     for (auto clientId : clients) {
       if (auto& clientContext = m_clients.get(clientId))
@@ -1232,7 +1334,18 @@ void UniverseServer::arriveShips() {
 
     auto clientSystem = clientContext->systemWorld();
     if (!clientSystem) {
-      clientSystem = createSystemWorld(coordinate.location());
+      try {
+        clientSystem = triggerSystemWorldCreation(coordinate.location());
+      } catch (std::exception const& e) {
+        // There is no system to go back to. The next login looks for another one.
+        Logger::error("UniverseServer: Could not load system {}: {}", coordinate.location(), outputException(e, true));
+        auto stateFileError = as<StateFileException>(&e);
+        m_pendingDisconnections[clientId] = stateFileError ? stateFileError->message() : String("The destination of the ship could not be loaded.");
+        return true;
+      }
+      if (!clientSystem)
+        return false;
+
       if (coordinate.isSystem())
         clientSystem->addClient(clientId, clientContext->playerUuid(), clientContext->shipUpgrades().shipSpeed, {});
       else
@@ -1245,16 +1358,22 @@ void UniverseServer::arriveShips() {
     if (!location)
       return false;
 
-    if (!coordinate.isSystem() && !triggerWorldCreation(CelestialWorldId(coordinate)))
+    // The planet can close again while the ship is created below, so it is
+    // only needed once.
+    if (!coordinate.isSystem() && clientContext->shipCoordinate() != coordinate && !triggerWorldCreation(CelestialWorldId(coordinate)))
       return false;
-
-    Logger::info("UniverseServer: Arriving ship for player {} at {}", clientId, coordinate);
 
     // world is loaded, ship has arrived
     clientContext->setShipCoordinate(coordinate);
     clientContext->setShipLocation(location);
 
-    if (auto clientShip = createWorld(ClientShipWorldId(clientContext->playerUuid()))) {
+    auto maybeClientShip = triggerWorldCreation(ClientShipWorldId(clientContext->playerUuid()));
+    if (!maybeClientShip)
+      return false;
+
+    Logger::info("UniverseServer: Arriving ship for player {} at {}", clientId, coordinate);
+
+    if (auto clientShip = maybeClientShip.take()) {
       auto skyParameters = clientSystem->clientSkyParameters(clientId);
       locker.unlock();
       clientShip->executeAction([&](WorldServerThread*, WorldServer* worldServer) {
@@ -1482,15 +1601,20 @@ void UniverseServer::shutdownInactiveWorlds() {
         Logger::error("UniverseServer: World {} has stopped due to an error", worldId);
         worldDiedWithError(world->worldId());
       } else if (world->noClients() && world->shouldExpire()) {
+        locker.lock();
+        auto pendingPlayerWarps = m_pendingPlayerWarps;
+        auto pendingSubWorlds = m_pendingSubWorlds;
+        locker.unlock();
+
         bool anyPendingWarps = false;
-        for (auto const& p : m_pendingPlayerWarps) {
+        for (auto const& p : pendingPlayerWarps) {
           if (resolveWarpAction(p.second.first, p.first, p.second.second).world == world->worldId()) {
             anyPendingWarps = true;
             break;
           }
         }
         if (!anyPendingWarps) {
-          for (auto const& p : m_pendingSubWorlds) {
+          for (auto const& p : pendingSubWorlds) {
             for (auto const& ps : p.second) {
               if (ps.second == world->worldId()) {
                 // not really a warp, but close enough.
@@ -1576,6 +1700,11 @@ void UniverseServer::shutdownInactiveWorlds() {
   eraseWhere(m_systemWorlds, [](pair<Vec3I, SystemWorldServerThreadPtr> w) {
     return w.second->clients().empty();
   });
+  // Also the ones whose client left before they were ready
+  int64_t now = Time::monotonicMilliseconds();
+  eraseWhere(m_pendingSystemWorlds, [now](auto const& p) {
+    return p.second.promise.done() && now - p.second.lastRequest > PendingSystemWorldTimeout;
+  });
 }
 
 void UniverseServer::doTriggeredStorage() {
@@ -1603,7 +1732,7 @@ void UniverseServer::doTriggeredStorage() {
 
       auto versioningDatabase = Root::singleton().versioningDatabase();
       String clientContextFile = File::relativeTo(m_storageDirectory, strf("{}.clientcontext", p.second->playerUuid().hex()));
-      VersionedJson::writeFile(versioningDatabase->makeCurrentVersionedJson("ClientContext", p.second->storeServerData()), clientContextFile);
+      VersionedJson::tryWriteFile(versioningDatabase->makeCurrentVersionedJson("ClientContext", p.second->storeServerData()), clientContextFile);
     }
 
     locker.lock();
@@ -1620,34 +1749,23 @@ void UniverseServer::saveSettings() {
   auto versioningDatabase = Root::singleton().versioningDatabase();
   auto versionedSettings = versioningDatabase->makeCurrentVersionedJson("UniverseSettings",
                                                                         m_universeSettings->toJson().set("time", m_universeClock->time()));
-  VersionedJson::writeFile(versionedSettings, File::relativeTo(m_storageDirectory, "universe.dat"));
+  VersionedJson::tryWriteFile(versionedSettings, File::relativeTo(m_storageDirectory, "universe.dat"));
 }
 
 void UniverseServer::loadSettings() {
+  auto universeClock = make_shared<Clock>();
+  auto universeSettings = make_shared<UniverseSettings>();
+  // Without this file the universe would start again with a new uuid, no flags
+  // and time zero, and save that. So the server does not start if it throws.
+  loadStateFile(File::relativeTo(m_storageDirectory, "universe.dat"), "UniverseSettings", [&](Json const& store) {
+      auto storedSettings = make_shared<UniverseSettings>(store);
+      universeClock->setTime(store.getDouble("time"));
+      universeSettings = std::move(storedSettings);
+    });
+
   RecursiveMutexLocker locker(m_mainLock);
-
-  auto loadDefaultSettings = [this]() {
-    m_universeClock = make_shared<Clock>();
-    m_universeSettings = make_shared<UniverseSettings>();
-  };
-
-  auto versioningDatabase = Root::singleton().versioningDatabase();
-  auto storageFile = File::relativeTo(m_storageDirectory, "universe.dat");
-  if (File::isFile(storageFile)) {
-    try {
-      auto settings = versioningDatabase->loadVersionedJson(VersionedJson::readFile(storageFile), "UniverseSettings");
-      m_universeSettings = make_shared<UniverseSettings>(settings);
-      m_universeClock = make_shared<Clock>();
-      m_universeClock->setTime(settings.getDouble("time"));
-    } catch (std::exception const& e) {
-      Logger::error("UniverseServer: Could not load universe settings file, loading defaults {}", outputException(e, false));
-      File::rename(storageFile, strf("{}.{}.fail", storageFile, Time::millisecondsSinceEpoch()));
-      loadDefaultSettings();
-    }
-  } else {
-    loadDefaultSettings();
-  }
-
+  m_universeClock = std::move(universeClock);
+  m_universeSettings = std::move(universeSettings);
   m_universeClock->start();
 }
 
@@ -1736,22 +1854,19 @@ Maybe<CelestialCoordinate> UniverseServer::nextStarterWorld() {
 }
 
 void UniverseServer::loadTempWorldIndex() {
-  auto versioningDatabase = Root::singleton().versioningDatabase();
-  auto storageFile = File::relativeTo(m_storageDirectory, "tempworlds.index");
-  if (File::isFile(storageFile)) {
-    try {
-      m_tempWorldIndex.clear();
-      auto settings = versioningDatabase->loadVersionedJson(VersionedJson::readFile(storageFile), "TempWorldIndex");
-      for (auto p : settings.iterateObject()) {
-        WorldId worldId = parseWorldId(p.first);
-        pair<uint64_t, uint64_t> deleteTime = {p.second.get(0).toUInt(), p.second.get(1).toUInt()};
-        m_tempWorldIndex.insert(worldId.get<InstanceWorldId>(), deleteTime);
-      }
-    } catch (std::exception const& e) {
-      Logger::error("UniverseServer: Could not load temp world index file", outputException(e, false));
-      File::rename(storageFile, strf("{}.{}.fail", storageFile, Time::millisecondsSinceEpoch()));
-    }
+  bool indexDamaged = false;
+  try {
+    auto status = loadStateFile(File::relativeTo(m_storageDirectory, "tempworlds.index"), "TempWorldIndex", [this](Json const& store) {
+        m_tempWorldIndex = parseTempWorldIndex(store);
+      });
+    indexDamaged = status == StateFileStatus::Damaged;
+  } catch (StateFileException const& e) {
+    Logger::error("UniverseServer: Keeping all temporary worlds: {}", e.message());
+    m_unreadTempWorldIndex = String(strf("{} No temporary world was deleted.", e.message()));
+    m_keepUnindexedTempWorlds = true;
+    return;
   }
+  m_keepUnindexedTempWorlds = indexDamaged;
 
   // delete temporary instance worlds not found in the index on load
   auto tempWorldFiles = m_tempWorldIndex.keys().transformed([this](InstanceWorldId const& worldId) { return tempWorldFile(worldId); });
@@ -1759,14 +1874,39 @@ void UniverseServer::loadTempWorldIndex() {
     if (p.second == false && p.first.endsWith(".tempworld")) {
       String storageFile = File::relativeTo(m_storageDirectory, p.first);
       if (!tempWorldFiles.contains(storageFile)) {
-        Logger::info("UniverseServer: Removing unindexed temporary world {}", p.first);
-        File::remove(storageFile);
+        try {
+          if (indexDamaged) {
+            Logger::info("UniverseServer: Setting aside temporary world {}, because the index was damaged", p.first);
+            File::rename(storageFile, strf("{}.{}.fail", storageFile, Time::millisecondsSinceEpoch()));
+          } else {
+            Logger::info("UniverseServer: Removing unindexed temporary world {}", p.first);
+            File::remove(storageFile);
+          }
+        } catch (std::exception const& e) {
+          Logger::error("UniverseServer: Could not move or remove temporary world {}: {}", p.first, outputException(e, false));
+        }
       }
     }
   }
 }
 
 void UniverseServer::saveTempWorldIndex() {
+  auto storageFile = File::relativeTo(m_storageDirectory, "tempworlds.index");
+  if (m_unreadTempWorldIndex) {
+    // The main lock is held here, so this does not wait. The next save tries
+    // again.
+    Map<InstanceWorldId, pair<int64_t, int64_t>> storedIndex;
+    auto status = readStateFile(storageFile, "TempWorldIndex", [&](Json const& store) {
+        storedIndex = parseTempWorldIndex(store);
+      });
+    if (status == StateFileStatus::Inaccessible || status == StateFileStatus::Damaged)
+      return;
+    Logger::info("UniverseServer: The temp world index can be read again");
+    for (auto const& p : storedIndex)
+      m_tempWorldIndex.insert(p.first, p.second);
+    m_unreadTempWorldIndex.reset();
+  }
+
   JsonObject worldIndex = JsonObject();
   for (auto p : m_tempWorldIndex) {
     worldIndex.set(printWorldId(p.first), JsonArray{p.second.first, p.second.second});
@@ -1774,7 +1914,7 @@ void UniverseServer::saveTempWorldIndex() {
 
   auto versioningDatabase = Root::singleton().versioningDatabase();
   auto versionedJson = versioningDatabase->makeCurrentVersionedJson("TempWorldIndex", worldIndex);
-  VersionedJson::writeFile(versionedJson, File::relativeTo(m_storageDirectory, "tempworlds.index"));
+  VersionedJson::tryWriteFile(versionedJson, storageFile);
 }
 
 String UniverseServer::tempWorldFile(InstanceWorldId const& worldId) const {
@@ -2045,9 +2185,11 @@ void UniverseServer::packetsReceived(UniverseConnectionServer*, ConnectionId cli
             m_connectionServer->sendPackets(clientId, {make_shared<ClientSubWorldReject>(cwtRequest->subWorldId)});
           } else {
             //Logger::info("UniverseServer: Accepting client {} subworld {} on world {}", clientId, cwtRequest->subWorldId, cwtRequest->worldId);
+            RecursiveMutexLocker locker(m_mainLock);
             m_pendingSubWorlds[clientId][cwtRequest->subWorldId] = cwtRequest->worldId;
           }
         } else {
+          RecursiveMutexLocker locker(m_mainLock);
           if (m_pendingSubWorlds.contains(clientId)) {
             if (m_pendingSubWorlds[clientId].contains(cwtRequest->subWorldId)) {
               //Logger::info("UniverseServer: Cancelling pending client {} subworld {}", clientId, cwtRequest->subWorldId);
@@ -2112,7 +2254,6 @@ void UniverseServer::acceptConnection(UniverseConnection connection, Maybe<HostA
   auto& root = Root::singleton();
   auto assets = root.assets();
   auto configuration = root.configuration();
-  auto versioningDatabase = root.versioningDatabase();
 
   int clientWaitLimit = assets->json("/universe_server.config:clientWaitLimit").toInt();
   String serverAssetsMismatchMessage = assets->json("/universe_server.config:serverAssetsMismatchMessage").toString();
@@ -2268,39 +2409,97 @@ void UniverseServer::acceptConnection(UniverseConnection connection, Maybe<HostA
   connection.packetSocket().setNetRules(netRules);
   Logger::log(LogLevel::Info, connectionLog.utf8Ptr());
 
-  WriteLocker clientsLocker(m_clientsLock);
-  if (auto clashId = getClientForUuid(clientConnect->playerUuid)) {
-    if (administrator) {
-      clientsLocker.unlock();
-      doDisconnection(*clashId, "Duplicate UUID joined and is Administrator so has priority.");
-      clientsLocker.lock();
-    } else {
-      connectionFail("Duplicate player UUID");
+  // Reading the files of this player can take a while, so no lock is held then.
+  // Another connection can join in the meantime, and then this starts again.
+  //
+  // This thread must never wait for the clients write lock. The server thread
+  // takes the read lock twice in places, and a waiting writer blocks the second
+  // one. It also takes the main lock again while it holds the clients lock.
+  int64_t clashDeadline = Time::monotonicMilliseconds() + clientWaitLimit;
+  WriteLocker clientsLocker(m_clientsLock, false);
+  ConnectionId clientId;
+  ServerClientContextPtr clientContext;
+  SystemWorldServerThreadPtr clientSystem;
+  while (true) {
+    mainLocker.lock();
+    ReadLocker clientsReadLocker(m_clientsLock);
+    auto clashId = getClientForUuid(clientConnect->playerUuid);
+    bool full = m_clients.size() + 1 > m_maxPlayers && !administrator;
+    clientId = m_clients.nextId();
+    clientsReadLocker.unlock();
+    if (clashId && administrator)
+      m_pendingDisconnections.insert(*clashId, "Duplicate UUID joined and is Administrator so has priority.");
+    mainLocker.unlock();
+
+    if (clashId) {
+      if (!administrator || m_stop || Time::monotonicMilliseconds() > clashDeadline) {
+        connectionFail("Duplicate player UUID");
+        return;
+      }
+      // The server thread disconnects the other one, and also writes the client
+      // context that is read below.
+      Thread::sleep(10);
+      continue;
+    }
+
+    if (full) {
+      connectionFail("Max player connections");
       return;
     }
-  }
 
-  if (m_clients.size() + 1 > m_maxPlayers && !administrator) {
-    connectionFail("Max player connections");
-    return;
-  }
-
-  ConnectionId clientId = m_clients.nextId();
-  auto clientContext = make_shared<ServerClientContext>(clientId, remoteAddress, netRules, clientConnect->playerUuid,
-                                                        clientConnect->playerName, clientConnect->shipSpecies, administrator, clientConnect->shipChunks, clientConnect->account);
-  clientContext->registerRpcHandlers(m_teamManager->authenticatedRpcHandlers(clientContext->playerUuid()));
-
-  String clientContextFile = File::relativeTo(m_storageDirectory, strf("{}.clientcontext", clientConnect->playerUuid.hex()));
-  if (File::isFile(clientContextFile)) {
+    auto createContext = [&]() {
+      return make_shared<ServerClientContext>(clientId, remoteAddress, netRules, clientConnect->playerUuid,
+          clientConnect->playerName, clientConnect->shipSpecies, administrator, clientConnect->shipChunks, clientConnect->account);
+    };
+    String clientContextFile = File::relativeTo(m_storageDirectory, strf("{}.clientcontext", clientConnect->playerUuid.hex()));
     try {
-      auto contextStore = versioningDatabase->loadVersionedJson(VersionedJson::readFile(clientContextFile), "ClientContext");
-      clientContext->loadServerData(contextStore);
-    } catch (std::exception const& e) {
-      Logger::error("UniverseServer: Could not load client context file for <User: {}>, ignoring! {}",
-                    clientConnect->playerName, outputException(e, false));
-      File::rename(clientContextFile, strf("{}.{}.fail", clientContextFile, Time::millisecondsSinceEpoch()));
+      auto status = loadStateFile(clientContextFile, "ClientContext", [&](Json const& store) {
+          clientContext = createContext();
+          clientContext->loadServerData(store);
+        });
+      if (status != StateFileStatus::Loaded)
+        clientContext = createContext();
+    } catch (StateFileException const& e) {
+      connectionFail(e.message());
+      return;
     }
+
+    // Both locks are needed at the end, so that the system is not removed before
+    // the client is in it.
+    Vec3I location = clientContext->shipCoordinate().location();
+    clientSystem = {};
+    while (true) {
+      mainLocker.lock();
+      if (location != Vec3I()) {
+        try {
+          clientSystem = triggerSystemWorldCreation(location);
+        } catch (StateFileException const& e) {
+          mainLocker.unlock();
+          connectionFail(e.message());
+          return;
+        } catch (std::exception const& e) {
+          Logger::error("Failed to load system of client ship at {}, resetting coordinate: {}", clientContext->shipCoordinate(), outputException(e, true));
+          clientContext->setShipCoordinate({});
+          location = {};
+        }
+      }
+      bool systemReady = clientSystem || location == Vec3I();
+      if (systemReady && clientsLocker.tryLock())
+        break;
+      mainLocker.unlock();
+      if (m_stop) {
+        connectionFail("ServerShutdown");
+        return;
+      }
+      Thread::sleep(systemReady ? 1 : 10);
+    }
+
+    if (!getClientForUuid(clientConnect->playerUuid) && !m_clients.contains(clientId) && (administrator || m_clients.size() + 1 <= m_maxPlayers))
+      break;
+    clientsLocker.unlock();
+    mainLocker.unlock();
   }
+  clientContext->registerRpcHandlers(m_teamManager->authenticatedRpcHandlers(clientContext->playerUuid()));
 
   // Need to do this after loadServerData because it sets the admin flag
   if (!administrator)
@@ -2312,25 +2511,31 @@ void UniverseServer::acceptConnection(UniverseConnection connection, Maybe<HostA
   m_connectionServer->sendPackets(clientId, {make_shared<ConnectSuccessPacket>(clientId, m_universeSettings->uuid(), m_celestialDatabase->baseInformation()), make_shared<UniverseTimeUpdatePacket>(m_universeClock->time()), make_shared<PausePacket>(*m_pause, GlobalTimescale)});
 
   m_clients.add(clientId, clientContext);
-  m_chatProcessor->connectClient(clientId, clientConnect->playerName);
-  clientsLocker.unlock();
 
-  setPvp(clientId, false);
-
-  Vec3I location = clientContext->shipCoordinate().location();
-  if (location != Vec3I()) {
+  Vec3I systemLocation = clientContext->shipCoordinate().location();
+  if (clientSystem) {
     try {
-      auto clientSystem = createSystemWorld(location);
       clientSystem->addClient(clientId, clientContext->playerUuid(), clientContext->shipUpgrades().shipSpeed, clientContext->shipLocation());
-      addCelestialRequests(clientId, {makeLeft(location.vec2()), makeRight(location)});
       clientContext->setSystemWorld(clientSystem);
     }
     catch (StarException const& e) {
       Logger::error("Failed to place client ship at {}, resetting coordinate: {}", clientContext->shipCoordinate(), outputException(e, true));
       clientContext->setShipCoordinate({});
+      clientSystem = {};
     }
   }
+  if (m_unreadTempWorldIndex && administrator)
+    notifyClient(clientId, *m_unreadTempWorldIndex);
+  mainLocker.unlock();
 
+  // A chat command can wait for the main lock while it holds the chat lock.
+  m_chatProcessor->connectClient(clientId, clientConnect->playerName);
+  clientsLocker.unlock();
+
+  setPvp(clientId, false);
+
+  if (clientSystem)
+    addCelestialRequests(clientId, {makeLeft(systemLocation.vec2()), makeRight(systemLocation)});
   Json introInstance = assets->json("/universe_server.config:introInstance");
   String speciesIntroInstance = introInstance.getString(clientConnect->shipSpecies, introInstance.getString("default", ""));
   if (!speciesIntroInstance.empty() && !clientConnect->introComplete) {
@@ -2389,7 +2594,9 @@ void UniverseServer::acceptConnection(UniverseConnection connection, Maybe<HostA
 }
 
 WarpToWorld UniverseServer::resolveWarpAction(WarpAction warpAction, ConnectionId clientId, bool deploy) const {
+  ReadLocker clientsLocker(m_clientsLock);
   auto clientContext = m_clients.value(clientId);
+  clientsLocker.unlock();
   if (!clientContext)
     return {};
 
@@ -2424,15 +2631,20 @@ WarpToWorld UniverseServer::resolveWarpAction(WarpAction warpAction, ConnectionI
       toWorldId = toWorld->world;
     spawnTarget = toWorld->target;
   } else if (auto toPlayerUuid = warpAction.ptr<WarpToPlayer>()) {
-    if (auto toClientId = getClientForUuid(*toPlayerUuid)) {
-      if (auto toClientWorld = m_clients.get(*toClientId)->playerWorld()) {
-        if (auto toClientPosition = toClientWorld->playerRevivePosition(*toClientId)) {
-          toWorldId = toClientWorld->worldId();
-          if (deploy)
-            spawnTarget.reset();
-          else
-            spawnTarget = SpawnTargetPosition(*toClientPosition);
-        }
+    clientsLocker.lock();
+    auto toClientId = getClientForUuid(*toPlayerUuid);
+    WorldServerThreadPtr toClientWorld;
+    if (toClientId)
+      toClientWorld = m_clients.get(*toClientId)->playerWorld();
+    clientsLocker.unlock();
+
+    if (toClientWorld) {
+      if (auto toClientPosition = toClientWorld->playerRevivePosition(*toClientId)) {
+        toWorldId = toClientWorld->worldId();
+        if (deploy)
+          spawnTarget.reset();
+        else
+          spawnTarget = SpawnTargetPosition(*toClientPosition);
       }
     }
   } else if (auto shortcut = warpAction.ptr<WarpAlias>()) {
@@ -2454,6 +2666,7 @@ WarpToWorld UniverseServer::resolveWarpAction(WarpAction warpAction, ConnectionI
   }
 
   if (auto shipWorldId = toWorldId.ptr<ClientShipWorldId>()) {
+    clientsLocker.lock();
     if (m_secureWarps && !canWarpToShip(clientId, *shipWorldId))
       return {};
   }
@@ -2500,14 +2713,30 @@ bool UniverseServer::canWarpToShip(ConnectionId clientId, Uuid const& targetShip
 
 void UniverseServer::doDisconnection(ConnectionId clientId, String const& reason) {
   RecursiveMutexLocker locker(m_mainLock);
+  // Warp and disconnection must not overlap for the same client. Both run on
+  // the server thread now. This keeps them apart if another thread calls it.
+  while (m_warpingClient == clientId || m_disconnectingClients.contains(clientId)) {
+    locker.unlock();
+    Thread::sleep(1);
+    locker.lock();
+  }
+
   WriteLocker clientsLocker(m_clientsLock);
   RecursiveMutexLocker luaLocker(m_luaLock,false);
   if (auto clientContext = m_clients.value(clientId)) {
+    m_disconnectingClients.add(clientId);
+    auto disconnectingGuard = finally([this, clientId]() {
+      RecursiveMutexLocker locker(m_mainLock);
+      m_disconnectingClients.remove(clientId);
+    });
     clientsLocker.unlock();
+    // Scripts run with the Lua lock and can take the main lock.
+    locker.unlock();
     luaLocker.lock();
     for (auto& p : m_scriptContexts)
       p.second->invoke("doDisconnection", clientId);
     luaLocker.unlock();
+    locker.lock();
 
     m_teamManager->playerDisconnected(clientContext->playerUuid());
     // The client should revive at their ship if they are in an un-revivable
@@ -2576,7 +2805,7 @@ void UniverseServer::doDisconnection(ConnectionId clientId, String const& reason
     // Write the final client context.
     auto versioningDatabase = Root::singleton().versioningDatabase();
     String clientContextFile = File::relativeTo(m_storageDirectory, strf("{}.clientcontext", clientContext->playerUuid().hex()));
-    VersionedJson::writeFile(versioningDatabase->makeCurrentVersionedJson("ClientContext", clientContext->storeServerData()), clientContextFile);
+    VersionedJson::tryWriteFile(versioningDatabase->makeCurrentVersionedJson("ClientContext", clientContext->storeServerData()), clientContextFile);
 
     clientsLocker.lock();
     m_clients.remove(clientId);
@@ -2611,8 +2840,7 @@ WorldServerThreadPtr UniverseServer::getWorld(WorldId const& worldId) {
       return maybeWorldPromise->get();
     } catch (std::exception const& e) {
       maybeWorldPromise.reset();
-      Logger::error("UniverseServer: error during world create: {}", outputException(e, true));
-      worldDiedWithError(worldId);
+      worldCreationFailed(worldId, e);
     }
   }
 
@@ -2620,24 +2848,16 @@ WorldServerThreadPtr UniverseServer::getWorld(WorldId const& worldId) {
 }
 
 WorldServerThreadPtr UniverseServer::createWorld(WorldId const& worldId) {
-  if (!m_worlds.contains(worldId)) {
-    if (auto promise = makeWorldPromise(worldId))
-      m_worlds.add(worldId, promise.take());
-    else
-      return {};
+  while (!m_stop) {
+    RecursiveMutexLocker locker(m_mainLock);
+    ReadLocker clientsLocker(m_clientsLock);
+    if (auto world = triggerWorldCreation(worldId))
+      return world.take();
+    clientsLocker.unlock();
+    locker.unlock();
+    Thread::sleep(1);
   }
-
-  auto& maybeWorldPromise = m_worlds.get(worldId);
-  if (!maybeWorldPromise)
-    return {};
-  try {
-    return maybeWorldPromise->get();
-  } catch (std::exception const& e) {
-    maybeWorldPromise.reset();
-    Logger::error("UniverseServer: error during world create: {}", outputException(e, true));
-    worldDiedWithError(worldId);
-    return {};
-  }
+  return {};
 }
 
 Maybe<WorldServerThreadPtr> UniverseServer::triggerWorldCreation(WorldId const& worldId) {
@@ -2662,8 +2882,7 @@ Maybe<WorldServerThreadPtr> UniverseServer::triggerWorldCreation(WorldId const& 
       return maybeWorldPromise->get();
     } catch (std::exception const& e) {
       maybeWorldPromise.reset();
-      Logger::error("UniverseServer: error during world create: {}", outputException(e, true));
-      worldDiedWithError(worldId);
+      worldCreationFailed(worldId, e);
       return WorldServerThreadPtr();
     }
   }
@@ -2686,7 +2905,7 @@ Maybe<UniverseServer::WorldServerPromise> UniverseServer::makeWorldPromise(World
 
 Maybe<UniverseServer::WorldServerPromise> UniverseServer::shipWorldPromise(
   ClientShipWorldId const& clientShipWorldId) {
-  auto clientId = clientForUuid(clientShipWorldId);
+  auto clientId = getClientForUuid(clientShipWorldId);
   if (!clientId)
     return {};
 
@@ -2700,12 +2919,23 @@ Maybe<UniverseServer::WorldServerPromise> UniverseServer::shipWorldPromise(
 
     auto shipChunks = clientContext->shipChunks();
     if (!shipChunks.empty()) {
-      try {
-        Logger::info("UniverseServer: Loading client ship world {}", clientShipWorldId);
-        shipWorld = make_shared<WorldServer>(shipChunks);
-      } catch (std::exception const& e) {
-        Logger::error("UniverseServer: Could not load client ship {}, resetting ship to default state! {}",
-                      clientShipWorldId, outputException(e, false));
+      Logger::info("UniverseServer: Loading client ship world {}", clientShipWorldId);
+      // A new ship removes the entries of the old one from the client's file. If
+      // the old one cannot be kept, this throws and the client is disconnected.
+      auto shipFile = File::relativeTo(m_storageDirectory, strf("{}.shipworld", clientShipWorldId.hex()));
+      auto keptAs = openWorldOrKeepChunks(shipFile, shipChunks, [&]() { shipWorld = make_shared<WorldServer>(shipChunks); });
+      if (keptAs) {
+        Logger::error("UniverseServer: Could not load client ship {}, resetting ship to default state! The old ship was kept as {}",
+                      clientShipWorldId, *keptAs);
+        // Sent directly, because a chat command can hold the ChatProcessor lock
+        // while it waits for a world.
+        try {
+          ChatReceivedMessage message(MessageContext(MessageContext::Whisper), ServerConnectionId, ChatProcessor::ServerNick,
+              strf("Your ship could not be opened and was replaced by a new one. The old ship was kept in the server's universe folder as {}", *keptAs));
+          m_connectionServer->sendPackets(clientContext->clientId(), {make_shared<ChatReceivePacket>(std::move(message))});
+        } catch (std::exception const& e) {
+          Logger::warn("UniverseServer: Could not tell client {} about its old ship: {}", clientContext->clientId(), outputException(e, false));
+        }
       }
     }
 
@@ -2718,6 +2948,7 @@ Maybe<UniverseServer::WorldServerPromise> UniverseServer::shipWorldPromise(
         worldSize = jsonToVec2U(jWorldSize);
       shipWorld = make_shared<WorldServer>(worldSize, File::ephemeralFile());
       shipStructure = shipWorld->setCentralStructure(shipStructure);
+      shipWorld->stopSectorThreads();
 
       ShipUpgrades currentUpgrades = clientContext->shipUpgrades();
       currentUpgrades.apply(Root::singleton().assets()->json("/ships/shipupgrades.config"));
@@ -2779,12 +3010,9 @@ Maybe<UniverseServer::WorldServerPromise> UniverseServer::celestialWorldPromise(
     WorldServerPtr worldServer;
     String storageFile = File::relativeTo(storageDirectory, strf("{}.world", celestialWorldId.filename()));
     if (File::isFile(storageFile)) {
-      try {
-        Logger::info("UniverseServer: Loading celestial world {}", celestialWorldId);
-        worldServer = make_shared<WorldServer>(File::open(storageFile, IOMode::ReadWrite));
-      } catch (std::exception const& e) {
-        Logger::error("UniverseServer: Could not load celestial world {}, removing! Cause: {}",
-                      celestialWorldId, outputException(e, false));
+      Logger::info("UniverseServer: Loading celestial world {}", celestialWorldId);
+      if (!openWorldFile(storageFile, [&](IODevicePtr const& device) { worldServer = make_shared<WorldServer>(device); })) {
+        Logger::error("UniverseServer: Could not load celestial world {}, removing!", celestialWorldId);
         File::rename(storageFile, strf("{}.{}.fail", storageFile, Time::millisecondsSinceEpoch()));
       }
     }
@@ -2860,13 +3088,10 @@ Maybe<UniverseServer::WorldServerPromise> UniverseServer::instanceWorldPromise(I
         identifier = strf("{}-{}", identifier, instanceWorldId.level.value());
       String storageFile = File::relativeTo(storageDirectory, strf("unique-{}.world", identifier));
       if (File::isFile(storageFile)) {
-        try {
-          Logger::info("UniverseServer: Loading persistent unique instance world {}", instanceWorldId.instance);
-          worldServer = make_shared<WorldServer>(File::open(storageFile, IOMode::ReadWrite));
-          worldExisted = true;
-        } catch (std::exception const& e) {
-          Logger::error("UniverseServer: Could not load persistent unique instance world {}, removing! Cause: {}",
-                        instanceWorldId.instance, outputException(e, false));
+        Logger::info("UniverseServer: Loading persistent unique instance world {}", instanceWorldId.instance);
+        worldExisted = openWorldFile(storageFile, [&](IODevicePtr const& device) { worldServer = make_shared<WorldServer>(device); });
+        if (!worldExisted) {
+          Logger::error("UniverseServer: Could not load persistent unique instance world {}, removing!", instanceWorldId.instance);
           File::rename(storageFile, strf("{}.{}.fail", storageFile, Time::millisecondsSinceEpoch()));
         }
       }
@@ -2879,18 +3104,17 @@ Maybe<UniverseServer::WorldServerPromise> UniverseServer::instanceWorldPromise(I
       String storageFile = tempWorldFile(instanceWorldId);
       uint64_t deleteTime = worldConfig.optInt("tempWorldDeleteTime").value(0);
       if (File::isFile(storageFile)) {
-        if (m_tempWorldIndex.contains(instanceWorldId)) {
-          auto file = File::open(storageFile, IOMode::ReadWrite);
-          if (file->size() > 0) {
-            Logger::info("UniverseServer: Loading temporary instance world {} from storage", instanceWorldId);
-            try {
-              worldServer = make_shared<WorldServer>(file);
-              worldExisted = true;
-            } catch (std::exception const& e) {
-              Logger::error("UniverseServer: Could not load temporary instance world '{}', re-creating cause: {}",
-                            instanceWorldId, outputException(e, false));
-            }
-          }
+        if (m_tempWorldIndex.contains(instanceWorldId) || m_keepUnindexedTempWorlds) {
+          Logger::info("UniverseServer: Loading temporary instance world {} from storage", instanceWorldId);
+          bool opened = openWorldFile(storageFile, [&](IODevicePtr const& device) {
+              if (device->size() > 0)
+                worldServer = make_shared<WorldServer>(device);
+            });
+          worldExisted = (bool)worldServer;
+          if (!opened)
+            Logger::error("UniverseServer: Could not load temporary instance world '{}', re-creating", instanceWorldId);
+          else if (worldExisted && !m_tempWorldIndex.contains(instanceWorldId))
+            m_tempWorldIndex.set(instanceWorldId, pair<uint64_t, uint64_t>(m_universeClock->milliseconds(), deleteTime));
         } else {
           File::remove(storageFile);
         }
@@ -2975,7 +3199,7 @@ Maybe<UniverseServer::WorldServerPromise> UniverseServer::clientCustomWorldPromi
   if (configuration->get("disallowClientCustomWorlds").optBool().value(false))
     return {};
   
-  auto clientId = clientForUuid(clientCustomWorldId.uuid);
+  auto clientId = getClientForUuid(clientCustomWorldId.uuid);
   if (!clientId)
     return {};
   
@@ -3076,7 +3300,7 @@ void UniverseServer::notifyWorldCreated(WorldId const& worldId) {
       uuid = customWorldId->uuid;
     }
     if (uuid) {
-      auto clientId = clientForUuid(*uuid);
+      auto clientId = getClientForUuid(*uuid);
       if (clientId) {
         auto clientContext = m_clients.get(*clientId);
         if (clientContext->netRules().version() >= 16) {
@@ -3096,53 +3320,102 @@ void UniverseServer::createCustomWorld(CustomWorldId const& customWorld, WorldTe
   }
 }
 
-SystemWorldServerThreadPtr UniverseServer::createSystemWorld(Vec3I const& location) {
-  if (!m_systemWorlds.contains(location)) {
-    SystemWorldServerPtr systemWorld;
+SystemWorldServerThreadPtr UniverseServer::triggerSystemWorldCreation(Vec3I const& location) {
+  if (auto systemThread = m_systemWorlds.value(location))
+    return systemThread;
 
-    String storageFile = File::relativeTo(m_storageDirectory, strf("{}_{}_{}.system", location[0], location[1], location[2]));
-    bool loadedFromStorage = false;
-    if (File::isFile(storageFile)) {
-      Logger::info("UniverseServer: Loading system world {} from disk storage", location);
-      try {
-        auto versioningDatabase = Root::singleton().versioningDatabase();
-        VersionedJson versionedStore = VersionedJson::readFile(storageFile);
-        Json store = versioningDatabase->loadVersionedJson(versionedStore, "System");
+  String storageFile = File::relativeTo(m_storageDirectory, strf("{}_{}_{}.system", location[0], location[1], location[2]));
 
-        systemWorld = make_shared<SystemWorldServer>(store, m_universeClock, m_celestialDatabase);
-        loadedFromStorage = true;
-      } catch (std::exception const& e) {
-        Logger::error("UniverseServer: Failed to load system {} from disk storage, re-creating. Cause: {}", location, outputException(e, false));
-        File::rename(storageFile, strf("{}.{}.fail", storageFile, Time::millisecondsSinceEpoch()));
-        loadedFromStorage = false;
-      }
-    }
-
-    if (!loadedFromStorage) {
-      Logger::info("UniverseServer: Creating new system world at location {}", location);
-      systemWorld = make_shared<SystemWorldServer>(location, m_universeClock, m_celestialDatabase);
-      m_celestialDatabase->markPersistent(CelestialCoordinate(location));
-    }
-
-    auto systemThread = make_shared<SystemWorldServerThread>(location, systemWorld, storageFile);
-    systemThread->setUpdateAction(bind(&UniverseServer::systemWorldUpdated, this, _1));
-    systemThread->start();
-    m_systemWorlds.set(location, systemThread);
+  if (!m_pendingSystemWorlds.contains(location)) {
+    auto promise = m_systemWorldPool.addProducer<SystemWorldServerPtr>([location, storageFile, universeClock = m_universeClock, celestialDatabase = m_celestialDatabase]() {
+        SystemWorldServerPtr systemWorld;
+        auto status = loadStateFile(storageFile, "System", [&](Json const& store) {
+            systemWorld = make_shared<SystemWorldServer>(store, universeClock, celestialDatabase);
+          });
+        if (status == StateFileStatus::Loaded) {
+          Logger::info("UniverseServer: Loaded system world {} from disk storage", location);
+        } else {
+          Logger::info("UniverseServer: Creating new system world at location {}", location);
+          systemWorld = make_shared<SystemWorldServer>(location, universeClock, celestialDatabase);
+          celestialDatabase->markPersistent(CelestialCoordinate(location));
+        }
+        return systemWorld;
+      });
+    m_pendingSystemWorlds.insert(location, PendingSystemWorld{std::move(promise), 0});
   }
 
-  return m_systemWorlds.get(location);
+  auto& pending = m_pendingSystemWorlds.get(location);
+  pending.lastRequest = Time::monotonicMilliseconds();
+  if (!pending.promise.done())
+    return {};
+
+  auto promise = pending.promise;
+  m_pendingSystemWorlds.remove(location);
+
+  auto systemThread = make_shared<SystemWorldServerThread>(location, promise.get(), storageFile);
+  systemThread->setUpdateAction(bind(&UniverseServer::systemWorldUpdated, this, _1));
+  systemThread->start();
+  m_systemWorlds.set(location, systemThread);
+  return systemThread;
+}
+
+void UniverseServer::notifyClient(ConnectionId clientId, String const& text) {
+  m_connectionServer->sendPackets(clientId, {make_shared<ChatReceivePacket>(ChatReceivedMessage({MessageContext::CommandResult}, ServerConnectionId, "", text))});
 }
 
 bool UniverseServer::instanceWorldStoredOrActive(InstanceWorldId const& worldId) const {
   String storageFile = File::relativeTo(m_storageDirectory, strf("unique-{}.world", worldId.instance));
-  return m_worlds.value(worldId).isValid() || m_tempWorldIndex.contains(worldId) || File::isFile(storageFile);
+  return m_worlds.value(worldId).isValid() || m_tempWorldIndex.contains(worldId) || File::isFile(storageFile)
+    || (m_keepUnindexedTempWorlds && File::isFile(tempWorldFile(worldId)));
 }
 
-void UniverseServer::worldDiedWithError(WorldId world) {
+void UniverseServer::worldCreationFailed(WorldId const& worldId, std::exception const& e) {
+  Logger::error("UniverseServer: error during world create: {}", outputException(e, true));
+  if (auto fileError = as<WorldFileInaccessibleException>(&e))
+    m_worldFailures.set(worldId, fileError->message());
+  else
+    m_worldFailures.remove(worldId);
+  worldDiedWithError(worldId, ShipFailedMessage);
+}
+
+void UniverseServer::worldDiedWithError(WorldId world, String const& reason) {
   if (world.is<ClientShipWorldId>()) {
     if (auto clientId = getClientForUuid(world.get<ClientShipWorldId>()))
-      m_pendingDisconnections.add(*clientId, "Client ship world has errored");
+      m_pendingDisconnections.insert(*clientId, reason);
   }
+}
+
+void UniverseServer::warpFailed(ConnectionId clientId, WarpAction const& action, WorldId const& toWorld, bool worldLoaded) {
+  auto clientContext = m_clients.get(clientId);
+  String reason = m_worldFailures.value(toWorld);
+
+  // The failed request is no longer in the map. One that arrived while it was
+  // in progress takes precedence, and deals with a client that has no world.
+  if (m_pendingPlayerWarps.contains(clientId)) {
+    if (!reason.empty())
+      notifyClient(clientId, reason);
+    return;
+  }
+
+  if (clientContext->playerWorld()) {
+    if (!reason.empty())
+      notifyClient(clientId, reason);
+    return;
+  }
+
+  // A script can send the ship alias somewhere else, so the action counts too.
+  bool shipAlias = action.is<WarpAlias>() && action.get<WarpAlias>() == WarpAlias::OwnShip;
+  bool shipFailed = !worldLoaded && toWorld == ClientShipWorldId(clientContext->playerUuid());
+  if (shipAlias || shipFailed) {
+    Logger::error("UniverseServer: Player {} could not be sent to its ship either, disconnecting", clientId);
+    m_pendingDisconnections.insert(clientId, reason.empty() ? ShipFailedMessage : reason);
+    return;
+  }
+
+  Logger::info("UniverseServer: Player {} is in no world, sending to ship", clientId);
+  m_pendingPlayerWarps.set(clientId, {WarpAlias::OwnShip, false});
+  notifyClient(clientId, reason.empty() ? String("Your destination could not be reached. You were sent to your ship.")
+                                        : String(strf("{} You were sent to your ship.", reason)));
 }
 
 SkyParameters UniverseServer::celestialSkyParameters(CelestialCoordinate const& coordinate) const {

@@ -76,6 +76,56 @@ TEST(LruCacheTest, CopiesAreIndependent) {
   EXPECT_EQ(cache.currentSize(), 0u);
 }
 
+// What a moved-from cache still holds is not specified, so these tests only
+// require that it can be used again without changing the other cache.
+TEST(LruCacheTest, MovingAnEmptyCacheReservesNothing) {
+  Lru source(2);
+  Lru moved(std::move(source));
+  EXPECT_EQ(moved.maxSize(), 2u);
+  EXPECT_EQ(moved.currentSize(), 0u);
+  EXPECT_EQ(moved.allocatorStorageBytes(), 0u);
+
+  Lru assigned(8);
+  assigned.set(1, 10);
+  assigned = std::move(moved);
+  EXPECT_EQ(assigned.maxSize(), 2u);
+  EXPECT_EQ(assigned.currentSize(), 0u);
+  EXPECT_EQ(assigned.ptr(1), nullptr);
+
+  EXPECT_EQ(source.get(3, twice), 6);
+  EXPECT_EQ(moved.get(4, twice), 8);
+  EXPECT_EQ(assigned.currentSize(), 0u);
+  EXPECT_EQ(assigned.get(5, twice), 10);
+}
+
+TEST(LruCacheTest, MovingACacheKeepsEntriesOrderAndLimit) {
+  Lru source(3);
+  for (int key : {1, 2, 3})
+    source.get(key, twice);
+  source.ptr(1);
+
+  Lru moved(std::move(source));
+  EXPECT_EQ(moved.keys(), (List<int>{2, 3, 1}));
+  EXPECT_EQ(moved.values(), (List<int>{4, 6, 2}));
+  source.clear();
+  source.set(9, 90);
+  EXPECT_EQ(moved.keys(), (List<int>{2, 3, 1}));
+
+  Lru assigned(8);
+  assigned.set(7, 70);
+  assigned = std::move(moved);
+  EXPECT_EQ(assigned.keys(), (List<int>{2, 3, 1}));
+  moved.clear();
+  moved.set(8, 80);
+  EXPECT_EQ(assigned.keys(), (List<int>{2, 3, 1}));
+
+  assigned.get(4, twice);
+  EXPECT_EQ(assigned.maxSize(), 3u);
+  EXPECT_EQ(assigned.keys(), (List<int>{3, 1, 4}));
+  EXPECT_EQ(source.keys(), (List<int>{9}));
+  EXPECT_EQ(moved.keys(), (List<int>{8}));
+}
+
 TEST(LruCacheTest, ProducerFailureLeavesTheCacheUsable) {
   Lru cache(4);
   EXPECT_THROW(cache.get(1, [](int) -> int { throw std::runtime_error("producer"); }), std::runtime_error);

@@ -85,11 +85,15 @@ public:
   // way possible while preserving the old file in the same directory until the
   // operation completes.  Writes to the same path as the existing file to
   // avoid different partition copying.  This may clobber anything in the given
-  // path that matches filename + newSuffix.
+  // path that matches filename + newSuffix.  If it throws, the existing file is
+  // unchanged.
   static void overwriteFileWithRename(char const* data, size_t len, String const& filename, String const& newSuffix = ".new");
   static void overwriteFileWithRename(ByteArray const& data, String const& filename, String const& newSuffix = ".new");
   static void overwriteFileWithRename(String const& data, String const& filename, String const& newSuffix = ".new");
 
+  // Copies the initial file to the first backup of the target file, and moves
+  // every older backup one place back.  The copy is complete before any backup
+  // moves, so if it throws no backup was damaged.
   static void backupFileInSequence(String const& initialFile, String const& targetFile, unsigned maximumBackups, String const& backupExtensionPrefix = ".");
   static void backupFileInSequence(String const& targetFile, unsigned maximumBackups, String const& backupExtensionPrefix = ".");
 

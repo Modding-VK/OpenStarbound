@@ -272,9 +272,6 @@ TEST(WorldGenerationBaseTilesTest, RootSourcePresenceIsNotTheSameAsTheZeroCoordi
 
 TEST(WorldGenerationBaseTilesTest, CopyNormalizationRequiresAnExplicitComparisonMode) {
   Pair pair; ServerTile copy(pair.a);
-  // Legacy copy omits biomeTransition; initialize it explicitly in this test,
-  // which isolates cache normalization rather than reading an undefined bool.
-  copy.biomeTransition = pair.a.biomeTransition;
   EXPECT_FALSE(compareWorldGenerationBaseTile(pair.a, copy).equal());
   EXPECT_TRUE(compareWorldGenerationBaseTile(pair.a, copy, Mode::IgnoreCollisionCache).equal());
 }
