@@ -267,11 +267,19 @@ size_t File::fwrite(void* file, char const* data, size_t len) {
 
 void File::fsync(void* file) {
   auto fd = fdFromHandle(file);
+  int ret;
+  do {
 #ifdef STAR_SYSTEM_LINUX
-  ::fdatasync(fd);
+    ret = ::fdatasync(fd);
 #else
-  ::fsync(fd);
+    ret = ::fsync(fd);
 #endif
+  } while (ret < 0 && errno == EINTR);
+  // Pipes, devices and some file systems cannot be synchronized, which is not a
+  // failed write. EROFS is not in this list: a file system that turned read-only
+  // after a disk error can report it here.
+  if (ret < 0 && errno != EINVAL && errno != ENOTSUP && errno != EOPNOTSUPP)
+    throw IOException::format("fsync error: {}", strerror(errno));
 }
 
 void File::fclose(void* file) {
