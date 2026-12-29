@@ -271,6 +271,10 @@ public:
 
   WorldTemplatePtr worldTemplate() const;
   void setTemplate(WorldTemplatePtr newTemplate);
+  // Re-adds clients after a setTemplate that could not wait for sectors on
+  // this thread. No-op when nothing is pending or the caller is still inside
+  // an entity iteration or a region thread.
+  void flushPendingTemplateRebind();
   SkyPtr sky() const;
   void modifyLiquid(Vec2I const& pos, LiquidId liquid, float quantity, bool additive = false);
   void setLiquid(Vec2I const& pos, LiquidId liquid, float level, float pressure);
@@ -496,6 +500,8 @@ private:
   SectorNodeRead m_wiringNodeReadPrior;
   SectorWirePublish m_wiringWirePublishPrior;
   LuaRootPtr m_luaRoot;
+  mutable unsigned m_entityIterationDepth = 0;
+  bool m_pendingTemplateRebind = false;
 
   StringMap<ScriptComponentPtr> m_scriptContexts;
 

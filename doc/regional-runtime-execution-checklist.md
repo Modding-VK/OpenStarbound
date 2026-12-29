@@ -689,6 +689,12 @@ etapa acima.
   mutex de `ServerClientContext`. `world.setTemplate` fica para uma mudança
   separada. Falta a revisão independente; ver
   [chat-client-context-world-waits-2026-12-29.md](chat-client-context-world-waits-2026-12-29.md).
+- [ ] `world.setTemplate` espera setores com o mutex do `LuaEngine` preso
+  (29/12/2026): `generateRegion` solta esse mutex durante `activateSector`.
+  Um pedido vindo de um ciclo de entidades ou de uma thread de região troca o
+  template na hora e só repõe os clientes quando essa thread pode esperar.
+  Falta a revisão independente; ver
+  [lua-settemplate-world-waits-2026-12-29.md](lua-settemplate-world-waits-2026-12-29.md).
 - [ ] Janela de late-output partilhada entre mundos (29/12/2026): os ponteiros
   de processo `s_sectorOwnedSkip` e `s_dirty` passam a estado de cada
   `WorldServer`. Falta a revisão independente; ver

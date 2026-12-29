@@ -19,6 +19,7 @@
 #include "StarWorldRegionCoordinator.hpp"
 #include "StarWorldRegionRuntime.hpp"
 #include "StarLogicalWindow.hpp"
+#include "StarLogicalSectorRuntime.hpp"
 #include "StarWorldRegionPartition.hpp"
 #include "StarItemDescriptor.hpp"
 #include "StarItemDrop.hpp"
@@ -186,6 +187,23 @@ public:
 
 private:
   WorldStorage* m_storage;
+};
+
+// Entity callbacks keep pointers into the map. setTemplate must not release
+// the live lock, and so must not wait for sectors, while that iteration runs.
+class EntityIterationGuard {
+public:
+  explicit EntityIterationGuard(unsigned& depth) : m_depth(depth) {
+    ++m_depth;
+  }
+  ~EntityIterationGuard() {
+    --m_depth;
+  }
+  EntityIterationGuard(EntityIterationGuard const&) = delete;
+  EntityIterationGuard& operator=(EntityIterationGuard const&) = delete;
+
+private:
+  unsigned& m_depth;
 };
 }
 
@@ -1097,6 +1115,7 @@ void WorldServer::handleIncomingPackets(ConnectionId clientId, List<PacketPtr> c
           PacketTypeNames.getRight(packet->type()));
     }
   }
+  flushPendingTemplateRebind();
 }
 
 List<PacketPtr> WorldServer::getOutgoingPackets(ConnectionId clientId) {
@@ -2012,6 +2031,8 @@ void WorldServer::update(float dt) {
     if (wiringOwnerPhaseABPath && shouldRunThisStep("wiringUpdate"))
       m_lateOutputMarking.begin(&sectorOwnedSkip, &lateOutputDirty);
 
+    {
+    EntityIterationGuard entityIteration(m_entityIterationDepth);
     m_entityMap->updateAllEntities([&](EntityPtr const& entity) {
       // Already ticked as sector-owned Object master this step (W-ws-3 or W-ws-4).
       if (sectorOwnedSkip.contains(entity->entityId()))
@@ -2124,6 +2145,8 @@ void WorldServer::update(float dt) {
     }, [](EntityPtr const& a, EntityPtr const& b) {
       return a->entityType() < b->entityType();
     });
+    }
+    flushPendingTemplateRebind();
     if (performanceSamplingThisTick)
       flushEntityGroup(Time::monotonicTime());
     if (npcDetails)
@@ -2712,6 +2735,9 @@ void WorldServer::update(float dt) {
 
   updateRegionalShadow();
   recordProfileStage(UpdateProfileStage::CleanupAndNetworking);
+  // A region thread may have swapped the template while this tick waited for
+  // sectors. Re-add clients now that this thread can wait.
+  flushPendingTemplateRebind();
 }
 
 void WorldServer::syncWiringGatesFromConfig(Json const& threading) {
@@ -2894,6 +2920,7 @@ EntityPtr WorldServer::closestEntity(Vec2F const& center, float radius, EntityFi
 }
 
 void WorldServer::forAllEntities(EntityCallback callback) const {
+  EntityIterationGuard guard(m_entityIterationDepth);
   m_entityMap->forAllEntities(callback);
 }
 
@@ -3954,8 +3981,22 @@ bool WorldServer::signalRegion(RectI const& region) {
 void WorldServer::generateRegion(RectI const& region) {
   // With the preview gate on, activateSector publishes the logical region and
   // waits for that region's sector thread. The world thread does not generate.
-  for (auto sector : m_worldStorage->sectorsForRegion(region))
-    m_worldStorage->activateSector(sector);
+  // A Lua callback still holds the LuaEngine mutex. Sector threads need that
+  // mutex to init entities, so release every hold for the wait and restore it
+  // afterwards, including when activateSector throws.
+  unsigned luaHolds = 0;
+  if (m_luaRoot)
+    luaHolds = m_luaRoot->luaEngine().releaseStateMutexHolds();
+  try {
+    for (auto sector : m_worldStorage->sectorsForRegion(region))
+      m_worldStorage->activateSector(sector);
+  } catch (...) {
+    if (luaHolds)
+      m_luaRoot->luaEngine().restoreStateMutexHolds(luaHolds);
+    throw;
+  }
+  if (luaHolds)
+    m_luaRoot->luaEngine().restoreStateMutexHolds(luaHolds);
 }
 
 bool WorldServer::regionActive(RectI const& region) {
@@ -4975,17 +5016,39 @@ void WorldServer::setTemplate(WorldTemplatePtr newTemplate) {
         m_worldStorage->logicalWindowPreviewEnabled() ? m_worldStorage.get() : nullptr);
     m_worldTemplate = std::move(newTemplate);
   }
-  for (auto& client : clientIds()) {
-    auto& info = m_clientInfo.get(client);
-    bool local = info->info->local;
-    bool isAdmin = info->info->admin;
-    auto netRules = info->clientState.netCompatibilityRules();
-    auto subWorldId = info->subWorldId;
-    SpawnTarget spawnTarget;
-    if (auto player = clientPlayer(client))
-      spawnTarget = SpawnTargetPosition(player->position() + player->feetOffset());
-    removeClient(client);
-    addClient(client, spawnTarget, local, isAdmin, netRules, subWorldId);
+  // A region thread that re-adds clients would wait in activateSector for a
+  // sector it is still committing. Entity iteration cannot release the live
+  // lock without leaving dangling map pointers. Swap the template now and
+  // re-add clients when this thread can wait.
+  if (LogicalSectorRuntime::currentThreadIsRegionThread() || m_entityIterationDepth > 0) {
+    m_pendingTemplateRebind = true;
+    return;
+  }
+  m_pendingTemplateRebind = true;
+  flushPendingTemplateRebind();
+}
+
+void WorldServer::flushPendingTemplateRebind() {
+  if (LogicalSectorRuntime::currentThreadIsRegionThread() || m_entityIterationDepth > 0)
+    return;
+  // Re-adding a client waits for sectors. A region thread may swap the
+  // template again during that wait, so apply until nothing newer is pending.
+  while (m_pendingTemplateRebind) {
+    m_pendingTemplateRebind = false;
+    for (auto& client : clientIds()) {
+      if (!m_clientInfo.contains(client))
+        continue;
+      auto& info = m_clientInfo.get(client);
+      bool local = info->info->local;
+      bool isAdmin = info->info->admin;
+      auto netRules = info->clientState.netCompatibilityRules();
+      auto subWorldId = info->subWorldId;
+      SpawnTarget spawnTarget;
+      if (auto player = clientPlayer(client))
+        spawnTarget = SpawnTargetPosition(player->position() + player->feetOffset());
+      removeClient(client);
+      addClient(client, spawnTarget, local, isAdmin, netRules, subWorldId);
+    }
   }
 }
 

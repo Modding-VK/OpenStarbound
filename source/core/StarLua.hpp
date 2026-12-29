@@ -620,6 +620,11 @@ public:
   // Recursive: Lua callbacks on this thread may re-enter the same engine.
   // ScriptCache takes this lock before its own mutex.
   RecursiveMutex& stateMutex() const;
+  unsigned stateMutexHolds() const;
+  // Drop every hold of this thread so another thread can run Lua while this
+  // one waits. restoreStateMutexHolds takes the same depth again.
+  unsigned releaseStateMutexHolds() const;
+  void restoreStateMutexHolds(unsigned holds) const;
 private:
   friend struct LuaDetail::LuaHandle;
   friend class LuaReference;
@@ -2212,6 +2217,22 @@ T* LuaEngine::getUserData(int handleIndex) {
 
 inline RecursiveMutex& LuaEngine::stateMutex() const {
   return m_stateMutex;
+}
+
+inline unsigned LuaEngine::stateMutexHolds() const {
+  return m_stateMutex.holds();
+}
+
+inline unsigned LuaEngine::releaseStateMutexHolds() const {
+  unsigned held = m_stateMutex.holds();
+  for (unsigned i = 0; i < held; ++i)
+    m_stateMutex.unlock();
+  return held;
+}
+
+inline void LuaEngine::restoreStateMutexHolds(unsigned holds) const {
+  for (unsigned i = 0; i < holds; ++i)
+    m_stateMutex.lock();
 }
 
 inline void LuaEngine::destroyHandle(int handleIndex) {
