@@ -573,11 +573,8 @@ bool UniverseServer::updatePlanetType(CelestialCoordinate const& coordinate, Str
 }
 
 bool UniverseServer::setWeather(CelestialCoordinate const& coordinate, String const& weatherName, bool force) {
-  RecursiveMutexLocker locker(m_mainLock);
-
   if (!coordinate.isNull() && m_celestialDatabase->coordinateValid(coordinate)) {
     if (auto world = createWorld(CelestialWorldId(coordinate))) {
-      locker.unlock();
       world->executeAction([weatherName, force](WorldServerThread*, WorldServer* ws) { ws->setWeather(weatherName, force); });
       return true;
     }
@@ -587,12 +584,9 @@ bool UniverseServer::setWeather(CelestialCoordinate const& coordinate, String co
 }
 
 StringList UniverseServer::weatherList(CelestialCoordinate const& coordinate) {
-  RecursiveMutexLocker locker(m_mainLock);
-
   StringList result;
   if (!coordinate.isNull() && m_celestialDatabase->coordinateValid(coordinate)) {
     if (auto world = createWorld(CelestialWorldId(coordinate))) {
-      locker.unlock();
       world->executeAction([&result](WorldServerThread*, WorldServer* ws) { result = ws->weatherList(); });
     }
   }
@@ -832,23 +826,31 @@ void UniverseServer::updateTeams() {
 }
 
 void UniverseServer::updateShips() {
-  RecursiveMutexLocker locker(m_mainLock);
+  RecursiveMutexLocker locker(m_mainLock, false);
   ReadLocker clientsLocker(m_clientsLock);
+  auto clients = m_clients.values();
+  clientsLocker.unlock();
 
-  for (auto const& p : m_clients) {
-    auto newShipUpgrades = p.second->shipUpgrades();
-    if (auto shipWorld = getWorld(ClientShipWorldId(p.second->playerUuid()))) {
-      locker.unlock();
+  for (auto const& clientContext : clients) {
+    auto newShipUpgrades = clientContext->shipUpgrades();
+    locker.lock();
+    clientsLocker.lock();
+    auto shipWorld = getWorld(ClientShipWorldId(clientContext->playerUuid()));
+    clientsLocker.unlock();
+    locker.unlock();
+
+    if (shipWorld) {
+      // An upgrade waits for the sectors it generates, and their scripts can
+      // call the universe. Do not hold its locks here.
       shipWorld->executeAction([&](WorldServerThread* shipWorldThread, WorldServer* shipWorld) {
-        locker.lock();
         String species;
         Json jSpecies = shipWorld->getProperty("ship.species");
         if (jSpecies.isType(Json::Type::String))
           species = jSpecies.toString();
         else
-          shipWorld->setProperty("ship.species", species = p.second->shipSpecies());
+          shipWorld->setProperty("ship.species", species = clientContext->shipSpecies());
 
-        p.second->setShipSpecies(species);
+        clientContext->setShipSpecies(species);
         auto const& speciesShips = m_speciesShips.get(species);
         Json jOldShipLevel = shipWorld->getProperty("ship.level");
         unsigned newShipLevel = min<unsigned>(speciesShips.size() - 1, newShipUpgrades.shipLevel);
@@ -862,12 +864,12 @@ void UniverseServer::updateShips() {
               newShipUpgrades.apply(shipStructure.configValue("shipUpgrades"));
             }
 
-            p.second->setShipUpgrades(newShipUpgrades);
+            clientContext->setShipUpgrades(newShipUpgrades);
             // WorldServerThread::readChunks returns nothing if the read fails. A
             // ship always has chunks, and an empty update would erase them all.
             auto shipChunks = shipWorldThread->readChunks();
             if (!shipChunks.empty())
-              p.second->updateShipChunks(std::move(shipChunks));
+              clientContext->updateShipChunks(std::move(shipChunks));
           }
         }
         shipWorld->setProperty("ship.level", newShipUpgrades.shipLevel);
@@ -877,9 +879,9 @@ void UniverseServer::updateShips() {
       });
     }
 
-    if (auto systemWorld = p.second->systemWorld()) {
+    if (auto systemWorld = clientContext->systemWorld()) {
       float speed = newShipUpgrades.shipSpeed;
-      systemWorld->executeClientShipAction(p.first, [speed](SystemClientShip* ship) {
+      systemWorld->executeClientShipAction(clientContext->clientId(), [speed](SystemClientShip* ship) {
         if (ship)
           ship->setSpeed(speed);
       });
@@ -980,6 +982,7 @@ void UniverseServer::reapConnections() {
       }
     }
   }
+  clientsLocker.unlock();
 
   locker.lock();
   // Once connections are waiting to close, send any pending data and wait up
@@ -1013,131 +1016,182 @@ void UniverseServer::processPlanetTypeChanges() {
 
 void UniverseServer::warpPlayers() {
   RecursiveMutexLocker locker(m_mainLock);
+  auto warpClients = m_pendingPlayerWarps.keys();
+  auto subWorldClients = m_pendingSubWorlds.keys();
+  locker.unlock();
+
+  for (auto clientId : warpClients)
+    warpPlayer(clientId);
+  for (auto clientId : subWorldClients)
+    openSubWorlds(clientId);
+}
+
+ServerClientContextPtr UniverseServer::beginWarp(ConnectionId clientId) {
+  RecursiveMutexLocker locker(m_mainLock);
   ReadLocker clientsLocker(m_clientsLock);
+  if (m_disconnectingClients.contains(clientId))
+    return {};
+  auto clientContext = m_clients.value(clientId);
+  if (clientContext)
+    m_warpingClient = clientId;
+  return clientContext;
+}
 
-  for (auto const& clientId : m_pendingPlayerWarps.keys()) {
-    auto& warp = m_pendingPlayerWarps.get(clientId);
-    WarpAction warpAction = warp.first;
-    bool deploy = warp.second;
+void UniverseServer::endWarp() {
+  RecursiveMutexLocker locker(m_mainLock);
+  m_warpingClient.reset();
+}
 
-    auto clientContext = m_clients.value(clientId);
-    if (!clientContext)
-      continue;
+void UniverseServer::warpPlayer(ConnectionId clientId) {
+  auto clientContext = beginWarp(clientId);
+  if (!clientContext)
+    return;
+  auto warpGuard = finally([this]() { endWarp(); });
 
-    if (auto toPlayerUuid = warpAction.ptr<WarpToPlayer>()) {
-      bool authorized = clientContext->isAdmin() || !m_secureWarps;
-      if (!authorized) {
-        auto requesterTeam = m_teamManager->getTeam(clientContext->playerUuid());
-        auto targetTeam = m_teamManager->getTeam(*toPlayerUuid);
-        if (requesterTeam && targetTeam && *requesterTeam == *targetTeam)
-          authorized = true;
-      }
-      if (!authorized) {
-        Logger::warn("UniverseServer: Denied WarpToPlayer from client {} ({}) to UUID {}",
-                     clientId, clientContext->descriptiveName(), toPlayerUuid->hex());
-        m_connectionServer->sendPackets(clientId, {make_shared<PlayerWarpResultPacket>(false, warpAction, true)});
-        m_pendingPlayerWarps.remove(clientId);
-        continue;
-      }
+  // The request leaves the map here, so that one that arrives during this
+  // attempt, or the way back after a failure, is not removed with it.
+  RecursiveMutexLocker locker(m_mainLock);
+  auto request = m_pendingPlayerWarps.maybeTake(clientId);
+  locker.unlock();
+  if (!request)
+    return;
+  WarpAction warpAction = request->first;
+  bool deploy = request->second;
+
+  if (auto toPlayerUuid = warpAction.ptr<WarpToPlayer>()) {
+    bool authorized = clientContext->isAdmin() || !m_secureWarps;
+    if (!authorized) {
+      auto requesterTeam = m_teamManager->getTeam(clientContext->playerUuid());
+      auto targetTeam = m_teamManager->getTeam(*toPlayerUuid);
+      if (requesterTeam && targetTeam && *requesterTeam == *targetTeam)
+        authorized = true;
     }
-
-    WarpToWorld warpToWorld = resolveWarpAction(warpAction, clientId, deploy);
-
-    if (auto maybeToWorld = triggerWorldCreation(warpToWorld.world)) {
-      Logger::info("UniverseServer: Warping player {} to {}", clientId, printWarpAction(warpToWorld));
-      if (auto toWorld = maybeToWorld.value()) {
-        locker.unlock();
-        if (toWorld->spawnTargetValid(warpToWorld.target)) {
-          if (auto currentWorld = clientContext->playerWorld()) {
-            if (auto playerRevivePosition = currentWorld->playerRevivePosition(clientId))
-              clientContext->setPlayerReturnWarp(WarpToWorld{currentWorld->worldId(), SpawnTargetPosition(*playerRevivePosition)});
-            clientContext->clearPlayerWorld();
-            m_connectionServer->sendPackets(clientId, currentWorld->removeClient(clientId));
-            m_chatProcessor->leaveChannel(clientId, printWorldId(currentWorld->worldId()));
-          }
-          clientContext->setOrbitWarpAction({});
-
-          // having stale world ids in the client context is bad,
-          // make sure it's at least null until the next client context update
-          sendClientContextUpdate(clientContext);
-
-          // Checking the spawn target validity then adding the client is not
-          // perfect, it can still become invalid in between, if we fail at
-          // adding the client we need to warp them back.
-          bool clientAdded = toWorld && toWorld->addClient(clientId, warpToWorld.target, !clientContext->remoteAddress(), clientContext->canBecomeAdmin(), clientContext->netRules());
-
-          locker.lock();
-          if (clientAdded) {
-            clientContext->setPlayerWorld(toWorld);
-            m_chatProcessor->joinChannel(clientId, printWorldId(warpToWorld.world));
-
-            if (warpToWorld.world.is<ClientShipWorldId>()) {
-              if (auto clientId = getClientForUuid(warpToWorld.world.get<ClientShipWorldId>())) {
-                if (auto systemWorld = m_clients.get(*clientId)->systemWorld())
-                  clientContext->setOrbitWarpAction(systemWorld->clientWarpAction(*clientId));
-              }
-            }
-          }
-          m_connectionServer->sendPackets(clientId, {make_shared<PlayerWarpResultPacket>(true, warpAction, false)});
-          if (clientAdded) {
-            m_pendingPlayerWarps.remove(clientId);
-          } else {
-            Logger::info("UniverseServer: Warping player {} failed, could not be added to world '{}'", clientId, printWorldId(warpToWorld.world));
-            warpFailed(clientId, warpAction, warpToWorld.world, true);
-          }
-        } else {
-          Logger::info("UniverseServer: Warping player {} failed, invalid spawn target '{}'", clientId, printSpawnTarget(warpToWorld.target));
-          locker.lock();
-          m_connectionServer->sendPackets(clientId, {make_shared<PlayerWarpResultPacket>(false, warpAction, true)});
-          warpFailed(clientId, warpAction, warpToWorld.world, true);
-        }
-      } else {
-        Logger::info("UniverseServer: Warping player {} failed, invalid world '{}' or world failed to load", clientId, printWorldId(warpToWorld.world));
-        m_connectionServer->sendPackets(clientId, {make_shared<PlayerWarpResultPacket>(false, warpAction, false)});
-        warpFailed(clientId, warpAction, warpToWorld.world, false);
-      }
-    } else {
-      // If the world is not created yet, just wait for it to create.
-      //m_pendingPlayerWarps[clientId] = {warpAction, deploy}; // Bott: ...there's no point to setting it again like this since it's already set. Nothing above removes it by this point.
+    if (!authorized) {
+      Logger::warn("UniverseServer: Denied WarpToPlayer from client {} ({}) to UUID {}",
+                   clientId, clientContext->descriptiveName(), toPlayerUuid->hex());
+      m_connectionServer->sendPackets(clientId, {make_shared<PlayerWarpResultPacket>(false, warpAction, true)});
+      // This request may have replaced the way back after a failed warp.
+      locker.lock();
+      ReadLocker clientsLocker(m_clientsLock);
+      warpFailed(clientId, warpAction, {}, false);
+      return;
     }
   }
-  
-  for (auto const& clientId : m_pendingSubWorlds.keys()) {
-    auto& pendingSubWorlds = m_pendingSubWorlds.get(clientId);
-    auto clientContext = m_clients.value(clientId);
-    if (!clientContext)
-      continue;
 
-    for (auto const& swid : pendingSubWorlds.keys()) {
-      auto& worldId = pendingSubWorlds.get(swid);
-      if (auto maybeToWorld = triggerWorldCreation(worldId)) {
-        Logger::info("UniverseServer: Sending player {} subworld {} to {}", clientId, swid, printWorldId(worldId));
-        if (auto toWorld = maybeToWorld.value()) {
-          locker.unlock();
+  WarpToWorld warpToWorld = resolveWarpAction(warpAction, clientId, deploy);
 
-          bool clientAdded = toWorld && toWorld->addClient(mainToSubWorldConnectionId(clientId), SpawnTarget(), !clientContext->remoteAddress(), clientContext->canBecomeAdmin(), clientContext->netRules(), swid);
+  ReadLocker clientsLocker(m_clientsLock, false);
+  locker.lock();
+  clientsLocker.lock();
+  auto maybeToWorld = triggerWorldCreation(warpToWorld.world);
+  if (!maybeToWorld) {
+    // If the world is not created yet, try again on the next update.
+    m_pendingPlayerWarps.insert({clientId, request.take()});
+    return;
+  }
+  clientsLocker.unlock();
+  locker.unlock();
 
-          locker.lock();
-          if (clientAdded) {
-            clientContext->setSubWorld(swid,toWorld);
-            //m_chatProcessor->joinChannel(clientId, printWorldId(warpToWorld.world));
-            
-          } else {
-            Logger::info("UniverseServer: Player {} subworld {} failed", clientId, swid);
-            m_connectionServer->sendPackets(clientId, {make_shared<ClientSubWorldReject>(swid)});
-          }
-        } else {
-          Logger::info("UniverseServer: Player {} subworld {} failed, invalid world '{}' or world failed to load", clientId, swid, printWorldId(worldId));
-          m_connectionServer->sendPackets(clientId, {make_shared<ClientSubWorldReject>(swid)});
-        }
-        pendingSubWorlds.remove(swid);
-      } else {
-        // If the world is not created yet, wait for it to create.
+  Logger::info("UniverseServer: Warping player {} to {}", clientId, printWarpAction(warpToWorld));
+  auto toWorld = maybeToWorld.take();
+  if (!toWorld) {
+    Logger::info("UniverseServer: Warping player {} failed, invalid world '{}' or world failed to load", clientId, printWorldId(warpToWorld.world));
+    locker.lock();
+    clientsLocker.lock();
+    m_connectionServer->sendPackets(clientId, {make_shared<PlayerWarpResultPacket>(false, warpAction, false)});
+    warpFailed(clientId, warpAction, warpToWorld.world, false);
+    return;
+  }
+
+  // World scripts can call the universe, so these calls must not hold its
+  // locks. The client stays connected until endWarp. The world can stop, and
+  // then shutdownInactiveWorlds sends its clients to their ships.
+  if (!toWorld->spawnTargetValid(warpToWorld.target)) {
+    Logger::info("UniverseServer: Warping player {} failed, invalid spawn target '{}'", clientId, printSpawnTarget(warpToWorld.target));
+    locker.lock();
+    clientsLocker.lock();
+    m_connectionServer->sendPackets(clientId, {make_shared<PlayerWarpResultPacket>(false, warpAction, true)});
+    warpFailed(clientId, warpAction, warpToWorld.world, true);
+    return;
+  }
+
+  if (auto currentWorld = clientContext->playerWorld()) {
+    if (auto playerRevivePosition = currentWorld->playerRevivePosition(clientId))
+      clientContext->setPlayerReturnWarp(WarpToWorld{currentWorld->worldId(), SpawnTargetPosition(*playerRevivePosition)});
+    clientContext->clearPlayerWorld();
+    m_connectionServer->sendPackets(clientId, currentWorld->removeClient(clientId));
+    m_chatProcessor->leaveChannel(clientId, printWorldId(currentWorld->worldId()));
+  }
+  clientContext->setOrbitWarpAction({});
+
+  // having stale world ids in the client context is bad,
+  // make sure it's at least null until the next client context update
+  sendClientContextUpdate(clientContext);
+
+  // Checking the spawn target validity then adding the client is not
+  // perfect, it can still become invalid in between, if we fail at
+  // adding the client we need to warp them back.
+  bool clientAdded = toWorld->addClient(clientId, warpToWorld.target, !clientContext->remoteAddress(), clientContext->canBecomeAdmin(), clientContext->netRules());
+
+  locker.lock();
+  clientsLocker.lock();
+  if (clientAdded) {
+    clientContext->setPlayerWorld(toWorld);
+    m_chatProcessor->joinChannel(clientId, printWorldId(warpToWorld.world));
+
+    if (warpToWorld.world.is<ClientShipWorldId>()) {
+      if (auto ownerId = getClientForUuid(warpToWorld.world.get<ClientShipWorldId>())) {
+        if (auto systemWorld = m_clients.get(*ownerId)->systemWorld())
+          clientContext->setOrbitWarpAction(systemWorld->clientWarpAction(*ownerId));
       }
     }
-    if (pendingSubWorlds.empty()) {
+  }
+  m_connectionServer->sendPackets(clientId, {make_shared<PlayerWarpResultPacket>(true, warpAction, false)});
+  if (!clientAdded) {
+    Logger::info("UniverseServer: Warping player {} failed, could not be added to world '{}'", clientId, printWorldId(warpToWorld.world));
+    warpFailed(clientId, warpAction, warpToWorld.world, true);
+  }
+}
+
+void UniverseServer::openSubWorlds(ConnectionId clientId) {
+  auto clientContext = beginWarp(clientId);
+  if (!clientContext)
+    return;
+  auto warpGuard = finally([this]() { endWarp(); });
+
+  RecursiveMutexLocker locker(m_mainLock);
+  ReadLocker clientsLocker(m_clientsLock);
+  for (auto const& request : m_pendingSubWorlds.value(clientId)) {
+    auto swid = request.first;
+    auto const& worldId = request.second;
+    auto maybeToWorld = triggerWorldCreation(worldId);
+    if (!maybeToWorld)
+      continue; // If the world is not created yet, wait for it to create.
+
+    auto pending = m_pendingSubWorlds.ptr(clientId);
+    if (!pending || pending->value(swid) != worldId)
+      continue; // Cancelled or replaced during the previous one.
+    pending->remove(swid);
+    if (pending->empty())
       m_pendingSubWorlds.remove(clientId);
+
+    clientsLocker.unlock();
+    locker.unlock();
+
+    Logger::info("UniverseServer: Sending player {} subworld {} to {}", clientId, swid, printWorldId(worldId));
+    auto toWorld = maybeToWorld.take();
+    if (!toWorld) {
+      Logger::info("UniverseServer: Player {} subworld {} failed, invalid world '{}' or world failed to load", clientId, swid, printWorldId(worldId));
+      m_connectionServer->sendPackets(clientId, {make_shared<ClientSubWorldReject>(swid)});
+    } else if (toWorld->addClient(mainToSubWorldConnectionId(clientId), SpawnTarget(), !clientContext->remoteAddress(), clientContext->canBecomeAdmin(), clientContext->netRules(), swid)) {
+      clientContext->setSubWorld(swid, toWorld);
+    } else {
+      Logger::info("UniverseServer: Player {} subworld {} failed", clientId, swid);
+      m_connectionServer->sendPackets(clientId, {make_shared<ClientSubWorldReject>(swid)});
     }
+
+    locker.lock();
+    clientsLocker.lock();
   }
 }
 
@@ -1304,16 +1358,22 @@ void UniverseServer::arriveShips() {
     if (!location)
       return false;
 
-    if (!coordinate.isSystem() && !triggerWorldCreation(CelestialWorldId(coordinate)))
+    // The planet can close again while the ship is created below, so it is
+    // only needed once.
+    if (!coordinate.isSystem() && clientContext->shipCoordinate() != coordinate && !triggerWorldCreation(CelestialWorldId(coordinate)))
       return false;
-
-    Logger::info("UniverseServer: Arriving ship for player {} at {}", clientId, coordinate);
 
     // world is loaded, ship has arrived
     clientContext->setShipCoordinate(coordinate);
     clientContext->setShipLocation(location);
 
-    if (auto clientShip = createWorld(ClientShipWorldId(clientContext->playerUuid()))) {
+    auto maybeClientShip = triggerWorldCreation(ClientShipWorldId(clientContext->playerUuid()));
+    if (!maybeClientShip)
+      return false;
+
+    Logger::info("UniverseServer: Arriving ship for player {} at {}", clientId, coordinate);
+
+    if (auto clientShip = maybeClientShip.take()) {
       auto skyParameters = clientSystem->clientSkyParameters(clientId);
       locker.unlock();
       clientShip->executeAction([&](WorldServerThread*, WorldServer* worldServer) {
@@ -1541,15 +1601,20 @@ void UniverseServer::shutdownInactiveWorlds() {
         Logger::error("UniverseServer: World {} has stopped due to an error", worldId);
         worldDiedWithError(world->worldId());
       } else if (world->noClients() && world->shouldExpire()) {
+        locker.lock();
+        auto pendingPlayerWarps = m_pendingPlayerWarps;
+        auto pendingSubWorlds = m_pendingSubWorlds;
+        locker.unlock();
+
         bool anyPendingWarps = false;
-        for (auto const& p : m_pendingPlayerWarps) {
+        for (auto const& p : pendingPlayerWarps) {
           if (resolveWarpAction(p.second.first, p.first, p.second.second).world == world->worldId()) {
             anyPendingWarps = true;
             break;
           }
         }
         if (!anyPendingWarps) {
-          for (auto const& p : m_pendingSubWorlds) {
+          for (auto const& p : pendingSubWorlds) {
             for (auto const& ps : p.second) {
               if (ps.second == world->worldId()) {
                 // not really a warp, but close enough.
@@ -2120,9 +2185,11 @@ void UniverseServer::packetsReceived(UniverseConnectionServer*, ConnectionId cli
             m_connectionServer->sendPackets(clientId, {make_shared<ClientSubWorldReject>(cwtRequest->subWorldId)});
           } else {
             //Logger::info("UniverseServer: Accepting client {} subworld {} on world {}", clientId, cwtRequest->subWorldId, cwtRequest->worldId);
+            RecursiveMutexLocker locker(m_mainLock);
             m_pendingSubWorlds[clientId][cwtRequest->subWorldId] = cwtRequest->worldId;
           }
         } else {
+          RecursiveMutexLocker locker(m_mainLock);
           if (m_pendingSubWorlds.contains(clientId)) {
             if (m_pendingSubWorlds[clientId].contains(cwtRequest->subWorldId)) {
               //Logger::info("UniverseServer: Cancelling pending client {} subworld {}", clientId, cwtRequest->subWorldId);
@@ -2527,7 +2594,9 @@ void UniverseServer::acceptConnection(UniverseConnection connection, Maybe<HostA
 }
 
 WarpToWorld UniverseServer::resolveWarpAction(WarpAction warpAction, ConnectionId clientId, bool deploy) const {
+  ReadLocker clientsLocker(m_clientsLock);
   auto clientContext = m_clients.value(clientId);
+  clientsLocker.unlock();
   if (!clientContext)
     return {};
 
@@ -2562,15 +2631,20 @@ WarpToWorld UniverseServer::resolveWarpAction(WarpAction warpAction, ConnectionI
       toWorldId = toWorld->world;
     spawnTarget = toWorld->target;
   } else if (auto toPlayerUuid = warpAction.ptr<WarpToPlayer>()) {
-    if (auto toClientId = getClientForUuid(*toPlayerUuid)) {
-      if (auto toClientWorld = m_clients.get(*toClientId)->playerWorld()) {
-        if (auto toClientPosition = toClientWorld->playerRevivePosition(*toClientId)) {
-          toWorldId = toClientWorld->worldId();
-          if (deploy)
-            spawnTarget.reset();
-          else
-            spawnTarget = SpawnTargetPosition(*toClientPosition);
-        }
+    clientsLocker.lock();
+    auto toClientId = getClientForUuid(*toPlayerUuid);
+    WorldServerThreadPtr toClientWorld;
+    if (toClientId)
+      toClientWorld = m_clients.get(*toClientId)->playerWorld();
+    clientsLocker.unlock();
+
+    if (toClientWorld) {
+      if (auto toClientPosition = toClientWorld->playerRevivePosition(*toClientId)) {
+        toWorldId = toClientWorld->worldId();
+        if (deploy)
+          spawnTarget.reset();
+        else
+          spawnTarget = SpawnTargetPosition(*toClientPosition);
       }
     }
   } else if (auto shortcut = warpAction.ptr<WarpAlias>()) {
@@ -2592,6 +2666,7 @@ WarpToWorld UniverseServer::resolveWarpAction(WarpAction warpAction, ConnectionI
   }
 
   if (auto shipWorldId = toWorldId.ptr<ClientShipWorldId>()) {
+    clientsLocker.lock();
     if (m_secureWarps && !canWarpToShip(clientId, *shipWorldId))
       return {};
   }
@@ -2638,14 +2713,30 @@ bool UniverseServer::canWarpToShip(ConnectionId clientId, Uuid const& targetShip
 
 void UniverseServer::doDisconnection(ConnectionId clientId, String const& reason) {
   RecursiveMutexLocker locker(m_mainLock);
+  // Warp and disconnection must not overlap for the same client. Both run on
+  // the server thread now. This keeps them apart if another thread calls it.
+  while (m_warpingClient == clientId || m_disconnectingClients.contains(clientId)) {
+    locker.unlock();
+    Thread::sleep(1);
+    locker.lock();
+  }
+
   WriteLocker clientsLocker(m_clientsLock);
   RecursiveMutexLocker luaLocker(m_luaLock,false);
   if (auto clientContext = m_clients.value(clientId)) {
+    m_disconnectingClients.add(clientId);
+    auto disconnectingGuard = finally([this, clientId]() {
+      RecursiveMutexLocker locker(m_mainLock);
+      m_disconnectingClients.remove(clientId);
+    });
     clientsLocker.unlock();
+    // Scripts run with the Lua lock and can take the main lock.
+    locker.unlock();
     luaLocker.lock();
     for (auto& p : m_scriptContexts)
       p.second->invoke("doDisconnection", clientId);
     luaLocker.unlock();
+    locker.lock();
 
     m_teamManager->playerDisconnected(clientContext->playerUuid());
     // The client should revive at their ship if they are in an un-revivable
@@ -2757,23 +2848,16 @@ WorldServerThreadPtr UniverseServer::getWorld(WorldId const& worldId) {
 }
 
 WorldServerThreadPtr UniverseServer::createWorld(WorldId const& worldId) {
-  if (!m_worlds.contains(worldId)) {
-    if (auto promise = makeWorldPromise(worldId))
-      m_worlds.add(worldId, promise.take());
-    else
-      return {};
+  while (!m_stop) {
+    RecursiveMutexLocker locker(m_mainLock);
+    ReadLocker clientsLocker(m_clientsLock);
+    if (auto world = triggerWorldCreation(worldId))
+      return world.take();
+    clientsLocker.unlock();
+    locker.unlock();
+    Thread::sleep(1);
   }
-
-  auto& maybeWorldPromise = m_worlds.get(worldId);
-  if (!maybeWorldPromise)
-    return {};
-  try {
-    return maybeWorldPromise->get();
-  } catch (std::exception const& e) {
-    maybeWorldPromise.reset();
-    worldCreationFailed(worldId, e);
-    return {};
-  }
+  return {};
 }
 
 Maybe<WorldServerThreadPtr> UniverseServer::triggerWorldCreation(WorldId const& worldId) {
@@ -2821,7 +2905,7 @@ Maybe<UniverseServer::WorldServerPromise> UniverseServer::makeWorldPromise(World
 
 Maybe<UniverseServer::WorldServerPromise> UniverseServer::shipWorldPromise(
   ClientShipWorldId const& clientShipWorldId) {
-  auto clientId = clientForUuid(clientShipWorldId);
+  auto clientId = getClientForUuid(clientShipWorldId);
   if (!clientId)
     return {};
 
@@ -3115,7 +3199,7 @@ Maybe<UniverseServer::WorldServerPromise> UniverseServer::clientCustomWorldPromi
   if (configuration->get("disallowClientCustomWorlds").optBool().value(false))
     return {};
   
-  auto clientId = clientForUuid(clientCustomWorldId.uuid);
+  auto clientId = getClientForUuid(clientCustomWorldId.uuid);
   if (!clientId)
     return {};
   
@@ -3216,7 +3300,7 @@ void UniverseServer::notifyWorldCreated(WorldId const& worldId) {
       uuid = customWorldId->uuid;
     }
     if (uuid) {
-      auto clientId = clientForUuid(*uuid);
+      auto clientId = getClientForUuid(*uuid);
       if (clientId) {
         auto clientContext = m_clients.get(*clientId);
         if (clientContext->netRules().version() >= 16) {
@@ -3305,8 +3389,15 @@ void UniverseServer::warpFailed(ConnectionId clientId, WarpAction const& action,
   auto clientContext = m_clients.get(clientId);
   String reason = m_worldFailures.value(toWorld);
 
+  // The failed request is no longer in the map. One that arrived while it was
+  // in progress takes precedence, and deals with a client that has no world.
+  if (m_pendingPlayerWarps.contains(clientId)) {
+    if (!reason.empty())
+      notifyClient(clientId, reason);
+    return;
+  }
+
   if (clientContext->playerWorld()) {
-    m_pendingPlayerWarps.remove(clientId);
     if (!reason.empty())
       notifyClient(clientId, reason);
     return;
@@ -3317,7 +3408,6 @@ void UniverseServer::warpFailed(ConnectionId clientId, WarpAction const& action,
   bool shipFailed = !worldLoaded && toWorld == ClientShipWorldId(clientContext->playerUuid());
   if (shipAlias || shipFailed) {
     Logger::error("UniverseServer: Player {} could not be sent to its ship either, disconnecting", clientId);
-    m_pendingPlayerWarps.remove(clientId);
     m_pendingDisconnections.insert(clientId, reason.empty() ? ShipFailedMessage : reason);
     return;
   }

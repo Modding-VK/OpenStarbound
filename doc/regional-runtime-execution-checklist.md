@@ -664,7 +664,7 @@ etapa acima.
   Numa terceira branch, `executeAction`, `spawnTargetValid` e o início de
   `addClient` passam a tomar a trava viva, e `activateSector` já não deixa as
   threads de região em pausa. Falta revisar as branches empilhadas, repetir as
-  rotas no jogo e tratar o risco 2 e os achados A e C registrados; ver
+  rotas no jogo e tratar o risco 2 e o achado C registrados; ver
   [runtime-crash-remove-client-2026-12-28.md](runtime-crash-remove-client-2026-12-28.md).
 - [ ] Tabela de setores lida sem a trava viva com `logicalWindowPreview` ligado
   (28/12/2026): corrigida e coberta por um teste com ThreadSanitizer. Falta a
@@ -674,6 +674,13 @@ etapa acima.
   ficava pronta. Corrigida e coberta por testes, também com ThreadSanitizer. Falta a
   revisão independente e a repetição no jogo; ver
   [terraform-with-preview-2026-12-28.md](terraform-with-preview-2026-12-28.md).
+- [ ] Travas do universo presas enquanto espera um mundo (achado A,
+  28/12/2026): corrigidas no warp, na atualização das naves e na criação de
+  mundos, com testes que bloqueiam sem a correção sobre `b18c5e7c`. Depois do
+  merge de `c0b6af92`, as falhas de warp usam `warpFailed`. Faltam a revisão independente,
+  `executeForClient`, `flyShips`, `processUniverseFlags`, `setPause` e o resto de
+  `arriveShips`; ver
+  [universe-lock-cycle-2026-12-28.md](universe-lock-cycle-2026-12-28.md).
 
 ## Política merge H4/H5 (timer + idle antecipado)
 1. Timer 15–20 min CONTINUA — ao vencer, merge lote mesmo com frentes ativas.
