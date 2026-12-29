@@ -71,8 +71,9 @@ private:
   String makeNickUnique(String nick);
 
   // Returns true if message was handled completely and needs no further
-  // processing.
-  bool handleCommand(ChatReceivedMessage& message);
+  // processing. The caller holds m_mutex. A command handler may wait for a
+  // world, so this lock is released for that call and taken again afterwards.
+  bool handleCommand(ChatReceivedMessage& message, RecursiveMutexLocker& locker);
 
   mutable RecursiveMutex m_mutex;
 

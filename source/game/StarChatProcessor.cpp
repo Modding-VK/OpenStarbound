@@ -134,7 +134,7 @@ void ChatProcessor::broadcast(ConnectionId sourceConnectionId, String const& tex
 
   message.data = std::move(data);
 
-  if (handleCommand(message))
+  if (handleCommand(message, locker))
     return;
 
   for (auto& pair : m_clients)
@@ -153,7 +153,7 @@ void ChatProcessor::message(ConnectionId sourceConnectionId, MessageContext::Mod
 
   message.data = std::move(data);
 
-  if (handleCommand(message))
+  if (handleCommand(message, locker))
     return;
 
   for (auto clientId : m_channels[channelName]) {
@@ -174,7 +174,7 @@ void ChatProcessor::whisper(ConnectionId sourceConnectionId, ConnectionId target
 
   message.data = std::move(data);
 
-  if (handleCommand(message))
+  if (handleCommand(message, locker))
     return;
 
   if (sourceConnectionId != ServerConnectionId)
@@ -224,7 +224,7 @@ String ChatProcessor::makeNickUnique(String nick) {
   return nick;
 }
 
-bool ChatProcessor::handleCommand(ChatReceivedMessage& message) {
+bool ChatProcessor::handleCommand(ChatReceivedMessage& message, RecursiveMutexLocker& locker) {
   if (!message.text.beginsWith("/")) {
     return false;
   } else if (message.text.beginsWith("//")) {
@@ -247,18 +247,35 @@ bool ChatProcessor::handleCommand(ChatReceivedMessage& message) {
     else
       response = strf("No such nick {}", target);
   } else if (m_commandHandler) {
-    auto res = m_commandHandler(message.fromConnection, command, commandLine);
+    // The handler can wait for the client's world. A script on that world may
+    // ask for a nick or send admin chat, which needs this mutex.
+    auto handler = m_commandHandler;
+    ConnectionId fromConnection = message.fromConnection;
+    locker.unlock();
+    ServerCommandResult res;
+    try {
+      res = handler(fromConnection, command, commandLine);
+    } catch (...) {
+      locker.lock();
+      throw;
+    }
+    locker.lock();
+    // The client can leave while the command waits for the world.
+    if (fromConnection != ServerConnectionId && !m_clients.contains(fromConnection))
+      return true;
     if (res.is<String>()) {
       response = res.get<String>();
     } else {
       Uuid uuid;
-      m_commandPromises[uuid] = make_pair(message.fromConnection,res.get<RpcPromise<String>>());
+      m_commandPromises[uuid] = make_pair(fromConnection, res.get<RpcPromise<String>>());
     }
   } else {
     response = strf("No such command {}", command);
   }
 
   if (!response.empty()) {
+    if (!m_clients.contains(message.fromConnection))
+      return true;
     m_clients.get(message.fromConnection).pendingMessages.append({
         MessageContext(MessageContext::CommandResult),
         ServerConnectionId,
@@ -280,8 +297,9 @@ void ChatProcessor::updatePromises() {
       } else {
         response = strf("Error: {}", *m_commandPromises[uuid].second.error());
       }
-      if (!response.empty()) {
-        m_clients.get(m_commandPromises[uuid].first).pendingMessages.append({
+      ConnectionId clientId = m_commandPromises[uuid].first;
+      if (!response.empty() && m_clients.contains(clientId)) {
+        m_clients.get(clientId).pendingMessages.append({
             MessageContext(MessageContext::CommandResult),
             ServerConnectionId,
             connectionNick(ServerConnectionId),
