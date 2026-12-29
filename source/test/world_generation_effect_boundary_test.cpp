@@ -47,7 +47,7 @@ TEST(WorldGenerationEffectBoundaryTest, PureKernelsNeverTouchLiveWorldOrScripts)
 TEST(WorldGenerationEffectBoundaryTest, AuditedUninitializedDefaultsRemainClassified) {
   auto biome = worldGenerationEffectBoundaryFind("world-tile-assign-biome-transition");
   ASSERT_TRUE(biome);
-  EXPECT_TRUE(biome->readsUninitializedDefault);
+  EXPECT_FALSE(biome->readsUninitializedDefault);
   EXPECT_EQ(biome->kind, WorldGenerationEffectKind::PreparedDependency);
 
   auto sky = worldGenerationEffectBoundaryFind("sky-parameters-horizon-clouds");

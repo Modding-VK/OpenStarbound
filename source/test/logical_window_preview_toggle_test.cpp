@@ -56,7 +56,7 @@ struct CountingFacade : WorldGeneratorFacade {
     if (level != SectorLoadLevel::None)
       ++sectorLoads;
   }
-  bool prepareLogicalBaseTiles(WorldStorage*, Sector const&, ServerTileSectorArray::Array&) override {
+  bool prepareLogicalBaseTiles(WorldStorage*, LogicalGenerationSnapshot const&, ServerTileSectorArray::Array&) override {
     noteLogicalCall();
     ++preparations;
     waitWhile(holdPreparation, heldPreparations);
@@ -110,12 +110,12 @@ struct PoolFacade : CountingFacade {
   void logicalGenerationStopping() override { pool.close(); }
   void logicalGenerationStopped() override { pool.releaseIdle(); }
 
-  bool prepareLogicalBaseTiles(WorldStorage* storage, Sector const& sector, ServerTileSectorArray::Array& tiles) override {
+  bool prepareLogicalBaseTiles(WorldStorage* storage, LogicalGenerationSnapshot const& snapshot, ServerTileSectorArray::Array& tiles) override {
     auto lease = pool.acquireCompute();
     if (!lease)
       return false;
     use(*lease);
-    return CountingFacade::prepareLogicalBaseTiles(storage, sector, tiles);
+    return CountingFacade::prepareLogicalBaseTiles(storage, snapshot, tiles);
   }
   LogicalGenerationResult prepareLogicalGenerationStage(WorldStorage* storage, LogicalGenerationSnapshot const& snapshot) override {
     auto lease = pool.acquireCompute();
