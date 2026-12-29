@@ -29,7 +29,7 @@ struct CloudStorageConfig {
 
   static String sidecarFileName();
   static Maybe<CloudStorageConfig> tryLoad(String const& searchDirectory);
-  static void save(String const& searchDirectory, CloudStorageConfig const& config);
+  static bool save(String const& searchDirectory, CloudStorageConfig const& config);
 
   // True if path looks like an existing OSB storage tree.
   static bool detectExistingSave(String const& storagePath);

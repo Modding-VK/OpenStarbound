@@ -21,6 +21,7 @@
 #include "StarUniverseServerLuaBindings.hpp"
 #include "StarCelestialLuaBindings.hpp"
 #include "StarVersioningDatabase.hpp"
+#include "StarWorldFileRecovery.hpp"
 #include "StarExplorationProfile.hpp"
 #include "StarTrace.hpp"
 #include "StarStoryTrace.hpp"
@@ -819,7 +820,7 @@ void UniverseServer::updateShips() {
     auto newShipUpgrades = p.second->shipUpgrades();
     if (auto shipWorld = getWorld(ClientShipWorldId(p.second->playerUuid()))) {
       locker.unlock();
-      shipWorld->executeAction([&](WorldServerThread*, WorldServer* shipWorld) {
+      shipWorld->executeAction([&](WorldServerThread* shipWorldThread, WorldServer* shipWorld) {
         locker.lock();
         String species;
         Json jSpecies = shipWorld->getProperty("ship.species");
@@ -843,7 +844,11 @@ void UniverseServer::updateShips() {
             }
 
             p.second->setShipUpgrades(newShipUpgrades);
-            p.second->updateShipChunks(shipWorld->readChunks());
+            // WorldServerThread::readChunks returns nothing if the read fails. A
+            // ship always has chunks, and an empty update would erase them all.
+            auto shipChunks = shipWorldThread->readChunks();
+            if (!shipChunks.empty())
+              p.second->updateShipChunks(std::move(shipChunks));
           }
         }
         shipWorld->setProperty("ship.level", newShipUpgrades.shipLevel);
@@ -1603,7 +1608,7 @@ void UniverseServer::doTriggeredStorage() {
 
       auto versioningDatabase = Root::singleton().versioningDatabase();
       String clientContextFile = File::relativeTo(m_storageDirectory, strf("{}.clientcontext", p.second->playerUuid().hex()));
-      VersionedJson::writeFile(versioningDatabase->makeCurrentVersionedJson("ClientContext", p.second->storeServerData()), clientContextFile);
+      VersionedJson::tryWriteFile(versioningDatabase->makeCurrentVersionedJson("ClientContext", p.second->storeServerData()), clientContextFile);
     }
 
     locker.lock();
@@ -1620,7 +1625,7 @@ void UniverseServer::saveSettings() {
   auto versioningDatabase = Root::singleton().versioningDatabase();
   auto versionedSettings = versioningDatabase->makeCurrentVersionedJson("UniverseSettings",
                                                                         m_universeSettings->toJson().set("time", m_universeClock->time()));
-  VersionedJson::writeFile(versionedSettings, File::relativeTo(m_storageDirectory, "universe.dat"));
+  VersionedJson::tryWriteFile(versionedSettings, File::relativeTo(m_storageDirectory, "universe.dat"));
 }
 
 void UniverseServer::loadSettings() {
@@ -1774,7 +1779,7 @@ void UniverseServer::saveTempWorldIndex() {
 
   auto versioningDatabase = Root::singleton().versioningDatabase();
   auto versionedJson = versioningDatabase->makeCurrentVersionedJson("TempWorldIndex", worldIndex);
-  VersionedJson::writeFile(versionedJson, File::relativeTo(m_storageDirectory, "tempworlds.index"));
+  VersionedJson::tryWriteFile(versionedJson, File::relativeTo(m_storageDirectory, "tempworlds.index"));
 }
 
 String UniverseServer::tempWorldFile(InstanceWorldId const& worldId) const {
@@ -2576,7 +2581,7 @@ void UniverseServer::doDisconnection(ConnectionId clientId, String const& reason
     // Write the final client context.
     auto versioningDatabase = Root::singleton().versioningDatabase();
     String clientContextFile = File::relativeTo(m_storageDirectory, strf("{}.clientcontext", clientContext->playerUuid().hex()));
-    VersionedJson::writeFile(versioningDatabase->makeCurrentVersionedJson("ClientContext", clientContext->storeServerData()), clientContextFile);
+    VersionedJson::tryWriteFile(versioningDatabase->makeCurrentVersionedJson("ClientContext", clientContext->storeServerData()), clientContextFile);
 
     clientsLocker.lock();
     m_clients.remove(clientId);
@@ -2700,12 +2705,23 @@ Maybe<UniverseServer::WorldServerPromise> UniverseServer::shipWorldPromise(
 
     auto shipChunks = clientContext->shipChunks();
     if (!shipChunks.empty()) {
-      try {
-        Logger::info("UniverseServer: Loading client ship world {}", clientShipWorldId);
-        shipWorld = make_shared<WorldServer>(shipChunks);
-      } catch (std::exception const& e) {
-        Logger::error("UniverseServer: Could not load client ship {}, resetting ship to default state! {}",
-                      clientShipWorldId, outputException(e, false));
+      Logger::info("UniverseServer: Loading client ship world {}", clientShipWorldId);
+      // A new ship removes the entries of the old one from the client's file. If
+      // the old one cannot be kept, this throws and the client is disconnected.
+      auto shipFile = File::relativeTo(m_storageDirectory, strf("{}.shipworld", clientShipWorldId.hex()));
+      auto keptAs = openWorldOrKeepChunks(shipFile, shipChunks, [&]() { shipWorld = make_shared<WorldServer>(shipChunks); });
+      if (keptAs) {
+        Logger::error("UniverseServer: Could not load client ship {}, resetting ship to default state! The old ship was kept as {}",
+                      clientShipWorldId, *keptAs);
+        // Sent directly, because a chat command can hold the ChatProcessor lock
+        // while it waits for a world.
+        try {
+          ChatReceivedMessage message(MessageContext(MessageContext::Whisper), ServerConnectionId, ChatProcessor::ServerNick,
+              strf("Your ship could not be opened and was replaced by a new one. The old ship was kept in the server's universe folder as {}", *keptAs));
+          m_connectionServer->sendPackets(clientContext->clientId(), {make_shared<ChatReceivePacket>(std::move(message))});
+        } catch (std::exception const& e) {
+          Logger::warn("UniverseServer: Could not tell client {} about its old ship: {}", clientContext->clientId(), outputException(e, false));
+        }
       }
     }
 
@@ -2779,12 +2795,9 @@ Maybe<UniverseServer::WorldServerPromise> UniverseServer::celestialWorldPromise(
     WorldServerPtr worldServer;
     String storageFile = File::relativeTo(storageDirectory, strf("{}.world", celestialWorldId.filename()));
     if (File::isFile(storageFile)) {
-      try {
-        Logger::info("UniverseServer: Loading celestial world {}", celestialWorldId);
-        worldServer = make_shared<WorldServer>(File::open(storageFile, IOMode::ReadWrite));
-      } catch (std::exception const& e) {
-        Logger::error("UniverseServer: Could not load celestial world {}, removing! Cause: {}",
-                      celestialWorldId, outputException(e, false));
+      Logger::info("UniverseServer: Loading celestial world {}", celestialWorldId);
+      if (!openWorldFile(storageFile, [&](IODevicePtr const& device) { worldServer = make_shared<WorldServer>(device); })) {
+        Logger::error("UniverseServer: Could not load celestial world {}, removing!", celestialWorldId);
         File::rename(storageFile, strf("{}.{}.fail", storageFile, Time::millisecondsSinceEpoch()));
       }
     }
@@ -2860,13 +2873,10 @@ Maybe<UniverseServer::WorldServerPromise> UniverseServer::instanceWorldPromise(I
         identifier = strf("{}-{}", identifier, instanceWorldId.level.value());
       String storageFile = File::relativeTo(storageDirectory, strf("unique-{}.world", identifier));
       if (File::isFile(storageFile)) {
-        try {
-          Logger::info("UniverseServer: Loading persistent unique instance world {}", instanceWorldId.instance);
-          worldServer = make_shared<WorldServer>(File::open(storageFile, IOMode::ReadWrite));
-          worldExisted = true;
-        } catch (std::exception const& e) {
-          Logger::error("UniverseServer: Could not load persistent unique instance world {}, removing! Cause: {}",
-                        instanceWorldId.instance, outputException(e, false));
+        Logger::info("UniverseServer: Loading persistent unique instance world {}", instanceWorldId.instance);
+        worldExisted = openWorldFile(storageFile, [&](IODevicePtr const& device) { worldServer = make_shared<WorldServer>(device); });
+        if (!worldExisted) {
+          Logger::error("UniverseServer: Could not load persistent unique instance world {}, removing!", instanceWorldId.instance);
           File::rename(storageFile, strf("{}.{}.fail", storageFile, Time::millisecondsSinceEpoch()));
         }
       }
@@ -2880,16 +2890,11 @@ Maybe<UniverseServer::WorldServerPromise> UniverseServer::instanceWorldPromise(I
       uint64_t deleteTime = worldConfig.optInt("tempWorldDeleteTime").value(0);
       if (File::isFile(storageFile)) {
         if (m_tempWorldIndex.contains(instanceWorldId)) {
-          auto file = File::open(storageFile, IOMode::ReadWrite);
-          if (file->size() > 0) {
+          if (File::fileSize(storageFile) > 0) {
             Logger::info("UniverseServer: Loading temporary instance world {} from storage", instanceWorldId);
-            try {
-              worldServer = make_shared<WorldServer>(file);
-              worldExisted = true;
-            } catch (std::exception const& e) {
-              Logger::error("UniverseServer: Could not load temporary instance world '{}', re-creating cause: {}",
-                            instanceWorldId, outputException(e, false));
-            }
+            worldExisted = openWorldFile(storageFile, [&](IODevicePtr const& device) { worldServer = make_shared<WorldServer>(device); });
+            if (!worldExisted)
+              Logger::error("UniverseServer: Could not load temporary instance world '{}', re-creating", instanceWorldId);
           }
         } else {
           File::remove(storageFile);

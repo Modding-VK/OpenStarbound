@@ -63,6 +63,8 @@ public:
   void setShipSpecies(String shipSpecies);
 
   WorldChunks shipChunks() const;
+  // Ignores an empty update once there are chunks. A world always stores its
+  // metadata, so an empty set means that reading it failed.
   void updateShipChunks(WorldChunks newShipChunks);
 
   ByteArray writeInitialState() const;
@@ -96,6 +98,7 @@ public:
   void failWorldRequests();
   
   Maybe<WorldChunks> customWorldChunks(String name) const;
+  // Ignores an empty update once there are chunks, like updateShipChunks.
   void updateCustomWorldChunks(String name, WorldChunks newWorldChunks);
   void setCustomWorldActive(String name, bool active);
   List<String> customWorlds() const;
@@ -116,6 +119,7 @@ private:
     WorldChunks chunksUpdate;
     
     bool active;
+    bool emptyUpdateReported = false;
     
     CustomWorld(WorldChunks initialChunks);
     CustomWorld();
@@ -136,6 +140,7 @@ private:
 
   WorldChunks m_shipChunks;
   WorldChunks m_shipChunksUpdate;
+  bool m_emptyShipUpdateReported = false;
 
   SystemLocation m_shipSystemLocation;
   JsonRpc m_rpc;

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <array>
+#include <atomic>
 
 #include "StarBTreeDatabase.hpp"
 #include "StarVersioningDatabase.hpp"
@@ -229,8 +230,17 @@ public:
   typedef ServerTileSectorArray::ArrayPtr TileArrayPtr;
 
   static WorldChunks getWorldChunksUpdate(WorldChunks const& oldChunks, WorldChunks const& newChunks);
+  // Both throw if the update could not be saved.
   static void applyWorldChunksUpdateToFile(String const& file, WorldChunks const& update);
+  static void applyWorldChunksUpdate(IODevicePtr const& device, WorldChunks const& update);
+  // An update only has the entries that changed, so later ones do not make up for
+  // one that was lost. Applies everything in unsaved together with this update. If
+  // that fails, logs it, keeps all of it in unsaved and returns false.
+  static bool applyWorldChunksUpdateOrKeep(WorldChunks& unsaved, WorldChunks update, function<void(WorldChunks const&)> const& apply);
   static WorldChunks getWorldChunksFromFile(String const& file);
+  static WorldChunks getWorldChunks(IODevicePtr const& device);
+  // The content of a world file with these chunks.
+  static ByteArray worldChunksToBytes(WorldChunks const& chunks);
 
   // Create a new world of the given size.
   WorldStorage(Vec2U const& worldSize, IODevicePtr const& device, WorldGeneratorFacadePtr const& generatorFacade);
@@ -464,6 +474,10 @@ private:
 
   WorldStorage();
 
+  // Leaves the database closed, so readChunks refuses to return what is left.
+  void closeAfterFailure();
+  static void closeAfterFailure(BTreeDatabase& db);
+
   bool belongsInSector(Sector const& sector, Vec2F const& position) const;
 
   // Generate a random TTL value in the configured range
@@ -548,7 +562,9 @@ private:
   unique_ptr<LogicalSectorHost> m_logicalHost;
   unique_ptr<LogicalSectorRuntime> m_logicalSectorRuntime;
   mutable RecursiveMutex m_logicalWindowLiveMutex;
-  bool m_logicalWindowPreview = false;
+  // Changed under the live lock. Callers read it first, to decide whether to
+  // take that lock.
+  std::atomic<bool> m_logicalWindowPreview{false};
   bool m_logicalNeighborRecursion = true;
   float m_logicalWindowDelta = 0.0f;
   uint64_t m_logicalWindowEpoch = 0;

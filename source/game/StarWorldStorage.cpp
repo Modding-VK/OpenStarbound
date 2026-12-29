@@ -3,6 +3,7 @@
 #include "StarWorldGenerationDependency.hpp"
 #include "StarWorldGenerationPass.hpp"
 #include "StarTrace.hpp"
+#include "StarBuffer.hpp"
 #include "StarFile.hpp"
 #include "StarCompression.hpp"
 #include "StarJsonExtra.hpp"
@@ -501,24 +502,91 @@ WorldChunks WorldStorage::getWorldChunksUpdate(WorldChunks const& oldChunks, Wor
 }
 
 void WorldStorage::applyWorldChunksUpdateToFile(String const& file, WorldChunks const& update) {
-  BTreeDatabase db;
-  openDatabase(db, File::open(file, IOMode::ReadWrite));
-
-  for (auto const& p : update) {
-    if (p.second)
-      db.insert(p.first, *p.second);
-    else
-      db.remove(p.first);
+  bool existed = File::exists(file);
+  auto device = File::open(file, IOMode::ReadWrite);
+  bool wasEmpty = device->size() == 0;
+  try {
+    applyWorldChunksUpdate(device, update);
+  } catch (...) {
+    // An unfinished new file would not open again, so later saves would fail
+    // too. Only take back what this call created.
+    if (wasEmpty) {
+      try {
+        if (existed)
+          device->open(IOMode::ReadWrite | IOMode::Truncate);
+        else
+          device->remove();
+      } catch (std::exception const& e) {
+        Logger::error("WorldStorage: Could not remove the unfinished file {}: {}", file, outputException(e, false));
+      }
+    }
+    throw;
   }
 }
 
-WorldChunks WorldStorage::getWorldChunksFromFile(String const& file) {
+void WorldStorage::applyWorldChunksUpdate(IODevicePtr const& device, WorldChunks const& update) {
   BTreeDatabase db;
-  openDatabase(db, File::open(file, IOMode::Read));
+  openDatabase(db, device);
+
+  try {
+    for (auto const& p : update) {
+      if (p.second)
+        db.insert(p.first, *p.second);
+      else
+        db.remove(p.first);
+    }
+    // The destructor would only log a failure.
+    db.close();
+  } catch (...) {
+    // The destructor would save the part of the update that was applied.
+    closeAfterFailure(db);
+    throw;
+  }
+}
+
+bool WorldStorage::applyWorldChunksUpdateOrKeep(WorldChunks& unsaved, WorldChunks update, function<void(WorldChunks const&)> const& apply) {
+  if (unsaved.empty())
+    unsaved = std::move(update);
+  else
+    unsaved.merge(update, true);
+
+  if (unsaved.empty())
+    return true;
+
+  try {
+    apply(unsaved);
+  } catch (std::exception const& e) {
+    Logger::error("WorldStorage: Could not save {} changed world entries, keeping them for the next save: {}", unsaved.size(), outputException(e, false));
+    return false;
+  }
+  unsaved.clear();
+  return true;
+}
+
+WorldChunks WorldStorage::getWorldChunksFromFile(String const& file) {
+  return getWorldChunks(File::open(file, IOMode::Read));
+}
+
+WorldChunks WorldStorage::getWorldChunks(IODevicePtr const& device) {
+  BTreeDatabase db;
+  openDatabase(db, device);
 
   WorldChunks chunks;
   db.forAll([&chunks](ByteArray key, ByteArray value) { chunks.add(std::move(key), std::move(value)); });
   return chunks;
+}
+
+ByteArray WorldStorage::worldChunksToBytes(WorldChunks const& chunks) {
+  auto buffer = make_shared<Buffer>();
+  BTreeDatabase db;
+  openDatabase(db, buffer);
+
+  for (auto const& p : chunks) {
+    if (p.second)
+      db.insert(p.first, *p.second);
+  }
+  db.close();
+  return buffer->takeData();
 }
 
 WorldStorage::WorldStorage(Vec2U const& worldSize, IODevicePtr const& device, WorldGeneratorFacadePtr const& generatorFacade)
@@ -554,21 +622,33 @@ WorldStorage::WorldStorage(WorldChunks const& chunks, WorldGeneratorFacadePtr co
 
   openDatabase(m_db, File::ephemeralFile());
 
-  for (auto const& p : chunks) {
-    if (p.second)
-      m_db.insert(p.first, *p.second);
+  Vec2U worldSize;
+  try {
+    for (auto const& p : chunks) {
+      if (p.second)
+        m_db.insert(p.first, *p.second);
+    }
+    worldSize = readWorldMetadata(*m_db.find(metadataKey())).worldSize;
+  } catch (std::exception const&) {
+    // Otherwise the database would try to write again from its destructor.
+    closeAfterFailure();
+    throw;
   }
-
-  Vec2U worldSize = readWorldMetadata(*m_db.find(metadataKey())).worldSize;
   m_tileArray = make_shared<ServerTileSectorArray>(worldSize);
   m_entityMap = make_shared<EntityMap>(worldSize, MinServerEntityId, MaxServerEntityId);
 }
 
 WorldStorage::~WorldStorage() {
   stopLogicalWindowThreads();
-  if (m_db.isOpen()) {
-    unloadAll(true);
-    m_db.close();
+  // An exception leaving a destructor would end the whole server.
+  try {
+    if (m_db.isOpen()) {
+      unloadAll(true);
+      m_db.close();
+    }
+  } catch (std::exception const& e) {
+    Logger::error("WorldStorage: Could not save the world while closing it: {}", outputException(e, false));
+    closeAfterFailure();
   }
 }
 
@@ -746,8 +826,7 @@ void WorldStorage::loadSector(Sector sector) {
     loadSectorToLevel(sector, SectorLoadLevel::Loaded);
     setSectorTimeToLive(sector, randomizedSectorTTL());
   } catch (std::exception const& e) {
-    m_db.rollback();
-    m_db.close();
+    closeAfterFailure();
     throw WorldStorageException(strf("Failed to load sector {}", sector), e);
   }
 }
@@ -776,6 +855,10 @@ void WorldStorage::loadHarnessSector(Sector sector) {
 }
 
 namespace {
+// Counts the live lock holds of this thread over every world, not per world.
+// activateSector and stopLogicalWindowThreads release that many holds of their
+// own world. A thread that holds world A and stops world B would therefore
+// unlock B more often than it locked it. No current path does this.
 thread_local unsigned logicalWindowLiveDepth = 0;
 }
 
@@ -815,13 +898,13 @@ void WorldStorage::activateSector(Sector sector) {
       while (logicalWindowLiveDepth > 0)
         unlockLogicalWindowLive();
       while (true) {
-        bool active = false;
         {
           RecursiveMutexLocker locker(m_logicalWindowLiveMutex);
-          active = sectorActive(sector);
+          if (sectorActive(sector)) {
+            setSectorTimeToLive(sector, randomizedSectorTTL());
+            break;
+          }
         }
-        if (active)
-          break;
         Thread::yield();
       }
       if (heldDepth) {
@@ -829,7 +912,6 @@ void WorldStorage::activateSector(Sector sector) {
           lockLogicalWindowLive();
         pauseLogicalWindowThreads();
       }
-      setSectorTimeToLive(sector, randomizedSectorTTL());
       return;
     }
     auto threading = Root::singleton().configuration()->get("worldThreading", JsonObject());
@@ -858,8 +940,7 @@ void WorldStorage::activateSector(Sector sector) {
     }
     setSectorTimeToLive(sector, randomizedSectorTTL());
   } catch (std::exception const& e) {
-    m_db.rollback();
-    m_db.close();
+    closeAfterFailure();
     throw WorldStorageException(strf("Failed to load sector {}", sector), e);
   }
 }
@@ -917,8 +998,7 @@ void WorldStorage::triggerTerraformSector(Sector sector) {
       throw WorldStorageException(strf("Couldn't flag sector {} for terraforming; metadata unavailable", sector));
     }
   } catch (std::exception const& e) {
-    m_db.rollback();
-    m_db.close();
+    closeAfterFailure();
     throw WorldStorageException(strf("Failed to terraform sector {}", sector), e);
   }
 }
@@ -1968,8 +2048,7 @@ void WorldStorage::generateQueue(Maybe<size_t> sectorGenerationLevelLimit, doubl
         m_prefetchQueue.toBack(sector);
     }
   } catch (std::exception const& e) {
-    m_db.rollback();
-    m_db.close();
+    closeAfterFailure();
     throw WorldStorageException("WorldStorage generation failed while generating from queue", e);
   }
 }
@@ -2077,8 +2156,7 @@ void WorldStorage::tick(float dt, String const* worldId) {
         strf("{} active, {}/{} unloaded ({} held)", m_sectorMetadata.size(), unloaded, skipped + unloaded, skipped));
     }
   } catch (std::exception const& e) {
-    m_db.rollback();
-    m_db.close();
+    closeAfterFailure();
     throw WorldStorageException("WorldStorage exception during tick", e);
   }
 }
@@ -2100,10 +2178,18 @@ void WorldStorage::stopLogicalWindowThreads() {
     stoppingHost = std::move(m_logicalHost);
     m_logicalNeighborRecursion = true;
   }
+  if (!stoppingRuntime)
+    return;
+
   // Join outside the live lock. A sector thread may be blocked on that lock
-  // or inside Npc::init on the shared LuaEngine.
-  if (stoppingRuntime)
-    joinLogicalSectorRuntime(*stoppingRuntime);
+  // or inside Npc::init on the shared LuaEngine. The caller may already hold
+  // the lock, as WorldServerThread::update does, so release those holds too.
+  unsigned heldDepth = logicalWindowLiveDepth;
+  while (logicalWindowLiveDepth > 0)
+    unlockLogicalWindowLive();
+  joinLogicalSectorRuntime(*stoppingRuntime);
+  for (unsigned i = 0; i < heldDepth; ++i)
+    lockLogicalWindowLive();
 }
 
 void WorldStorage::unloadAll(bool force) {
@@ -2139,8 +2225,7 @@ void WorldStorage::unloadAll(bool force) {
       cancelSavedTileDecode(sector, "unloadAll");
 
   } catch (std::exception const& e) {
-    m_db.rollback();
-    m_db.close();
+    closeAfterFailure();
     throw WorldStorageException("WorldStorage exception during unload", e);
   }
 }
@@ -2154,13 +2239,18 @@ void WorldStorage::sync() {
     ExplorationProfile::Scope commitTiming(m_explorationProfile.get(), "storage.sync.commit");
     m_db.commit();
   } catch (std::exception const& e) {
-    m_db.rollback();
-    m_db.close();
+    closeAfterFailure();
     throw WorldStorageException("WorldStorage exception during sync", e);
   }
 }
 
 WorldChunks WorldStorage::readChunks() {
+  // Every storage failure rolls back and closes the database, but a closed
+  // database can still be read. The result may lack entries, and callers would
+  // take the missing ones as removed.
+  if (!m_db.isOpen())
+    throw WorldStorageException("WorldStorage::readChunks called after a storage failure closed the database");
+
   try {
     for (auto const& pair : m_sectorMetadata)
       syncSector(pair.first);
@@ -2173,8 +2263,7 @@ WorldChunks WorldStorage::readChunks() {
     return WorldChunks(chunks);
 
   } catch (std::exception const& e) {
-    m_db.rollback();
-    m_db.close();
+    closeAfterFailure();
     throw WorldStorageException("WorldStorage exception during readChunks", e);
   }
 }
@@ -2388,6 +2477,18 @@ WorldStorage::WorldStorage() {
     bool mailboxPreview = threading.getBool("logicalRegionThreadMailboxPreview",
         threading.getBool("sectorThreadMailboxPreview", false));
     m_sectorThreads = make_unique<WorldSectorThreads>(mailboxPreview);
+  }
+}
+
+void WorldStorage::closeAfterFailure() {
+  closeAfterFailure(m_db);
+}
+
+void WorldStorage::closeAfterFailure(BTreeDatabase& db) {
+  try {
+    db.rollbackAndClose();
+  } catch (std::exception const& e) {
+    Logger::error("WorldStorage: Could not roll back after a failure: {}", outputException(e, false));
   }
 }
 
@@ -3043,20 +3144,14 @@ private:
 }
 
 void WorldStorage::setLogicalWindowPreview(bool enabled) {
-  unique_ptr<LogicalSectorRuntime> stoppingRuntime;
-  unique_ptr<LogicalSectorHost> stoppingHost;
   {
     RecursiveMutexLocker locker(m_logicalWindowLiveMutex);
     m_logicalWindowPreview = enabled;
-    if (!enabled) {
-      stoppingRuntime = std::move(m_logicalSectorRuntime);
-      stoppingHost = std::move(m_logicalHost);
-      m_logicalNeighborRecursion = true;
-    }
   }
-  // Join outside the live lock. A sector thread may be blocked on that lock.
-  if (stoppingRuntime)
-    joinLogicalSectorRuntime(*stoppingRuntime);
+  // The option is already off here, so publishLogicalWindow cannot start a new
+  // runtime while the threads of the old one finish.
+  if (!enabled)
+    stopLogicalWindowThreads();
 }
 
 bool WorldStorage::logicalWindowPreviewEnabled() const {
@@ -3157,6 +3252,10 @@ bool WorldStorage::advanceLogicalPhysicalSector(Sector const& sector) {
     RecursiveMutexLocker locker(m_logicalWindowLiveMutex);
     if (!m_tileArray || !m_tileArray->sectorValid(sector))
       return false;
+    // The window is stopping and no region counts as published any more, so
+    // every neighbor would look like an open edge. Start nothing new.
+    if (!m_logicalSectorRuntime)
+      return false;
     m_logicalNeighborRecursion = false;
     try {
       loadSectorToLevel(sector, SectorLoadLevel::Loaded);
@@ -3167,10 +3266,12 @@ bool WorldStorage::advanceLogicalPhysicalSector(Sector const& sector) {
     m_logicalNeighborRecursion = true;
     if (auto metadata = m_sectorMetadata.ptr(sector))
       level = metadata->generationLevel;
+    if (level >= SectorGenerationLevel::Complete)
+      return sectorActive(sector);
     if (level == SectorGenerationLevel::None) {
       prepared = m_tileArray->copySector(sector);
       revision = m_tileArray->sectorRevision(sector);
-    } else if (level < SectorGenerationLevel::Complete) {
+    } else {
       auto next = static_cast<SectorGenerationLevel>(static_cast<uint8_t>(level) + 1);
       if (next > SectorGenerationLevel::Complete)
         next = SectorGenerationLevel::Complete;
@@ -3260,9 +3361,6 @@ bool WorldStorage::advanceLogicalPhysicalSector(Sector const& sector) {
     }
     return sectorActive(sector);
   }
-
-  if (level >= SectorGenerationLevel::Complete)
-    return sectorActive(sector);
 
   if (!m_generatorFacade || snapshot.stage == SectorGenerationLevel::None)
     return false;

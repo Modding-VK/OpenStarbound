@@ -182,7 +182,7 @@ void SystemWorldServerThread::store() {
   Logger::debug("Trigger disk storage for system world {}:{}:{}", m_systemLocation.x(), m_systemLocation.y(), m_systemLocation.z());
   auto versioningDatabase = Root::singleton().versioningDatabase();
   auto versionedStore = versioningDatabase->makeCurrentVersionedJson("System", store);
-  VersionedJson::writeFile(versionedStore, m_storageFile);
+  VersionedJson::tryWriteFile(versionedStore, m_storageFile);
 }
 
 }

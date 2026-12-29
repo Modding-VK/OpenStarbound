@@ -4,7 +4,8 @@
 #include "StarUuid.hpp"
 #include "StarPlayerFactory.hpp"
 #include "StarThread.hpp"
-#include "StarWorldStorage.hpp"
+#include "StarUnsavedFiles.hpp"
+#include "StarWorldFileRecovery.hpp"
 #include "StarStatistics.hpp"
 
 namespace Star {
@@ -30,7 +31,9 @@ public:
   PlayerPtr loadPlayer(Uuid const& uuid);
   void deletePlayer(Uuid const& uuid);
 
-  WorldChunks loadShipData(Uuid const& uuid);
+  // Throws if the ship file can be neither read nor renamed. The player must not
+  // join a server then, because the new ship would replace the stored one.
+  WorldFileContents loadShipData(Uuid const& uuid);
   void applyShipUpdates(Uuid const& uuid, WorldChunks const& updates);
 
   // Move the given player to the top of the player ordering.
@@ -46,12 +49,15 @@ public:
 
 private:
   String const& uuidFileName(Uuid const& uuid);
+  String playerFile(Uuid const& uuid);
   void writeMetadata();
 
   mutable RecursiveMutex m_mutex;
   String m_storageDirectory;
   String m_backupDirectory;
   OrderedHashMap<Uuid, Json> m_savedPlayersCache;
+  // Player files that are older than the cache, because saving them failed.
+  UnsavedFiles m_unsavedPlayers;
   BiMap<Uuid, String> m_playerFileNames;
   JsonObject m_metadata;
 };
