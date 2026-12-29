@@ -181,6 +181,7 @@ private:
   // nothing if the client is gone or already disconnecting.
   ServerClientContextPtr beginWarp(ConnectionId clientId);
   void endWarp();
+  // Neither the main lock nor the clients lock may be held when calling these.
   void flyShips();
   void arriveShips();
   void respondToCelestialRequests();

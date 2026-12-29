@@ -100,7 +100,7 @@ Esses seis só apareceram com a correção. Sem ela, só 7 dos 28 casos chegam a
 
 O jogo não foi aberto e nada foi medido em jogo.
 
-**Ficam para o PR seguinte**, com o mesmo defeito: `executeForClient`, `flyShips`, `processUniverseFlags`, `setPause` e o resto de `arriveShips`.
+**Ficam para o PR seguinte**, com o mesmo defeito: `executeForClient`, `flyShips`, `processUniverseFlags`, `setPause` e o resto de `arriveShips`. A continuação está em [universe-lock-remaining-waits-2026-12-29.md](universe-lock-remaining-waits-2026-12-29.md).
 
 Destes, `flyShips` e `arriveShips` podem bloquear **sem nenhum script**. Voltam a pedir `m_mainLock` com `m_clientsLock` presa. Se nesse instante um jogador entrar com o UUID de outro ainda ligado, `doDisconnection` tem a primeira e espera a segunda. Um teste bloqueou assim em `arriveShips`, com pilha. Em `flyShips` vem da leitura do código. Os testes deste PR esperam o fim dos voos para não passarem por aí.
 

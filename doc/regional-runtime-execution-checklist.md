@@ -677,9 +677,11 @@ etapa acima.
 - [ ] Travas do universo presas enquanto espera um mundo (achado A,
   28/12/2026): corrigidas no warp, na atualização das naves e na criação de
   mundos, com testes que bloqueiam sem a correção sobre `b18c5e7c`. Depois do
-  merge de `c0b6af92`, as falhas de warp usam `warpFailed`. Faltam a revisão independente,
+  merge de `c0b6af92`, as falhas de warp usam `warpFailed`. Os caminhos
   `executeForClient`, `flyShips`, `processUniverseFlags`, `setPause` e o resto de
-  `arriveShips`; ver
+  `arriveShips` soltam as travas antes da espera; ver
+  [universe-lock-remaining-waits-2026-12-29.md](universe-lock-remaining-waits-2026-12-29.md).
+  Falta a revisão independente; ver também
   [universe-lock-cycle-2026-12-28.md](universe-lock-cycle-2026-12-28.md).
 - [ ] Janela de late-output partilhada entre mundos (29/12/2026): os ponteiros
   de processo `s_sectorOwnedSkip` e `s_dirty` passam a estado de cada
