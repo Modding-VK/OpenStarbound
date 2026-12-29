@@ -22,7 +22,6 @@
 #include "StarParticleDatabase.hpp"
 #include "StarMaterialDatabase.hpp"
 #include "StarScriptedAnimatorLuaBindings.hpp"
-#include "StarSectorLateOutput.hpp"
 
 namespace Star {
 
@@ -1255,7 +1254,8 @@ LuaCallbacks Object::makeObjectCallbacks() {
         return;
       state.set(l);
       // OT-502 A: mark sector-owned output written after owner Fase A/B.
-      noteLateOutputChange(entityId());
+      if (World* owner = worldPtr())
+        owner->noteLateOutputChange(entityId());
     });
 
   callbacks.registerCallback("setAllOutputNodes", [this](bool l) {
@@ -1266,8 +1266,10 @@ LuaCallbacks Object::makeObjectCallbacks() {
         out.state.set(l);
         changed = true;
       }
-      if (changed)
-        noteLateOutputChange(entityId());
+      if (changed) {
+        if (World* owner = worldPtr())
+          owner->noteLateOutputChange(entityId());
+      }
     });
 
   // W-object-export: opaque string→Json map for census; no LocalWorldApi kind.

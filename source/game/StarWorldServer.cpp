@@ -1468,6 +1468,8 @@ void WorldServer::update(float dt) {
   HashSet<EntityId> sectorOwnedSkip;
   // OT-502 A: sector-owned outputs written after owner Fase A/B (entities/messages).
   LateOutputDirtySet lateOutputDirty;
+  // Closes this world's window if update unwinds while the locals are alive.
+  LateOutputMarkingScope lateOutputMarkingScope(m_lateOutputMarking);
   // W-ws-4 residual: this-step captures flushed into m_wiringBindingUsePrior after entities.
   HashMap<EntityId, ScriptBindingUse> wiringBindingUseCurrent;
   // F2/F3: owner async ticks + residual may write captures concurrently.
@@ -2008,7 +2010,7 @@ void WorldServer::update(float dt) {
     // OT-502 A: after owner Fase A/B commit, mark sector-owned setOutput that
     // happens during entities / messages (railsensor tram, etc.).
     if (wiringOwnerPhaseABPath && shouldRunThisStep("wiringUpdate"))
-      beginLateOutputMarking(&sectorOwnedSkip, &lateOutputDirty);
+      m_lateOutputMarking.begin(&sectorOwnedSkip, &lateOutputDirty);
 
     m_entityMap->updateAllEntities([&](EntityPtr const& entity) {
       // Already ticked as sector-owned Object master this step (W-ws-3 or W-ws-4).
@@ -2337,7 +2339,7 @@ void WorldServer::update(float dt) {
         mergeNodeReadFromChanges(m_wiringNodeReadPrior, phase.changes);
       }
     }
-    endLateOutputMarking();
+    m_lateOutputMarking.end();
 
     // OT-484 F4 Cap KEEP: with wiringOwnerPhaseAB, admitted network was evaluated
     // on region owners (Fase A/B); WT only residual via processExcluding.
@@ -2347,7 +2349,7 @@ void WorldServer::update(float dt) {
     else
       m_wireProcessor->process();
   } else {
-    endLateOutputMarking();
+    m_lateOutputMarking.end();
   }
 
   recordProfileStage(UpdateProfileStage::Wiring);
@@ -4590,6 +4592,10 @@ float WorldServer::timeOfDay() const {
 
 LuaRootPtr WorldServer::luaRoot() {
   return m_luaRoot;
+}
+
+void WorldServer::noteLateOutputChange(EntityId entityId) {
+  m_lateOutputMarking.note(entityId);
 }
 
 void WorldServer::lockLogicalWindowLive() {

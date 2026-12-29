@@ -2,34 +2,35 @@
 
 namespace Star {
 
-namespace {
-  bool s_lateOutputMarkingActive = false;
-  HashSet<EntityId> const* s_sectorOwnedSkip = nullptr;
-  LateOutputDirtySet* s_dirty = nullptr;
+void LateOutputMarking::begin(HashSet<EntityId> const* sectorOwnedSkip, LateOutputDirtySet* dirty) {
+  m_sectorOwnedSkip = sectorOwnedSkip;
+  m_dirty = dirty;
+  m_active = sectorOwnedSkip && dirty;
 }
 
-void beginLateOutputMarking(HashSet<EntityId> const* sectorOwnedSkip, LateOutputDirtySet* dirty) {
-  s_sectorOwnedSkip = sectorOwnedSkip;
-  s_dirty = dirty;
-  s_lateOutputMarkingActive = sectorOwnedSkip && dirty;
+void LateOutputMarking::end() {
+  m_active = false;
+  m_sectorOwnedSkip = nullptr;
+  m_dirty = nullptr;
 }
 
-void endLateOutputMarking() {
-  s_lateOutputMarkingActive = false;
-  s_sectorOwnedSkip = nullptr;
-  s_dirty = nullptr;
+bool LateOutputMarking::active() const {
+  return m_active;
 }
 
-bool lateOutputMarkingActive() {
-  return s_lateOutputMarkingActive;
-}
-
-void noteLateOutputChange(EntityId entityId) {
-  if (!s_lateOutputMarkingActive || !s_sectorOwnedSkip || !s_dirty)
+void LateOutputMarking::note(EntityId entityId) {
+  if (!m_active || !m_sectorOwnedSkip || !m_dirty)
     return;
-  if (!s_sectorOwnedSkip->contains(entityId))
+  if (!m_sectorOwnedSkip->contains(entityId))
     return;
-  s_dirty->add(entityId);
+  m_dirty->add(entityId);
+}
+
+LateOutputMarkingScope::LateOutputMarkingScope(LateOutputMarking& marking)
+  : m_marking(&marking) {}
+
+LateOutputMarkingScope::~LateOutputMarkingScope() {
+  m_marking->end();
 }
 
 bool shouldRunLateOutputRepass(
