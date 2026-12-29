@@ -68,6 +68,10 @@ public:
   bool failed() const;
   String failure() const;
 
+  // True on a logical region thread. That thread must not wait in
+  // activateSector for a sector it is itself still committing.
+  static bool currentThreadIsRegionThread();
+
   // Test hook: run one scheduling pass on the calling thread for a region.
   void runRegionPass(Vec2U const& region);
 

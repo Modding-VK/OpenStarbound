@@ -13,6 +13,10 @@
 #include <thread>
 #include <vector>
 
+namespace {
+thread_local bool g_logicalRegionThread = false;
+}
+
 namespace Star {
 
 struct LogicalSectorRuntime::Impl {
@@ -221,6 +225,10 @@ struct LogicalSectorRuntime::Impl {
   }
 
   void threadMain(Vec2U region) {
+    struct RegionThreadFlag {
+      RegionThreadFlag() { g_logicalRegionThread = true; }
+      ~RegionThreadFlag() { g_logicalRegionThread = false; }
+    } flag;
     while (!stopping.load() && !failed.load()) {
       {
         std::unique_lock<std::mutex> lock(mutex);
@@ -410,6 +418,10 @@ void LogicalSectorRuntime::setRegionExitHook(std::function<void(Vec2U const&)> h
 void LogicalSectorRuntime::setPauseWaitHook(std::function<void(Vec2U const&)> hook) {
   std::lock_guard<std::mutex> lock(m_impl->mutex);
   m_impl->pauseWaitHook = std::move(hook);
+}
+
+bool LogicalSectorRuntime::currentThreadIsRegionThread() {
+  return g_logicalRegionThread;
 }
 
 void LogicalSectorRuntime::runRegionPass(Vec2U const& region) {

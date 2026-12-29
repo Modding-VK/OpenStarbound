@@ -19,6 +19,7 @@
 #include "StarWorldRegionCoordinator.hpp"
 #include "StarWorldRegionRuntime.hpp"
 #include "StarLogicalWindow.hpp"
+#include "StarLogicalSectorRuntime.hpp"
 #include "StarWorldRegionPartition.hpp"
 #include "StarItemDescriptor.hpp"
 #include "StarItemDrop.hpp"
@@ -187,6 +188,7 @@ public:
 private:
   WorldStorage* m_storage;
 };
+
 }
 
 EnumMap<WorldServerFidelity> const WorldServerFidelityNames{
@@ -1097,6 +1099,7 @@ void WorldServer::handleIncomingPackets(ConnectionId clientId, List<PacketPtr> c
           PacketTypeNames.getRight(packet->type()));
     }
   }
+  flushPendingTemplateRebind();
 }
 
 List<PacketPtr> WorldServer::getOutgoingPackets(ConnectionId clientId) {
@@ -2124,6 +2127,7 @@ void WorldServer::update(float dt) {
     }, [](EntityPtr const& a, EntityPtr const& b) {
       return a->entityType() < b->entityType();
     });
+    flushPendingTemplateRebind();
     if (performanceSamplingThisTick)
       flushEntityGroup(Time::monotonicTime());
     if (npcDetails)
@@ -2712,6 +2716,9 @@ void WorldServer::update(float dt) {
 
   updateRegionalShadow();
   recordProfileStage(UpdateProfileStage::CleanupAndNetworking);
+  // A region thread may have swapped the template while this tick waited for
+  // sectors. Re-add clients now that this thread can wait.
+  flushPendingTemplateRebind();
 }
 
 void WorldServer::syncWiringGatesFromConfig(Json const& threading) {
@@ -4970,12 +4977,37 @@ void WorldServer::setupForceRegions() {
 }
 
 void WorldServer::setTemplate(WorldTemplatePtr newTemplate) {
+  bool preview = m_worldStorage->logicalWindowPreviewEnabled();
   {
-    LogicalWindowLiveGuard logicalWindowLiveGuard(
-        m_worldStorage->logicalWindowPreviewEnabled() ? m_worldStorage.get() : nullptr);
+    LogicalWindowLiveGuard logicalWindowLiveGuard(preview ? m_worldStorage.get() : nullptr);
     m_worldTemplate = std::move(newTemplate);
+    // Preview on: a Lua callback still owns the shared lua_State, and a region
+    // thread must not wait for the sector it is committing. Swap the template
+    // under the live lock and re-add clients after that callback returns.
+    // Preview off keeps the original immediate rebind.
+    if (preview && (m_templateChangeFromLua || LogicalSectorRuntime::currentThreadIsRegionThread())) {
+      m_pendingTemplateRebind = true;
+      return;
+    }
   }
+  rebindClientsAfterTemplateChange();
+}
+
+void WorldServer::setTemplateFromLua(WorldTemplatePtr newTemplate) {
+  m_templateChangeFromLua = true;
+  try {
+    setTemplate(std::move(newTemplate));
+  } catch (...) {
+    m_templateChangeFromLua = false;
+    throw;
+  }
+  m_templateChangeFromLua = false;
+}
+
+void WorldServer::rebindClientsAfterTemplateChange() {
   for (auto& client : clientIds()) {
+    if (!m_clientInfo.contains(client))
+      continue;
     auto& info = m_clientInfo.get(client);
     bool local = info->info->local;
     bool isAdmin = info->info->admin;
@@ -4986,6 +5018,25 @@ void WorldServer::setTemplate(WorldTemplatePtr newTemplate) {
       spawnTarget = SpawnTargetPosition(player->position() + player->feetOffset());
     removeClient(client);
     addClient(client, spawnTarget, local, isAdmin, netRules, subWorldId);
+  }
+}
+
+void WorldServer::flushPendingTemplateRebind() {
+  if (LogicalSectorRuntime::currentThreadIsRegionThread())
+    return;
+  // The pending flag is written under the live lock, so this read sees a
+  // region thread that swapped the template while this thread was waiting.
+  while (true) {
+    bool pending = false;
+    {
+      LogicalWindowLiveGuard logicalWindowLiveGuard(
+          m_worldStorage->logicalWindowPreviewEnabled() ? m_worldStorage.get() : nullptr);
+      pending = m_pendingTemplateRebind;
+      m_pendingTemplateRebind = false;
+    }
+    if (!pending)
+      return;
+    rebindClientsAfterTemplateChange();
   }
 }
 

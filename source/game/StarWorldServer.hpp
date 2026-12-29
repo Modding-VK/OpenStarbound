@@ -271,6 +271,11 @@ public:
 
   WorldTemplatePtr worldTemplate() const;
   void setTemplate(WorldTemplatePtr newTemplate);
+  // Lua world.setTemplate. With the preview on, clients are re-added only
+  // after the callback returns, so the shared lua_State stays on this thread.
+  void setTemplateFromLua(WorldTemplatePtr newTemplate);
+  // Re-adds clients after a deferred setTemplate. No-op on a region thread.
+  void flushPendingTemplateRebind();
   SkyPtr sky() const;
   void modifyLiquid(Vec2I const& pos, LiquidId liquid, float quantity, bool additive = false);
   void setLiquid(Vec2I const& pos, LiquidId liquid, float level, float pressure);
@@ -496,6 +501,9 @@ private:
   SectorNodeRead m_wiringNodeReadPrior;
   SectorWirePublish m_wiringWirePublishPrior;
   LuaRootPtr m_luaRoot;
+  bool m_templateChangeFromLua = false;
+  bool m_pendingTemplateRebind = false;
+  void rebindClientsAfterTemplateChange();
 
   StringMap<ScriptComponentPtr> m_scriptContexts;
 

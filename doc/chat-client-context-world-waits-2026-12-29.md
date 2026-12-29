@@ -50,7 +50,7 @@ Compilação local com g++ 13.3.0, `-std=c++17 -c`, de `source/core/StarJsonRpc.
 
 Ficam de fora, como pedido:
 
-- `world.setTemplate`: o mutex do `LuaEngine` e o risco 2 de `updateAllEntities` pedem uma mudança separada. Esta PR não os trata.
+- `world.setTemplate`: o mutex do `LuaEngine` e o risco 2 de `updateAllEntities` pedem uma mudança separada. Esta PR não os trata. A continuação está em [lua-settemplate-world-waits-2026-12-29.md](lua-settemplate-world-waits-2026-12-29.md).
 - o mutex do `CommandProcessor` durante o comando;
 - a ordem `m_mainLock` e depois `m_luaLock` em `processChat`;
 - um `adminBroadcast` cujo texto comece por `/`, que voltaria a entrar em `handleCommand` e esperaria o mutex do `CommandProcessor` ainda preso pelo comando em curso.

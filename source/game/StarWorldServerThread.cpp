@@ -240,6 +240,7 @@ void WorldServerThread::executeAction(WorldServerAction action) {
   // waits for the sector threads and takes it again before it returns.
   LogicalWindowLiveGuard liveGuard(*m_worldServer);
   action(this, m_worldServer.get());
+  m_worldServer->flushPendingTemplateRebind();
 }
 
 void WorldServerThread::setUpdateAction(WorldServerAction updateAction) {
@@ -425,6 +426,8 @@ void WorldServerThread::update(WorldServerFidelity fidelity) {
   m_worldServer->setFidelity(fidelity);
   if (dt > 0.0f && (!m_pause || *m_pause == false))
     m_worldServer->update(dt);
+  else
+    m_worldServer->flushPendingTemplateRebind();
 
   // Non-blocking GPU-02 fence pump after world update; never publishes GPU results.
   // H5 observes active pumps; calibrated live pumps consume H4 SelectionQuery.
