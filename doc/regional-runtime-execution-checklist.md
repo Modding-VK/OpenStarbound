@@ -707,7 +707,8 @@ etapa acima.
   definia `allowAdminCommands`. O da cabeça `ce3e4ef5` falhou porque
   `/enablespawning` precisa de um jogador que o cliente da fixture não cria;
   o caso da espera passou a `/setweather` com coordenada, com o portão do
-  `init` do planeta fechado antes da ligação; ver
+  `init` do planeta fechado antes da ligação. O CI Windows e o Linux Tracy da
+  cabeça `39041799` passaram `universe_world_locks`; ver
   [command-processor-world-waits-2026-12-29.md](command-processor-world-waits-2026-12-29.md).
 - [ ] Janela de late-output partilhada entre mundos (29/12/2026): os ponteiros
   de processo `s_sectorOwnedSkip` e `s_dirty` passam a estado de cada
