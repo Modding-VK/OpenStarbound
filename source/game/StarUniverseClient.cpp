@@ -12,6 +12,7 @@
 #include "StarPlayerLog.hpp"
 #include "StarAssets.hpp"
 #include "StarFile.hpp"
+#include "StarStateFile.hpp"
 #include "StarTime.hpp"
 #include "StarNetPackets.hpp"
 #include "StarTcp.hpp"
@@ -50,31 +51,40 @@ UniverseClient::UniverseClient(PlayerStoragePtr playerStorage, StatisticsPtr sta
   if (!m_storageDirectoryLock) {
     Logger::warn("Could not acquire lock for the universe client directory. Client custom worlds and consistent client uuid are disabled.");
   } else {
-    auto versioningDatabase = Root::singleton().versioningDatabase();
-    auto storageFile = File::relativeTo(m_storageDirectory, "universeclient.dat");
-    if (File::isFile(storageFile)) {
-      try {
-        auto settings = versioningDatabase->loadVersionedJson(VersionedJson::readFile(storageFile), "UniverseClientSettings");
-        m_uuid = Uuid(settings.getString("uuid"));
-      } catch (std::exception const& e) {
-        Logger::error("UniverseClient: Could not load universe settings file, loading defaults {}", outputException(e, false));
-        File::rename(storageFile, strf("{}.{}.fail", storageFile, Time::millisecondsSinceEpoch()));
-      }
-    } else {
-    }
+    loadSettings();
   }
   reset();
 }
 
 UniverseClient::~UniverseClient() {
-  disconnect();
-  if (m_storageDirectoryLock) {
-    auto versioningDatabase = Root::singleton().versioningDatabase();
-    auto versionedSettings = versioningDatabase->makeCurrentVersionedJson("UniverseClientSettings",
-    JsonObject{
-      {"uuid",m_uuid.hex()}
-    });
-    VersionedJson::writeFile(versionedSettings, File::relativeTo(m_storageDirectory, "universeclient.dat"));
+  try {
+    disconnect();
+  } catch (std::exception const& e) {
+    Logger::error("UniverseClient: Error while disconnecting: {}", outputException(e, false));
+  }
+  if (m_storageDirectoryLock && !m_unreadSettings) {
+    try {
+      auto versioningDatabase = Root::singleton().versioningDatabase();
+      auto versionedSettings = versioningDatabase->makeCurrentVersionedJson("UniverseClientSettings",
+      JsonObject{
+        {"uuid",m_uuid.hex()}
+      });
+      VersionedJson::writeFile(versionedSettings, File::relativeTo(m_storageDirectory, "universeclient.dat"));
+    } catch (std::exception const& e) {
+      Logger::error("UniverseClient: Could not save the client settings: {}", outputException(e, false));
+    }
+  }
+}
+
+void UniverseClient::loadSettings() {
+  m_unreadSettings.reset();
+  try {
+    loadStateFile(File::relativeTo(m_storageDirectory, "universeclient.dat"), "UniverseClientSettings", [this](Json const& store) {
+        m_uuid = Uuid(store.getString("uuid"));
+      });
+  } catch (StateFileException const& e) {
+    Logger::error("UniverseClient: The client settings are not saved in this session: {}", e.message());
+    m_unreadSettings = e.message();
   }
 }
 
@@ -114,6 +124,12 @@ Maybe<String> UniverseClient::connect(UniverseConnection connection, bool allowA
   if (!m_mainPlayer)
     throw StarException("Cannot call UniverseClient::connect with no main player");
 
+  if (m_unreadSettings)
+    loadSettings();
+  // With another uuid the server would not know this player.
+  if (m_unreadSettings && root.configuration()->getPath("consistentClientUuid").optBool().value(false))
+    return *m_unreadSettings;
+
   WorldFileContents shipData;
   try {
     shipData = m_playerStorage->loadShipData(m_mainPlayer->uuid());
@@ -123,6 +139,8 @@ Maybe<String> UniverseClient::connect(UniverseConnection connection, bool allowA
   }
   if (shipData.keptAs)
     notifyWorldFileKept("Your ship file", *shipData.keptAs);
+  if (m_unreadSettings)
+    notifyPlayer(*m_unreadSettings);
 
   unsigned timeout = assets->json("/client.config:serverConnectTimeout").toUInt();
   Logger::info("UniverseClient: Connecting to server, packet timeout is {}ms", timeout);
@@ -977,7 +995,9 @@ void UniverseClient::handlePackets(List<PacketPtr> const& packets) {
 
       if (auto clientContextUpdate = as<ClientContextUpdatePacket>(packet)) {
         m_clientContext->readUpdate(clientContextUpdate->updateData, m_clientContext->netCompatibilityRules());
-        m_playerStorage->applyShipUpdates(m_clientContext->playerUuid(), m_clientContext->newShipUpdates());
+        auto shipUpdate = m_clientContext->newShipUpdates();
+        if (!shipUpdate.empty())
+          saveShipUpdate(std::move(shipUpdate));
         
         auto customWorldUpdates = m_clientContext->newCustomWorldUpdates();
         if (!customWorldUpdates.empty() && m_storageDirectoryLock) {
@@ -989,8 +1009,7 @@ void UniverseClient::handlePackets(List<PacketPtr> const& packets) {
               } else if (m_protectedCustomWorlds.contains(p.first)) {
                 Logger::debug("Not saving custom world {} over a file that could not be read", p.first);
               } else {
-                String filePath = File::relativeTo(m_storageDirectory, strf("{}.world", p.first));
-                WorldStorage::applyWorldChunksUpdateToFile(filePath, p.second);
+                saveCustomWorldUpdate(p.first, std::move(p.second));
               }
             }
           }
@@ -1058,6 +1077,8 @@ void UniverseClient::handlePackets(List<PacketPtr> const& packets) {
         } else {
           RecursiveMutexLocker locker(m_mutex);
           String filename = File::relativeTo(m_storageDirectory, strf("{}.world", clientCustomWorldRequest->name));
+          if (m_unsavedCustomWorldUpdates.contains(clientCustomWorldRequest->name))
+            saveCustomWorldUpdate(clientCustomWorldRequest->name, {});
           WorldFileContents world;
           if (File::exists(filename)) {
             try {
@@ -1072,6 +1093,17 @@ void UniverseClient::handlePackets(List<PacketPtr> const& packets) {
             }
           } else {
             Logger::error("Custom world file {} does not exist", filename);
+          }
+          if (auto unsaved = m_unsavedCustomWorldUpdates.ptr(clientCustomWorldRequest->name)) {
+            // Without the file they changed, these entries are not a whole world.
+            // If the file is still in its place, they wait until it can be used.
+            if (world.keptAs) {
+              Logger::error("UniverseClient: {} unsaved changes to custom world {} were lost, because its file is damaged and was set aside",
+                  unsaved->size(), clientCustomWorldRequest->name);
+              m_unsavedCustomWorldUpdates.remove(clientCustomWorldRequest->name);
+            } else if (!m_protectedCustomWorlds.contains(clientCustomWorldRequest->name)) {
+              world.chunks.merge(*unsaved, true);
+            }
           }
           m_connection->pushSingle(make_shared<ClientCustomWorldResponse>(clientCustomWorldRequest->name, std::move(world.chunks)));
         }
@@ -1152,6 +1184,18 @@ void UniverseClient::handlePackets(List<PacketPtr> const& packets) {
 }
 
 void UniverseClient::reset() {
+  // The next session starts from the files, so this is the last chance.
+  if (!m_unsavedShipUpdate.empty())
+    saveShipUpdate({});
+  for (auto const& name : m_unsavedCustomWorldUpdates.keys())
+    saveCustomWorldUpdate(name, {});
+  if (!m_unsavedShipUpdate.empty())
+    Logger::error("UniverseClient: The last changes to the ship were lost, because they could not be saved");
+  for (auto const& p : m_unsavedCustomWorldUpdates)
+    Logger::error("UniverseClient: The last changes to custom world {} were lost, because they could not be saved", p.first);
+  m_unsavedShipUpdate.clear();
+  m_unsavedCustomWorldUpdates.clear();
+
   stopLua();
   for (auto const& p : m_subWorldThreads) {
     p.second->stop();
@@ -1189,6 +1233,21 @@ void UniverseClient::notifyPlayer(String const& text) {
 
 void UniverseClient::notifyWorldFileKept(String const& what, String const& keptAs) {
   notifyPlayer(strf("{} could not be read. It was not deleted, and was kept as {}", what, keptAs));
+}
+
+void UniverseClient::saveShipUpdate(WorldChunks update) {
+  WorldStorage::applyWorldChunksUpdateOrKeep(m_unsavedShipUpdate, std::move(update), [&](WorldChunks const& unsaved) {
+      m_playerStorage->applyShipUpdates(m_clientContext->playerUuid(), unsaved);
+    });
+}
+
+void UniverseClient::saveCustomWorldUpdate(String const& name, WorldChunks update) {
+  String file = File::relativeTo(m_storageDirectory, strf("{}.world", name));
+  bool saved = WorldStorage::applyWorldChunksUpdateOrKeep(m_unsavedCustomWorldUpdates[name], std::move(update), [&](WorldChunks const& unsaved) {
+      WorldStorage::applyWorldChunksUpdateToFile(file, unsaved);
+    });
+  if (saved)
+    m_unsavedCustomWorldUpdates.remove(name);
 }
 
 void UniverseClient::passMessage(Universe::Message&& message) {

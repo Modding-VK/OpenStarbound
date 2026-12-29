@@ -185,8 +185,13 @@ void File::rename(String const& source, String const& target) {
 
 void File::overwriteFileWithRename(char const* data, size_t len, String const& filename, String const& newSuffix) {
   String newFile = filename + newSuffix;
-  writeFile(data, len, newFile);
-  File::rename(newFile, filename);
+  try {
+    writeFile(data, len, newFile);
+    File::rename(newFile, filename);
+  } catch (...) {
+    ::unlink(newFile.utf8Ptr());
+    throw;
+  }
 }
 
 void* File::fopen(char const* filename, IOMode mode) {
@@ -237,14 +242,13 @@ size_t File::fread(void* file, char* data, size_t len) {
     return 0;
 
   auto fd = fdFromHandle(file);
-  auto ret = ::read(fd, data, len);
-  if (ret < 0) {
-    if (errno == EAGAIN || errno == EINTR)
-      return 0;
+  ssize_t ret;
+  do {
+    ret = ::read(fd, data, len);
+  } while (ret < 0 && errno == EINTR);
+  if (ret < 0)
     throw IOException::format("Read error: {}", strerror(errno));
-  } else {
-    return ret;
-  }
+  return ret;
 }
 
 size_t File::fwrite(void* file, char const* data, size_t len) {
@@ -252,23 +256,30 @@ size_t File::fwrite(void* file, char const* data, size_t len) {
     return 0;
 
   auto fd = fdFromHandle(file);
-  auto ret = ::write(fd, data, len);
-  if (ret < 0) {
-    if (errno == EAGAIN || errno == EINTR)
-      return 0;
+  ssize_t ret;
+  do {
+    ret = ::write(fd, data, len);
+  } while (ret < 0 && errno == EINTR);
+  if (ret < 0)
     throw IOException::format("Write error: {}", strerror(errno));
-  } else {
-    return ret;
-  }
+  return ret;
 }
 
 void File::fsync(void* file) {
   auto fd = fdFromHandle(file);
+  int ret;
+  do {
 #ifdef STAR_SYSTEM_LINUX
-  ::fdatasync(fd);
+    ret = ::fdatasync(fd);
 #else
-  ::fsync(fd);
+    ret = ::fsync(fd);
 #endif
+  } while (ret < 0 && errno == EINTR);
+  // Pipes, devices and some file systems cannot be synchronized, which is not a
+  // failed write. EROFS is not in this list: a file system that turned read-only
+  // after a disk error can report it here.
+  if (ret < 0 && errno != EINVAL && errno != ENOTSUP && errno != EOPNOTSUPP)
+    throw IOException::format("fsync error: {}", strerror(errno));
 }
 
 void File::fclose(void* file) {

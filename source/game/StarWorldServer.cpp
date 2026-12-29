@@ -256,9 +256,19 @@ WorldServer::~WorldServer() {
     p.second->uninit();
 
   m_spawner.uninit();
-  writeMetadata();
+  // An exception leaving a destructor would end the whole server. The storage
+  // is already closed here if the world stopped because it could not be saved.
+  try {
+    writeMetadata();
+  } catch (std::exception const& e) {
+    Logger::error("WorldServer: Could not save the metadata of world {} while closing it: {}", m_worldId, outputException(e, false));
+  }
   m_scriptContexts.clear();
-  m_worldStorage->unloadAll(true);
+  try {
+    m_worldStorage->unloadAll(true);
+  } catch (std::exception const& e) {
+    Logger::error("WorldServer: Could not save world {} while closing it: {}", m_worldId, outputException(e, false));
+  }
 }
 
 void WorldServer::setWorldId(String worldId) {

@@ -15,6 +15,7 @@
 #include "StarWorldTemplate.hpp"
 #include "StarWorldClient.hpp"
 #include "StarRootLoader.hpp"
+#include "StarStateFile.hpp"
 #include "StarInput.hpp"
 #include "StarGamepadExtra.hpp"
 #include "StarPlayerInventory.hpp"
@@ -946,6 +947,10 @@ void ClientApplication::changeState(MainAppState newState) {
         try {
           m_universeServer = make_shared<UniverseServer>(m_root->toStoragePath("universe"),true);
           m_universeServer->start();
+        } catch (StateFileException const& e) {
+          m_universeServer.reset();
+          setError(e.message());
+          return;
         } catch (StarException const& e) {
           setError("Unable to start local server", e);
           return;
