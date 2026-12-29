@@ -3,25 +3,21 @@
 #ifdef STAR_TEST_WRAP_IO
 
 #include <errno.h>
-#include <fcntl.h>
-#include <mutex>
-#include <stdarg.h>
-#include <string>
-#include <sys/types.h>
+#include <limits.h>
+#include <pthread.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
 #include <unistd.h>
-#include <unordered_map>
 
 extern "C" {
 ssize_t __real_read(int fd, void* buf, size_t count);
 ssize_t __real_write(int fd, void const* buf, size_t count);
-int __real_open(char const* path, int flags, ...);
-int __real_open64(char const* path, int flags, ...);
-int __real_close(int fd);
 }
 
 namespace {
 
-enum class Fault {
+enum Fault {
   None,
   InterruptReads,
   InterruptWrites,
@@ -29,39 +25,59 @@ enum class Fault {
   ShortWrites
 };
 
-std::mutex g_mutex;
-std::string g_path;
-Fault g_fault = Fault::None;
+// libc calls can reach these wraps before C++ constructors run. Keep the
+// state as plain data so an early open or read cannot touch an unbuilt mutex.
+pthread_mutex_t g_mutex = PTHREAD_MUTEX_INITIALIZER;
+volatile int g_armed = 0;
+Fault g_fault = None;
 unsigned g_interruptsLeft = 0;
 unsigned g_injected = 0;
-std::unordered_map<int, std::string> g_openPaths;
+char g_path[PATH_MAX];
+char g_real[PATH_MAX];
 
-bool pathMatches(std::string const& opened) {
-  return !g_path.empty() && opened == g_path;
+void copyPath(char* dest, char const* source) {
+  if (!source) {
+    dest[0] = '\0';
+    return;
+  }
+  strncpy(dest, source, PATH_MAX - 1);
+  dest[PATH_MAX - 1] = '\0';
 }
 
-void remember(int fd, char const* path) {
-  if (fd < 0 || !path)
-    return;
-  std::lock_guard<std::mutex> lock(g_mutex);
-  g_openPaths[fd] = path;
+void arm(Star::String const& path, Fault fault, unsigned interrupts) {
+  pthread_mutex_lock(&g_mutex);
+  copyPath(g_path, path.utf8Ptr());
+  g_real[0] = '\0';
+  if (g_path[0] && !realpath(g_path, g_real))
+    g_real[0] = '\0';
+  g_fault = fault;
+  g_interruptsLeft = interrupts;
+  g_injected = 0;
+  g_armed = 1;
+  pthread_mutex_unlock(&g_mutex);
 }
 
 bool fdMatches(int fd) {
-  auto it = g_openPaths.find(fd);
-  return it != g_openPaths.end() && pathMatches(it->second);
-}
+  char proc[64];
+  int written = snprintf(proc, sizeof(proc), "/proc/self/fd/%d", fd);
+  if (written <= 0 || (size_t)written >= sizeof(proc))
+    return false;
 
-int openWithMode(int (*openFn)(char const*, int, ...), char const* path, int flags, va_list args) {
-  int fd;
-  if (flags & O_CREAT) {
-    mode_t mode = va_arg(args, mode_t);
-    fd = openFn(path, flags, mode);
-  } else {
-    fd = openFn(path, flags);
-  }
-  remember(fd, path);
-  return fd;
+  char target[PATH_MAX];
+  ssize_t got = readlink(proc, target, PATH_MAX - 1);
+  if (got < 0)
+    return false;
+  target[got] = '\0';
+
+  char const deleted[] = " (deleted)";
+  size_t deletedLength = sizeof(deleted) - 1;
+  size_t length = (size_t)got;
+  if (length > deletedLength && memcmp(target + length - deletedLength, deleted, deletedLength) == 0)
+    target[length - deletedLength] = '\0';
+
+  if (g_real[0] && strcmp(target, g_real) == 0)
+    return true;
+  return g_path[0] && strcmp(target, g_path) == 0;
 }
 
 }
@@ -74,91 +90,57 @@ bool UnixIoFault::available() {
 }
 
 void UnixIoFault::interruptReads(String const& path, unsigned times) {
-  std::lock_guard<std::mutex> lock(g_mutex);
-  g_path = path.utf8();
-  g_fault = Fault::InterruptReads;
-  g_interruptsLeft = times;
-  g_injected = 0;
+  arm(path, InterruptReads, times);
 }
 
 void UnixIoFault::interruptWrites(String const& path, unsigned times) {
-  std::lock_guard<std::mutex> lock(g_mutex);
-  g_path = path.utf8();
-  g_fault = Fault::InterruptWrites;
-  g_interruptsLeft = times;
-  g_injected = 0;
+  arm(path, InterruptWrites, times);
 }
 
 void UnixIoFault::shortenReads(String const& path) {
-  std::lock_guard<std::mutex> lock(g_mutex);
-  g_path = path.utf8();
-  g_fault = Fault::ShortReads;
-  g_interruptsLeft = 0;
-  g_injected = 0;
+  arm(path, ShortReads, 0);
 }
 
 void UnixIoFault::shortenWrites(String const& path) {
-  std::lock_guard<std::mutex> lock(g_mutex);
-  g_path = path.utf8();
-  g_fault = Fault::ShortWrites;
-  g_interruptsLeft = 0;
-  g_injected = 0;
+  arm(path, ShortWrites, 0);
 }
 
 unsigned UnixIoFault::injected() {
-  std::lock_guard<std::mutex> lock(g_mutex);
-  return g_injected;
+  pthread_mutex_lock(&g_mutex);
+  unsigned injected = g_injected;
+  pthread_mutex_unlock(&g_mutex);
+  return injected;
 }
 
 void UnixIoFault::clear() {
-  std::lock_guard<std::mutex> lock(g_mutex);
-  g_path.clear();
-  g_fault = Fault::None;
+  pthread_mutex_lock(&g_mutex);
+  g_armed = 0;
+  g_path[0] = '\0';
+  g_real[0] = '\0';
+  g_fault = None;
   g_interruptsLeft = 0;
+  pthread_mutex_unlock(&g_mutex);
 }
 
 }
-}
-
-extern "C" int __wrap_open(char const* path, int flags, ...) {
-  va_list args;
-  va_start(args, flags);
-  int fd = openWithMode(__real_open, path, flags, args);
-  va_end(args);
-  return fd;
-}
-
-extern "C" int __wrap_open64(char const* path, int flags, ...) {
-  va_list args;
-  va_start(args, flags);
-  int fd = openWithMode(__real_open64, path, flags, args);
-  va_end(args);
-  return fd;
-}
-
-extern "C" int __wrap_close(int fd) {
-  {
-    std::lock_guard<std::mutex> lock(g_mutex);
-    g_openPaths.erase(fd);
-  }
-  return __real_close(fd);
 }
 
 extern "C" ssize_t __wrap_read(int fd, void* buf, size_t count) {
   bool interrupt = false;
   bool shorten = false;
-  {
-    std::lock_guard<std::mutex> lock(g_mutex);
-    if (fdMatches(fd)) {
-      if (g_fault == Fault::InterruptReads && g_interruptsLeft > 0) {
+  if (g_armed) {
+    pthread_mutex_lock(&g_mutex);
+    if (g_armed && fdMatches(fd)) {
+      if (g_fault == InterruptReads && g_interruptsLeft > 0) {
         --g_interruptsLeft;
         ++g_injected;
         interrupt = true;
-      } else if (g_fault == Fault::ShortReads && count > 1) {
+      } else if (g_fault == ShortReads && count > 1) {
         ++g_injected;
         shorten = true;
       }
     }
+    pthread_mutex_unlock(&g_mutex);
   }
   if (interrupt) {
     errno = EINTR;
@@ -172,18 +154,19 @@ extern "C" ssize_t __wrap_read(int fd, void* buf, size_t count) {
 extern "C" ssize_t __wrap_write(int fd, void const* buf, size_t count) {
   bool interrupt = false;
   bool shorten = false;
-  {
-    std::lock_guard<std::mutex> lock(g_mutex);
-    if (fdMatches(fd)) {
-      if (g_fault == Fault::InterruptWrites && g_interruptsLeft > 0) {
+  if (g_armed) {
+    pthread_mutex_lock(&g_mutex);
+    if (g_armed && fdMatches(fd)) {
+      if (g_fault == InterruptWrites && g_interruptsLeft > 0) {
         --g_interruptsLeft;
         ++g_injected;
         interrupt = true;
-      } else if (g_fault == Fault::ShortWrites && count > 1) {
+      } else if (g_fault == ShortWrites && count > 1) {
         ++g_injected;
         shorten = true;
       }
     }
+    pthread_mutex_unlock(&g_mutex);
   }
   if (interrupt) {
     errno = EINTR;

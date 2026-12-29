@@ -78,11 +78,12 @@ Windows, MSVC, só com os ficheiros envolvidos:
 - Simulação de cortes e falhas, com a base de dados deste ramo: 1,8 milhões de
   pontos, 0 mundos danificados.
 
-Linux, gcc, `linux-release` sem GUI: `FileTest` 5 de 5, `BTreeDatabase*` 21 de
-21 no conjunto filtrado com `FileTest`, e `client_world_chunks_tests` 32 de 32,
-incluindo leitura curta, `EINTR` e mundo danificado que continua a poder ser
-substituído. As chamadas em `UniverseServer` não têm teste automático. O jogo
-não foi aberto. Windows e macOS não foram recompilados neste passo.
+Linux, gcc, `linux-release` sem GUI, `-O3 -ffast-math`: `core_tests` 228 de 228
+e `client_world_chunks_tests` 32 de 32, incluindo leitura curta, `EINTR` e mundo
+danificado que continua a poder ser substituído. A interceção de `read` e
+`write` nos testes só identifica o ficheiro armado e não usa estado C++ por
+construir. As chamadas em `UniverseServer` não têm teste automático. O jogo não
+foi aberto. Windows e macOS não foram recompilados neste passo.
 
 ## O que continua
 

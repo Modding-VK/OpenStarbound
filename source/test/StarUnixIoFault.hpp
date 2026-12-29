@@ -5,9 +5,10 @@
 namespace Star {
 namespace Test {
 
-// Interposes Unix read and write in a test binary. While a fault is armed,
-// operations on that path can return EINTR or fewer bytes than asked, without
-// the file having ended. Other files are left alone.
+// Interposes Unix read and write in a Linux test binary. While a fault is
+// armed, operations on that path can return EINTR or fewer bytes than asked,
+// without the file having ended. Other files are left alone. The wraps stay
+// usable before C++ constructors run.
 class UnixIoFault {
 public:
 #ifdef STAR_TEST_WRAP_IO
