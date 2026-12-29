@@ -32,12 +32,26 @@ VersionedJson VersionedJson::readFile(String const& filename) {
   return versionedJson;
 }
 
-void VersionedJson::writeFile(VersionedJson const& versionedJson, String const& filename) {
+ByteArray VersionedJson::toFileData(VersionedJson const& versionedJson) {
   DataStreamBuffer ds;
   ds.writeData(Magic, MagicStringSize);
   ds.write(versionedJson);
   writeSubVersioning(ds, versionedJson);
-  File::overwriteFileWithRename(ds.takeData(), filename);
+  return ds.takeData();
+}
+
+void VersionedJson::writeFile(VersionedJson const& versionedJson, String const& filename) {
+  File::overwriteFileWithRename(toFileData(versionedJson), filename);
+}
+
+bool VersionedJson::tryWriteFile(VersionedJson const& versionedJson, String const& filename) {
+  try {
+    writeFile(versionedJson, filename);
+    return true;
+  } catch (IOException const& e) {
+    Logger::error("Could not save {}: {}", filename, outputException(e, false));
+    return false;
+  }
 }
 
 void VersionedJson::writeSubVersioning(DataStream& ds, VersionedJson const& versionedJson) {

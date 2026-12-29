@@ -1667,7 +1667,7 @@ void UniverseServer::doTriggeredStorage() {
 
       auto versioningDatabase = Root::singleton().versioningDatabase();
       String clientContextFile = File::relativeTo(m_storageDirectory, strf("{}.clientcontext", p.second->playerUuid().hex()));
-      VersionedJson::writeFile(versioningDatabase->makeCurrentVersionedJson("ClientContext", p.second->storeServerData()), clientContextFile);
+      VersionedJson::tryWriteFile(versioningDatabase->makeCurrentVersionedJson("ClientContext", p.second->storeServerData()), clientContextFile);
     }
 
     locker.lock();
@@ -1684,7 +1684,7 @@ void UniverseServer::saveSettings() {
   auto versioningDatabase = Root::singleton().versioningDatabase();
   auto versionedSettings = versioningDatabase->makeCurrentVersionedJson("UniverseSettings",
                                                                         m_universeSettings->toJson().set("time", m_universeClock->time()));
-  VersionedJson::writeFile(versionedSettings, File::relativeTo(m_storageDirectory, "universe.dat"));
+  VersionedJson::tryWriteFile(versionedSettings, File::relativeTo(m_storageDirectory, "universe.dat"));
 }
 
 void UniverseServer::loadSettings() {
@@ -1849,7 +1849,7 @@ void UniverseServer::saveTempWorldIndex() {
 
   auto versioningDatabase = Root::singleton().versioningDatabase();
   auto versionedJson = versioningDatabase->makeCurrentVersionedJson("TempWorldIndex", worldIndex);
-  VersionedJson::writeFile(versionedJson, storageFile);
+  VersionedJson::tryWriteFile(versionedJson, storageFile);
 }
 
 String UniverseServer::tempWorldFile(InstanceWorldId const& worldId) const {
@@ -2714,7 +2714,7 @@ void UniverseServer::doDisconnection(ConnectionId clientId, String const& reason
     // Write the final client context.
     auto versioningDatabase = Root::singleton().versioningDatabase();
     String clientContextFile = File::relativeTo(m_storageDirectory, strf("{}.clientcontext", clientContext->playerUuid().hex()));
-    VersionedJson::writeFile(versioningDatabase->makeCurrentVersionedJson("ClientContext", clientContext->storeServerData()), clientContextFile);
+    VersionedJson::tryWriteFile(versioningDatabase->makeCurrentVersionedJson("ClientContext", clientContext->storeServerData()), clientContextFile);
 
     clientsLocker.lock();
     m_clients.remove(clientId);

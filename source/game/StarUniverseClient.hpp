@@ -159,6 +159,10 @@ private:
   void loadSettings();
   void notifyWorldFileKept(String const& what, String const& keptAs);
 
+  // Also save what could not be saved before.
+  void saveShipUpdate(WorldChunks update);
+  void saveCustomWorldUpdate(String const& name, WorldChunks update);
+
   mutable RecursiveMutex m_mutex;
 
   PlayerStoragePtr m_playerStorage;
@@ -199,6 +203,8 @@ private:
   // Set while universeclient.dat could not be read, and then it is not written.
   // The text is for the player.
   Maybe<String> m_unreadSettings;
+  WorldChunks m_unsavedShipUpdate;
+  StringMap<WorldChunks> m_unsavedCustomWorldUpdates;
 
   Maybe<String> m_disconnectReason;
 

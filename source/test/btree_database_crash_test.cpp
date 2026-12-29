@@ -314,6 +314,28 @@ TEST(BTreeDatabaseCrashTest, FailedCompactionKeepsTheWorld) {
 }
 
 // The first failure of the disk happens while a world with changes is closed.
+// Some owners, like the one of universe.chunks, never close it themselves.
+TEST(BTreeDatabaseCrashTest, FailedCloseInTheDestructorDoesNotEndTheProcess) {
+  World initial(400, 12);
+  initial.create(true);
+  for (bool permanent : {false, true}) {
+    for (size_t failure = 0;; ++failure) {
+      SCOPED_TRACE(failure);
+      World world = initial;
+      auto device = make_shared<RecordingDevice>(world.disk);
+      {
+        BTreeDatabase db;
+        openWorld(db, device);
+        world.change(db, 5);
+        device->start(failure, permanent);
+      }
+      ASSERT_NE(openAfterCrash(device->data(), initial.content, world.content, true), Outcome::Damaged);
+      if (device->attempts <= failure)
+        break;
+    }
+  }
+}
+
 TEST(BTreeDatabaseCrashTest, FailedCloseKeepsTheWorld) {
   World initial(400, 8);
   initial.create(true);

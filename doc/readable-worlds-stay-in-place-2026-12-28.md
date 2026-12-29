@@ -45,9 +45,12 @@ Uma escrita falhada ao abrir já não o impede de abrir.
 
 O tipo da exceção não chega: dano e falha do disco usam os mesmos tipos. O mundo
 é aberto através de um ficheiro que regista se o sistema recusou alguma operação.
-Conteúdo danificado também pode provocar uma escrita impossível, por isso, depois
-da última falha, uma leitura simples decide. Ler para lá do fim conta como dano,
-porque o ficheiro está incompleto.
+Uma leitura ou escrita que devolve menos bytes do que o pedido, sem o ficheiro
+ter acabado, também conta como falha do ficheiro. No Unix, `fread` e `fwrite`
+repetem `EINTR`, como `pread` e `pwrite`. Conteúdo danificado também pode
+provocar uma escrita impossível, por isso, depois da última falha, uma leitura
+simples decide. Ler para lá do fim conta como dano, porque o ficheiro está
+incompleto.
 
 ## Base de dados
 
@@ -75,8 +78,12 @@ Windows, MSVC, só com os ficheiros envolvidos:
 - Simulação de cortes e falhas, com a base de dados deste ramo: 1,8 milhões de
   pontos, 0 mundos danificados.
 
-O build completo, Linux e os testes com `WorldStorage` real ficam para o CI. As
-chamadas em `UniverseServer` não têm teste automático. O jogo não foi aberto.
+Linux, gcc, `linux-release` sem GUI, `-O3 -ffast-math`: `core_tests` 228 de 228
+e `client_world_chunks_tests` 32 de 32, incluindo leitura curta, `EINTR` e mundo
+danificado que continua a poder ser substituído. A interceção de `read` e
+`write` nos testes só identifica o ficheiro armado e não usa estado C++ por
+construir. As chamadas em `UniverseServer` não têm teste automático. O jogo não
+foi aberto. Windows e macOS não foram recompilados neste passo.
 
 ## O que continua
 
