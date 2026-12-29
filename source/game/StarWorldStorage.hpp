@@ -305,6 +305,10 @@ public:
   bool logicalPhysicalSectorLoaded(Sector const& sector) const;
   Maybe<Vec2U> logicalRegionForPhysicalSector(Vec2U const& sector) const;
   bool logicalSectorRegionPublished(Sector const& sector) const;
+  // Marks the logical window failed while the live lock is still held, so a
+  // later save cannot commit a sector left half-updated by the exception.
+  void noteLogicalRegionThreadFailure();
+  bool logicalRegionThreadFailed() const;
 
   // Bounded, owner-thread-only metadata observation. No load, signal, or DB
   // access. Start a new observation frame only after retiring previous turns.
@@ -483,6 +487,8 @@ private:
   // Leaves the database closed, so readChunks refuses to return what is left.
   void closeAfterFailure();
   static void closeAfterFailure(BTreeDatabase& db);
+  void throwIfLogicalRegionThreadFailed();
+  bool advanceLogicalPhysicalSectorBody(Sector const& sector);
 
   bool belongsInSector(Sector const& sector, Vec2F const& position) const;
 
@@ -578,6 +584,9 @@ private:
   // Changed under the live lock. Callers read it first, to decide whether to
   // take that lock.
   std::atomic<bool> m_logicalWindowPreview{false};
+  // Survives stopLogicalWindowThreads. ~WorldServer joins the region threads
+  // before unloadAll, so the runtime pointer is already gone by then.
+  std::atomic<bool> m_logicalRegionThreadFailed{false};
   bool m_logicalNeighborRecursion = true;
   float m_logicalWindowDelta = 0.0f;
   uint64_t m_logicalWindowEpoch = 0;

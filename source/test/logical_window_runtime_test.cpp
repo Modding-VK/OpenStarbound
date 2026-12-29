@@ -527,26 +527,24 @@ TEST(LogicalWindowRuntimeTest, StopCollectsThreadsThatNeverDrained) {
   EXPECT_EQ(drained.load(), 0u);
 }
 
-TEST(LogicalWindowRuntimeTest, ExceptionKeepsRegionThreadCollectable) {
+TEST(LogicalWindowRuntimeTest, ExceptionStopsRegionThreadAndRecordsFailure) {
   ThrowingLogicalHost host;
   LogicalSectorRuntime runtime(host);
   List<Vec2U> regions;
   regions.append(Vec2U(1, 1));
   runtime.publishLogicalRegions(regions, 1);
-  ASSERT_TRUE(waitUntil([&] { return host.thrown.load() >= 3; }));
+  ASSERT_TRUE(waitUntil([&] { return runtime.failed(); }));
+  EXPECT_EQ(host.thrown.load(), 1u);
+  EXPECT_FALSE(runtime.failure().empty());
   EXPECT_EQ(runtime.threadCount(), 1u);
 
-  // The same thread recovers, then drains and is collected as usual.
+  // The failed pass is not retried, even if the host would succeed later.
   host.throwing.store(false);
-  ASSERT_TRUE(waitUntil([&] { return host.physicalSectorLoaded(Vec2U(2, 2)); }));
-  runtime.publishLogicalRegions({}, 2);
-  EXPECT_TRUE(waitUntil([&] { return runtime.threadCount() == 0; }));
+  std::this_thread::sleep_for(std::chrono::milliseconds(20));
+  EXPECT_EQ(host.thrown.load(), 1u);
+  EXPECT_FALSE(host.physicalSectorLoaded(Vec2U(2, 2)));
+  EXPECT_TRUE(runtime.failed());
 
-  // Stopping while every pass throws is collected too.
-  host.throwing.store(true);
-  unsigned before = host.thrown.load();
-  runtime.publishLogicalRegions(regions, 3);
-  ASSERT_TRUE(waitUntil([&] { return host.thrown.load() > before; }));
   auto stopped = std::async(std::launch::async, [&] { runtime.stop(); });
   ASSERT_EQ(stopped.wait_for(std::chrono::seconds(10)), std::future_status::ready);
   EXPECT_EQ(runtime.threadCount(), 0u);
