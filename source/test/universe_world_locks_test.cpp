@@ -49,6 +49,11 @@ protected:
         root.setConfiguration("reached", nil)
         local call = root.getConfiguration("call")
         if call then universe[call]() end
+        local broadcast = root.getConfiguration("broadcast")
+        if broadcast then
+          -- A text that starts with '/' re-enters the command handler.
+          pcall(function() universe.adminBroadcast(broadcast) end)
+        end
       end
 
       function init()
@@ -94,6 +99,15 @@ protected:
 
   void writeAssets() override {
     LogicalWindowTestWorld::writeAssets();
+    source.write("commands.lua", R"(
+      function command(name, connectionId, arguments)
+        if name == "fixturebroadcast" then
+          -- Same-thread re-entry while this command still holds the processor.
+          pcall(function() universe.adminBroadcast("/serverwhoami") end)
+          return "broadcast"
+        end
+      end
+    )");
     source.write("universe.lua", R"(
       function overrideWarp(action, clientId)
         local gate = root.getConfiguration("gateOnWarp")
@@ -116,7 +130,7 @@ protected:
       "updateMeasureWindow": 0.5, "fidelityDecrementScore": -5, "fidelityIncrementScore": 5,
       "worldStorageInterval": 60000,
       "luaGcPause": 1.5, "luaGcStepMultiplier": 1.0,
-      "scriptContexts": {"fixture": ["/universe.lua"]}, "commandProcessorScripts": [],
+      "scriptContexts": {"fixture": ["/universe.lua"]}, "commandProcessorScripts": ["/commands.lua"],
       "speciesShips": {"fixture": ["/ship0.structure", "/ship1.structure"]},
       "workerPoolThreads": 3, "networkWorkerThreads": 1,
       "mainWakeupInterval": 5, "clientWaitLimit": 30000, "connectionTimeout": 60000,
@@ -355,6 +369,22 @@ protected:
     while (auto packet = client.connection->pullSingle()) {
       if (auto result = as<PlayerWarpResultPacket>(packet))
         return result->success;
+    }
+    return {};
+  }
+
+  void sendCommand(Client& client, String const& text) {
+    client.connection->pushSingle(make_shared<ChatSendPacket>(text, ChatSendMode::Broadcast));
+    client.connection->sendAll(10000);
+  }
+
+  Maybe<String> takeCommandResult(Client& client) {
+    client.connection->receive();
+    while (auto packet = client.connection->pullSingle()) {
+      if (auto chat = as<ChatReceivePacket>(packet)) {
+        if (chat->receivedMessage.context.mode == MessageContext::CommandResult)
+          return chat->receivedMessage.text;
+      }
     }
     return {};
   }
@@ -635,5 +665,37 @@ TEST_P(UniverseWorldLocksTest, SubWorldsOpenWhileAClientJoinsAndCloseWhenTheirCl
     open();
     finishConnection(joining);
     EXPECT_TRUE(waitFor([&] { return !worldHas(FirstInstance, subWorldClient); }));
+  });
+}
+
+// A Lua command holds the processor mutex and its LuaEngine mutex. Broadcasting
+// a slash command re-enters handleCommand on the same thread.
+TEST_P(UniverseWorldLocksTest, CommandScriptCanBroadcastASlashCommand) {
+  universe->start();
+  auto client = connect();
+  requireReturns("Broadcasting a slash command from a command script", [&] {
+    sendCommand(client, "/fixturebroadcast");
+    Maybe<String> result;
+    EXPECT_TRUE(waitFor([&] { return (result = takeCommandResult(client)).isValid(); }));
+    EXPECT_EQ(result, Maybe<String>("broadcast"));
+  });
+}
+
+// The command waits for the ship world. That world's update then broadcasts a
+// slash command, which needs the CommandProcessor mutex the wait used to hold.
+TEST_P(UniverseWorldLocksTest, WorldScriptCanBroadcastASlashCommandWhileACommandWaits) {
+  universe->start();
+  auto client = connect();
+  universe->setAdmin(client.id, true);
+  requireReturns("Running a command while the ship broadcasts a slash command", [&] {
+    set("broadcast", "/serverwhoami");
+    set("gate", updateOf(client.ship()));
+    EXPECT_TRUE(reached(updateOf(client.ship())));
+    sendCommand(client, "/enablespawning");
+    letThreadsBlock();
+    open();
+    Maybe<String> result;
+    EXPECT_TRUE(waitFor([&] { return (result = takeCommandResult(client)).isValid(); }));
+    EXPECT_EQ(result, Maybe<String>("enabled monster spawning"));
   });
 }

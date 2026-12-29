@@ -697,6 +697,14 @@ etapa acima.
   falhou porque a fixture não tinha `StagehandEntity` e o unload não gravava o
   stagehand. Falta a revisão independente; ver
   [lua-settemplate-world-waits-2026-12-29.md](lua-settemplate-world-waits-2026-12-29.md).
+- [ ] Mutex do `CommandProcessor` preso enquanto um comando espera um mundo
+  (29/12/2026): `executeForClient` e o `setWeather` que espera um mundo soltam
+  o mutex do processador antes da espera. O mutex passa a ser recursivo, para
+  um `adminBroadcast` cujo texto comece por `/` poder reentrar no mesmo
+  thread. O mutex do `LuaEngine` continua preso durante a chamada Lua. A ordem
+  `m_mainLock` / `m_luaLock` em `processChat` fica de fora. Falta a revisão
+  independente; ver
+  [command-processor-world-waits-2026-12-29.md](command-processor-world-waits-2026-12-29.md).
 - [ ] Janela de late-output partilhada entre mundos (29/12/2026): os ponteiros
   de processo `s_sectorOwnedSkip` e `s_dirty` passam a estado de cada
   `WorldServer`. Falta a revisão independente; ver
