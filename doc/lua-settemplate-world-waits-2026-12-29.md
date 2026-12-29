@@ -51,7 +51,11 @@ A diferença observável, só com o preview ligado, é o adiamento da reposiçã
 
 Leitura do código no tip `73caa14f8e293477bbf62776455d40a927b94405`, da revisão da cabeça `3bf472b0` e de `doc/runtime-crash-remove-client-2026-12-28.md`.
 
-O teste `logical_window_settemplate_wait` cobre três casos com o preview ligado, um cliente e o template reposto por Lua: script de mundo, `update` de stagehand e `init` de stagehand carregado por thread de região. Sem o adiamento, o primeiro caso prende o mutex do Lua e o terceiro prende a thread de região. Esta máquina não tem `VCPKG_ROOT` nem Ninja, por isso o binário do teste não foi ligado aqui. Não houve jogo, Tracy nem disparo de GitHub Actions.
+O teste `logical_window_settemplate_wait` cobre três casos com o preview ligado, um cliente e o template reposto por Lua: script de mundo, `update` de stagehand e `init` de stagehand carregado por thread de região. Sem o adiamento, o primeiro caso prende o mutex do Lua e o terceiro prende a thread de região. A fixture precisa de `StagehandEntity` em `versioning.config`; sem essa chave, `unloadAll` falha e o caso da thread de região não chega a recarregar o stagehand. O caso da thread de região continua à espera de `stagehandInitTemplate` ficar falso; um erro do servidor falha o teste, mas não o torna sucesso.
+
+O job Windows `162487260453` da cabeça `d51bbbc667c9e982d3331e5edce6c0bb523e981b` passou 177 testes e falhou 1 de 178. O caso do script de mundo passou em 524 ms. O caso de `update` passou em 382 ms; no fecho do mundo o log já mostrou `Key 'StagehandEntity' not found in Map::get()`. No caso da thread de região, `WorldServerThread::unloadAll` apanhou `(WorldStorageException) WorldStorage exception during unload`, causada por essa chave em `VersioningDatabase::makeCurrentVersionedJson` ao gravar o stagehand (`StarWorldStorage.cpp` `unloadAll` → `unloadSectorToLevel`). A espera seguinte não viu o `init` e o processo terminou aos 62 s com «Waiting for the region thread init to set the template did not return within 60 s».
+
+Esta máquina não tem `VCPKG_ROOT` nem Ninja, por isso o binário do teste não foi ligado aqui depois desta correção da fixture. Não houve jogo, Tracy nem disparo de GitHub Actions.
 
 Ficam de fora:
 

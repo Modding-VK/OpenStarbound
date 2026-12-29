@@ -40,6 +40,13 @@ protected:
     )";
   }
 
+  void writeAssets() override {
+    LogicalWindowTestWorld::writeAssets();
+    // unloadAll stores loaded entities. Without this key the fixture throws
+    // and the region-thread case never reloads the stagehand.
+    source.write("versioning.config", R"({"WorldMetadata": 1, "StagehandEntity": 1})");
+  }
+
   void SetUp() override {
     LogicalWindowTestWorld::SetUp();
     setPreview(true);
@@ -114,6 +121,7 @@ TEST_F(LogicalWindowSetTemplateWaitTest, RegionThreadInitSetTemplateReturnsWithA
     server->generateRegion(farRegion);
     addStagehand(Vec2F(1500, 40));
     thread->unloadAll(true);
+    EXPECT_FALSE(thread->serverErrorOccurred());
   });
   root->configuration()->set("stagehandInitTemplate", true);
   thread->start();
@@ -127,8 +135,11 @@ TEST_F(LogicalWindowSetTemplateWaitTest, RegionThreadInitSetTemplateReturnsWithA
   });
   requireReturns("Waiting for the region thread init to set the template", [&] {
     EXPECT_TRUE(waitFor([&] {
-      return root->configuration()->get("stagehandInitTemplate") == Json(false);
+      return thread->serverErrorOccurred()
+          || root->configuration()->get("stagehandInitTemplate") == Json(false);
     }));
+    EXPECT_FALSE(thread->serverErrorOccurred());
+    EXPECT_EQ(root->configuration()->get("stagehandInitTemplate"), Json(false));
   });
   EXPECT_TRUE(thread->hasClient(1));
   EXPECT_TRUE(worldKeepsTicking());
