@@ -25,6 +25,43 @@ OVERLAPPED makeOverlapped(StreamOffset offset) {
   return overlapped;
 }
 
+namespace {
+
+// Moves in one step, so that the target always exists if it did before. Returns
+// the error, or ERROR_SUCCESS.
+DWORD moveFile(String const& source, String const& target) {
+  auto sourceName = stringToUtf16(source);
+  if (MoveFileExW(sourceName.get(), stringToUtf16(target).get(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_COPY_ALLOWED | MOVEFILE_WRITE_THROUGH))
+    return ERROR_SUCCESS;
+
+  DWORD error = GetLastError();
+  if (error != ERROR_ACCESS_DENIED)
+    return error;
+
+  // That refuses to replace an open file, even if whoever opened it allows it
+  // to be deleted. Windows 10 can do it on NTFS.
+  HANDLE file = CreateFileW(sourceName.get(), DELETE | SYNCHRONIZE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+      NULL, OPEN_EXISTING, 0, NULL);
+  if (file == INVALID_HANDLE_VALUE)
+    return error;
+
+  WCHAR fullTarget[MAX_PATH];
+  DWORD length = GetFullPathNameW(stringToUtf16(target).get(), MAX_PATH, fullTarget, NULL);
+  if (length > 0 && length < MAX_PATH) {
+    alignas(FILE_RENAME_INFO) char buffer[sizeof(FILE_RENAME_INFO) + sizeof(fullTarget)] = {};
+    auto info = (FILE_RENAME_INFO*)buffer;
+    info->Flags = FILE_RENAME_FLAG_REPLACE_IF_EXISTS | FILE_RENAME_FLAG_POSIX_SEMANTICS;
+    info->FileNameLength = length * sizeof(WCHAR);
+    memcpy(info->FileName, fullTarget, info->FileNameLength);
+    if (SetFileInformationByHandle(file, FileRenameInfoEx, info, sizeof(buffer)))
+      error = ERROR_SUCCESS;
+  }
+  CloseHandle(file);
+  return error;
+}
+
+}
+
 String File::convertDirSeparators(String const& path) {
   return path.replace("/", "\\");
 }
@@ -198,29 +235,29 @@ void File::remove(String const& filename) {
 }
 
 void File::rename(String const& source, String const& target) {
-  bool replace = File::exists(target);
-  auto temp = target + ".tmp";
+  // Other programs, like an antivirus or a cloud client, open files that just
+  // changed and close them soon after.
+  static DWORD const RetryMilliseconds[] = {10, 20, 40, 80, 160};
 
-  if (replace) {
-	  if (!DeleteFileW(stringToUtf16(temp).get())) {
-      auto error = GetLastError();
-      if (error != ERROR_FILE_NOT_FOUND)
-        throw IOException(strf("error deleting existing temp file: {}", error));
-    }
-    if (!MoveFileExW(stringToUtf16(target).get(), stringToUtf16(temp).get(), MOVEFILE_COPY_ALLOWED | MOVEFILE_WRITE_THROUGH)) {
-      auto error = GetLastError();
-      throw IOException(strf("error temporary file '{}': {}", temp, error));
-    }
+  // Like on other systems, a read-only target is replaced.
+  auto targetName = stringToUtf16(target);
+  DWORD attributes = GetFileAttributesW(targetName.get());
+  bool readOnly = attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_READONLY) && !(attributes & FILE_ATTRIBUTE_DIRECTORY);
+  if (readOnly)
+    SetFileAttributesW(targetName.get(), attributes & ~FILE_ATTRIBUTE_READONLY);
+
+  DWORD error = moveFile(source, target);
+  for (DWORD milliseconds : RetryMilliseconds) {
+    if (error != ERROR_SHARING_VIOLATION && error != ERROR_LOCK_VIOLATION && error != ERROR_ACCESS_DENIED)
+      break;
+    Sleep(milliseconds);
+    error = moveFile(source, target);
   }
 
-  if (!MoveFileExW(stringToUtf16(source).get(), stringToUtf16(target).get(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_COPY_ALLOWED | MOVEFILE_WRITE_THROUGH)) {
-    auto error = GetLastError();
-    throw IOException(strf("Rename error: {}", error));
-  }
-
-  if (replace && !DeleteFileW(stringToUtf16(temp).get())) {
-    auto error = GetLastError();
-    throw IOException(strf("error deleting temp file '{}': {}", temp, error));
+  if (error != ERROR_SUCCESS) {
+    if (readOnly)
+      SetFileAttributesW(targetName.get(), attributes);
+    throw IOException(strf("error renaming '{}' to '{}': {}", source, target, error));
   }
 }
 
@@ -234,15 +271,11 @@ void File::overwriteFileWithRename(char const* data, size_t len, String const& f
     file->close();
 
     File::rename(newFile, filename);
-  } catch (IOException const&) {
-    // HACK: Been having trouble on windows with the write / flush / move
-    // sequence, try super hard to just write the file non-atomically in case
-    // of weird file locking problems instead of erroring.
-
-    // Ignore any error on removal of the maybe existing newFile
+  } catch (...) {
+    // Never write over the existing file instead: if that fails too, both
+    // versions are lost.
     ::_wremove(stringToUtf16(newFile).get());
-
-    writeFile(data, len, filename);
+    throw;
   }
 }
 
@@ -405,8 +438,10 @@ void File::resize(void* f, StreamOffset size) {
   HANDLE file = (HANDLE)f;
   LARGE_INTEGER s;
   s.QuadPart = size;
-  SetFilePointerEx(file, s, NULL, 0);
-  SetEndOfFile(file);
+  if (!SetFilePointerEx(file, s, NULL, 0) || !SetEndOfFile(file)) {
+    auto error = GetLastError();
+    throw IOException::format("resize error: {}", error);
+  }
 }
 
 }

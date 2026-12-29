@@ -87,8 +87,16 @@ Root::Root(Settings settings) : RootBase() {
     if (!File::isDirectory(oldLogDirectory))
       File::makeDirectory(oldLogDirectory);
 
-    File::backupFileInSequence(logFile, File::relativeTo(oldLogDirectory, *m_settings.logFile), m_settings.logFileBackups);
-    Logger::addSink(make_shared<FileLogSink>(logFile, m_settings.logLevel, true));
+    Maybe<String> backupError;
+    try {
+      File::backupFileInSequence(logFile, File::relativeTo(oldLogDirectory, *m_settings.logFile), m_settings.logFileBackups);
+    } catch (IOException const& e) {
+      backupError = String(strf("{}", outputException(e, false)));
+    }
+    // Without a copy of the previous log, continue it instead of emptying it.
+    Logger::addSink(make_shared<FileLogSink>(logFile, m_settings.logLevel, !backupError));
+    if (backupError)
+      Logger::warn("Root: Could not make a copy of the previous log, continuing it: {}", *backupError);
   }
   Logger::stdoutSink()->setLevel(m_settings.logLevel);
 
@@ -151,8 +159,13 @@ Root::Root(Settings settings) : RootBase() {
           Random::addEntropy();
 
           {
-            MutexLocker locker(m_configurationMutex);
-            writeConfig();
+            MutexLocker writeLocker(m_configurationWriteMutex);
+            ConfigurationPtr configuration;
+            {
+              MutexLocker locker(m_configurationMutex);
+              configuration = m_configuration;
+            }
+            writeConfig(configuration);
           }
         } catch (std::exception const& e) {
           // Otherwise nothing is cleaned up or saved in the rest of the session.
@@ -188,7 +201,7 @@ Root::~Root() {
   m_reloadListeners.clearAllListeners();
 
   try {
-    writeConfig();
+    writeConfig(m_configuration);
   } catch (std::exception const& e) {
     Logger::error("Root: Could not save the configuration: {}", outputException(e, false));
   }
@@ -273,11 +286,12 @@ void Root::reload() {
     MutexLocker collectionDatabaseLock(m_collectionDatabaseMutex);
 
     // Configuration and Assets are at the very bottom of the hierarchy.
+    MutexLocker configurationWriteLock(m_configurationWriteMutex);
     MutexLocker configurationLock(m_configurationMutex);
     MutexLocker assetsLock(m_assetsMutex);
 
     // Without its file, loading the configuration again would lose the changes.
-    bool configurationSaved = writeConfig();
+    bool configurationSaved = writeConfig(m_configuration);
 
     m_entityFactory.reset();
     m_speciesDatabase.reset();
@@ -774,15 +788,15 @@ StringList Root::scanForAssetSources(StringList const& directories, StringList c
   return sourcePaths;
 }
 
-bool Root::writeConfig() {
-  if (m_configuration) {
-    auto currentConfig = m_configuration->currentConfiguration();
+bool Root::writeConfig(ConfigurationPtr const& configuration) {
+  if (configuration) {
+    auto currentConfig = configuration->currentConfiguration();
     if (m_lastRuntimeConfig != currentConfig) {
       if (m_runtimeConfigFile) {
         Logger::info("Root: Writing runtime configuration to '{}'", *m_runtimeConfigFile);
         // The maintenance thread tries again a few seconds later.
         try {
-          File::overwriteFileWithRename(m_configuration->printConfiguration(), *m_runtimeConfigFile);
+          File::overwriteFileWithRename(configuration->printConfiguration(), *m_runtimeConfigFile);
         } catch (IOException const& e) {
           Logger::error("Root: Could not save the configuration: {}", outputException(e, false));
           return false;

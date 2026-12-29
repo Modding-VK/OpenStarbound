@@ -185,8 +185,13 @@ void File::rename(String const& source, String const& target) {
 
 void File::overwriteFileWithRename(char const* data, size_t len, String const& filename, String const& newSuffix) {
   String newFile = filename + newSuffix;
-  writeFile(data, len, newFile);
-  File::rename(newFile, filename);
+  try {
+    writeFile(data, len, newFile);
+    File::rename(newFile, filename);
+  } catch (...) {
+    ::unlink(newFile.utf8Ptr());
+    throw;
+  }
 }
 
 void* File::fopen(char const* filename, IOMode mode) {

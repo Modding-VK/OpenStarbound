@@ -14,6 +14,12 @@
 
 #include "gtest/gtest.h"
 
+#ifdef STAR_SYSTEM_FAMILY_UNIX
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
+#endif
+
 using namespace Star;
 
 namespace {
@@ -374,6 +380,43 @@ TEST_F(ClientWorldChunksTest, FailuresWhileClosingWithAFullLogDiskDoNotEndThePro
   }
   EXPECT_EQ(File::fileSize(logFile), 0);
   Logger::removeSink(log);
+}
+
+// The first write of the settings blocks here until the test reads it, like on a
+// slow disk or while another program holds the file.
+TEST(RootConfigurationTest, SettingsCanBeUsedWhileTheyAreSaved) {
+  FixtureRoot fixture(String("fixture.config"));
+  auto pipe = File::relativeTo(fixture.storage.path(), "fixture.config.new");
+  ASSERT_EQ(mkfifo(pipe.utf8Ptr(), 0600), 0);
+  fixture.root->configuration()->set("marker", 1);
+
+  std::atomic<bool> used{false};
+  auto user = Thread::invoke("fixtureUser", [&]() {
+    // Longer than the time between two rounds of the maintenance thread.
+    for (unsigned i = 0; i < 70; ++i) {
+      Thread::sleep(100);
+      fixture.root->configuration()->set("marker", i + 2);
+    }
+    used = true;
+  });
+  for (unsigned i = 0; i < 100 && !used; ++i)
+    Thread::sleep(100);
+  EXPECT_TRUE(used);
+
+  int reader = ::open(pipe.utf8Ptr(), O_RDONLY);
+  ASSERT_GE(reader, 0);
+  std::string text;
+  char buffer[1024];
+  for (ssize_t size; (size = ::read(reader, buffer, sizeof(buffer))) > 0;)
+    text.append(buffer, size);
+  ::close(reader);
+  user.finish();
+  EXPECT_LT(Json::parseJson(text).getInt("marker"), 71);
+
+  // The later settings are saved after the ones that were on their way.
+  fixture.root.reset();
+  auto saved = File::readFileString(File::relativeTo(fixture.storage.path(), "fixture.config"));
+  EXPECT_EQ(Json::parseJson(saved).getInt("marker"), 71);
 }
 
 // The maintenance thread saves changed settings every few seconds.

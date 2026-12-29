@@ -98,11 +98,8 @@ written explicitly, or when the player list throws.
   `UniverseClient` were compiled but have no automatic test. They need the game
   assets.
 - The player only learns about a failed save from the log.
-- `PlayerStorage::backupCycle` copies files when a player is selected and can
-  still throw on a full disk.
-- On Windows, `File::overwriteFileWithRename` writes over the original if its
-  first attempt fails. With a full disk that can damage a `.player` file. Seen by
-  reading the code, not reproduced.
+- `PlayerStorage::backupCycle` and `File::overwriteFileWithRename` on Windows are
+  solved in [windows-safe-file-replace](windows-safe-file-replace-2026-12-28.md).
 - Not run: the game, Windows and macOS.
 
 - A player file larger than the free space is tried again on every save, and each
