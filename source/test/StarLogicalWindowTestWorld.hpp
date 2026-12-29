@@ -91,7 +91,7 @@ protected:
   virtual String worldScript() const { return ""; }
   virtual String stagehandScript() const { return ""; }
 
-  void writeAssets() {
+  virtual void writeAssets() {
     source.write("preload.config", "[]");
     source.write("_metadata", "{\"name\":\"logical-window-fixture\"}");
     source.write("client.config",
@@ -198,7 +198,7 @@ protected:
     source.write("world_template.config", R"({
       "playerStartSearchYRange": 1, "playerStartSearchTries": 1,
       "playerStartFreeBlocksRadius": 1, "playerStartFreeBlocksHeight": 1,
-      "biomeTransitionThreshold": 0, "defaultGravity": 80,
+      "biomeTransitionThreshold": 0.75, "defaultGravity": 80,
       "customTerrainBlendSize": 1, "customTerrainBlendWeight": 1,
       "blockCacheSize": 1024
     })");

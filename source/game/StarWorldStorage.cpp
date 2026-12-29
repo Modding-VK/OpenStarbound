@@ -502,20 +502,74 @@ WorldChunks WorldStorage::getWorldChunksUpdate(WorldChunks const& oldChunks, Wor
 }
 
 void WorldStorage::applyWorldChunksUpdateToFile(String const& file, WorldChunks const& update) {
-  BTreeDatabase db;
-  openDatabase(db, File::open(file, IOMode::ReadWrite));
-
-  for (auto const& p : update) {
-    if (p.second)
-      db.insert(p.first, *p.second);
-    else
-      db.remove(p.first);
+  bool existed = File::exists(file);
+  auto device = File::open(file, IOMode::ReadWrite);
+  bool wasEmpty = device->size() == 0;
+  try {
+    applyWorldChunksUpdate(device, update);
+  } catch (...) {
+    // An unfinished new file would not open again, so later saves would fail
+    // too. Only take back what this call created.
+    if (wasEmpty) {
+      try {
+        if (existed)
+          device->open(IOMode::ReadWrite | IOMode::Truncate);
+        else
+          device->remove();
+      } catch (std::exception const& e) {
+        Logger::error("WorldStorage: Could not remove the unfinished file {}: {}", file, outputException(e, false));
+      }
+    }
+    throw;
   }
 }
 
-WorldChunks WorldStorage::getWorldChunksFromFile(String const& file) {
+void WorldStorage::applyWorldChunksUpdate(IODevicePtr const& device, WorldChunks const& update) {
   BTreeDatabase db;
-  openDatabase(db, File::open(file, IOMode::Read));
+  openDatabase(db, device);
+
+  try {
+    for (auto const& p : update) {
+      if (p.second)
+        db.insert(p.first, *p.second);
+      else
+        db.remove(p.first);
+    }
+    // The destructor would only log a failure.
+    db.close();
+  } catch (...) {
+    // The destructor would save the part of the update that was applied.
+    closeAfterFailure(db);
+    throw;
+  }
+}
+
+bool WorldStorage::applyWorldChunksUpdateOrKeep(WorldChunks& unsaved, WorldChunks update, function<void(WorldChunks const&)> const& apply) {
+  if (unsaved.empty())
+    unsaved = std::move(update);
+  else
+    unsaved.merge(update, true);
+
+  if (unsaved.empty())
+    return true;
+
+  try {
+    apply(unsaved);
+  } catch (std::exception const& e) {
+    Logger::error("WorldStorage: Could not save {} changed world entries, keeping them for the next save: {}", unsaved.size(), outputException(e, false));
+    return false;
+  }
+  unsaved.clear();
+  return true;
+}
+
+WorldChunks WorldStorage::getWorldChunksFromFile(String const& file) {
+  return getWorldChunks(File::open(file, IOMode::Read));
+}
+
+WorldChunks WorldStorage::getWorldChunks(IODevicePtr const& device) {
+  BTreeDatabase db;
+  openDatabase(db, device);
 
   WorldChunks chunks;
   db.forAll([&chunks](ByteArray key, ByteArray value) { chunks.add(std::move(key), std::move(value)); });
@@ -2418,8 +2472,12 @@ WorldStorage::WorldStorage() {
 }
 
 void WorldStorage::closeAfterFailure() {
+  closeAfterFailure(m_db);
+}
+
+void WorldStorage::closeAfterFailure(BTreeDatabase& db) {
   try {
-    m_db.rollbackAndClose();
+    db.rollbackAndClose();
   } catch (std::exception const& e) {
     Logger::error("WorldStorage: Could not roll back after a failure: {}", outputException(e, false));
   }
@@ -3201,9 +3259,33 @@ bool WorldStorage::advanceLogicalPhysicalSector(Sector const& sector) {
     m_logicalNeighborRecursion = true;
     if (auto metadata = m_sectorMetadata.ptr(sector))
       level = metadata->generationLevel;
+    if (level == SectorGenerationLevel::Terraform) {
+      if (!m_generatorFacade)
+        return false;
+      // The load above can stop early. Reapplying the biome replaces the
+      // entities of this sector and reads the tiles around it, so wait for both.
+      // Do not skip unpublished neighbors here: a requested region is published
+      // with its halo, so only a sector at the outer edge keeps waiting.
+      if (sectorLoadLevel(sector) != SectorLoadLevel::Loaded)
+        return false;
+      for (auto const& neighbor : adjacentSectors(sector)) {
+        if (sectorLoadLevel(neighbor) < SectorLoadLevel::Entities)
+          return false;
+      }
+      // Reapplying the biome replaces entities, so all of it needs the lock.
+      TileRevisionScope revisionScope(TileRevisionCause::WorldGeneration, m_tileArray->revisionTrackingEnabled());
+      m_generatorFacade->terraformSector(this, sector);
+      auto& metadata = m_sectorMetadata[sector];
+      metadata.generationLevel = SectorGenerationLevel::Complete;
+      m_tileArray->markSectorDirty(sector);
+      metadata.timeToLive = randomizedSectorTTL();
+      return sectorActive(sector);
+    }
     if (level >= SectorGenerationLevel::Complete)
       return sectorActive(sector);
+    snapshot.sector = sector;
     if (level == SectorGenerationLevel::None) {
+      snapshot.stage = SectorGenerationLevel::BaseTiles;
       prepared = m_tileArray->copySector(sector);
       revision = m_tileArray->sectorRevision(sector);
     } else {
@@ -3223,7 +3305,6 @@ bool WorldStorage::advanceLogicalPhysicalSector(Sector const& sector) {
           return false;
         }
       }
-      snapshot.sector = sector;
       snapshot.stage = next;
       int halo = next == SectorGenerationLevel::Finalize ? 1 : (int)WorldSectorSize - 1;
       auto haloSectors = m_tileArray->validSectorsFor(m_tileArray->sectorRegion(sector).padded(halo));
@@ -3245,9 +3326,9 @@ bool WorldStorage::advanceLogicalPhysicalSector(Sector const& sector) {
         snapshot.sectors[haloSector] = shared_ptr<ServerTileSectorArray::Array>(std::move(copied));
         snapshot.revisions[haloSector] = m_tileArray->sectorRevision(haloSector);
       }
-      if (m_generatorFacade)
-        m_generatorFacade->captureLogicalGenerationSnapshot(this, snapshot);
     }
+    if (m_generatorFacade)
+      m_generatorFacade->captureLogicalGenerationSnapshot(this, snapshot);
   }
 
   if (level == SectorGenerationLevel::None) {
@@ -3259,7 +3340,7 @@ bool WorldStorage::advanceLogicalPhysicalSector(Sector const& sector) {
     if (metrics)
       LogicalGenerationMetrics::beginGenerate();
     double computeStart = metrics ? Time::monotonicTime() : 0.0;
-    bool filled = m_generatorFacade->prepareLogicalBaseTiles(this, sector, *prepared);
+    bool filled = m_generatorFacade->prepareLogicalBaseTiles(this, snapshot, *prepared);
     if (metrics) {
       double computeSeconds = Time::monotonicTime() - computeStart;
       LogicalGenerationMetrics::noteStage(LogicalGenerationStage::BaseTiles, computeSeconds);
@@ -3276,7 +3357,7 @@ bool WorldStorage::advanceLogicalPhysicalSector(Sector const& sector) {
         LogicalGenerationMetrics::noteCommit(Time::monotonicTime() - commitStart);
       return sectorActive(sector);
     }
-    if (m_tileArray->sectorRevision(sector) != revision) {
+    if (m_tileArray->sectorRevision(sector) != revision || !m_generatorFacade->logicalTemplateCurrent(snapshot)) {
       if (metrics)
         LogicalGenerationMetrics::noteCommit(Time::monotonicTime() - commitStart);
       return false;
@@ -3334,7 +3415,7 @@ bool WorldStorage::advanceLogicalPhysicalSector(Sector const& sector) {
     }
   }
   TileRevisionScope revisionScope(TileRevisionCause::WorldGeneration, m_tileArray->revisionTrackingEnabled());
-  if (!m_generatorFacade->commitLogicalGenerationStage(this, result)) {
+  if (!m_generatorFacade->logicalTemplateCurrent(snapshot) || !m_generatorFacade->commitLogicalGenerationStage(this, result)) {
     if (metrics)
       LogicalGenerationMetrics::noteCommit(Time::monotonicTime() - commitStart);
     return false;

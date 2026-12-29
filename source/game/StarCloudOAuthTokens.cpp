@@ -36,7 +36,12 @@ namespace {
   }
 
   void writeSlotsObject(String const& path, JsonObject const& obj) {
-    File::overwriteFileWithRename(Json(obj).printJson(2), path);
+    try {
+      File::overwriteFileWithRename(Json(obj).printJson(2), path);
+    } catch (IOException const& e) {
+      Logger::error("OpenStarbound Sync Cloud OAuth: could not update token slots file {}: {}", path, outputException(e, false));
+      return;
+    }
     Logger::info("OpenStarbound Sync Cloud OAuth: updated token slots file {}", path);
   }
 }

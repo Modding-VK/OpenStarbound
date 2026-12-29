@@ -265,10 +265,10 @@ auditar defaults baseHeight/regionLiquids. Depois noises/caches exclusivos,
 contexto/admissão/identidade e sombra por setor. Não ampliar filas/orçamento por
 esse ensaio; CPU-01/H0/RAM-01 25%, programa 3,6%, sem ganho de setores/s medido.
 
-Achado adicional de inicialização/cópia, não corrigido: WorldTile não inicializa/
-copia biomeTransition no construtor/operador; BaseTiles sobrescreve o flag nos
-tiles válidos. Auditar demais snapshots/consumidores antes de corrigir a cópia
-ou inferir causa de crash. Comparador exige campos inicializados e não lê bordas
+Achado adicional de inicialização/cópia, corrigido em 28/12/2026
+([terraformação](terraform-with-preview-2026-12-28.md)): WorldTile não inicializava/
+copiava biomeTransition no construtor/operador; BaseTiles sobrescreve o flag nos
+tiles válidos. Não inferir causa de crash. Comparador exige campos inicializados e não lê bordas
 fora do mundo. ASan/UBSan não substituem MSan. Nenhum formato persistido foi mudado.
 Outro achado herdado de CPU-01: SkyParameters::SkyParameters() não inicializa
 horizonClouds. O corpo foi relocado sem mudança; a fixture de consultas define

@@ -305,9 +305,7 @@ comparação do catálogo com os leitores do motor, cobertura/misses e reload/
 hotReload com fontes antigas retidas antes de sombra por setor/cache com admissão/
 bytes. Scope 2/binding já usam clocks reais, não são lease ou commit automático.
 Inputs escalares, adaptador, observações e comparador já foram entregues,
-não o contexto profundo; não antecipar consultas ou alterar cópias/RNG. Auditar
-biomeTransition antes de normalizar snapshots e
-ampliar pureza/demanda real com MOD-01/VAL-02 antes de replay. O protocolo de
+não o contexto profundo; não antecipar consultas ou alterar cópias/RNG. Ampliar pureza/demanda real com MOD-01/VAL-02 antes de replay. O protocolo de
 saída variável continua validado em jobs controlados, não no produtor completo.
 Batch de BaseTiles já evita admissão parcial do array/parcela inicial do template,
 mas não garante seu crescimento completo nem progresso de todo DAG. A pressão

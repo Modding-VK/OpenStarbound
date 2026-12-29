@@ -55,7 +55,7 @@ constexpr WorldGenerationEffectBoundary kCatalog[] = {
     {"perlin-uninitialized-copy", "Perlin", WorldGenerationEffectKind::PreparedDependency, false, false, false, true,
         "Copy of Uninitialized preserves metadata; do not sample until initialized"},
     {"world-tile-assign-biome-transition", "WorldTile", WorldGenerationEffectKind::PreparedDependency, false, false,
-        false, true, "operator= omits biomeTransition; BaseTiles overwrites on valid tiles"},
+        false, false, "operator= copies biomeTransition; sectors generated from copies keep it"},
     {"sky-parameters-horizon-clouds", "SkyParameters", WorldGenerationEffectKind::PreparedDependency, false, false, false,
         true, "Default LookupDefaults ctor omits horizonClouds; fixtures must assign"},
     {"terrain-selector-base-height", "TerrainSelectorParameters", WorldGenerationEffectKind::PreparedDependency, false,

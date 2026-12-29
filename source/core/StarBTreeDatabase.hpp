@@ -16,6 +16,8 @@ public:
 
   BTreeDatabase();
   BTreeDatabase(String const& contentIdentifier, size_t keySize);
+  // Closes the database if it is open. A failure is only logged, so call close()
+  // first if the caller needs to know that the changes were saved.
   ~BTreeDatabase();
 
   // The underlying device will be allocated in "blocks" of this size.
@@ -86,6 +88,7 @@ public:
   uint32_t leafBlockCount();
 
   void commit();
+  // If this throws, the database is closed.
   void rollback();
 
   // For use after a failed write. Unlike close, writes nothing to the device,

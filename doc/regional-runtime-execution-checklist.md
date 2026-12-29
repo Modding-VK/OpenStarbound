@@ -193,7 +193,7 @@ ASan/UBSan. Includes transitivos e corpos de produção preservados; fixture nã
 um mundo/banco completo. Próximo: Root/assets e reload/hotReload integrados antes
 de sombra por setor com admissão/bytes e guards do dono. Catálogo fora do produtor
 normal. Não antecipar consultas/reaproveitar tile parcial;
-auditar biomeTransition/default/cópias e SkyParameters::horizonClouds antes de
+auditar SkyParameters::horizonClouds antes de
 normalizar. RAM-01/H0 em 25%,
 programa 3,1% inalterados. Streaming real com assets/mods e executor de conclusões
 ainda pendentes.
@@ -670,6 +670,10 @@ etapa acima.
   (28/12/2026): corrigida e coberta por um teste com ThreadSanitizer. Falta a
   revisão independente; ver
   [sector-table-live-lock-2026-12-28.md](sector-table-live-lock-2026-12-28.md).
+- [ ] Terraformação com `logicalWindowPreview` ligado (28/12/2026): a zona nunca
+  ficava pronta. Corrigida e coberta por testes, também com ThreadSanitizer. Falta a
+  revisão independente e a repetição no jogo; ver
+  [terraform-with-preview-2026-12-28.md](terraform-with-preview-2026-12-28.md).
 
 ## Política merge H4/H5 (timer + idle antecipado)
 1. Timer 15–20 min CONTINUA — ao vencer, merge lote mesmo com frentes ativas.
