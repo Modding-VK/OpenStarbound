@@ -135,6 +135,7 @@ SET (star_game_HEADERS
     StarStagehand.hpp
     StarStagehandDatabase.hpp
     StarStatCollection.hpp
+    StarStateFile.hpp
     StarStatistics.hpp
     StarStatisticsDatabase.hpp
     StarStatSet.hpp
@@ -608,6 +609,7 @@ SET (star_game_SOURCES
     StarStagehand.cpp
     StarStagehandDatabase.cpp
     StarStatCollection.cpp
+    StarStateFile.cpp
     StarStatistics.cpp
     StarStatisticsDatabase.cpp
     StarStatSet.cpp

@@ -1,4 +1,5 @@
 #include "StarFile.hpp"
+#include "StarTestLockedFile.hpp"
 #include "StarThread.hpp"
 #include "StarUnixIoFault.hpp"
 #include "StarWorldFileRecovery.hpp"
@@ -16,44 +17,12 @@
 #endif
 
 using namespace Star;
+using Star::Test::LockedFile;
 
 // A world that cannot be opened for a moment must stay where it is. Only one
 // with damaged content may be replaced. These tests need no Root.
 
 namespace {
-
-// The file can be renamed or deleted, but nobody else can open it. An antivirus
-// or a backup program does this for a short time.
-class LockedFile {
-public:
-#ifdef STAR_SYSTEM_WINDOWS
-  explicit LockedFile(String const& file)
-    : m_handle(CreateFileW(stringToUtf16(file).get(), GENERIC_READ, FILE_SHARE_DELETE, NULL, OPEN_EXISTING, 0, NULL)) {}
-  ~LockedFile() {
-    CloseHandle(m_handle);
-  }
-  bool active() const {
-    return m_handle != INVALID_HANDLE_VALUE;
-  }
-
-private:
-  HANDLE m_handle;
-#else
-  explicit LockedFile(String const& file) : m_file(file) {
-    ::chmod(m_file.utf8Ptr(), 0);
-  }
-  ~LockedFile() {
-    ::chmod(m_file.utf8Ptr(), 0600);
-  }
-  // The administrator can always open it.
-  bool active() const {
-    return ::access(m_file.utf8Ptr(), R_OK) != 0;
-  }
-
-private:
-  String m_file;
-#endif
-};
 
 // The file can be opened and read, but every write fails, like on a full disk.
 class WriteProtectedFile {
