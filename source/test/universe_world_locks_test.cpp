@@ -687,15 +687,15 @@ TEST_P(UniverseWorldLocksTest, CommandScriptCanBroadcastASlashCommand) {
 
 // /setweather with a coordinate waits for that world. The fixture client never
 // creates a player entity, so a command that needs executeForClient cannot
-// succeed. The planet init broadcasts a slash command while the weather
-// command is still waiting.
+// succeed. Connecting starts the planet, so the init gate is set first. That
+// init broadcasts a slash command while the weather command is still waiting.
 TEST_P(UniverseWorldLocksTest, WorldScriptCanBroadcastASlashCommandWhileACommandWaits) {
   universe->start();
+  set("broadcast", "/serverwhoami");
+  set("gate", "init planet");
   auto client = connect();
   universe->setAdmin(client.id, true);
   requireReturns("Running a command while the planet broadcasts a slash command", [&] {
-    set("broadcast", "/serverwhoami");
-    set("gate", "init planet");
     sendCommand(client, strf("/setweather clear {}", Planet.id()));
     EXPECT_TRUE(reached("init planet"));
     letThreadsBlock();

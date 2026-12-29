@@ -706,7 +706,8 @@ etapa acima.
   independente. O CI Windows da cabeça `2ecc539b` falhou porque a fixture não
   definia `allowAdminCommands`. O da cabeça `ce3e4ef5` falhou porque
   `/enablespawning` precisa de um jogador que o cliente da fixture não cria;
-  o caso da espera passou a `/setweather` com coordenada; ver
+  o caso da espera passou a `/setweather` com coordenada, com o portão do
+  `init` do planeta fechado antes da ligação; ver
   [command-processor-world-waits-2026-12-29.md](command-processor-world-waits-2026-12-29.md).
 - [ ] Janela de late-output partilhada entre mundos (29/12/2026): os ponteiros
   de processo `s_sectorOwnedSkip` e `s_dirty` passam a estado de cada
