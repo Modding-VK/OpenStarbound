@@ -252,7 +252,7 @@ São 40 casos novos, 524 no total, 800 execuções adicionais e 26 grupos CTest 
 ASan/UBSan. Ver [relatório da etapa](../sector-runtime-h0-base-tiles-identity-2026-11-09.md)
 e [contrato](../sector-runtime-base-tiles-contract.md). Ticket não é conteúdo ou
 contexto puro completo; não há scan completo no commit. biomeTransition herdado
-não inicializado/copiado foi registrado para auditoria, não corrigido. H0 em 25%.
+não inicializado/copiado foi registrado para auditoria e corrigido em 28/12/2026. H0 em 25%.
 
 Inputs/consultas em `2ea41cf8`: WorldGenerationBaseTileInput modelo 1 e adaptador
 real injetam consultas mantendo ordem/argumentos/writes foreground→background→líquido.
@@ -394,8 +394,8 @@ mínimos. Contexto profundo, admissão, mods/saves/multiplayer e streaming perma
 
 O [contexto de seletores](../sector-runtime-h0-selector-context-2026-11-26.md)
 admite bytes POD dos parâmetros de região com identidade por admissão e
-preserva o RNG legado; defaults `baseHeight`/`biomeTransition`/`horizonClouds`/
-`regionLiquids` seguem auditados, não corrigidos.
+preserva o RNG legado; defaults `baseHeight`/`horizonClouds`/
+`regionLiquids` seguem auditados, não corrigidos. `biomeTransition` foi corrigido em 28/12/2026.
 
 O [contexto composto](../sector-runtime-h0-composite-context-2026-11-26.md)
 liga seletores admitidos, static inputs e identidade BaseTiles no mesmo ledger.

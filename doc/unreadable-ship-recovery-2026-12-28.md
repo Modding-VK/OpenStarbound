@@ -27,6 +27,10 @@ As cópias `.bak` não chegam: são 3 por omissão e rodam em cada entrada no jo
 | Cliente, nave | 3 tentativas | Muda o nome do ficheiro | Cancela a entrada e explica porquê |
 | Cliente, mundo personalizado | 3 tentativas | Muda o nome do ficheiro | Não grava esse mundo nesta sessão e avisa |
 
+Desde [Mundos legíveis ficam no sítio](readable-worlds-stay-in-place-2026-12-28.md),
+o cliente só muda o nome quando o conteúdo está danificado. Um ficheiro bloqueado
+por outro programa fica igual e aplica-se a última coluna.
+
 Há 250 ms entre tentativas. No servidor, um mundo personalizado que não abre já
 dava erro sem substituir nada, por isso não mudou.
 

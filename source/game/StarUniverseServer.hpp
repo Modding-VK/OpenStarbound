@@ -156,6 +156,11 @@ private:
     WorldServerThreadPtr get();
   };
 
+  struct PendingSystemWorld {
+    WorkerPoolPromise<SystemWorldServerPtr> promise;
+    int64_t lastRequest;
+  };
+
   enum class TcpState : uint8_t { No, Yes, Fuck };
 
   void processUniverseFlags();
@@ -198,6 +203,8 @@ private:
   // to find a randomized starter world and returns nothing until it is ready.
   Maybe<CelestialCoordinate> nextStarterWorld();
 
+  // If the index cannot be read, no temporary world is deleted and the index is
+  // not written until it can be read.
   void loadTempWorldIndex();
   void saveTempWorldIndex();
   String tempWorldFile(InstanceWorldId const& worldId) const;
@@ -251,16 +258,29 @@ private:
   
   void notifyWorldCreated(WorldId const& worldId);
 
-  // If the system world is not created, initialize it, otherwise return the
-  // already initialized one
-  SystemWorldServerThreadPtr createSystemWorld(Vec3I const& location);
+  // Returns the system world if it is active. If not, loads or creates it
+  // off-thread and returns nothing until it is ready. Throws if that failed, and
+  // the next call then starts again.  Main lock must be held when calling.
+  SystemWorldServerThreadPtr triggerSystemWorldCreation(Vec3I const& location);
+
+  // Shows a message in the chat of this client.  Clients read lock must be held
+  // when calling.
+  void notifyClient(ConnectionId clientId, String const& text);
 
   bool instanceWorldStoredOrActive(InstanceWorldId const& worldId) const;
 
   // Signal that a world either failed to load, or died due to an exception,
   // kicks clients if that world is a ship world.  Main lock and clients read
   // lock must be held when calling.
-  void worldDiedWithError(WorldId world);
+  void worldDiedWithError(WorldId world, String const& reason = "Client ship world has errored");
+
+  void worldCreationFailed(WorldId const& worldId, std::exception const& e);
+
+  // Never leaves a client without a world: sends it to its ship, or disconnects
+  // it if that is what failed.  The failed request must already be out of
+  // m_pendingPlayerWarps.  Main lock and clients read lock must be held when
+  // calling.
+  void warpFailed(ConnectionId clientId, WarpAction const& action, WorldId const& toWorld, bool worldLoaded);
 
   // Get SkyParameters if the coordinate is a valid world, and empty
   // SkyParameters otherwise.
@@ -278,6 +298,8 @@ private:
   ClockPtr m_universeClock;
   UniverseSettingsPtr m_universeSettings;
   WorkerPool m_workerPool;
+  // Separate, so that joining does not have to wait for worlds to be generated.
+  WorkerPool m_systemWorldPool;
 
   int64_t m_storageTriggerDeadline;
   int64_t m_clearBrokenWorldsDeadline;
@@ -292,8 +314,17 @@ private:
   shared_ptr<atomic<bool>> m_pause;
   bool m_secureWarps;
   Map<WorldId, Maybe<WorldServerPromise>> m_worlds;
+  // Why a world could not be created, as text for the player.
+  Map<WorldId, String> m_worldFailures;
   Map<InstanceWorldId, pair<int64_t, int64_t>> m_tempWorldIndex;
+  // Set while the index on disk could not be read. The text is for the player.
+  Maybe<String> m_unreadTempWorldIndex;
+  // Set if the index was not complete at the start. A temporary world that is
+  // not in it is then used, and not deleted.
+  atomic<bool> m_keepUnindexedTempWorlds{false};
   Map<Vec3I, SystemWorldServerThreadPtr> m_systemWorlds;
+  // Never has a system that is in m_systemWorlds, which writes to the same file.
+  Map<Vec3I, PendingSystemWorld> m_pendingSystemWorlds;
   UniverseConnectionServerPtr m_connectionServer;
 
   RecursiveMutex m_connectionAcceptThreadsMutex;

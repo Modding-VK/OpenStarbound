@@ -52,8 +52,9 @@ namespace {
       return Buffer::readAbsolute(position, data, len);
     }
 
-    void checkRead() const {
-      if (failReads)
+    void checkRead() {
+      size_t index = reads++;
+      if (failReads || (failReadAt && index == *failReadAt))
         throw IOException("Injected read failure");
     }
 
@@ -81,6 +82,8 @@ namespace {
     bool failReads = false;
     size_t attempts = 0;
     Maybe<size_t> failAt;
+    size_t reads = 0;
+    Maybe<size_t> failReadAt;
     List<Change> changes;
   };
 
@@ -311,6 +314,28 @@ TEST(BTreeDatabaseCrashTest, FailedCompactionKeepsTheWorld) {
 }
 
 // The first failure of the disk happens while a world with changes is closed.
+// Some owners, like the one of universe.chunks, never close it themselves.
+TEST(BTreeDatabaseCrashTest, FailedCloseInTheDestructorDoesNotEndTheProcess) {
+  World initial(400, 12);
+  initial.create(true);
+  for (bool permanent : {false, true}) {
+    for (size_t failure = 0;; ++failure) {
+      SCOPED_TRACE(failure);
+      World world = initial;
+      auto device = make_shared<RecordingDevice>(world.disk);
+      {
+        BTreeDatabase db;
+        openWorld(db, device);
+        world.change(db, 5);
+        device->start(failure, permanent);
+      }
+      ASSERT_NE(openAfterCrash(device->data(), initial.content, world.content, true), Outcome::Damaged);
+      if (device->attempts <= failure)
+        break;
+    }
+  }
+}
+
 TEST(BTreeDatabaseCrashTest, FailedCloseKeepsTheWorld) {
   World initial(400, 8);
   initial.create(true);
@@ -359,6 +384,175 @@ TEST(BTreeDatabaseCrashTest, FailingDiskWhileLoadingKeepsTheWorld) {
     device->failReads = false;
     device->start();
     ASSERT_EQ(openAfterCrash(device->data(), world.content, world.content, true), Outcome::New);
+  }
+}
+
+// The owner takes an exception here for a damaged world and replaces it.
+TEST(BTreeDatabaseCrashTest, FailedWriteWhileOpeningStillOpensTheWorld) {
+  World initial(400, 10);
+  initial.create(true);
+  for (bool permanent : {false, true}) {
+    for (size_t failure = 0;; ++failure) {
+      SCOPED_TRACE(failure);
+      World world = initial;
+      // Left behind by a process that stopped before it could shorten the file.
+      ByteArray disk = world.disk;
+      disk.resize(disk.size() + 4096, 0);
+      auto device = make_shared<RecordingDevice>(disk);
+      device->start(failure, permanent);
+      BTreeDatabase db;
+      ASSERT_NO_THROW(openWorld(db, device));
+      bool finished = device->attempts <= failure;
+      EXPECT_EQ(readContent(db), world.content);
+
+      device->start();
+      world.change(db, 5);
+      db.commit();
+      EXPECT_EQ(readContent(db), world.content);
+      expectConsistentBlocks(db);
+      ASSERT_EQ(openAfterCrash(device->data(), world.content, world.content, true), Outcome::New);
+      if (finished)
+        break;
+    }
+  }
+}
+
+// The disk still refuses to write when a world that was only read is closed.
+TEST(BTreeDatabaseCrashTest, WorldThatCannotBeWrittenIsClosedByTheDestructor) {
+  World world(400, 16);
+  world.create(true);
+  auto device = make_shared<RecordingDevice>(world.disk);
+  device->start(0, true);
+  {
+    BTreeDatabase db;
+    openWorld(db, device);
+    EXPECT_EQ(readContent(db), world.content);
+  }
+  EXPECT_EQ(device->data(), world.disk);
+}
+
+TEST(BTreeDatabaseCrashTest, FailedReadWhileOpeningKeepsTheWorld) {
+  World world(400, 11);
+  world.create(true);
+  for (size_t failure = 0;; ++failure) {
+    SCOPED_TRACE(failure);
+    auto device = make_shared<RecordingDevice>(world.disk);
+    device->failReadAt = failure;
+    bool opened = false;
+    try {
+      BTreeDatabase db;
+      openWorld(db, device);
+      opened = true;
+    } catch (IOException const&) {
+    }
+    device->failReadAt = {};
+    ASSERT_EQ(openAfterCrash(device->data(), world.content, world.content, true), Outcome::New);
+    if (opened)
+      break;
+  }
+}
+
+TEST(BTreeDatabaseCrashTest, FailedRollbackClosesTheDatabase) {
+  World initial(400, 13);
+  initial.create(true);
+  for (size_t failure = 0;; ++failure) {
+    SCOPED_TRACE(failure);
+    World world = initial;
+    auto device = make_shared<RecordingDevice>(world.disk);
+    BTreeDatabase db;
+    openWorld(db, device);
+    world.change(db, 5);
+    device->reads = 0;
+    device->failReadAt = failure;
+    bool failed = false;
+    try {
+      db.rollback();
+    } catch (IOException const&) {
+      failed = true;
+    }
+    device->failReadAt = {};
+    EXPECT_EQ(db.isOpen(), !failed);
+    db.close();
+    ASSERT_EQ(openAfterCrash(device->data(), initial.content, initial.content, true), Outcome::New);
+    if (!failed)
+      break;
+  }
+}
+
+// After a failed sync, Linux can drop what was written and report success for
+// the next one. The root that was read when opening is then not on the disk.
+TEST(BTreeDatabaseCrashTest, WorldOpenedAgainAfterAFailedSyncSurvivesAPowerLoss) {
+  World initial(170, 14);
+  initial.create(true);
+  for (bool openAgain : {true, false}) {
+    World world = initial;
+    auto device = make_shared<RecordingDevice>(world.disk);
+    auto db = make_unique<BTreeDatabase>();
+    openWorld(*db, device);
+    world.change(*db, 5);
+    auto first = world.content;
+
+    size_t operations;
+    {
+      auto trialDevice = make_shared<RecordingDevice>(initial.disk);
+      BTreeDatabase trial;
+      openWorld(trial, trialDevice);
+      World trialWorld = initial;
+      trialWorld.change(trial, 5);
+      trialDevice->start();
+      trial.commit();
+      operations = trialDevice->attempts;
+    }
+    device->start(operations - 1);
+    ASSERT_THROW(db->commit(), IOException);
+
+    // Everything up to the previous sync is on the disk, and the rest is lost.
+    ByteArray synced = initial.disk;
+    size_t syncedChanges = 0;
+    for (size_t i = 0; i < device->changes.size(); ++i) {
+      if (device->changes[i].type == Change::Sync)
+        syncedChanges = i;
+    }
+    for (size_t i = 0; i < syncedChanges; ++i)
+      applyChange(synced, device->changes[i]);
+    ASSERT_EQ(openAfterCrash(synced, initial.content, first, false), Outcome::Previous);
+
+    device->start();
+    device->changes.clear();
+    if (openAgain) {
+      db->rollbackAndClose();
+      db = make_unique<BTreeDatabase>();
+      openWorld(*db, device);
+    } else {
+      db->rollback();
+    }
+    ASSERT_EQ(readContent(*db), first);
+    world.change(*db, 20);
+    db->commit();
+    expectConsistentBlocks(*db);
+
+    RandomSource random(15);
+    List<Change> unsynced;
+    for (size_t i = 0; i <= device->changes.size(); ++i) {
+      for (unsigned loss = 0; loss < 4; ++loss) {
+        SCOPED_TRACE(strf("power loss after change {} of {}", i, device->changes.size()));
+        ByteArray remaining = synced;
+        applySomeChanges(remaining, unsynced, random);
+        auto outcome = openAfterCrash(remaining, initial.content, first, false);
+        if (outcome == Outcome::Damaged)
+          outcome = openAfterCrash(remaining, world.content, world.content, false);
+        ASSERT_NE(outcome, Outcome::Damaged);
+      }
+      if (i == device->changes.size())
+        break;
+      if (device->changes[i].type == Change::Sync) {
+        for (auto const& change : unsynced)
+          applyChange(synced, change);
+        unsynced.clear();
+      } else {
+        unsynced.append(device->changes[i]);
+      }
+    }
   }
 }
 

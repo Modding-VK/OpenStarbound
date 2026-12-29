@@ -13,6 +13,7 @@ SET (star_core_tests_SOURCES
       gtest/gtest-all.cc
 
       core_tests_main.cpp
+      StarUnixIoFault.cpp
 
       algorithm_test.cpp
       block_allocator_test.cpp
@@ -25,6 +26,8 @@ SET (star_core_tests_SOURCES
       color_test.cpp
       container_test.cpp
       encode_test.cpp
+      StarFileSizeLimit.hpp
+      file_replace_test.cpp
       file_test.cpp
       hash_test.cpp
       host_address_test.cpp
@@ -65,6 +68,12 @@ IF(STAR_ENABLE_TRACY)
   TARGET_LINK_LIBRARIES(core_tests PRIVATE ${STAR_EXT_LIBS} Tracy::TracyClient)
 ELSE()
   TARGET_LINK_LIBRARIES(core_tests PRIVATE ${STAR_EXT_LIBS})
+ENDIF()
+IF(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+  TARGET_COMPILE_DEFINITIONS(core_tests PRIVATE STAR_TEST_WRAP_IO)
+  TARGET_LINK_OPTIONS(core_tests PRIVATE
+    -Wl,--wrap=read
+    -Wl,--wrap=write)
 ENDIF()
 ADD_TEST (NAME core_tests WORKING_DIRECTORY ${CMAKE_RUNTIME_OUTPUT_DIRECTORY} COMMAND ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/core_tests)
 
@@ -561,18 +570,32 @@ FOREACH(world_region_test_suite
     PROPERTIES LABELS "NoAssets" TIMEOUT 120)
 ENDFOREACH()
 
-# Ship and custom world updates from server to client save files. The Root uses
+# Ship and custom world updates from server to client save files, and the state
+# files of the server and the client. The Root uses
 # first-party fixture files, so it needs no installed game assets.
 ADD_EXECUTABLE(client_world_chunks_tests
   $<TARGET_OBJECTS:star_extern> $<TARGET_OBJECTS:star_core> $<TARGET_OBJECTS:star_base> $<TARGET_OBJECTS:star_game>
   gtest/gtest-all.cc
   core_tests_main.cpp
+  StarFileSizeLimit.hpp
   StarWorldGenerationTestDirectory.hpp
-  client_world_chunks_test.cpp)
+  StarTestLockedFile.hpp
+  StarUnixIoFault.cpp
+  client_world_chunks_test.cpp
+  unsaved_files_test.cpp
+  world_chunks_update_failure_test.cpp
+  state_file_test.cpp
+  world_file_open_test.cpp)
 IF(STAR_ENABLE_TRACY)
   TARGET_LINK_LIBRARIES(client_world_chunks_tests PRIVATE ${STAR_EXT_LIBS} Tracy::TracyClient)
 ELSE()
   TARGET_LINK_LIBRARIES(client_world_chunks_tests PRIVATE ${STAR_EXT_LIBS})
+ENDIF()
+IF(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+  TARGET_COMPILE_DEFINITIONS(client_world_chunks_tests PRIVATE STAR_TEST_WRAP_IO)
+  TARGET_LINK_OPTIONS(client_world_chunks_tests PRIVATE
+    -Wl,--wrap=read
+    -Wl,--wrap=write)
 ENDIF()
 ADD_TEST(NAME client_world_chunks COMMAND $<TARGET_FILE:client_world_chunks_tests>)
 SET_TESTS_PROPERTIES(client_world_chunks PROPERTIES LABELS "NoAssets" TIMEOUT 120)
@@ -1343,6 +1366,22 @@ ELSE()
 ENDIF()
 ADD_TEST(NAME logical_window_sector_table COMMAND $<TARGET_FILE:logical_window_sector_table_tests>)
 SET_TESTS_PROPERTIES(logical_window_sector_table PROPERTIES LABELS "NoAssets" TIMEOUT 120)
+
+# Terraforming with the logical window preview.
+ADD_EXECUTABLE(logical_window_terraform_tests
+  $<TARGET_OBJECTS:star_extern> $<TARGET_OBJECTS:star_core> $<TARGET_OBJECTS:star_base> $<TARGET_OBJECTS:star_game>
+  gtest/gtest-all.cc
+  core_tests_main.cpp
+  StarLogicalWindowTestWorld.hpp
+  StarWorldGenerationTestDirectory.hpp
+  logical_window_terraform_test.cpp)
+IF(STAR_ENABLE_TRACY)
+  TARGET_LINK_LIBRARIES(logical_window_terraform_tests PRIVATE ${STAR_EXT_LIBS} Tracy::TracyClient)
+ELSE()
+  TARGET_LINK_LIBRARIES(logical_window_terraform_tests PRIVATE ${STAR_EXT_LIBS})
+ENDIF()
+ADD_TEST(NAME logical_window_terraform COMMAND $<TARGET_FILE:logical_window_terraform_tests>)
+SET_TESTS_PROPERTIES(logical_window_terraform PROPERTIES LABELS "NoAssets" TIMEOUT 300)
 
 # Extra 4 — Agent UI ids/protocol (NoAssets; H4 inventory scheme + MCP bridge).
 # Protocol-only TU (StarAgentUi.cpp); widget walk lives in StarAgentUiWidgets.cpp.

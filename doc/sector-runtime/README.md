@@ -138,7 +138,8 @@ delimita ticket por admissão versus conteúdo e 25 grupos de campos de ServerTi
 incluindo dano privado, líquido e cache com modo explícito. São 524 testes,
 800 execuções adicionais e 26 grupos CTest com ASan/UBSan. Comparador não é
 executado no hot path; retry real/pressão seguem desligados. Achado herdado de
-biomeTransition/default/cópia registrado, não corrigido nem atribuído a crashes.
+biomeTransition/default/cópia registrado, não atribuído a crashes, e corrigido em
+28/12/2026 ([terraformação](../terraform-with-preview-2026-12-28.md)).
 O [recorte de inputs](../sector-runtime-h0-base-tile-inputs-2026-11-09.md), `2ea41cf8`,
 explicita inputs escalares de materiais/mods/biomas/oceano e injeta consultas no
 adaptador real sem antecipá-las. Preserva ordem/argumentos, NoMod e estado parcial

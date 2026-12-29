@@ -46,8 +46,8 @@ exceção com `0`. As leituras e escritas sequenciais também não: `fread` e
   antes do seguinte, a exceção sai do destrutor e termina o processo. Antes, o
   processo ficava preso no mesmo ponto. Se o `sync` periódico falhar primeiro, a
   base já está fechada e o mundo termina normalmente.
-- `File::fsync` não verifica o resultado. Um erro que o sistema só comunique
-  nesse momento continua sem aviso.
+- Um erro que o sistema só comunique ao sincronizar era ignorado. Está corrigido
+  em separado: `unix-file-sync-errors-2026-12-28.md`.
 
 ## Validação
 

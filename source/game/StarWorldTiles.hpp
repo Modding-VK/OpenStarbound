@@ -211,6 +211,7 @@ inline WorldTile::WorldTile()
     collisionCacheDirty(true),
     blockBiomeIndex(),
     environmentBiomeIndex(),
+    biomeTransition(false),
     dungeonId(NoDungeonId) {}
 
 inline WorldTile::WorldTile(WorldTile const& worldTile) {
@@ -236,6 +237,7 @@ inline WorldTile& WorldTile::operator=(WorldTile const& worldTile) {
   collision = worldTile.collision;
   blockBiomeIndex = worldTile.blockBiomeIndex;
   environmentBiomeIndex = worldTile.environmentBiomeIndex;
+  biomeTransition = worldTile.biomeTransition;
 
   foregroundDamage = worldTile.foregroundDamage;
   backgroundDamage = worldTile.backgroundDamage;

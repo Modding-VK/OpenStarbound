@@ -31,7 +31,7 @@ void Statistics::writeStatistics() {
     };
 
   auto versionedStorage = versioningDatabase->makeCurrentVersionedJson("Statistics", storage);
-  VersionedJson::writeFile(versionedStorage, filename);
+  VersionedJson::tryWriteFile(versionedStorage, filename);
 }
 
 Json Statistics::stat(String const& name, Json def) const {

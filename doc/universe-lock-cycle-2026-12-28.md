@@ -1,6 +1,6 @@
 # Travas do universo presas enquanto espera um mundo
 
-**Data:** 28/12/2026. **Branch:** `cursor/universe-lock-cycle-ebca`, sobre `cursor/world-action-live-lock-ebca` (PR #383), que assenta na integração `79899e8c`.
+**Data:** 28/12/2026. **Branch:** `cursor/universe-lock-cycle-ebca`, sobre `cursor/world-action-live-lock-ebca` (PR #383), que assenta na integração `79899e8c`. **Atualizado em 29/12/2026:** a integração `c0b6af92` entrou por merge (commit anterior deste branch: `06cd4a66`). O que mudou está em [Junção com a integração `c0b6af92`](#junção-com-a-integração-c0b6af92); o resto descreve o estado anterior.
 
 [Crash ao desconectar, achado A](runtime-crash-remove-client-2026-12-28.md) · [Checklist](regional-runtime-execution-checklist.md)
 
@@ -123,3 +123,28 @@ Destes, `flyShips` e `arriveShips` podem bloquear **sem nenhum script**. Voltam 
 1. Revisão independente, por ser mudança de threading.
 2. PR com os pontos adiados, a começar por `flyShips` e `arriveShips`.
 3. Corrigir as variáveis globais de `StarSectorLateOutput.cpp`, a thread do sistema solar e `handleWorldMessages`.
+
+## Junção com a integração `c0b6af92`
+
+Os PRs #383 e #384 entraram na integração, que já tinha o #382 ([ficheiros de estado do universo](universe-state-files-stay-in-place-2026-12-28.md)). Esta análise é por leitura do código.
+
+### Decisões
+
+- **Warp.** Fica a estrutura deste PR, com as travas soltas. As três falhas (mundo inválido ou que não abriu, destino de spawn inválido, `addClient` falhado) passam a chamar `warpFailed`, do #382, com `m_mainLock` e a leitura de `m_clientsLock`. O cliente sem mundo vai direto para a nave, recebe o motivo no chat e é desligado se a nave também falhar. O regresso intermediário ao mundo anterior (`playerReturnWarp`), próprio deste PR, sai para haver uma só regra. Em todos os casos o pacote de resultado sai antes do aviso, e `warpFailed` só regista o pedido de desconexão.
+- **Pedido mais recente.** `warpFailed` apagava ou substituía o pedido pendente. Como o pedido tratado já saiu da fila, um que lá esteja chegou durante o warp e fica. É ele que resolve um cliente sem mundo. Se a falha tinha motivo, só esse motivo aparece no chat.
+- **Pedido negado.** Um `WarpToPlayer` negado era o único pedido descartado sem `warpFailed`. Agora passa por lá, para que um pedido mais recente não deixe o cliente sem mundo. Para quem está num mundo, nada muda.
+- **`createWorld`.** Fica a espera sem travas. `triggerWorldCreation` já chama `worldCreationFailed` com as duas travas, como o #382 pedia.
+- A checklist mantém as entradas dos dois lados.
+
+### Efeito da nova entrada de clientes
+
+Em `c0b6af92`, `acceptConnection` só obtém a escrita de `m_clientsLock` com `tryLock`, e a desconexão de um UUID repetido corre na thread do servidor. Sistemas solares são carregados com `m_mainLock` e fora da thread do universo; `arriveShips` continua compatível com essa espera.
+
+- `doDisconnection` e os warps correm agora na mesma thread. A espera entre eles (`m_warpingClient`, `m_disconnectingClients`) fica como proteção para um chamador futuro.
+- O bloqueio sem scripts em `flyShips` e `arriveShips`, o contexto nulo em `reapConnections`, a nave apagada no sistema solar e `m_systemWorlds` alterado sem `m_mainLock` deixam de ser alcançáveis pela entrada de clientes, pela leitura do código. `flyShips` e o resto de `arriveShips` continuam a esperar mundos com `m_clientsLock` em leitura.
+
+### Cobertura e validação
+
+Os testes não foram alterados e as suas expectativas continuam válidas, mas vários já não provocam o ciclo original. Em `WarpWaitsForAWorldWithoutTheClientsLock`, `OverrideWarpScriptsCanReadTheClientsWhileAClientJoins`, `ShipUpdatesWaitForTheShipWithoutTheClientsLock` e `SubWorldsOpenWhileAClientJoinsAndCloseWhenTheirClientLeaves`, quem entra não fica à espera da escrita. Nos testes com UUID repetido, incluindo `OverrideWarpScriptsCanUseTheMainLockWhileTheirClientIsReplaced`, `ClientsThatLeaveDuringAWarpAreNotLeftInTheWorld` e `AWorldThatClosesDuringAWarpSendsTheClientBack`, a substituição só acontece depois do warp, por isso o mundo já não fecha a meio dele. Os comentários desses testes descrevem `b18c5e7c`. A preservação de um pedido mais recente depois de uma falha não tem teste.
+
+A tabela de evidência vale para as bases indicadas. Depois do merge só houve verificação de sintaxe com g++ (`-fsyntax-only -std=c++17`) de `StarUniverseServer.cpp` e `universe_world_locks_test.cpp`. Os testes ficam para o CI, sobretudo `universe_world_locks` e `client_world_chunks`. Saves e protocolo não mudam com esta junção; o comportamento das falhas de warp é o do #382, com a exceção do pedido mais recente.

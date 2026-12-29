@@ -78,9 +78,9 @@ sync, in units of 512 bytes.
 |---|---|---|---|
 | Ship, nothing else to save | process end | 91 of 101 | 0 of 46 |
 | Planet, nothing else to save | process end | 290 of 300 sampled | 0 of 3238, every point |
-| Planet, nothing else to save | power loss | 290 of 300 sampled | 0 of 300 sampled |
+| Planet, nothing else to save | power loss | 290 of 300 sampled | 0 of 3238, every point |
 | Planet, 200 changed | process end | 290 of 300 sampled | 0 of 3592, every point |
-| Planet, 200 changed | power loss | 290 of 300 sampled | 0 of 300 sampled |
+| Planet, 200 changed | power loss | 290 of 300 sampled | 0 of 3592, every point |
 
 An independent simulation by the reviewer of pull request 374 was also run on
 this version, with 200 databases of 170 or 600 entries: 0 of 7942 points were
@@ -119,6 +119,4 @@ The size test passes there, as expected.
   A process that ends or a write that fails does not depend on this.
 - A single 512-byte sector is assumed to be written whole. Both roots and the
   selector share the first one, as in the existing format.
-- `~BTreeDatabase` still ends the process if its last commit fails. That is
-  handled separately.
 - Not run: the game, Windows and macOS.

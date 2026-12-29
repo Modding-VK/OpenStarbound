@@ -217,7 +217,7 @@ O [recorte de inputs/consultas](sector-runtime-h0-base-tile-inputs-2026-11-09.md
 `2ea41cf8`, conserva ordem/argumentos/estado parcial e NoMod no adaptador real.
 548 testes/27 grupos CTest com ASan/UBSan; resolver real ainda depende de template/
 assets. Não antecipar consultas ou usar tile parcial.
-biomeTransition default/cópias herdado permanece pendente. RAM-01/H0 em 25%.
+biomeTransition default/cópias herdado foi corrigido em 28/12/2026. RAM-01/H0 em 25%.
 O [recorte de observações](sector-runtime-h0-base-tile-observations-2026-11-09.md),
 `abfc3834`, congela consultas e compara replay protegido sem resolver vivo.
 575 testes/28 grupos CTest, ASan/UBSan. API diagnóstica fora do produtor normal;

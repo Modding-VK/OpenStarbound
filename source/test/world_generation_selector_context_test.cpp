@@ -147,21 +147,18 @@ TEST(WorldGenerationDefaultInitializationAuditTest, TerrainSelectorParametersDef
   EXPECT_NE(0u, defaults.seed);
 }
 
-TEST(WorldGenerationDefaultInitializationAuditTest, WorldTileAssignmentOmitsBiomeTransitionField) {
-  // Inherited operator= copies materials/collision/biomes/damage/dungeon and
-  // intentionally skips biomeTransition (see StarWorldTiles.hpp). BaseTiles
-  // application overwrites the flag on valid tiles. Do not normalize snapshot
-  // reads of this field until a compatibility decision exists.
+TEST(WorldGenerationDefaultInitializationAuditTest, WorldTileCopiesKeepBiomeTransition) {
+  // The logical window generates sectors from copies, and terraforming reads
+  // this field to choose where biome items go.
   WorldTile source;
   source.dungeonId = 7;
+  EXPECT_FALSE(source.biomeTransition);
   source.biomeTransition = true;
-  WorldTile copy;
-  copy.biomeTransition = false;
-  copy = source;
-  EXPECT_EQ(7, copy.dungeonId);
-  // Reading copy.biomeTransition remains unsafe/unspecified after assignment
-  // from an omitted field path; only the explicitly written source is checked.
-  EXPECT_TRUE(source.biomeTransition);
+  WorldTile assigned;
+  assigned = source;
+  EXPECT_EQ(7, assigned.dungeonId);
+  EXPECT_TRUE(assigned.biomeTransition);
+  EXPECT_TRUE(WorldTile(source).biomeTransition);
 }
 
 TEST(WorldGenerationDefaultInitializationAuditTest, SkyParametersDefaultOmitsHorizonClouds) {
