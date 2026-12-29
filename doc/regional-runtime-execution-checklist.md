@@ -687,8 +687,8 @@ etapa acima.
   [wiring-late-output-world-state-2026-12-29.md](wiring-late-output-world-state-2026-12-29.md).
 - [ ] Exceções das threads de região (29/12/2026): `threadMain` deixa de
   engolir a falha e de a repetir a cada milissegundo. A falha fica no log,
-  `activateSector` volta com erro e o save seguinte é recusado. Falta a
-  revisão independente; ver
+  `activateSector` volta com erro e o save seguinte, incluindo o de
+  encerramento, é recusado. Falta a revisão independente; ver
   [region-thread-exceptions-2026-12-29.md](region-thread-exceptions-2026-12-29.md).
 
 ## Política merge H4/H5 (timer + idle antecipado)

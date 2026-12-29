@@ -584,6 +584,9 @@ private:
   // Changed under the live lock. Callers read it first, to decide whether to
   // take that lock.
   std::atomic<bool> m_logicalWindowPreview{false};
+  // Survives stopLogicalWindowThreads. ~WorldServer joins the region threads
+  // before unloadAll, so the runtime pointer is already gone by then.
+  std::atomic<bool> m_logicalRegionThreadFailed{false};
   bool m_logicalNeighborRecursion = true;
   float m_logicalWindowDelta = 0.0f;
   uint64_t m_logicalWindowEpoch = 0;

@@ -2188,6 +2188,8 @@ void WorldStorage::stopLogicalWindowThreads() {
   for (unsigned i = 0; i < heldDepth; ++i)
     unlockLogicalWindowLive();
   joinLogicalSectorRuntime(*stoppingRuntime);
+  if (stoppingRuntime->failed())
+    m_logicalRegionThreadFailed.store(true);
   for (unsigned i = 0; i < heldDepth; ++i)
     lockLogicalWindowLive();
 }
@@ -2197,6 +2199,13 @@ void WorldStorage::unloadAll(bool force) {
   // left loadSectorToLevel / Npc::init, or the shared LuaEngine is used after
   // another thread has begun destroying script state.
   stopLogicalWindowThreads();
+  // A region-thread failure can leave a sector half-updated in memory. The
+  // shutdown save must keep the last commit, including a metadata insert that
+  // ~WorldServer already made and that has not been committed yet.
+  if (logicalRegionThreadFailed()) {
+    closeAfterFailure();
+    return;
+  }
   try {
     auto storageConfig = Root::singleton().assets()->json("/worldstorage.config");
     auto sectors = m_sectorMetadata.keys();
@@ -2487,18 +2496,21 @@ void WorldStorage::closeAfterFailure() {
 }
 
 void WorldStorage::noteLogicalRegionThreadFailure() {
+  m_logicalRegionThreadFailed.store(true);
   if (m_logicalSectorRuntime)
     m_logicalSectorRuntime->noteFailure({});
 }
 
 bool WorldStorage::logicalRegionThreadFailed() const {
-  return m_logicalSectorRuntime && m_logicalSectorRuntime->failed();
+  return m_logicalRegionThreadFailed.load()
+      || (m_logicalSectorRuntime && m_logicalSectorRuntime->failed());
 }
 
 void WorldStorage::throwIfLogicalRegionThreadFailed() {
   if (!logicalRegionThreadFailed())
     return;
-  throw StarException(strf("Logical region thread failed: {}", m_logicalSectorRuntime->failure()));
+  String failure = m_logicalSectorRuntime ? m_logicalSectorRuntime->failure() : String("logical region thread failed");
+  throw StarException(strf("Logical region thread failed: {}", failure));
 }
 
 void WorldStorage::closeAfterFailure(BTreeDatabase& db) {
