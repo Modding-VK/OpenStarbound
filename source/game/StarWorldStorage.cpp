@@ -856,6 +856,7 @@ void WorldStorage::loadHarnessSector(Sector sector) {
 
 void WorldStorage::activateSector(Sector sector) {
   try {
+    throwIfLogicalRegionThreadFailed();
     if (m_logicalWindowPreview) {
       // Callers still require a complete sector on return. The world thread
       // only publishes the logical region; the sector thread generates it.
@@ -889,9 +890,14 @@ void WorldStorage::activateSector(Sector sector) {
       resumeLogicalWindowThreads(m_logicalWindowDelta);
       for (unsigned i = 0; i < heldDepth; ++i)
         unlockLogicalWindowLive();
+      bool regionFailed = false;
       while (true) {
         {
           RecursiveMutexLocker locker(m_logicalWindowLiveMutex);
+          if (logicalRegionThreadFailed()) {
+            regionFailed = true;
+            break;
+          }
           if (sectorActive(sector)) {
             setSectorTimeToLive(sector, randomizedSectorTTL());
             break;
@@ -903,6 +909,8 @@ void WorldStorage::activateSector(Sector sector) {
       // them here: no later step of the tick resumes them.
       for (unsigned i = 0; i < heldDepth; ++i)
         lockLogicalWindowLive();
+      if (regionFailed)
+        throwIfLogicalRegionThreadFailed();
       return;
     }
     auto threading = Root::singleton().configuration()->get("worldThreading", JsonObject());
@@ -2046,6 +2054,7 @@ void WorldStorage::generateQueue(Maybe<size_t> sectorGenerationLevelLimit, doubl
 
 void WorldStorage::tick(float dt, String const* worldId) {
   try {
+    throwIfLogicalRegionThreadFailed();
     // Tick down generation queue entries, and erase any that are expired.
     eraseWhere(m_generationQueue, [this, dt](auto& p) {
         p.second -= dt;
@@ -2225,6 +2234,7 @@ void WorldStorage::sync() {
   STAR_TRACE_ZONE("WorldStorage sync");
   ExplorationProfile::Scope timing(m_explorationProfile.get(), "storage.sync.total");
   try {
+    throwIfLogicalRegionThreadFailed();
     for (auto const& pair : m_sectorMetadata)
       syncSector(pair.first);
     ExplorationProfile::Scope commitTiming(m_explorationProfile.get(), "storage.sync.commit");
@@ -2243,6 +2253,7 @@ WorldChunks WorldStorage::readChunks() {
     throw WorldStorageException("WorldStorage::readChunks called after a storage failure closed the database");
 
   try {
+    throwIfLogicalRegionThreadFailed();
     for (auto const& pair : m_sectorMetadata)
       syncSector(pair.first);
 
@@ -2473,6 +2484,21 @@ WorldStorage::WorldStorage() {
 
 void WorldStorage::closeAfterFailure() {
   closeAfterFailure(m_db);
+}
+
+void WorldStorage::noteLogicalRegionThreadFailure() {
+  if (m_logicalSectorRuntime)
+    m_logicalSectorRuntime->noteFailure({});
+}
+
+bool WorldStorage::logicalRegionThreadFailed() const {
+  return m_logicalSectorRuntime && m_logicalSectorRuntime->failed();
+}
+
+void WorldStorage::throwIfLogicalRegionThreadFailed() {
+  if (!logicalRegionThreadFailed())
+    return;
+  throw StarException(strf("Logical region thread failed: {}", m_logicalSectorRuntime->failure()));
 }
 
 void WorldStorage::closeAfterFailure(BTreeDatabase& db) {
@@ -3096,6 +3122,25 @@ void WorldStorage::setUniqueIndexEntry(String const& uniqueId, SectorAndPosition
 
 namespace {
 
+// Constructed after the live lock. Destroyed first on unwind, so the failure
+// is visible before another thread can save the half-updated sector.
+class LogicalRegionUnwindNote {
+public:
+  explicit LogicalRegionUnwindNote(WorldStorage& storage)
+    : m_storage(storage), m_uncaught(std::uncaught_exceptions()) {}
+  ~LogicalRegionUnwindNote() {
+    if (std::uncaught_exceptions() > m_uncaught)
+      m_storage.noteLogicalRegionThreadFailure();
+  }
+
+  LogicalRegionUnwindNote(LogicalRegionUnwindNote const&) = delete;
+  LogicalRegionUnwindNote& operator=(LogicalRegionUnwindNote const&) = delete;
+
+private:
+  WorldStorage& m_storage;
+  int m_uncaught;
+};
+
 class WorldStorageLogicalHost : public LogicalSectorHost {
 public:
   explicit WorldStorageLogicalHost(WorldStorage& storage) : m_storage(storage) {}
@@ -3220,6 +3265,7 @@ void WorldStorage::setLogicalWindowDelta(float dt) {
 
 List<Vec2U> WorldStorage::logicalPhysicalSectors(Vec2U const& region) {
   RecursiveMutexLocker locker(m_logicalWindowLiveMutex);
+  LogicalRegionUnwindNote unwind(*this);
   if (!m_tileArray)
     return {};
   WorldRegionPartition partition(WorldGeometry(m_tileArray->size()));
@@ -3228,6 +3274,7 @@ List<Vec2U> WorldStorage::logicalPhysicalSectors(Vec2U const& region) {
 
 List<Vec2U> WorldStorage::logicalAdjacentSectors(Sector const& sector) {
   RecursiveMutexLocker locker(m_logicalWindowLiveMutex);
+  LogicalRegionUnwindNote unwind(*this);
   List<Vec2U> adjacent;
   if (!m_tileArray || !m_tileArray->sectorValid(sector))
     return adjacent;
@@ -3237,12 +3284,24 @@ List<Vec2U> WorldStorage::logicalAdjacentSectors(Sector const& sector) {
 }
 
 bool WorldStorage::advanceLogicalPhysicalSector(Sector const& sector) {
+  try {
+    return advanceLogicalPhysicalSectorBody(sector);
+  } catch (...) {
+    // Covers the unlocked preparation stages. Locked stages already noted the
+    // failure before releasing the live lock.
+    noteLogicalRegionThreadFailure();
+    throw;
+  }
+}
+
+bool WorldStorage::advanceLogicalPhysicalSectorBody(Sector const& sector) {
   SectorGenerationLevel level = SectorGenerationLevel::None;
   uint64_t revision = 0;
   ServerTileSectorArray::ArrayPtr prepared;
   LogicalGenerationSnapshot snapshot;
   {
     RecursiveMutexLocker locker(m_logicalWindowLiveMutex);
+    LogicalRegionUnwindNote unwind(*this);
     if (!m_tileArray || !m_tileArray->sectorValid(sector))
       return false;
     // The window is stopping and no region counts as published any more, so
@@ -3351,6 +3410,7 @@ bool WorldStorage::advanceLogicalPhysicalSector(Sector const& sector) {
       return false;
     double commitStart = metrics ? Time::monotonicTime() : 0.0;
     RecursiveMutexLocker locker(m_logicalWindowLiveMutex);
+    LogicalRegionUnwindNote unwind(*this);
     auto metadata = m_sectorMetadata.ptr(sector);
     if (!metadata || metadata->generationLevel != SectorGenerationLevel::None) {
       if (metrics)
@@ -3401,6 +3461,7 @@ bool WorldStorage::advanceLogicalPhysicalSector(Sector const& sector) {
   // Copying a world template takes tens of milliseconds. Do it before the lock.
   m_generatorFacade->prepareLogicalCommit(snapshot, result);
   RecursiveMutexLocker locker(m_logicalWindowLiveMutex);
+  LogicalRegionUnwindNote unwind(*this);
   auto metadata = m_sectorMetadata.ptr(sector);
   if (!metadata || metadata->generationLevel != level) {
     if (metrics)
@@ -3434,6 +3495,7 @@ bool WorldStorage::advanceLogicalPhysicalSector(Sector const& sector) {
 
 LogicalSectorFact WorldStorage::captureLogicalSectorFact(Sector const& sector) {
   RecursiveMutexLocker locker(m_logicalWindowLiveMutex);
+  LogicalRegionUnwindNote unwind(*this);
   LogicalSectorFact fact;
   fact.sector = Vec2U(sector[0], sector[1]);
   if (auto metadata = m_sectorMetadata.ptr(sector)) {
@@ -3447,12 +3509,14 @@ LogicalSectorFact WorldStorage::captureLogicalSectorFact(Sector const& sector) {
 
 void WorldStorage::renewLogicalPhysicalSector(Sector const& sector) {
   RecursiveMutexLocker locker(m_logicalWindowLiveMutex);
+  LogicalRegionUnwindNote unwind(*this);
   if (auto metadata = m_sectorMetadata.ptr(sector))
     metadata->timeToLive = randomizedSectorTTL();
 }
 
 void WorldStorage::serviceLogicalPhysicalSector(Sector const& sector, float dt) {
   RecursiveMutexLocker locker(m_logicalWindowLiveMutex);
+  LogicalRegionUnwindNote unwind(*this);
   auto metadata = m_sectorMetadata.ptr(sector);
   if (!metadata)
     return;
@@ -3475,6 +3539,7 @@ void WorldStorage::serviceLogicalPhysicalSector(Sector const& sector, float dt) 
 
 bool WorldStorage::logicalPhysicalSectorLoaded(Sector const& sector) const {
   RecursiveMutexLocker locker(m_logicalWindowLiveMutex);
+  LogicalRegionUnwindNote unwind(*const_cast<WorldStorage*>(this));
   if (auto metadata = m_sectorMetadata.ptr(sector))
     return metadata->loadLevel != SectorLoadLevel::None;
   return false;
@@ -3482,6 +3547,7 @@ bool WorldStorage::logicalPhysicalSectorLoaded(Sector const& sector) const {
 
 Maybe<Vec2U> WorldStorage::logicalRegionForPhysicalSector(Vec2U const& sector) const {
   RecursiveMutexLocker locker(m_logicalWindowLiveMutex);
+  LogicalRegionUnwindNote unwind(*const_cast<WorldStorage*>(this));
   if (!m_tileArray)
     return {};
   WorldRegionPartition partition(WorldGeometry(m_tileArray->size()));

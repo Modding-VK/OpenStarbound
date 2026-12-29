@@ -2,6 +2,7 @@
 
 #include "StarList.hpp"
 #include "StarMaybe.hpp"
+#include "StarString.hpp"
 #include "StarVector.hpp"
 
 #include <cstdint>
@@ -59,6 +60,13 @@ public:
   size_t threadCount() const;
   List<Vec2U> publishedRegions() const;
   MaybeLogicalFact fact(Vec2U const& sector) const;
+
+  // First exception from a region thread. Later notes keep that message.
+  // The threads stop retrying; the world thread reads this and fails the
+  // storage call, matching the classic generation path.
+  void noteFailure(String message);
+  bool failed() const;
+  String failure() const;
 
   // Test hook: run one scheduling pass on the calling thread for a region.
   void runRegionPass(Vec2U const& region);

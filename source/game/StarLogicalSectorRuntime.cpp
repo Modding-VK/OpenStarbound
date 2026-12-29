@@ -1,4 +1,6 @@
 #include "StarLogicalSectorRuntime.hpp"
+#include "StarException.hpp"
+#include "StarLogging.hpp"
 #include "StarLogicalGenerationMetrics.hpp"
 #include "StarTime.hpp"
 
@@ -23,6 +25,8 @@ struct LogicalSectorRuntime::Impl {
   std::map<std::pair<unsigned, unsigned>, LogicalSectorFact> facts;
   std::atomic<bool> stopping{false};
   std::atomic<bool> paused{false};
+  std::atomic<bool> failed{false};
+  String failure;
   uint64_t epoch = 0;
   float pendingDt = 0.0f;
   std::function<void(Vec2U const&)> regionExitHook;
@@ -200,24 +204,45 @@ struct LogicalSectorRuntime::Impl {
     return true;
   }
 
+  void recordFailure(Vec2U region, String message) {
+    String logged;
+    {
+      std::lock_guard<std::mutex> lock(mutex);
+      if (!failed.load()) {
+        failure = message.empty() ? String("logical region thread failed") : std::move(message);
+        failed.store(true);
+      } else if (!message.empty() && failure == "logical region thread failed") {
+        failure = std::move(message);
+      }
+      logged = failure;
+    }
+    wake.notify_all();
+    Logger::error("Logical region thread exception in region {}: {}", region, logged);
+  }
+
   void threadMain(Vec2U region) {
-    while (!stopping.load()) {
+    while (!stopping.load() && !failed.load()) {
       {
         std::unique_lock<std::mutex> lock(mutex);
         wake.wait(lock, [&] {
-          if (stopping.load() || !paused.load())
+          if (stopping.load() || failed.load() || !paused.load())
             return true;
           if (pauseWaitHook)
             pauseWaitHook(region);
           return false;
         });
-        if (stopping.load())
+        if (stopping.load() || failed.load())
           break;
       }
       bool keepRunning = true;
       try {
         keepRunning = runRegion(region);
+      } catch (std::exception const& e) {
+        recordFailure(region, printException(e, true));
+        break;
       } catch (...) {
+        recordFailure(region, "unknown exception");
+        break;
       }
       if (!keepRunning) {
         if (regionExitHook)
@@ -225,7 +250,9 @@ struct LogicalSectorRuntime::Impl {
         break;
       }
       std::unique_lock<std::mutex> lock(mutex);
-      wake.wait_for(lock, std::chrono::milliseconds(1), [&] { return stopping.load() || paused.load(); });
+      wake.wait_for(lock, std::chrono::milliseconds(1), [&] {
+        return stopping.load() || paused.load() || failed.load();
+      });
     }
     // Do not mark finished here. The drain in runRegion already did, and once
     // it did, a publish may have replaced this thread: the key would then
@@ -279,7 +306,8 @@ void LogicalSectorRuntime::publishLogicalRegions(List<Vec2U> const& regions, uin
       auto regionKey = Impl::key(region);
       m_impl->published[regionKey] = true;
       m_impl->finished[regionKey] = false;
-      if (m_impl->threads.find(regionKey) == m_impl->threads.end() && !m_impl->stopping.load()) {
+      if (m_impl->threads.find(regionKey) == m_impl->threads.end() && !m_impl->stopping.load()
+          && !m_impl->failed.load()) {
         m_impl->threads.emplace(regionKey, std::thread([this, region] { m_impl->threadMain(region); }));
       }
     }
@@ -352,6 +380,26 @@ MaybeLogicalFact LogicalSectorRuntime::fact(Vec2U const& sector) const {
   result.present = true;
   result.value = found->second;
   return result;
+}
+
+void LogicalSectorRuntime::noteFailure(String message) {
+  std::lock_guard<std::mutex> lock(m_impl->mutex);
+  if (!m_impl->failed.load()) {
+    m_impl->failure = message.empty() ? String("logical region thread failed") : std::move(message);
+    m_impl->failed.store(true);
+  } else if (!message.empty() && m_impl->failure == "logical region thread failed") {
+    m_impl->failure = std::move(message);
+  }
+  m_impl->wake.notify_all();
+}
+
+bool LogicalSectorRuntime::failed() const {
+  return m_impl->failed.load();
+}
+
+String LogicalSectorRuntime::failure() const {
+  std::lock_guard<std::mutex> lock(m_impl->mutex);
+  return m_impl->failure;
 }
 
 void LogicalSectorRuntime::setRegionExitHook(std::function<void(Vec2U const&)> hook) {
