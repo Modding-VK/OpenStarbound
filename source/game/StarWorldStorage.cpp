@@ -854,14 +854,6 @@ void WorldStorage::loadHarnessSector(Sector sector) {
   metadata.timeToLive = randomizedSectorTTL();
 }
 
-namespace {
-// Counts the live lock holds of this thread over every world, not per world.
-// activateSector and stopLogicalWindowThreads release that many holds of their
-// own world. A thread that holds world A and stops world B would therefore
-// unlock B more often than it locked it. No current path does this.
-thread_local unsigned logicalWindowLiveDepth = 0;
-}
-
 void WorldStorage::activateSector(Sector sector) {
   try {
     if (m_logicalWindowPreview) {
@@ -893,9 +885,9 @@ void WorldStorage::activateSector(Sector sector) {
       publishLogicalWindow(regions, ++m_logicalWindowEpoch);
       // WorldServerThread may hold the live lock across packet handling and
       // update. Release every hold so sector threads can finish this sector.
-      unsigned heldDepth = logicalWindowLiveDepth;
+      unsigned heldDepth = logicalWindowLiveHolds();
       resumeLogicalWindowThreads(m_logicalWindowDelta);
-      while (logicalWindowLiveDepth > 0)
+      for (unsigned i = 0; i < heldDepth; ++i)
         unlockLogicalWindowLive();
       while (true) {
         {
@@ -907,11 +899,10 @@ void WorldStorage::activateSector(Sector sector) {
         }
         Thread::yield();
       }
-      if (heldDepth) {
-        for (unsigned i = 0; i < heldDepth; ++i)
-          lockLogicalWindowLive();
-        pauseLogicalWindowThreads();
-      }
+      // The lock alone keeps sector threads out of live state. Do not pause
+      // them here: no later step of the tick resumes them.
+      for (unsigned i = 0; i < heldDepth; ++i)
+        lockLogicalWindowLive();
       return;
     }
     auto threading = Root::singleton().configuration()->get("worldThreading", JsonObject());
@@ -2184,8 +2175,8 @@ void WorldStorage::stopLogicalWindowThreads() {
   // Join outside the live lock. A sector thread may be blocked on that lock
   // or inside Npc::init on the shared LuaEngine. The caller may already hold
   // the lock, as WorldServerThread::update does, so release those holds too.
-  unsigned heldDepth = logicalWindowLiveDepth;
-  while (logicalWindowLiveDepth > 0)
+  unsigned heldDepth = logicalWindowLiveHolds();
+  for (unsigned i = 0; i < heldDepth; ++i)
     unlockLogicalWindowLive();
   joinLogicalSectorRuntime(*stoppingRuntime);
   for (unsigned i = 0; i < heldDepth; ++i)
@@ -3198,22 +3189,24 @@ List<Vec2U> WorldStorage::takeLogicalWindowExtras() {
 
 void WorldStorage::lockLogicalWindowLive() {
   m_logicalWindowLiveMutex.lock();
-  ++logicalWindowLiveDepth;
+  if (m_logicalWindowLiveDepth++ == 0)
+    m_logicalWindowLiveOwner = std::this_thread::get_id();
 }
 
 void WorldStorage::unlockLogicalWindowLive() {
-  if (logicalWindowLiveDepth > 0)
-    --logicalWindowLiveDepth;
+  starAssert(logicalWindowLiveHeldByThisThread());
+  if (--m_logicalWindowLiveDepth == 0)
+    m_logicalWindowLiveOwner = std::thread::id();
   m_logicalWindowLiveMutex.unlock();
 }
 
 bool WorldStorage::logicalWindowLiveHeldByThisThread() const {
-  return logicalWindowLiveDepth > 0;
+  return logicalWindowLiveHolds() > 0;
 }
 
-void WorldStorage::pauseLogicalWindowThreads() {
-  if (m_logicalSectorRuntime)
-    m_logicalSectorRuntime->pause();
+unsigned WorldStorage::logicalWindowLiveHolds() const {
+  // Only this thread stores its own id, so a match means the depth is ours.
+  return m_logicalWindowLiveOwner == std::this_thread::get_id() ? m_logicalWindowLiveDepth : 0;
 }
 
 void WorldStorage::resumeLogicalWindowThreads(float dt) {

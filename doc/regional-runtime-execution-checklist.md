@@ -661,8 +661,10 @@ etapa acima.
   `removeClient`, `playerRevivePosition`, `sync` e `readChunks`, com revisão
   independente. Na branch seguinte, corrigidos o bloqueio ao desligar o preview
   em sessão, a leitura dos chunks da nave e a ordem das travas em `addClient`.
-  Falta revisar essa branch, repetir as rotas no jogo e tratar os três riscos e os
-  achados A, C e F registrados; ver
+  Numa terceira branch, `executeAction`, `spawnTargetValid` e o início de
+  `addClient` passam a tomar a trava viva, e `activateSector` já não deixa as
+  threads de região em pausa. Falta revisar as branches empilhadas, repetir as
+  rotas no jogo e tratar o risco 2 e os achados A e C registrados; ver
   [runtime-crash-remove-client-2026-12-28.md](runtime-crash-remove-client-2026-12-28.md).
 - [ ] Tabela de setores lida sem a trava viva com `logicalWindowPreview` ligado
   (28/12/2026): corrigida e coberta por um teste com ThreadSanitizer. Falta a

@@ -2,6 +2,7 @@
 
 #include <array>
 #include <atomic>
+#include <thread>
 
 #include "StarBTreeDatabase.hpp"
 #include "StarVersioningDatabase.hpp"
@@ -293,7 +294,6 @@ public:
   void lockLogicalWindowLive();
   void unlockLogicalWindowLive();
   bool logicalWindowLiveHeldByThisThread() const;
-  void pauseLogicalWindowThreads();
   void resumeLogicalWindowThreads(float dt);
   void setLogicalWindowDelta(float dt);
   List<Vec2U> logicalPhysicalSectors(Vec2U const& region);
@@ -567,7 +567,14 @@ private:
   unique_ptr<WorldSectorThreads> m_sectorThreads;
   unique_ptr<LogicalSectorHost> m_logicalHost;
   unique_ptr<LogicalSectorRuntime> m_logicalSectorRuntime;
+  // How many lockLogicalWindowLive holds the calling thread has. One thread can
+  // hold the locks of two worlds, so each storage counts its own.
+  unsigned logicalWindowLiveHolds() const;
+
   mutable RecursiveMutex m_logicalWindowLiveMutex;
+  // Written only by the thread that holds the mutex.
+  std::atomic<std::thread::id> m_logicalWindowLiveOwner{};
+  unsigned m_logicalWindowLiveDepth = 0;
   // Changed under the live lock. Callers read it first, to decide whether to
   // take that lock.
   std::atomic<bool> m_logicalWindowPreview{false};

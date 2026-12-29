@@ -2,9 +2,11 @@
 
 #include "StarConfiguration.hpp"
 #include "StarFile.hpp"
+#include "StarImage.hpp"
 #include "StarRoot.hpp"
 #include "StarStagehand.hpp"
 #include "StarStagehandDatabase.hpp"
+#include "StarUniverseServer.hpp"
 #include "StarWorldGenerationTestDirectory.hpp"
 #include "StarWorldServer.hpp"
 #include "StarWorldServerThread.hpp"
@@ -31,7 +33,9 @@ protected:
 
   GenerationTestDirectory source;
   GenerationTestDirectory storageDirectory;
+  GenerationTestDirectory universeDirectory;
   std::unique_ptr<Root> root;
+  std::unique_ptr<UniverseServer> universe;
   WorldServerPtr server;
   std::unique_ptr<WorldServerThread> thread;
 
@@ -46,6 +50,7 @@ protected:
     settings.storageDirectory = storageDirectory.path();
     settings.defaultConfiguration = JsonObject{
         {"configurationVersion", 1}, {"serverFidelity", "medium"},
+        {"clearUniverseFiles", false}, {"maxPlayers", 1}, {"maxTeamSize", 1},
         {"safe", JsonObject{{"allowRemoteAssets", false}}}};
     settings.logLevel = LogLevel::Error;
     settings.quiet = false;
@@ -61,6 +66,8 @@ protected:
         thread->stop();
       thread.reset();
       server.reset();
+      // World scripts keep callbacks that point to the universe.
+      universe.reset();
     });
     root.reset();
     EXPECT_EQ(RootBase::singletonPtr(), nullptr);
@@ -74,6 +81,11 @@ protected:
     // Wide enough for regions outside the halo of the first ones.
     server = make_shared<WorldServer>(Vec2U(2048, 256), storage);
     thread = std::make_unique<WorldServerThread>(server, InstanceWorldId("fixture"));
+  }
+
+  // Not started. World scripts need one for their universe callbacks.
+  void createUniverse() {
+    universe = std::make_unique<UniverseServer>(universeDirectory.path(), true);
   }
 
   virtual String worldScript() const { return ""; }
@@ -110,14 +122,33 @@ protected:
     })");
     source.write("universe_server.config", R"({
       "updateMeasureWindow": 0.5, "fidelityDecrementScore": -5, "fidelityIncrementScore": 5,
-      "worldStorageInterval": 60000
+      "worldStorageInterval": 60000,
+      "luaGcPause": 1.5, "luaGcStepMultiplier": 1.0,
+      "scriptContexts": {}, "commandProcessorScripts": [], "speciesShips": {},
+      "workerPoolThreads": 1, "networkWorkerThreads": 1
     })");
+    source.write("celestial.config", R"({
+      "planetOrbitalLevels": 1, "satelliteOrbitalLevels": 1, "chunkSize": 1,
+      "xyCoordRange": [0, 1], "zCoordRange": [0, 1],
+      "systemProbability": 0, "constellationProbability": 0,
+      "constellationLineCountRange": [0, 0], "constellationMaxTries": 0,
+      "maximumConstellationLineLength": 0, "minimumConstellationLineLength": 0,
+      "minimumConstellationMagnitude": 0, "minimumConstellationLineCloseness": 0,
+      "systemTypes": {}, "systemTypePerlin": {"type": "perlin"}, "systemTypeBins": [],
+      "planetaryTypes": {}, "satelliteTypes": {}, "commitInterval": 60
+    })");
+    auto celestial = File::relativeTo(source.path(), "celestial");
+    File::makeDirectory(celestial);
+    File::writeFile(String(R"({
+      "planetarySuffixes": [], "satelliteSuffixes": [],
+      "systemPrefixNames": [], "systemNames": [], "systemSuffixNames": []
+    })"), File::relativeTo(celestial, "names.config"));
     source.write("worldserver.config", R"({
       "scriptContexts": {"fixture": ["/world.lua"]},
       "luaGcPause": 1.5, "luaGcStepMultiplier": 1.0,
       "fallingBlocksImmediateUpwardPropogateProbability": 0,
       "tileEntityBreakCheckInterval": 1,
-      "spawnDungeonRetries": 0,
+      "spawnDungeonRetries": 1,
       "playerActiveRegionPad": [0, 0],
       "playerStartInitialGenRadius": 8,
       "playerStartRegionSize": [2, 4],
@@ -172,6 +203,18 @@ protected:
       "blockCacheSize": 1024
     })");
     source.write("weather.config", R"({"weatherCooldownTime": 1, "weatherWarmupTime": 1})");
+    // A floating dungeon world with one empty room that covers several sectors.
+    source.write("dungeon_worlds.config", R"({"fixture": {
+      "worldSize": [512, 256], "gravity": 80, "dungeonBaseHeight": 64, "primaryDungeon": "fixture",
+      "ambientLightLevel": [0, 0, 0], "worldEdgeForceRegions": "None"
+    }})");
+    source.write("fixture.dungeon", R"({
+      "metadata": {"name": "fixture", "species": "", "anchor": ["room"], "gravity": 0},
+      "tiles": [{"value": [255, 255, 255, 255], "brush": [["clear"]]}],
+      "parts": [{"name": "room", "rules": [], "def": ["image", "room.png"]}]
+    })");
+    Image::filled({96, 64}, Vec4B::filled(255)).writePng(
+        File::open(File::relativeTo(source.path(), "room.png"), IOMode::Write | IOMode::Truncate));
     source.write("world.lua", worldScript());
     source.write("fixture.stagehand", R"({"type": "fixture", "scripts": ["/stagehand.lua"], "scriptDelta": 1})");
     source.write("stagehand.lua", stagehandScript());

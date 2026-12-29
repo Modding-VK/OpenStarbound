@@ -111,9 +111,10 @@ Linux x64, g++, RelWithDebInfo, sem GUI e sem Tracy:
 ## Não validado
 
 - O jogo não foi aberto e a desconexão com preview ligado não foi repetida.
-- **A trava não tem teste automático.** `WorldServerThread` exige um
-  `WorldServer` com os assets do jogo, que não existem no CI. Os testes cobrem a
-  remoção durante o ciclo, não a corrida entre threads.
+- **A trava não tem teste automático.** Os testes desta
+  correção cobrem a remoção durante o ciclo, não a corrida entre threads. O
+  ambiente com `WorldServerThread` só surgiu na continuação "Ações do mundo sob a
+  trava viva", que testa outras chamadas.
 
 ## Bloqueio ao desligar o preview durante a sessão
 
@@ -141,8 +142,9 @@ e a causa acima é inferência.
 threads de região reais, com um `Root` feito de arquivos mínimos do próprio teste.
 O teste desliga a opção com a trava viva segura, que é o estado em que
 `WorldServerThread::update` a desliga. Os seis testes escritos antes da correção
-excediam o limite de 10 s no código anterior. O teste não passa por
-`WorldServerThread::update`, que exige os assets do jogo.
+excediam o limite de 10 s no código anterior. O caminho completo, por
+`WorldServerThread::update`, é coberto por `logical_window_world_actions_tests`,
+descrito em "Ações do mundo sob a trava viva".
 
 **Correção.**
 
@@ -177,7 +179,7 @@ em pausa prestes a dormir. O PR #362, já integrado, corrige isso.
 
 **Limite da contagem.** A contagem das posses é por thread, não por mundo. Uma
 thread que segurasse a trava do mundo A e parasse o mundo B soltaria a de B vezes a
-mais. Nenhum caminho atual faz isso.
+mais. Corrigido na continuação "Ações do mundo sob a trava viva".
 
 ## Achados da revisão independente
 
@@ -190,7 +192,7 @@ A revisão aprovou o SHA `9bb237e4`. Todos vêm da leitura do código.
 | C | Quatro acessos a `m_clientInfo.get` lançam exceção se o cliente de destino já saiu. Em `removeClient`, isso salta a remoção e marca o mundo com erro. Só multijogador. | registrado |
 | D | `addClient` corria scripts com a trava do `LuaEngine` e sem a viva. As threads de região pedem as duas na ordem inversa. | corrigido |
 | E | O caminho por `world.loadRegion` descrito neste relatório não existe. | corrigido acima |
-| F | Com o mapa de calor ligado, `WorldServerThread::run` consulta o `EntityMap` só com `m_mutex`. | registrado |
+| F | Com o mapa de calor ligado, `WorldServerThread::run` consulta o `EntityMap` só com `m_mutex`. | corrigido na continuação "Ações do mundo sob a trava viva" |
 
 **B.** A leitura passa por `WorldServerThread::readChunks`, que devolve vazio em
 caso de erro. Um conjunto vazio apagaria todos os chunks da nave, por isso é
@@ -209,16 +211,93 @@ isso `addClient` e `spawnTargetValid` tomam a trava só durante essa procura.
 
 Todos dependem do preview ligado e vêm da leitura do código, sem reprodução:
 
-1. **As threads de região podem ficar em pausa.** `activateSector` as pausa
-   quando quem chama já segura a trava, e só outra chamada a `activateSector` as
-   retoma. O terreno para de ser gerado. O caminho conhecido é `setTemplate`.
+1. **As threads de região podem ficar em pausa.** Corrigido na continuação
+   abaixo. `activateSector` as pausava quando quem chama já segura a trava, e só
+   outra chamada a `activateSector` as retomava. O terreno parava de ser gerado.
 2. **`updateAllEntities` e `forAllEntities` guardam ponteiros para dentro do
    mapa.** Se um script soltar a trava por `world.setTemplate` durante o ciclo,
    uma região pode apagar uma dessas entradas.
-3. **`executeAction` e a procura do ponto de partida em `addClient` ainda não
-   tomam a trava viva.** `executeAction` corre ações arbitrárias, entre elas
-   `setCentralStructure`, que altera tiles e entidades ao subir o nível da nave.
-   Pede uma auditoria própria, junto com o risco 1.
+3. **`executeAction`, `spawnTargetValid` e a primeira parte de `addClient` não
+   tomavam a trava viva.** Corrigido na continuação abaixo.
+
+## Ações do mundo sob a trava viva
+
+Riscos 1 e 3 e achado F, na branch `cursor/world-action-live-lock-ebca`, sobre a INT
+`79899e8c`, que já inclui o PR #379 (tabela de setores).
+
+**Correção.**
+
+- `executeAction` toma a trava viva, na ordem `m_mutex`, trava viva.
+- `addClient`, `findPlayerStart` e `findPlayerSpaceStart` tomam-na em cada leitura
+  de entidades, tiles e template, e soltam-na antes de `generateRegion`.
+- `activateSector` já não pausa as threads de região. A pausa vinha de um desenho
+  em que o fim do tick as retomava. O commit `c942ded0` removeu essa retomada. O
+  risco 1 entra aqui porque uma ação sob a trava também gera terreno: ao subir o
+  nível da nave, `setCentralStructure` chama `generateRegion`.
+- A preparação do mundo, antes de existir `WorldServerThread`, corria ao lado das
+  threads de região: a primeira geração, dentro do construtor, já as lança. O
+  construtor, `setCentralStructure` e `initLua` tomam a trava viva. As threads param
+  no fim do construtor e depois de montar a nave nova, para que propriedades, relógio
+  e regras do mundo sejam definidos sem elas. A geração ou o tick seguinte
+  relança-as.
+- Isso inclui os mundos de masmorra flutuante, em que o construtor gera as regiões
+  da masmorra e depois ainda grava a gravidade e procura o ponto de partida. Esses
+  mundos têm uma única masmorra, por isso nenhuma outra carrega setores a seguir.
+- `recordSectorHeatMapTick` (achado F) procura o jogador no mapa de entidades sob a
+  trava. É uma procura por id, uma por cliente local até achar o jogador. O resto da
+  amostra não usa dados que as threads de região alterem e corre sem a trava.
+- As posses da trava são contadas por mundo. O contador era único por thread, e um
+  script pode, pelo universo, correr uma ação noutro mundo. `activateSector` soltava
+  então a trava do segundo mundo mais vezes do que a tinha tomado, e deixava-a presa.
+
+Uma ação que gera terreno solta a trava enquanto espera as threads de região e
+retoma-a antes de continuar. Ela não pode guardar ponteiros para entidades, tiles
+ou setores através de `generateRegion`.
+
+**Prova.** `logical_window_world_actions_tests` corre um `WorldServer`, a sua
+`WorldServerThread` e threads de região reais, com arquivos mínimos do próprio
+teste. Isso também cobre o caminho que faltava no bloqueio ao desligar o preview: o
+teste muda a opção com o mundo em execução e passa por `WorldServerThread::update`.
+
+| Teste | Sem a correção |
+| --- | --- |
+| ações, `spawnTargetValid` e destino por entidade única esperam a trava | falham |
+| gerar terreno dentro de uma ação mantém a trava ao voltar | falha |
+| gerar num mundo mantém a trava de outro | bloqueia até o limite do teste |
+| threads de região continuam depois de uma ação gerar terreno | falha se só a pausa voltar |
+| mudar a opção com o mundo em execução | bloqueia até o limite do teste, se só a correção do bloqueio sair |
+| `initLua` com um `UniverseServer` real espera a trava | falha, 3 de 3 |
+| preparar o mundo como em `shipWorldPromise` | 8 a 10 avisos do ThreadSanitizer por corrida, 3 de 3 |
+| a procura do jogador no mapa de calor espera a trava | falha, 3 de 3 |
+
+As leituras dentro de `findPlayerStart` e `findPlayerSpaceStart` não têm um teste
+que falhe sem a trava. Um teste corre-as ao lado das threads de região.
+
+O mesmo vale para os mundos de masmorra flutuante. O teste gera uma masmorra real e
+confirma que o construtor termina com a trava segura, mas também passa sem ela. A
+corrida nesse caminho vem da leitura do código.
+
+**Validação**, em Linux x64, g++, sem GUI e sem Tracy, no código `4ec1ac9a`:
+
+- ThreadSanitizer a `-O1`, 34 símbolos `__tsan_` no binário: os 14 testes, 5
+  corridas, 0 avisos, código de saída 0;
+- os 10 testes de desligar o preview e o da tabela de setores, 3 corridas cada, com o
+  mesmo resultado;
+- a coluna "Sem a correção" das três últimas linhas foi medida na mesma
+  configuração, antes de reaplicar a branch em `79899e8c`: código do jogo da INT
+  `a62ed698` com o PR #379, e `stopSectorThreads` vazio;
+- AddressSanitizer: 39 símbolos `__asan_`, os 14 testes, 5 corridas, 0 erros, código de
+  saída 0, sem detecção de vazamentos;
+- compilação normal de todos os alvos e suíte `NoAssets`, 175 de 175.
+
+O `UniverseServer` do teste é construído, mas não é iniciado, e não tem jogadores. O
+jogo não foi aberto.
+
+**Custo.** Com o preview ligado, as threads de região esperam enquanto uma ação
+corre. Não foi medido no jogo. Com o preview desligado, a trava não é tomada.
+
+**Achado A.** Continua aberto e ganha mais um ponto: as ações pedem a trava viva,
+e algumas correm com travas do universo ou do contexto do cliente.
 
 ## Validação da continuação
 
@@ -244,13 +323,11 @@ passado com AddressSanitizer. Era falso: o `CMakeLists.txt` substitui
 `CMAKE_CXX_FLAGS` e `CMAKE_C_FLAGS`, e o binário confirma-se com
 `nm <binário> | grep -c __asan_` (ou `__tsan_`).
 
-B, D e a trava em `loadUniqueEntity` não têm teste automático. O jogo não foi
-aberto.
+B e D não têm teste automático. O jogo não foi aberto.
 
 ## Próximos passos
 
 1. Revisão independente desta branch, por ser mudança de threading.
 2. Com autorização, no jogo: desconectar várias vezes durante a geração com o
    preview ligado, e ligar, desligar e ligar de novo na mesma sessão.
-3. Tratar os riscos 1 e 3 em conjunto antes de uma build de teste com o preview
-   ligado. Depois, o risco 2 e os achados A, C e F.
+3. Tratar o risco 2, o achado A e o achado C.
