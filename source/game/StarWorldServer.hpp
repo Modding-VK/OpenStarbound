@@ -20,6 +20,7 @@
 #include "StarExplorationProfile.hpp"
 #include "StarWorldPerformance.hpp"
 #include "StarSectorObjectTick.hpp" // W-ws-4 ScriptBindingUse prior-step map
+#include "StarSectorLateOutput.hpp" // OT-502 per-world late-output marking
 #include "StarSectorNodeRead.hpp" // F4 prior Fase B snapshot
 #include "StarSectorWirePublish.hpp" // F4 prior Fase A peer publish
 #include "StarWorldRegionLocalShadow.hpp" // F2 SectorStepFence pending join list
@@ -180,6 +181,7 @@ public:
   TileModificationList replaceTiles(TileModificationList const& modificationList, TileDamage const& tileDamage, bool applyDamage = false) override;
   bool damageWouldDestroy(Vec2I const& pos, TileLayer layer, TileDamage const& tileDamage) const override;
   EntityPtr entity(EntityId entityId) const override;
+  void noteLateOutputChange(EntityId entityId) override;
   void addEntity(EntityPtr const& entity, EntityId entityId = NullEntityId) override;
   void addEntity(EntityPtr const& entity, ConnectionId connection, EntityId entityId = NullEntityId) override;
   EntityPtr closestEntity(Vec2F const& center, float radius, EntityFilter selector = EntityFilter()) const override;
@@ -488,6 +490,8 @@ private:
   WireProcessorPtr m_wireProcessor;
   // W-ws-4: prior-step BindingId uses for admitOpen (empty ⇒ first step supported).
   HashMap<EntityId, ScriptBindingUse> m_wiringBindingUsePrior;
+  // OT-502: this world's late-output window. Not shared with other worlds.
+  LateOutputMarking m_lateOutputMarking;
   // F4 Cap KEEP: prior-step Fase B/A snapshots for admitted Object scripts (empty ⇒ false/stale).
   SectorNodeRead m_wiringNodeReadPrior;
   SectorWirePublish m_wiringWirePublishPrior;

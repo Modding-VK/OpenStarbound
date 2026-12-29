@@ -55,6 +55,9 @@ public:
   virtual bool isTileProtected(Vec2I const& pos) const = 0;
 
   virtual EntityPtr entity(EntityId entityId) const = 0;
+  // Records a late sector-owned wiring output on this world only. Client worlds
+  // ignore the note. Server worlds keep the marking window on the WorldServer.
+  virtual void noteLateOutputChange(EntityId) {}
   // *If* the entity is initialized immediately and locally, then will use the
   // passed in pointer directly and initialize it, and entity will have a valid
   // id in this world and be ready for use.  This is always the case on the

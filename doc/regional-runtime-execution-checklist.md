@@ -681,6 +681,10 @@ etapa acima.
   `executeForClient`, `flyShips`, `processUniverseFlags`, `setPause` e o resto de
   `arriveShips`; ver
   [universe-lock-cycle-2026-12-28.md](universe-lock-cycle-2026-12-28.md).
+- [ ] Janela de late-output partilhada entre mundos (29/12/2026): os ponteiros
+  de processo `s_sectorOwnedSkip` e `s_dirty` passam a estado de cada
+  `WorldServer`. Falta a revisão independente; ver
+  [wiring-late-output-world-state-2026-12-29.md](wiring-late-output-world-state-2026-12-29.md).
 
 ## Política merge H4/H5 (timer + idle antecipado)
 1. Timer 15–20 min CONTINUA — ao vencer, merge lote mesmo com frentes ativas.

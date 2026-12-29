@@ -7,28 +7,76 @@
 using namespace Star;
 
 TEST(SectorLateOutputTest, MarkingInactiveIsNoOp) {
+  LateOutputMarking marking;
   LateOutputDirtySet dirty;
   HashSet<EntityId> skip;
   skip.add(7);
-  EXPECT_FALSE(lateOutputMarkingActive());
-  noteLateOutputChange(7);
+  EXPECT_FALSE(marking.active());
+  marking.note(7);
   EXPECT_TRUE(dirty.empty());
-  endLateOutputMarking();
+  marking.end();
 }
 
 TEST(SectorLateOutputTest, MarksOnlySectorOwned) {
+  LateOutputMarking marking;
   LateOutputDirtySet dirty;
   HashSet<EntityId> skip;
   skip.add(10);
-  beginLateOutputMarking(&skip, &dirty);
-  EXPECT_TRUE(lateOutputMarkingActive());
-  noteLateOutputChange(10);
-  noteLateOutputChange(99); // not in skip
+  marking.begin(&skip, &dirty);
+  EXPECT_TRUE(marking.active());
+  marking.note(10);
+  marking.note(99); // not in skip
   EXPECT_TRUE(dirty.contains(10));
   EXPECT_FALSE(dirty.contains(99));
   EXPECT_EQ(dirty.size(), 1u);
-  endLateOutputMarking();
-  EXPECT_FALSE(lateOutputMarkingActive());
+  marking.end();
+  EXPECT_FALSE(marking.active());
+}
+
+TEST(SectorLateOutputTest, WorldsDoNotShareMarkingWindows) {
+  LateOutputMarking first;
+  LateOutputMarking second;
+  LateOutputDirtySet firstDirty;
+  LateOutputDirtySet secondDirty;
+  HashSet<EntityId> firstSkip;
+  HashSet<EntityId> secondSkip;
+  firstSkip.add(10);
+  secondSkip.add(20);
+
+  first.begin(&firstSkip, &firstDirty);
+  second.begin(&secondSkip, &secondDirty);
+  first.note(10);
+  second.note(20);
+  first.note(20);
+  second.note(10);
+
+  EXPECT_TRUE(firstDirty.contains(10));
+  EXPECT_FALSE(firstDirty.contains(20));
+  EXPECT_TRUE(secondDirty.contains(20));
+  EXPECT_FALSE(secondDirty.contains(10));
+
+  first.end();
+  EXPECT_FALSE(first.active());
+  EXPECT_TRUE(second.active());
+  second.note(20);
+  EXPECT_EQ(secondDirty.size(), 1u);
+  second.end();
+}
+
+TEST(SectorLateOutputTest, ScopeEndsTheWindow) {
+  LateOutputMarking marking;
+  LateOutputDirtySet dirty;
+  HashSet<EntityId> skip;
+  skip.add(3);
+  {
+    LateOutputMarkingScope scope(marking);
+    marking.begin(&skip, &dirty);
+    marking.note(3);
+    EXPECT_TRUE(dirty.contains(3));
+  }
+  EXPECT_FALSE(marking.active());
+  marking.note(3);
+  EXPECT_EQ(dirty.size(), 1u);
 }
 
 TEST(SectorLateOutputTest, ShouldRunGate) {
