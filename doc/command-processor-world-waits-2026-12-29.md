@@ -44,6 +44,8 @@ Leitura do código no tip `fa547b4f33ca8678c41b4c0d0fd50c2f5cad4dc6`, do relató
 
 O teste `universe_world_locks` ganha dois casos, com o preview ligado e desligado: um script de comando que faz `adminBroadcast` de um texto a começar por `/`, e `/enablespawning` à espera da nave enquanto o `update` dessa nave faz o mesmo `adminBroadcast`. Sem a correção, o primeiro caso prende o mesmo thread e o segundo prende o mundo e o comando.
 
+O job Windows `162534041017` da cabeça `2ecc539b625de7a07c958a5065ac2d2921d05826` passou 177 testes e falhou 1 de 178. O caso do script de comando passou com o preview desligado e ligado. No caso da espera, `/enablespawning` lançou `(JsonException) Improper conversion to bool from null` em `adminCheck`, porque o `Root` da fixture não traz `allowAdminCommands`. O comando não chegou a esperar o mundo, a resposta não saiu, e `requireReturns` terminou o processo aos 60 s com «Running a command while the ship broadcasts a slash command did not return within 60 s». A fixture passa a definir `allowAdminCommands` e `allowAdminCommandsFromAnyone`. O caso da espera só aceita sucesso depois de o `update` da nave marcar `broadcastDone` e de a resposta do comando ser `enabled monster spawning`.
+
 Compilação local com g++ 13, `-std=c++17 -c`, de `source/game/StarCommandProcessor.cpp` e `source/test/universe_world_locks_test.cpp`. Os dois objetos foram gerados, código de saída 0. Não houve ligação do binário, execução do teste, jogo, Tracy nem disparo de GitHub Actions.
 
 Ficam de fora:

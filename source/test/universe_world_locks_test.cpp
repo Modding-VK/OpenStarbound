@@ -53,6 +53,7 @@ protected:
         if broadcast then
           -- A text that starts with '/' re-enters the command handler.
           pcall(function() universe.adminBroadcast(broadcast) end)
+          root.setConfiguration("broadcastDone", true)
         end
       end
 
@@ -218,6 +219,9 @@ protected:
   void SetUp() override {
     LogicalWindowTestWorld::SetUp();
     root->configuration()->set("connectionSettings", JsonObject());
+    // The fixture Root does not load sbinit. Admin commands read these keys.
+    root->configuration()->set("allowAdminCommands", true);
+    root->configuration()->set("allowAdminCommandsFromAnyone", false);
     setPreview(GetParam());
     // A script that waits at a gate must not be stopped for running too long.
     root->configuration()->set("scriptInstructionLimit", 0);
@@ -694,6 +698,7 @@ TEST_P(UniverseWorldLocksTest, WorldScriptCanBroadcastASlashCommandWhileACommand
     sendCommand(client, "/enablespawning");
     letThreadsBlock();
     open();
+    EXPECT_TRUE(waitFor([&] { return root->configuration()->get("broadcastDone") == Json(true); }));
     Maybe<String> result;
     EXPECT_TRUE(waitFor([&] { return (result = takeCommandResult(client)).isValid(); }));
     EXPECT_EQ(result, Maybe<String>("enabled monster spawning"));
