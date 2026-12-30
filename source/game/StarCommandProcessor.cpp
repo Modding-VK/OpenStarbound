@@ -90,8 +90,9 @@ ServerCommandResult CommandProcessor::adminCommand(String const& command, String
 
 ServerCommandResult CommandProcessor::userCommand(ConnectionId connectionId, String const& command, String const& argumentString) {
   CommandProcessorLocker locker(m_mutex, this);
-  if (connectionId == ServerConnectionId)
-    throw StarException("CommandProcessor::userCommand called with ServerConnectionId");
+  // ChatProcessor::handleCommand passes ServerConnectionId when the source is
+  // the server, including universe.adminBroadcast of a text that starts with
+  // '/'. That origin is the same one adminCommand already uses.
   return handleCommand(connectionId, command, argumentString);
 }
 

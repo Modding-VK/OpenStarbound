@@ -715,6 +715,12 @@ etapa acima.
   `chatMessage`. `broadcast` e `message` já corriam sem a trava principal.
   Falta a revisão independente; ver
   [process-chat-lock-order-2026-12-29.md](process-chat-lock-order-2026-12-29.md).
+- [ ] Origem `ServerConnectionId` em `userCommand` (30/12/2026): um
+  `adminBroadcast` cujo texto começa por `/` corre o comando como o
+  servidor, em vez de lançar. O mutex do processador continua a largar-se
+  antes da espera pelo mundo. O mutex do `LuaEngine` continua preso durante
+  a chamada Lua. Falta a revisão independente; ver
+  [server-slash-command-origin-2026-12-30.md](server-slash-command-origin-2026-12-30.md).
 - [ ] Janela de late-output partilhada entre mundos (29/12/2026): os ponteiros
   de processo `s_sectorOwnedSkip` e `s_dirty` passam a estado de cada
   `WorldServer`. Falta a revisão independente; ver

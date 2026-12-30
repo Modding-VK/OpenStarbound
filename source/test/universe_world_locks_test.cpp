@@ -51,8 +51,9 @@ protected:
         if call then universe[call]() end
         local broadcast = root.getConfiguration("broadcast")
         if broadcast then
-          -- A text that starts with '/' re-enters the command handler.
-          pcall(function() universe.adminBroadcast(broadcast) end)
+          -- A text that starts with '/' re-enters the command handler and
+          -- must run that command as the server.
+          universe.adminBroadcast(broadcast)
           root.setConfiguration("broadcastDone", true)
         end
       end
@@ -104,8 +105,17 @@ protected:
       function command(name, connectionId, arguments)
         if name == "fixturebroadcast" then
           -- Same-thread re-entry while this command still holds the processor.
-          pcall(function() universe.adminBroadcast("/serverwhoami") end)
+          universe.adminBroadcast("/fixturerecordserver")
           return "broadcast"
+        end
+        if name == "fixturerecordserver" then
+          -- ServerConnectionId is 0. A player origin must not count as success.
+          if connectionId ~= 0 then
+            root.setConfiguration("serverSlashCommand", "wrong-origin")
+            return "wrong-origin"
+          end
+          root.setConfiguration("serverSlashCommand", "ran")
+          return "ran"
         end
       end
     )");
@@ -709,7 +719,8 @@ TEST_P(UniverseWorldLocksTest, SubWorldsOpenWhileAClientJoinsAndCloseWhenTheirCl
 }
 
 // A Lua command holds the processor mutex and its LuaEngine mutex. Broadcasting
-// a slash command re-enters handleCommand on the same thread.
+// a slash command re-enters handleCommand on the same thread. The nested
+// command must run as the server, not throw and be swallowed.
 TEST_P(UniverseWorldLocksTest, CommandScriptCanBroadcastASlashCommand) {
   universe->start();
   auto client = connect();
@@ -718,6 +729,16 @@ TEST_P(UniverseWorldLocksTest, CommandScriptCanBroadcastASlashCommand) {
     Maybe<String> result;
     EXPECT_TRUE(waitFor([&] { return (result = takeCommandResult(client)).isValid(); }));
     EXPECT_EQ(result, Maybe<String>("broadcast"));
+    EXPECT_EQ(root->configuration()->get("serverSlashCommand"), Json("ran"));
+  });
+}
+
+TEST_P(UniverseWorldLocksTest, AdminBroadcastRunsASlashCommand) {
+  universe->start();
+  connect();
+  requireReturns("Running a slash command from adminBroadcast", [&] {
+    universe->adminBroadcast("/fixturerecordserver");
+    EXPECT_TRUE(waitFor([&] { return root->configuration()->get("serverSlashCommand") == Json("ran"); }));
   });
 }
 
@@ -725,9 +746,10 @@ TEST_P(UniverseWorldLocksTest, CommandScriptCanBroadcastASlashCommand) {
 // creates a player entity, so a command that needs executeForClient cannot
 // succeed. Connecting starts the planet, so the init gate is set first. That
 // init broadcasts a slash command while the weather command is still waiting.
+// The nested command must run; throwing and catching it would hide the residual.
 TEST_P(UniverseWorldLocksTest, WorldScriptCanBroadcastASlashCommandWhileACommandWaits) {
   universe->start();
-  set("broadcast", "/serverwhoami");
+  set("broadcast", "/fixturerecordserver");
   set("gate", "init planet");
   auto client = connect();
   universe->setAdmin(client.id, true);
@@ -737,8 +759,10 @@ TEST_P(UniverseWorldLocksTest, WorldScriptCanBroadcastASlashCommandWhileACommand
     letThreadsBlock();
     EXPECT_FALSE(takeCommandResult(client).isValid());
     EXPECT_NE(root->configuration()->get("broadcastDone"), Json(true));
+    EXPECT_NE(root->configuration()->get("serverSlashCommand"), Json("ran"));
     open();
     EXPECT_TRUE(waitFor([&] { return root->configuration()->get("broadcastDone") == Json(true); }));
+    EXPECT_TRUE(waitFor([&] { return root->configuration()->get("serverSlashCommand") == Json("ran"); }));
     Maybe<String> result;
     EXPECT_TRUE(waitFor([&] { return (result = takeCommandResult(client)).isValid(); }));
     EXPECT_EQ(result, Maybe<String>(strf("set weather for {} to clear", Planet)));
