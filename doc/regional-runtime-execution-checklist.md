@@ -709,6 +709,12 @@ etapa acima.
   o caso da espera passou a `/setweather` com coordenada, com o portão do
   `init` do planeta fechado antes da ligação; ver
   [command-processor-world-waits-2026-12-29.md](command-processor-world-waits-2026-12-29.md).
+- [ ] Ordem `m_mainLock` e depois `m_luaLock` em `processChat` (29/12/2026):
+  o chat solta a trava principal antes de tomar a trava Lua, como
+  `doDisconnection`. O mutex do `LuaEngine` continua preso durante
+  `chatMessage`. `broadcast` e `message` já corriam sem a trava principal.
+  Falta a revisão independente; ver
+  [process-chat-lock-order-2026-12-29.md](process-chat-lock-order-2026-12-29.md).
 - [ ] Janela de late-output partilhada entre mundos (29/12/2026): os ponteiros
   de processo `s_sectorOwnedSkip` e `s_dirty` passam a estado de cada
   `WorldServer`. Falta a revisão independente; ver

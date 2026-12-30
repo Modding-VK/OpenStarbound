@@ -1492,10 +1492,15 @@ void UniverseServer::respondToCelestialRequests() {
 }
 
 void UniverseServer::processChat() {
+  // Chat scripts run with the Lua lock and can take the main lock. A client
+  // that is joining already does that in acceptConnection. Do not hold the
+  // main lock while taking the Lua lock. The main lock stays released while
+  // broadcast or message waits for a world, as before. The LuaEngine mutex
+  // stays held for the whole chatMessage call.
   RecursiveMutexLocker locker(m_mainLock);
   ReadLocker clientsLocker(m_clientsLock, false);
   RecursiveMutexLocker luaLocker(m_luaLock, false);
-  
+
   for (auto const& p : take(m_pendingChat)) {
     clientsLocker.lock();
     if (auto clientContext = m_clients.get(p.first)) {
@@ -1504,8 +1509,10 @@ void UniverseServer::processChat() {
         auto message = get<0>(chat);
         auto sendMode = get<1>(chat);
         auto data = get<2>(chat);
-        
+
         bool discard = false;
+        // Same order as doDisconnection: the Lua lock after the main lock is free.
+        locker.unlock();
         luaLocker.lock();
         for (auto& sc : m_scriptContexts) {
           auto out = sc.second->invoke<Json>("chatMessage", p.first, message, ChatSendModeNames.getRight(sendMode), data);
@@ -1530,21 +1537,23 @@ void UniverseServer::processChat() {
           }
         }
         luaLocker.unlock();
+        locker.lock();
         if (discard)
           continue;
-        
+
         if (clientContext->remoteAddress())
           Logger::info("Chat: <{}> {}", clientContext->playerName(), message);
 
         auto team = m_teamManager->getTeam(clientContext->playerUuid());
-        
+        WorldId localWorld = clientContext->playerWorldId();
+
         locker.unlock();
         if (sendMode == ChatSendMode::Broadcast)
           m_chatProcessor->broadcast(p.first, message, std::move(data));
         else if (sendMode == ChatSendMode::Party && team.isValid())
           m_chatProcessor->message(p.first, MessageContext::Mode::Party, team.value().hex(), message, std::move(data));
         else
-          m_chatProcessor->message(p.first, MessageContext::Mode::Local, printWorldId(clientContext->playerWorldId()), message, std::move(data));
+          m_chatProcessor->message(p.first, MessageContext::Mode::Local, printWorldId(localWorld), message, std::move(data));
         locker.lock();
       }
     }
