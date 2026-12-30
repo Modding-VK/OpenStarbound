@@ -43,7 +43,16 @@ ServerClientContext::ServerClientContext(ConnectionId clientId, Maybe<HostAddres
       // Waiting for the world must not keep m_mutex. A script on that world can
       // query this client, and that query takes the same mutex.
       if (worldThread) {
-        worldThread->executeAction([args, &overflow](WorldServerThread*, WorldServer* server) {
+        worldThread->executeAction([this, args, worldThread, &overflow](WorldServerThread*, WorldServer* server) {
+          // The wait is over. Apply only if this client is still on the world
+          // copied before that wait. The check takes m_mutex and drops it
+          // before the container write, which must not wait for a world with
+          // that mutex held.
+          {
+            RecursiveMutexLocker locker(m_mutex);
+            if (m_worldThread != worldThread)
+              return;
+          }
           EntityId entityId = args.getInt("entityId");
           Json items = args.get("items");
           auto itemDatabase = Root::singleton().itemDatabase();
@@ -55,11 +64,6 @@ ServerClientContext::ServerClientContext(ConnectionId clientId, Maybe<HostAddres
             }
           }
         });
-        RecursiveMutexLocker locker(m_mutex);
-        // Revalidate after the wait. The overflow list stays the result of the
-        // action on the world copied before that wait.
-        if (!m_worldThread || m_worldThread != worldThread)
-          worldThread.reset();
       }
       return overflow.transformed(mem_fn(&ItemDescriptor::toJson));
     });
@@ -72,14 +76,14 @@ ServerClientContext::ServerClientContext(ConnectionId clientId, Maybe<HostAddres
         worldThread = m_worldThread;
       }
       if (worldThread) {
-        worldThread->executeAction([flagName](WorldServerThread*, WorldServer* server) {
+        worldThread->executeAction([this, flagName, worldThread](WorldServerThread*, WorldServer* server) {
+          {
+            RecursiveMutexLocker locker(m_mutex);
+            if (m_worldThread != worldThread)
+              return;
+          }
           server->universeSettings()->setFlag(flagName);
         });
-        RecursiveMutexLocker locker(m_mutex);
-        // Revalidate after the wait. The flag stays applied on the world
-        // copied before that wait.
-        if (!m_worldThread || m_worldThread != worldThread)
-          worldThread.reset();
       }
       return Json();
     });
