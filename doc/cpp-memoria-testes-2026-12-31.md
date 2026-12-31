@@ -66,7 +66,7 @@ Os mesmos filtros, com `ASAN_OPTIONS=detect_leaks=1`:
 - mapa de entidades, ficheiros, pool, abertura de mundo e `LentTemplatesMatchOneTemplatePerThread`: código 0, testes passaram, sem relatório de LeakSanitizer e sem aviso de UBSan nesses logs.
 - pré-visualização da janela lógica: os 11 testes passaram. UBSan registou `StarParticle.hpp` linha 11, leitura de um `bool` com valor inválido, durante `PlayerFactory`. Esse ficheiro não faz parte desta alteração. Com `halt_on_error=1` o processo parava nesse aviso. Com `halt_on_error=0` a suite terminou com código 0 e sem relatório de LeakSanitizer.
 
-Não houve Valgrind. Não houve compilação dos ramos `STAR_SYSTEM_WINDOWS`.
+Não houve Valgrind. Não houve compilação dos ramos `STAR_SYSTEM_WINDOWS`. Commit das alterações: `5d33677ad1014779b3e1ec43320b2333842dec03`.
 
 Logs fora do Git, recolhidos em 31/12/2026:
 
