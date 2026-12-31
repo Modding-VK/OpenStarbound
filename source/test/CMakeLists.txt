@@ -1351,6 +1351,22 @@ ADD_TEST(NAME noclip_speed
     --gtest_filter=NoclipSpeedTest.*)
 SET_TESTS_PROPERTIES(noclip_speed PROPERTIES LABELS "NoAssets" TIMEOUT 60)
 
+# Gamepad focus must be dropped before navigation uses a released widget (NoAssets).
+ADD_EXECUTABLE(gamepad_focus_release_tests
+  gtest/gtest-all.cc
+  core_tests_main.cpp
+  gamepad_focus_release_test.cpp)
+TARGET_INCLUDE_DIRECTORIES(gamepad_focus_release_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../frontend)
+IF(STAR_ENABLE_TRACY)
+  TARGET_LINK_LIBRARIES(gamepad_focus_release_tests PRIVATE ${STAR_EXT_LIBS} Tracy::TracyClient)
+ELSE()
+  TARGET_LINK_LIBRARIES(gamepad_focus_release_tests PRIVATE ${STAR_EXT_LIBS})
+ENDIF()
+ADD_TEST(NAME gamepad_focus_release
+  COMMAND $<TARGET_FILE:gamepad_focus_release_tests>
+    --gtest_filter=GamepadFocusReleaseTest.*)
+SET_TESTS_PROPERTIES(gamepad_focus_release PROPERTIES LABELS "NoAssets" TIMEOUT 60)
+
 # Extra Extras — worldThreading list/checkbox helpers (NoAssets).
 ADD_EXECUTABLE(world_threading_extras_tests
   $<TARGET_OBJECTS:star_extern> $<TARGET_OBJECTS:star_core>

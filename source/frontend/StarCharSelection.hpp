@@ -19,6 +19,7 @@ public:
   bool sendEvent(InputEvent const& event) override;
   void show() override;
   void updateCharacterPlates();
+  void setPlatesWillRebuildCallback(function<void()> callback);
   void setReadOnly(bool readOnly);
 
   // Extra 4 — agent-stable CharSelect (no mouse coords).
@@ -45,6 +46,7 @@ private:
   CreateCharCallback m_createCallback;
   SelectCharacterCallback m_selectCallback;
   DeleteCharacterCallback m_deleteCallback;
+  function<void()> m_platesWillRebuildCallback;
 };
 typedef shared_ptr<CharSelectionPane> CharSelectionPanePtr;
 }

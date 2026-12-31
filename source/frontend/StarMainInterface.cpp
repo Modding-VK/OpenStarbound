@@ -30,6 +30,7 @@
 #include "StarItemSlotWidget.hpp"
 #include "StarButtonWidget.hpp"
 #include "StarGamepadExtra.hpp"
+#include "StarGamepadFocusWidgets.hpp"
 #include "StarConsistentStorage.hpp"
 #include "StarConfiguration.hpp"
 #include "StarPlayer.hpp"
@@ -239,6 +240,8 @@ void MainInterface::openCraftingWindow(Json const& config, EntityId sourceEntity
   if (m_craftingWindow && m_paneManager.isDisplayed(m_craftingWindow)) {
     m_paneManager.dismissPane(m_craftingWindow);
     if (sourceEntityId != NullEntityId && m_craftingWindow->sourceEntityId() == sourceEntityId) {
+      if (gamepadFocusInside(m_craftingWindow.get(), m_gamepadFocusWidget))
+        m_gamepadFocusWidget = nullptr;
       m_craftingWindow.reset();
       return;
     }
@@ -255,6 +258,8 @@ void MainInterface::openMerchantWindow(Json const& config, EntityId sourceEntity
   if (m_merchantWindow && m_paneManager.isDisplayed(m_merchantWindow)) {
     m_paneManager.dismissPane(m_merchantWindow);
     if (sourceEntityId != NullEntityId && m_merchantWindow->sourceEntityId() == sourceEntityId) {
+      if (gamepadFocusInside(m_merchantWindow.get(), m_gamepadFocusWidget))
+        m_gamepadFocusWidget = nullptr;
       m_merchantWindow.reset();
       return;
     }
@@ -360,7 +365,9 @@ void clearMenuFocusVisual(Widget* widget) {
   }
 }
 
-void applyMenuFocus(Widget*& focusSlot, Widget* next) {
+void applyMenuFocus(Widget*& focusSlot, Widget* next, List<Widget*> const& live) {
+  // Drop before clearMenuFocusVisual: the previous widget may already be gone.
+  dropGamepadFocusIfReleased(focusSlot, live);
   if (focusSlot && focusSlot != next)
     clearMenuFocusVisual(focusSlot);
   focusSlot = next;
@@ -389,6 +396,7 @@ bool MainInterface::gamepadNavigateButtons(Vec2F direction) {
   if (focusables.empty())
     return false;
 
+  gamepadFocusForNavigation(m_gamepadFocusWidget, focusables);
   size_t current = resolveMenuFocusIndex(focusables, m_gamepadFocusWidget);
 
   List<Vec2F> centers;
@@ -402,7 +410,7 @@ bool MainInterface::gamepadNavigateButtons(Vec2F direction) {
   if (auto picked = GamepadExtra::pickNeighborButton(centers, current, direction))
     next = *picked;
 
-  applyMenuFocus(m_gamepadFocusWidget, focusables[next]);
+  applyMenuFocus(m_gamepadFocusWidget, focusables[next], focusables);
   return true;
 }
 
@@ -418,12 +426,13 @@ bool MainInterface::menuCycleFocus(int delta) {
   if (focusables.empty())
     return false;
 
+  gamepadFocusForNavigation(m_gamepadFocusWidget, focusables);
   size_t current = resolveMenuFocusIndex(focusables, m_gamepadFocusWidget);
   int n = (int)focusables.size();
   int next = ((int)current + delta) % n;
   if (next < 0)
     next += n;
-  applyMenuFocus(m_gamepadFocusWidget, focusables[(size_t)next]);
+  applyMenuFocus(m_gamepadFocusWidget, focusables[(size_t)next], focusables);
   return true;
 }
 
@@ -451,26 +460,31 @@ bool MainInterface::gamepadConfirmFocusedButton() {
     return false;
   List<Widget*> focusables;
   collectFocusables(top.get(), focusables);
-  if (!focusables.contains(m_gamepadFocusWidget)) {
+  gamepadFocusForNavigation(m_gamepadFocusWidget, focusables);
+  if (!m_gamepadFocusWidget || !focusables.contains(m_gamepadFocusWidget)) {
     m_gamepadFocusWidget = nullptr;
     return false;
   }
   Vec2F center = Vec2F(m_gamepadFocusWidget->screenBoundRect().center()) * interfaceScale();
-  return gamepadPointerLeftClick(center);
+  bool clicked = gamepadPointerLeftClick(center);
+  // The click can dismiss and release the focused widget.
+  dropGamepadFocusUnlessInPanes(m_gamepadFocusWidget, m_paneManager);
+  return clicked;
 }
 
 bool MainInterface::gamepadCloseOrEscape() {
+  // Clear while the pane is still displayed. Dismiss can release the widget.
+  gamepadClearHudFocus();
   if (auto top = m_paneManager.topPane({PaneLayer::Window, PaneLayer::ModalWindow})) {
     m_paneManager.dismissPane(top);
-    gamepadClearHudFocus();
     return true;
   }
   m_paneManager.toggleRegisteredPane(MainInterfacePanes::EscapeDialog);
-  gamepadClearHudFocus();
   return true;
 }
 
 void MainInterface::gamepadClearHudFocus() {
+  dropGamepadFocusUnlessInPanes(m_gamepadFocusWidget, m_paneManager);
   clearMenuFocusVisual(m_gamepadFocusWidget);
   m_gamepadFocusWidget = nullptr;
 }
@@ -819,6 +833,10 @@ void MainInterface::handleInteractAction(InteractAction interactAction) {
         m_paneManager.dismissRegisteredPane(MainInterfacePanes::Inventory);
       else {
         m_containerInteractor->closeContainer();
+        if (m_containerPane && gamepadFocusInside(m_containerPane.get(), m_gamepadFocusWidget)) {
+          clearMenuFocusVisual(m_gamepadFocusWidget);
+          m_gamepadFocusWidget = nullptr;
+        }
         m_containerPane = {};
       }
     });
@@ -923,6 +941,8 @@ void MainInterface::handleInteractAction(InteractAction interactAction) {
 }
 
 void MainInterface::preUpdate(float) {
+  dropGamepadFocusUnlessInPanes(m_gamepadFocusWidget, m_paneManager);
+
   auto player = m_client->mainPlayer();
   if (!m_client->paused())
     player->aim(cursorWorldPosition());
@@ -1116,8 +1136,14 @@ void MainInterface::update(float dt) {
   }
 
   for (EntityId id : m_interactionScriptPanes.keys()) {
-    if (!m_paneManager.isDisplayed(m_interactionScriptPanes[id]))
+    if (!m_paneManager.isDisplayed(m_interactionScriptPanes[id])) {
+      auto const& scriptPane = m_interactionScriptPanes[id];
+      if (gamepadFocusInside(scriptPane.get(), m_gamepadFocusWidget)) {
+        clearMenuFocusVisual(m_gamepadFocusWidget);
+        m_gamepadFocusWidget = nullptr;
+      }
       m_interactionScriptPanes.remove(id);
+    }
   }
 
   if (!m_messages.contains(m_overflowMessage))
@@ -1482,6 +1508,10 @@ void MainInterface::takeScriptPanes(List<ScriptPaneInfo>& out) {
       if (scriptPane->isDismissed())
         return false;
       auto sourceEntityId = scriptPane->sourceEntityId();
+      if (gamepadFocusInside(scriptPane.get(), m_gamepadFocusWidget)) {
+        clearMenuFocusVisual(m_gamepadFocusWidget);
+        m_gamepadFocusWidget = nullptr;
+      }
       m_interactionScriptPanes.remove(sourceEntityId);
       auto& info = out.emplaceAppend();
       info.scriptPane = scriptPane;
