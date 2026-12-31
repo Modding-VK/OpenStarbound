@@ -300,6 +300,7 @@ SET (star_game_HEADERS
     StarWorldRegionPartition.hpp
     StarLogicalWindow.hpp
     StarLogicalSectorRuntime.hpp
+    StarLogicalSectorPerformanceBudget.hpp
     StarLogicalTemplatePool.hpp
     StarLogicalGenerationMetrics.hpp
     StarWorldRegionCoordinator.hpp

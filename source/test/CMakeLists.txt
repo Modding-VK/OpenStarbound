@@ -1368,6 +1368,24 @@ ADD_TEST(NAME world_threading_extras
     --gtest_filter=WorldThreadingExtrasTest.*)
 SET_TESTS_PROPERTIES(world_threading_extras PROPERTIES LABELS "NoAssets" TIMEOUT 60)
 
+# Slice 2: pure SectorThreadTerrain budget from performanceMode and core count.
+ADD_EXECUTABLE(logical_sector_performance_budget_tests
+  $<TARGET_OBJECTS:star_extern>
+  gtest/gtest-all.cc
+  core_tests_main.cpp
+  logical_sector_performance_budget_test.cpp)
+TARGET_INCLUDE_DIRECTORIES(logical_sector_performance_budget_tests PRIVATE
+  ${CMAKE_CURRENT_SOURCE_DIR}/../game)
+IF(STAR_ENABLE_TRACY)
+  TARGET_LINK_LIBRARIES(logical_sector_performance_budget_tests PRIVATE ${STAR_EXT_LIBS} Tracy::TracyClient)
+ELSE()
+  TARGET_LINK_LIBRARIES(logical_sector_performance_budget_tests PRIVATE ${STAR_EXT_LIBS})
+ENDIF()
+ADD_TEST(NAME logical_sector_performance_budget
+  COMMAND $<TARGET_FILE:logical_sector_performance_budget_tests>
+    --gtest_filter=LogicalSectorPerformanceBudgetTest.*)
+SET_TESTS_PROPERTIES(logical_sector_performance_budget PROPERTIES LABELS "NoAssets" TIMEOUT 60)
+
 # Real WorldServer and region threads on first-party fixture files.
 ADD_EXECUTABLE(logical_window_sector_table_tests
   $<TARGET_OBJECTS:star_extern> $<TARGET_OBJECTS:star_core> $<TARGET_OBJECTS:star_base> $<TARGET_OBJECTS:star_game>
