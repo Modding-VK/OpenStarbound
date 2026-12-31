@@ -1,6 +1,6 @@
 # Resposta de comando com origem de servidor
 
-**Data:** 31/12/2026. **Branch:** `cursor/server-command-reply-4092`, a partir do tip `ad9f9165fbe5d14055ad537025c05ca7594b5091` de `cursor/integration-sector-runtime-7342`. Sem merge.
+**Data:** 31/12/2026. **Branch:** `cursor/server-command-reply-4092`, a partir do tip `ad9f9165fbe5d14055ad537025c05ca7594b5091` de `cursor/integration-sector-runtime-7342`. Commit da correção: `2ed8293d957e47837d19136e3a5d385221bbd77c`. O commit seguinte só regista esse SHA neste relatório. Sem merge.
 
 Contexto: residual registado depois da [PR #393](https://github.com/Modding-VK/OpenStarbound/pull/393) e da [PR #396](https://github.com/Modding-VK/OpenStarbound/pull/396). Relatórios: [`/nick` com origem de servidor](nick-server-origin-2026-12-31.md), [sussurro sem cliente de chat](whisper-missing-chat-client-2026-12-31.md) e [origem `ServerConnectionId` em `userCommand`](server-slash-command-origin-2026-12-30.md). `logicalWindowPreview` continua desligado por padrão.
 
