@@ -152,6 +152,8 @@ public:
   void lockLogicalWindowLive();
   void unlockLogicalWindowLive();
   bool logicalWindowPreviewEnabled() const;
+  unsigned lastLogicalRegionPassDeadlineMilliseconds() const;
+  size_t logicalComputeLeaseLimit() const;
   // Enable opt-in wall-clock timing of the major WorldServer::update phases.
   void setUpdateProfilingEnabled(bool enabled);
   Json updateProfilingData() const;

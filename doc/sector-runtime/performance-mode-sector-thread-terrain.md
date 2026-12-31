@@ -3,8 +3,10 @@
 [Índice](README.md) · [Janela lógica](janela-logica-filas-thread.md) · [Threads regionais](regional-threads.md)
 
 Contrato da intensidade. A fatia 1 fixou as regras sem mudar código. A fatia 2
-acrescenta a função pura de orçamento e os seus testes. O runtime ainda não a
-chama. Padrões, saves, mods, multiplayer e o comportamento atual permanecem.
+acrescenta a função pura de orçamento e os seus testes. A fatia 3 liga essa
+função ao prazo da passagem da região e aos leases de um mundo novo, com
+`logicalWindowPreview` ligado. Padrões empacotados, saves, mods e multiplayer
+permanecem.
 
 **Tip de referência:** `cursor/integration-sector-runtime-7342` @
 `bdbca1a46b0a060c8f0d54764afefeaed8803471`. Nessa ponta o gate ainda se chama
@@ -75,8 +77,7 @@ núcleos. Uma região publicada sem a sua thread deixa de ter dona.
 A função pura `logicalSectorPerformanceBudget` em
 `source/game/StarLogicalSectorPerformanceBudget.hpp` recebe `performanceMode`
 e o número de núcleos. Não recebe `sectorWorkers`. Devolve o prazo da
-passagem da região, em milissegundos, e os leases de cálculo. O runtime ainda
-não chama essa função.
+passagem da região, em milissegundos, e os leases de cálculo.
 
 Prazos estáticos, sem profundidade de fila nem tempo já gasto no update:
 `legacy` 4 ms, `adaptive` 8 ms, `aggressive` 12 ms, `dynamic` 8 ms. Esses
@@ -88,15 +89,29 @@ Leases: pelo menos 1, nunca acima dos núcleos, nunca acima do teto duro 8.
 `min(núcleos, 8)`. Modo desconhecido usa o perfil `legacy`. Núcleos 0 contam
 como 1.
 
+## Fatia 3: prazo e leases
+
+Com `logicalWindowPreview` ligado, cada passagem publicada da região lê o
+prazo de `logicalSectorPerformanceBudget` para o `performanceMode` atual.
+Uma mudança de modo em jogo pode valer na passagem seguinte. O pool de
+templates de um mundo novo usa os leases da mesma função, lidos na criação
+do mundo. Uma mudança de modo depois disso não reconstrói um pool já em uso.
+
+A publicação de regiões continua a abrir uma thread por região publicada.
+`performanceMode` não corta essa contagem pelo número de núcleos.
+`sectorWorkers` não entra neste caminho.
+
+Com `logicalWindowPreview` desligado, `generateQueue` e o pool de
+`sectorWorkers` permanecem o caminho legado.
+
 ## O que estas fatias não alteram
 
-- Comportamento do runtime, da interface Extras e dos padrões empacotados.
+- Interface Extras e padrões empacotados.
 - Fallback legado com SectorThreadTerrain desligado.
 - Serialização das escritas no mundo vivo.
 - Nome do gate `logicalWindowPreview` no código.
-- Ligação de `performanceMode` ao prazo ou aos leases, texto de Extras e
-  desmarque automático de `sectorWorkers`. Essas regras descrevem fatias
-  posteriores. A função da fatia 2 ainda não entra no runtime.
+- Carga de tiles fora do lock vivo, texto de Extras e desmarque automático
+  de `sectorWorkers`. Essas regras descrevem fatias posteriores.
 
 ## Compatibilidade
 

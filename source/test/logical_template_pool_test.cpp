@@ -1,5 +1,7 @@
+#include "StarLogicalSectorPerformanceBudget.hpp"
 #include "StarLogicalSectorRuntime.hpp"
 #include "StarLogicalTemplatePool.hpp"
+#include "StarThread.hpp"
 #include "StarWorldGenerationWorkerCache.hpp"
 
 #include <atomic>
@@ -122,6 +124,23 @@ TEST_F(LogicalTemplatePoolTest, ComputeLimitFollowsProcessorsUpToEight) {
   EXPECT_EQ(Pool::computeLeasesFor(4), 4u);
   EXPECT_EQ(Pool::computeLeasesFor(8), 8u);
   EXPECT_EQ(Pool::computeLeasesFor(64), 8u);
+}
+
+TEST_F(LogicalTemplatePoolTest, NewPoolUsesBudgetLeasesAndDoesNotResize) {
+  unsigned const cores = Thread::numberOfProcessors();
+  for (auto const* mode : {"legacy", "adaptive", "aggressive", "dynamic"}) {
+    auto const budget = logicalSectorPerformanceBudget(mode, cores);
+    Pool pool(budget.computeLeases);
+    EXPECT_EQ(pool.computeLimit(), budget.computeLeases) << mode;
+    EXPECT_GE(pool.computeLimit(), 1u);
+    EXPECT_LE(pool.computeLimit(), LogicalSectorMaximumComputeLeases);
+    // The limit is fixed at construction. A later mode is a different pool.
+    auto const later = logicalSectorPerformanceBudget("aggressive", cores);
+    EXPECT_EQ(pool.computeLimit(), budget.computeLeases) << mode;
+    EXPECT_EQ(later.computeLeases, logicalSectorComputeLeases("aggressive", cores));
+  }
+  Pool legacy(logicalSectorPerformanceBudget("legacy", cores).computeLeases);
+  EXPECT_EQ(legacy.computeLimit(), 1u);
 }
 
 TEST_F(LogicalTemplatePoolTest, LimitHoldsUnderLoadAndSlotsAreNeverShared) {

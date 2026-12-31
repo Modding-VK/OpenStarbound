@@ -1,7 +1,10 @@
 #include "StarFile.hpp"
+#include "StarLogicalSectorPerformanceBudget.hpp"
 #include "StarLogicalTemplatePool.hpp"
 #include "StarLogicalWindow.hpp"
 #include "StarRoot.hpp"
+#include "StarThread.hpp"
+#include "StarWorldGeneration.hpp"
 #include "StarWorldGenerationTestDirectory.hpp"
 #include "StarWorldStorage.hpp"
 
@@ -491,4 +494,29 @@ TEST_F(LogicalWindowPreviewToggleTest, TurningOffClosesTheTemplatePool) {
     return true;
   }));
   requireReturns("Destroying the storage with the preview on", [&] { storage.reset(); });
+}
+
+// SectorThreadTerrain off: the legacy queue still generates, and publish does
+// not start a region runtime. sectorWorkers still names the legacy pool.
+TEST_F(LogicalWindowPreviewToggleTest, PreviewOffKeepsTheLegacyQueueAndWorkerPool) {
+  EXPECT_FALSE(storage->logicalWindowPreviewEnabled());
+  root->configuration()->set("worldThreading", JsonObject{
+      {"logicalWindowPreview", false}, {"performanceMode", "aggressive"}, {"sectorWorkers", 8}});
+
+  storage->publishLogicalWindow(firstRegions(), 1);
+  EXPECT_EQ(storage->lastLogicalRegionPassDeadlineMilliseconds(), 0u);
+  EXPECT_EQ(storage->logicalComputeLeaseLimit(), 0u);
+
+  size_t const workersBefore = worldSectorWorkerPool().getWorkerCount();
+  storage->queueSectorActivation({0, 0});
+  size_t const queued = storage->generationQueueSize();
+  EXPECT_GT(queued, 0u);
+
+  storage->generateQueue({}, 2.0);
+  EXPECT_TRUE(storage->generationQueueSize() < queued
+      || storage->sectorGenerationLevel({0, 0}).isValid()
+      || sectorActive({0, 0}));
+  EXPECT_EQ(worldSectorWorkerPool().getWorkerCount(), workersBefore);
+  EXPECT_FALSE(storage->logicalWindowPreviewEnabled());
+  EXPECT_EQ(storage->lastLogicalRegionPassDeadlineMilliseconds(), 0u);
 }

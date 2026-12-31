@@ -2,6 +2,8 @@
 #include "StarException.hpp"
 #include "StarLogging.hpp"
 #include "StarLogicalGenerationMetrics.hpp"
+#include "StarLogicalSectorPerformanceBudget.hpp"
+#include "StarThread.hpp"
 #include "StarTime.hpp"
 
 #include <algorithm>
@@ -30,6 +32,7 @@ struct LogicalSectorRuntime::Impl {
   std::atomic<bool> stopping{false};
   std::atomic<bool> paused{false};
   std::atomic<bool> failed{false};
+  std::atomic<unsigned> lastRegionPassDeadlineMilliseconds{LogicalSectorLegacyRegionPassDeadlineMilliseconds};
   String failure;
   uint64_t epoch = 0;
   float pendingDt = 0.0f;
@@ -186,7 +189,14 @@ struct LogicalSectorRuntime::Impl {
       LogicalGenerationMetrics::noteQueueDepth(incomplete);
       LogicalGenerationMetrics::noteLogicalThreads(threadCountNow);
     }
-    auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(4);
+    // Live performanceMode may change between passes. The next published pass
+    // reads the current mode. Region publication and thread count stay equal to
+    // the published set; this deadline does not cap threads by core count.
+    auto const budget = logicalSectorPerformanceBudget(
+        host.performanceMode().utf8(), Thread::numberOfProcessors());
+    lastRegionPassDeadlineMilliseconds.store(budget.regionPassDeadlineMilliseconds);
+    auto deadline = std::chrono::steady_clock::now()
+        + std::chrono::milliseconds(budget.regionPassDeadlineMilliseconds);
     for (auto const& sector : queue) {
       if (std::chrono::steady_clock::now() >= deadline)
         break;
@@ -430,6 +440,10 @@ void LogicalSectorRuntime::runRegionPass(Vec2U const& region) {
     m_impl->published[Impl::key(region)] = true;
   }
   m_impl->runRegion(region);
+}
+
+unsigned LogicalSectorRuntime::lastRegionPassDeadlineMilliseconds() const {
+  return m_impl->lastRegionPassDeadlineMilliseconds.load();
 }
 
 }

@@ -195,6 +195,12 @@ struct WorldGeneratorFacade {
   virtual void logicalGenerationStopping() {}
   virtual void logicalGenerationStopped() {}
 
+  // Compute leases chosen when this generator was created. Facades without a
+  // template pool report 0. A later performanceMode change does not change it.
+  virtual size_t logicalComputeLeaseLimit() const {
+    return 0;
+  }
+
   // Perform terraforming operations (biome reapplication) on the given sector
   virtual void terraformSector(WorldStorage* storage, Sector const& sector) = 0;
 
@@ -289,6 +295,9 @@ public:
   void setLogicalWindowPreview(bool enabled);
   bool logicalWindowPreviewEnabled() const;
   void publishLogicalWindow(List<Vec2U> const& regions, uint64_t epoch);
+  // 0 when SectorThreadTerrain is off and no region runtime exists.
+  unsigned lastLogicalRegionPassDeadlineMilliseconds() const;
+  size_t logicalComputeLeaseLimit() const;
   void noteLogicalWindowInterest(List<Sector> const& sectors);
   List<Vec2U> takeLogicalWindowExtras();
   void lockLogicalWindowLive();

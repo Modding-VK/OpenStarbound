@@ -133,6 +133,11 @@ public:
     idle.swap(m_idle);
   }
 
+  // Limit chosen at construction. The pool does not resize.
+  size_t computeLimit() const {
+    return m_computeLimit;
+  }
+
   Usage usage() const {
     std::lock_guard<std::mutex> lock(m_mutex);
     return {m_computeLeases, m_commitLeased ? 1u : 0u, m_idle.size(), m_waiters.size(),

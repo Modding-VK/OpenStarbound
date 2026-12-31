@@ -1,4 +1,5 @@
 #include "StarWorldGeneration.hpp"
+#include "StarLogicalSectorPerformanceBudget.hpp"
 #include "StarWorldGenerationLookupResolver.hpp"
 #include "StarWorldGenerationBaseTileLiquid.hpp"
 #include "StarWorldGenerationBaseTileInput.hpp"
@@ -859,9 +860,24 @@ EntityPtr SpawnerWorld::getEntity(EntityId entityId) const {
   return m_worldServer->entity(entityId);
 }
 
+namespace {
+
+// Lease count for a world created now. Later performanceMode changes do not
+// rebuild this pool. sectorWorkers is not an input.
+size_t logicalTemplateComputeLeasesForNewWorld() {
+  String performanceMode = "legacy";
+  if (RootBase::singletonPtr()) {
+    performanceMode = Root::singleton().configuration()->get("worldThreading", JsonObject())
+        .getString("performanceMode", "legacy");
+  }
+  return logicalSectorPerformanceBudget(performanceMode.utf8(), Thread::numberOfProcessors()).computeLeases;
+}
+
+}
+
 WorldGenerator::WorldGenerator(WorldServer* server)
   : m_worldServer(server),
-    m_logicalTemplates(LogicalTemplates::computeLeasesFor(Thread::numberOfProcessors())) {
+    m_logicalTemplates(logicalTemplateComputeLeasesForNewWorld()) {
   m_microDungeonFactory = make_shared<MicroDungeonFactory>();
 }
 
@@ -879,6 +895,10 @@ void WorldGenerator::logicalGenerationStopping() {
 
 void WorldGenerator::logicalGenerationStopped() {
   m_logicalTemplates.releaseIdle();
+}
+
+size_t WorldGenerator::logicalComputeLeaseLimit() const {
+  return m_logicalTemplates.computeLimit();
 }
 
 WorldGenerator::LogicalSamplingTemplate WorldGenerator::borrowLogicalTemplate(LogicalTemplates::Lease lease,
