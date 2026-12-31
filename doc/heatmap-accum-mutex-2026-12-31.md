@@ -1,6 +1,6 @@
 # Mutex dos acumuladores do mapa de calor
 
-**Data:** 31/12/2026. **Branch:** `cursor/heatmap-accum-mutex-4d5a`. **Base:** `cursor/integration-sector-runtime-7342` em `4d5163d30aec4063de8daaf94e0ea85ef84f808b`. Sem merge. Sem Build Windows.
+**Data:** 31/12/2026. **Branch:** `cursor/heatmap-accum-mutex-4d5a`. **Base:** `cursor/integration-sector-runtime-7342` em `4d5163d30aec4063de8daaf94e0ea85ef84f808b`. **Commit da correção:** `2ee7d9449322c6e85de236884de75ea93131b07d`. Sem merge. Sem Build Windows.
 
 ## Objetivo
 
@@ -24,8 +24,8 @@ A API pública do extra não muda. Mods, saves, protocolo e Lua não mudam. Com 
 
 Disco em `/` a 39% antes e depois da compilação. Alvo `sector_heat_map_extra_tests`, preset `linux-release`, GCC, `STAR_USE_JEMALLOC=OFF`.
 
-- Build normal: 8 testes `SectorHeatMapExtraTest.*` passaram, incluindo `ClearConcurrentWithNotes`. Esse teste correu mais cinco vezes e passou.
-- O mesmo alvo recompilado com `-fsanitize=thread`: os 8 testes passaram; `ClearConcurrentWithNotes` passou mais oito vezes. O ThreadSanitizer não reportou corrida nessa corrida.
+- Build normal do commit `2ee7d9449322c6e85de236884de75ea93131b07d`: 8 testes `SectorHeatMapExtraTest.*` passaram, incluindo `ClearConcurrentWithNotes`. Esse teste correu mais cinco vezes e passou.
+- O mesmo alvo, no mesmo commit, recompilado com `-fsanitize=thread`: os 8 testes passaram; `ClearConcurrentWithNotes` passou mais oito vezes. O ThreadSanitizer não reportou corrida nessa corrida.
 
 `ClearConcurrentWithNotes` só verifica que `clear`, `setEnabled` e as notas concorrentes regressam. Não é, por si, uma prova de ausência de corridas. O ThreadSanitizer cobre esta execução do teste, não todas as intercalações nem o jogo.
 
