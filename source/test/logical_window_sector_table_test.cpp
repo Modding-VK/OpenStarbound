@@ -64,13 +64,20 @@ TEST_F(LogicalWindowSectorTableTest, NewWorldUsesBudgetLeasesAndKeepsThemAfterAM
 
 TEST_F(LogicalWindowSectorTableTest, RegionPassDeadlineMatchesBudgetWhenPreviewIsOn) {
   unsigned const cores = Thread::numberOfProcessors();
+  // createWorld generates the spawn halo and then stops the region runtime.
+  // {16, 16} is inside that halo, so a later generateRegion can return while
+  // the new runtime still holds its initial 4 ms. {512, 16} is outside the
+  // halo: generateRegion waits until a published pass records the budget and
+  // finishes that sector.
+  RectI const region = RectI::withSize({512, 16}, {1, 1});
   for (auto const* mode : {"legacy", "adaptive", "aggressive", "dynamic"}) {
     setThreading(true, mode);
-    requireReturns("Generating with the region deadline", [&] {
-      createWorld();
-      server->generateRegion(RectI::withSize({16, 16}, {1, 1}));
-    });
+    requireReturns("Creating a world for the region deadline", [&] { createWorld(); });
     EXPECT_TRUE(server->logicalWindowPreviewEnabled()) << mode;
+    EXPECT_FALSE(regionActive(region)) << mode;
+    requireReturns("Generating with the region deadline", [&] {
+      server->generateRegion(region);
+    });
     auto const budget = logicalSectorPerformanceBudget(mode, cores);
     EXPECT_EQ(server->lastLogicalRegionPassDeadlineMilliseconds(), budget.regionPassDeadlineMilliseconds) << mode;
 
