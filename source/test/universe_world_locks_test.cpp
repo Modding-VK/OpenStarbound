@@ -1,5 +1,6 @@
 #include "StarDataStreamDevices.hpp"
 #include "StarJsonRpc.hpp"
+#include "StarLogging.hpp"
 #include "StarLogicalWindowTestWorld.hpp"
 #include "StarNetPackets.hpp"
 #include "StarServerClientContext.hpp"
@@ -449,6 +450,18 @@ protected:
     while (auto packet = client.connection->pullSingle()) {
       if (auto chat = as<ChatReceivePacket>(packet)) {
         if (chat->receivedMessage.context.mode == MessageContext::Whisper
+            && chat->receivedMessage.text == text)
+          return true;
+      }
+    }
+    return false;
+  }
+
+  bool sawCommandResult(Client& client, String const& text) {
+    client.connection->receive();
+    while (auto packet = client.connection->pullSingle()) {
+      if (auto chat = as<ChatReceivePacket>(packet)) {
+        if (chat->receivedMessage.context.mode == MessageContext::CommandResult
             && chat->receivedMessage.text == text)
           return true;
       }
@@ -1006,6 +1019,84 @@ TEST_P(UniverseWorldLocksTest, WhisperDoesNotThrowWhenAChatClientIsMissing) {
   });
 
   requireReturns("Renaming the connected client after the whisper checks", [&] {
+    sendCommand(client, "/nick StillRenamed");
+    EXPECT_TRUE(waitFor([&] { return universe->clientNick(client.id) == "StillRenamed"; }));
+  });
+}
+
+// A server-origin slash command runs, but ServerConnectionId is not in
+// m_clients. The reply used to be dropped because there was no destination
+// client. The destination is the server log. Inventing a player or sending
+// that reply to a connected client would change chat.
+TEST_P(UniverseWorldLocksTest, ServerOriginCommandReplyGoesToTheLogAndNotToAClient) {
+  class CommandLog : public LogSink {
+  public:
+    void log(char const* message, LogLevel) override {
+      MutexLocker locker(mutex);
+      lines.append(String(message));
+    }
+
+    bool saw(String const& text) {
+      MutexLocker locker(mutex);
+      for (auto const& line : lines) {
+        if (line.contains(text))
+          return true;
+      }
+      return false;
+    }
+
+    Mutex mutex;
+    StringList lines;
+  };
+
+  auto log = make_shared<CommandLog>();
+  Logger::addSink(log);
+  struct RemoveSink {
+    LogSinkPtr sink;
+    ~RemoveSink() { Logger::removeSink(sink); }
+  } removeSink{log};
+
+  universe->start();
+  auto client = connect();
+  auto other = connect();
+  auto before = universe->clientNick(client.id);
+
+  requireReturns("Running a server-origin command that returns a result", [&] {
+    universe->adminBroadcast("/fixturerecordserver");
+    EXPECT_TRUE(waitFor([&] { return root->configuration()->get("serverSlashCommand") == Json("ran"); }));
+    EXPECT_TRUE(waitFor([&] { return log->saw("Server command: ran"); }));
+  });
+
+  requireReturns("Answering a server-origin /w server without a chat client", [&] {
+    universe->adminBroadcast("/w server hello");
+    EXPECT_TRUE(waitFor([&] { return log->saw("Server command: No such nick server"); }));
+  });
+
+  EXPECT_EQ(universe->clientNick(client.id), before);
+  EXPECT_EQ(universe->clientNick(ServerConnectionId), String("server"));
+  EXPECT_FALSE(universe->isConnectedClient(ServerConnectionId));
+  EXPECT_TRUE(universe->isConnectedClient(client.id));
+  EXPECT_TRUE(universe->isConnectedClient(other.id));
+  EXPECT_EQ(universe->numberOfClients(), 2u);
+  letThreadsBlock();
+  EXPECT_FALSE(sawCommandResult(client, "ran"));
+  EXPECT_FALSE(sawCommandResult(other, "ran"));
+  EXPECT_FALSE(sawCommandResult(client, "No such nick server"));
+  EXPECT_FALSE(sawCommandResult(other, "No such nick server"));
+
+  requireReturns("Keeping /nick, whisper and /w server on the tip", [&] {
+    universe->adminBroadcast("/nick ServerAlias");
+    EXPECT_EQ(universe->clientNick(client.id), before);
+    EXPECT_FALSE(universe->findNick("ServerAlias").isValid());
+
+    universe->adminWhisper(client.id, "admin hello");
+    EXPECT_TRUE(waitFor([&] { return sawWhisper(client, "admin hello"); }));
+
+    sendCommand(client, "/w server hello");
+    Maybe<String> result;
+    EXPECT_TRUE(waitFor([&] { return (result = takeCommandResult(client)).isValid(); }));
+    EXPECT_EQ(result, Maybe<String>("No such nick server"));
+
     sendCommand(client, "/nick StillRenamed");
     EXPECT_TRUE(waitFor([&] { return universe->clientNick(client.id) == "StillRenamed"; }));
   });

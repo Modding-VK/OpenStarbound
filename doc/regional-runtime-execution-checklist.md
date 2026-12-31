@@ -738,6 +738,13 @@ etapa acima.
   `No such nick server`. Um sussurro entre clientes ligados continua a
   chegar. Falta a revisão independente; ver
   [whisper-missing-chat-client-2026-12-31.md](whisper-missing-chat-client-2026-12-31.md).
+- [ ] Resposta de comando com origem de servidor (31/12/2026): o resultado
+  de um comando cuja origem é `ServerConnectionId` deixa de ficar sem
+  destino. A fila do servidor não é um jogador em `m_clients`. O texto
+  vai para o log `Server command: …`. Um cliente ligado não recebe essa
+  resposta. `/nick`, o sussurro já fundido e `/w server` como
+  `No such nick server` mantêm-se. Falta a revisão independente; ver
+  [server-command-reply-2026-12-31.md](server-command-reply-2026-12-31.md).
 - [ ] Janela de late-output partilhada entre mundos (29/12/2026): os ponteiros
   de processo `s_sectorOwnedSkip` e `s_dirty` passam a estado de cada
   `WorldServer`. Falta a revisão independente; ver

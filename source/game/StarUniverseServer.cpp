@@ -834,6 +834,12 @@ void UniverseServer::sendPendingChat() {
       m_connectionServer->sendPackets(p.first, std::move(chatPackets));
     }
   }
+
+  // ServerConnectionId is not a connected client, so sendPendingChat never
+  // pulled its command replies. The destination is the server log. Player
+  // chat packets stay unchanged, and no player is created for the server.
+  for (auto const& message : m_chatProcessor->pullPendingMessages(ServerConnectionId))
+    Logger::info("Server command: {}", message.text);
 }
 
 void UniverseServer::updateTeams() {
