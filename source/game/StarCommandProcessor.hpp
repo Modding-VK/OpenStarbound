@@ -17,6 +17,8 @@ public:
   CommandProcessor(UniverseServer* universe);
 
   ServerCommandResult adminCommand(String const& command, String const& argumentString);
+  // Also accepts ServerConnectionId, so a server-origin slash command runs as
+  // the server. adminCheck and localCheck already allow that origin.
   ServerCommandResult userCommand(ConnectionId clientId, String const& command, String const& argumentString);
 private:
   static Maybe<ConnectionId> playerCidFromCommand(String const& player, UniverseServer* universe);
@@ -66,9 +68,9 @@ private:
   static const CaseInsensitiveStringMap<std::function<String(CommandProcessor*, ConnectionId, String)>> s_commandMap;
 
   // Serializes command parsing and this processor's Lua root. Recursive so an
-  // adminBroadcast that starts with '/' can re-enter on the same thread.
-  // World waits drop every hold of this mutex; the LuaEngine mutex stays held
-  // for the whole Lua call.
+  // adminBroadcast that starts with '/' can re-enter on the same thread and
+  // run the nested command. World waits drop every hold of this mutex; the
+  // LuaEngine mutex stays held for the whole Lua call.
   mutable RecursiveMutex m_mutex;
 
   ServerCommandResult handleCommand(ConnectionId connectionId, String const& command, String const& argumentString);
