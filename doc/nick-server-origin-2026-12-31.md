@@ -1,8 +1,8 @@
 # `/nick` com origem de servidor
 
-**Data:** 31/12/2026. **Branch:** `cursor/nick-server-origin-282b`. Nasceu do tip `ee9dd6043e90649e8b25e225c13352caa9197f2c` de `cursor/integration-sector-runtime-7342`. Depois do merge da [PR #393](https://github.com/Modding-VK/OpenStarbound/pull/393), a branch foi rebased sobre `7edd1d00faad02a228dc3a8d3edee2ec7b9ea631`. Sem merge desta PR.
+**Data:** 31/12/2026. **Branch:** `cursor/nick-server-origin-282b`. Nasceu do tip `ee9dd6043e90649e8b25e225c13352caa9197f2c` de `cursor/integration-sector-runtime-7342`. Depois do merge da [PR #393](https://github.com/Modding-VK/OpenStarbound/pull/393), a branch foi rebased sobre `7edd1d00faad02a228dc3a8d3edee2ec7b9ea631`. Depois do merge da [PR #394](https://github.com/Modding-VK/OpenStarbound/pull/394), foi rebased sobre `36955d26f162670fca386d380f78e903ca54b95a`. Sem merge desta PR.
 
-Contexto: residual da revisão da #393. A #393 já está no tip. A [PR #394](https://github.com/Modding-VK/OpenStarbound/pull/394) continua aberta. `logicalWindowPreview` continua desligado por padrão.
+Contexto: residual da revisão da #393. A #393 e a #394 já estão no tip. `logicalWindowPreview` continua desligado por padrão.
 
 ## Objetivo
 
@@ -42,7 +42,7 @@ No tip `ee9dd6043e90649e8b25e225c13352caa9197f2c`, e ainda em `7edd1d00faad02a22
 - `renick` usa `m_clients.ptr` e, se a origem faltar, regressa sem alterar mapas.
 - O teste `universe_world_locks` ganha `ServerOriginNickDoesNotThrowOrRenameAClient`, com o preview ligado e desligado. A fixture já cobre o chat. O caso liga um cliente, chama `universe->adminBroadcast("/nick ServerAlias")` sem `pcall`, exige que a chamada volte, que a alcunha do cliente e a do servidor fiquem iguais, que `ServerAlias` não exista e que o texto não seja difundido. Depois o cliente envia `/nick RenamedFixture` e a alcunha muda.
 
-`StarCommandProcessor.cpp` e `StarServerClientContext.cpp` não mudam. O conflito do rebase ficou na checklist e foi resolvido mantendo o item da #393 e o desta correção. O teste auto-fundiu e conserva os casos da #393.
+`StarCommandProcessor.cpp` e `StarServerClientContext.cpp` não mudam. No rebase sobre `36955d26`, o conflito ficou na checklist e em `universe_world_locks_test.cpp`. A checklist ficou com os itens da #393, da #394 e o de `/nick`. O teste ficou com `RpcDoesNotApplyOnAWorldThePlayerAlreadyLeft` e `ServerOriginNickDoesNotThrowOrRenameAClient`.
 
 ## Compatibilidade
 
@@ -52,9 +52,9 @@ O comportamento observável muda quando um texto de origem servidor é `/nick �
 
 ## Evidência e limites
 
-Leitura do código no tip `ee9dd6043e90649e8b25e225c13352caa9197f2c` e, depois do rebase, em `7edd1d00faad02a228dc3a8d3edee2ec7b9ea631`: `ChatProcessor::renick`, `handleCommand`, `broadcast`, `adminBroadcast`, `connectionNick`, `UniverseServer::adminBroadcast`, `processChat`, o relatório e a revisão da #393.
+Leitura do código no tip `ee9dd6043e90649e8b25e225c13352caa9197f2c` e, depois dos rebases, em `7edd1d00faad02a228dc3a8d3edee2ec7b9ea631` e `36955d26f162670fca386d380f78e903ca54b95a`: `ChatProcessor::renick`, `handleCommand`, `broadcast`, `adminBroadcast`, `connectionNick`, `UniverseServer::adminBroadcast`, `processChat`, o relatório e a revisão da #393.
 
-Compilação local com g++ 13.3.0, `-std=c++17 -c`, de `source/game/StarChatProcessor.cpp`, e `-fsyntax-only` de `source/test/universe_world_locks_test.cpp`. Código de saída 0 nos dois, também depois do rebase. A configuração CMake local falhou: `c++` sem `libstdc++`; com g++, faltaram `imgui` e `SDL3`.
+Compilação local com g++ 13.3.0, `-std=c++17 -c`, de `source/game/StarChatProcessor.cpp`, e `-fsyntax-only` de `source/test/universe_world_locks_test.cpp`. Código de saída 0 nos dois, também depois do rebase sobre `36955d26`. A configuração CMake local falhou: `c++` sem `libstdc++`; com g++, faltaram `imgui` e `SDL3`.
 
 O CI da cabeça anterior `49702c16a5d84ff4f7930b93d21175081e5dcb77`, contra a base `ee9dd604`, passou. No Linux Tracy, job `163673669603`, `universe_world_locks` passou em 56.25 s e o `ctest` terminou com `100% tests passed, 0 tests failed out of 178`. No Windows, job `163673669042`, o mesmo teste passou em 64.08 s e o `ctest` também deu 178/178. A política RTX passou. O smoke RTX foi `skipped`. O CTest não nomeia o caso `ServerOriginNickDoesNotThrowOrRenameAClient`. Esses jobs não foram disparados por esta sessão.
 
@@ -66,7 +66,6 @@ Ficam de fora:
 - o CI da cabeça rebased;
 - `/w` para a alcunha `server`, que `findNick` resolve para `ServerConnectionId` e `whisper` lê com `m_clients.get`;
 - a resposta de um comando de origem servidor, que continua sem cliente de destino;
-- o defeito antigo de `renick`, que calcula uma alcunha única e depois grava o nome pedido;
-- a PR #394, cuja branch não foi editada.
+- o defeito antigo de `renick`, que calcula uma alcunha única e depois grava o nome pedido.
 
 A checklist registra esta correção à espera de revisão independente.
