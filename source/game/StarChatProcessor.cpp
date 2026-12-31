@@ -224,6 +224,10 @@ void ChatProcessor::adminWhisper(ConnectionId targetClientId, String const& text
 
 List<ChatReceivedMessage> ChatProcessor::pullPendingMessages(ConnectionId clientId) {
   RecursiveMutexLocker locker(m_mutex);
+  // ServerConnectionId never enters connectClient. Returning its command
+  // replies must not call m_clients.get or add a player.
+  if (clientId == ServerConnectionId)
+    return take(m_serverCommandResults);
   if (m_clients.contains(clientId))
     return take(m_clients.get(clientId).pendingMessages);
   return {};
@@ -246,6 +250,28 @@ String ChatProcessor::makeNickUnique(String nick) {
     nick.append("_");
 
   return nick;
+}
+
+void ChatProcessor::enqueueCommandResult(ConnectionId origin, String const& response) {
+  if (response.empty())
+    return;
+
+  ChatReceivedMessage result = {
+      MessageContext(MessageContext::CommandResult),
+      ServerConnectionId,
+      connectionNick(ServerConnectionId),
+      response
+    };
+
+  if (auto client = m_clients.ptr(origin)) {
+    client->pendingMessages.append(std::move(result));
+    return;
+  }
+
+  // A server-origin command has no chat client. Keep the reply in the
+  // server queue instead of throwing or inventing a player.
+  if (origin == ServerConnectionId)
+    m_serverCommandResults.append(std::move(result));
 }
 
 bool ChatProcessor::handleCommand(ChatReceivedMessage& message, RecursiveMutexLocker& locker) {
@@ -301,16 +327,7 @@ bool ChatProcessor::handleCommand(ChatReceivedMessage& message, RecursiveMutexLo
     response = strf("No such command {}", command);
   }
 
-  if (!response.empty()) {
-    if (!m_clients.contains(message.fromConnection))
-      return true;
-    m_clients.get(message.fromConnection).pendingMessages.append({
-        MessageContext(MessageContext::CommandResult),
-        ServerConnectionId,
-        connectionNick(ServerConnectionId),
-        response
-      });
-  }
+  enqueueCommandResult(message.fromConnection, response);
 
   return true;
 }
@@ -325,15 +342,7 @@ void ChatProcessor::updatePromises() {
       } else {
         response = strf("Error: {}", *m_commandPromises[uuid].second.error());
       }
-      ConnectionId clientId = m_commandPromises[uuid].first;
-      if (!response.empty() && m_clients.contains(clientId)) {
-        m_clients.get(clientId).pendingMessages.append({
-            MessageContext(MessageContext::CommandResult),
-            ServerConnectionId,
-            connectionNick(ServerConnectionId),
-            response
-          });
-      }
+      enqueueCommandResult(m_commandPromises[uuid].first, response);
       m_commandPromises.remove(uuid);
     }
   }

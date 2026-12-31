@@ -57,6 +57,9 @@ public:
   void adminMessage(MessageContext::Mode context, String const& channelName, String const& text);
   void adminWhisper(ConnectionId targetClientId, String const& text);
 
+  // Connected clients receive their own queue. ServerConnectionId is not a
+  // chat client: its command results stay in a separate queue and no player
+  // is created.
   List<ChatReceivedMessage> pullPendingMessages(ConnectionId clientId);
 
   void setCommandHandler(CommandHandler commandHandler);
@@ -75,6 +78,11 @@ private:
 
   String makeNickUnique(String nick);
 
+  // Queues a command reply for a connected client. ServerConnectionId uses
+  // m_serverCommandResults. Any other missing origin is dropped. The caller
+  // holds m_mutex. This does not insert a player.
+  void enqueueCommandResult(ConnectionId origin, String const& response);
+
   // Returns true if message was handled completely and needs no further
   // processing. The caller holds m_mutex. A command handler may wait for a
   // world, so this lock is released for that call and taken again afterwards.
@@ -85,6 +93,9 @@ private:
   HashMap<ConnectionId, ClientInfo> m_clients;
   StringMap<ConnectionId> m_nicks;
   StringMap<Set<ConnectionId>> m_channels;
+  // Replies for commands whose origin is the server. Not a ClientInfo and
+  // not entered in m_nicks.
+  List<ChatReceivedMessage> m_serverCommandResults;
 
   CommandHandler m_commandHandler;
   
