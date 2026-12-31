@@ -2,8 +2,9 @@
 
 [Índice](README.md) · [Janela lógica](janela-logica-filas-thread.md) · [Threads regionais](regional-threads.md)
 
-Fatia 1 do plano de intensidade. Este documento fixa o contrato. Não muda
-código, comportamento, padrões, saves, mods nem multiplayer.
+Contrato da intensidade. A fatia 1 fixou as regras sem mudar código. A fatia 2
+acrescenta a função pura de orçamento e os seus testes. O runtime ainda não a
+chama. Padrões, saves, mods, multiplayer e o comportamento atual permanecem.
 
 **Tip de referência:** `cursor/integration-sector-runtime-7342` @
 `bdbca1a46b0a060c8f0d54764afefeaed8803471`. Nessa ponta o gate ainda se chama
@@ -69,7 +70,25 @@ segue as regiões publicadas, a união das janelas e o recorte das bordas.
 `performanceMode` e `sectorWorkers` não cortam essa contagem pelo número de
 núcleos. Uma região publicada sem a sua thread deixa de ter dona.
 
-## O que esta fatia não altera
+## Fatia 2: função de orçamento
+
+A função pura `logicalSectorPerformanceBudget` em
+`source/game/StarLogicalSectorPerformanceBudget.hpp` recebe `performanceMode`
+e o número de núcleos. Não recebe `sectorWorkers`. Devolve o prazo da
+passagem da região, em milissegundos, e os leases de cálculo. O runtime ainda
+não chama essa função.
+
+Prazos estáticos, sem profundidade de fila nem tempo já gasto no update:
+`legacy` 4 ms, `adaptive` 8 ms, `aggressive` 12 ms, `dynamic` 8 ms. Esses
+valores partem dos 4 ms atuais da passagem e das razões padrão da fila
+legada (base 12, teto 24 em adaptive/dynamic, teto 36 em aggressive).
+
+Leases: pelo menos 1, nunca acima dos núcleos, nunca acima do teto duro 8.
+`legacy` usa teto 1. `adaptive`, `aggressive` e `dynamic` usam
+`min(núcleos, 8)`. Modo desconhecido usa o perfil `legacy`. Núcleos 0 contam
+como 1.
+
+## O que estas fatias não alteram
 
 - Comportamento do runtime, da interface Extras e dos padrões empacotados.
 - Fallback legado com SectorThreadTerrain desligado.
@@ -77,7 +96,7 @@ núcleos. Uma região publicada sem a sua thread deixa de ter dona.
 - Nome do gate `logicalWindowPreview` no código.
 - Ligação de `performanceMode` ao prazo ou aos leases, texto de Extras e
   desmarque automático de `sectorWorkers`. Essas regras descrevem fatias
-  posteriores.
+  posteriores. A função da fatia 2 ainda não entra no runtime.
 
 ## Compatibilidade
 
