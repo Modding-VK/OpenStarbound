@@ -32,6 +32,8 @@ public:
   // Will return nothing if nick is not found.
   Maybe<ConnectionId> findNick(String const& nick) const;
   String connectionNick(ConnectionId connectionId) const;
+  // Renames a connected chat client. A missing client, including
+  // ServerConnectionId, is left unchanged and no player is created.
   String renick(ConnectionId clientId, String const& nick);
 
   // join / leave return true in the even that the client channel state was
