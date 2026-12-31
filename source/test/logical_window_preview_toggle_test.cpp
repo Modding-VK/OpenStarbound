@@ -172,6 +172,8 @@ protected:
       facade->holdPreparation = false;
       facade->holdStage = false;
     }
+    if (storage)
+      storage->setLogicalTilePrepareHold(false);
     storage.reset();
     root.reset();
     EXPECT_EQ(RootBase::singletonPtr(), nullptr);
@@ -494,6 +496,33 @@ TEST_F(LogicalWindowPreviewToggleTest, TurningOffClosesTheTemplatePool) {
     return true;
   }));
   requireReturns("Destroying the storage with the preview on", [&] { storage.reset(); });
+}
+
+// SectorThreadTerrain on: tile decode finishes without the live lock, so
+// another thread can take that lock before the prepared tiles are installed.
+TEST_F(LogicalWindowPreviewToggleTest, PreviewOnPreparesTilesWithoutTheLiveLock) {
+  storage->setLogicalTilePrepareHold(true);
+  storage->setLogicalWindowPreview(true);
+  storage->publishLogicalWindow(firstRegions(), 1);
+
+  ASSERT_TRUE(waitFor([&] { return storage->logicalTilePrepareHeld(); }));
+  EXPECT_GT(storage->logicalTileLoadsPreparedOutsideLiveLock(), 0u);
+  requireReturns("Taking the live lock while tiles are prepared", [&] {
+    EXPECT_TRUE(liveLockFreeForAnotherThread());
+  });
+
+  storage->setLogicalTilePrepareHold(false);
+  ASSERT_TRUE(waitFor([&] { return sectorActive({0, 0}); }));
+  EXPECT_TRUE(storage->logicalWindowPreviewEnabled());
+}
+
+// SectorThreadTerrain off: loadSector still brings tiles in on the caller, and
+// the unlocked prepare path does not run.
+TEST_F(LogicalWindowPreviewToggleTest, PreviewOffLoadSectorStaysOnTheLegacyPath) {
+  EXPECT_FALSE(storage->logicalWindowPreviewEnabled());
+  storage->loadSector({0, 0});
+  EXPECT_GE((uint8_t)storage->sectorLoadLevel({0, 0}), (uint8_t)SectorLoadLevel::Tiles);
+  EXPECT_EQ(storage->logicalTileLoadsPreparedOutsideLiveLock(), 0u);
 }
 
 // SectorThreadTerrain off: the legacy queue still generates, and publish does

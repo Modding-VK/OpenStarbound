@@ -2170,6 +2170,9 @@ void WorldStorage::joinLogicalSectorRuntime(LogicalSectorRuntime& runtime) {
 }
 
 void WorldStorage::stopLogicalWindowThreads() {
+  // A harness hold must not keep join waiting: region threads leave the
+  // prepare wait before this function joins them.
+  m_logicalTilePrepareHold.store(false, std::memory_order_release);
   unique_ptr<LogicalSectorRuntime> stoppingRuntime;
   unique_ptr<LogicalSectorHost> stoppingHost;
   {
@@ -3325,11 +3328,113 @@ bool WorldStorage::advanceLogicalPhysicalSector(Sector const& sector) {
   }
 }
 
+WorldStorage::LogicalPreparedTileLoad WorldStorage::prepareLogicalTileLoadOutsideLiveLock(Sector const& sector) {
+  starAssert(!logicalWindowLiveHeldByThisThread());
+  LogicalPreparedTileLoad prepared;
+  // Database reads already take their own lock. Decode uses Root databases and
+  // no live tile array. ExplorationProfile is updated later, under the live lock.
+  auto res = m_db.find(tileSectorKey(sector));
+  if (res) {
+    prepared.found = true;
+    prepared.byteCount = res->size();
+    prepared.store = readTileSector(*res, nullptr);
+  }
+  m_logicalTileLoadsPreparedOutsideLiveLock.fetch_add(1, std::memory_order_relaxed);
+  // Harness hold: RAII so an exception cannot leave the held count stuck.
+  struct PrepareHoldNote {
+    WorldStorage& storage;
+    bool active = false;
+    explicit PrepareHoldNote(WorldStorage& owner) : storage(owner) {
+      if (!storage.m_logicalTilePrepareHold.load(std::memory_order_acquire))
+        return;
+      active = true;
+      storage.m_logicalTilePrepareHeld.fetch_add(1, std::memory_order_acq_rel);
+      while (storage.m_logicalTilePrepareHold.load(std::memory_order_acquire))
+        Thread::sleep(1);
+    }
+    ~PrepareHoldNote() {
+      if (active)
+        storage.m_logicalTilePrepareHeld.fetch_sub(1, std::memory_order_acq_rel);
+    }
+    PrepareHoldNote(PrepareHoldNote const&) = delete;
+    PrepareHoldNote& operator=(PrepareHoldNote const&) = delete;
+  } hold(*this);
+  return prepared;
+}
+
+void WorldStorage::installPreparedLogicalTiles(Sector const& sector, LogicalPreparedTileLoad prepared) {
+  starAssert(logicalWindowLiveHeldByThisThread());
+  if (!m_tileArray || !m_tileArray->sectorValid(sector))
+    return;
+  auto& metadata = m_sectorMetadata[sector];
+  if (metadata.loadLevel >= SectorLoadLevel::Tiles)
+    return;
+
+  TileRevisionScope revisionScope(TileRevisionCause::Storage, m_tileArray->revisionTrackingEnabled());
+  if (prepared.found) {
+    if (m_explorationProfile) {
+      m_explorationProfile->count("tileSectorsFromStorage");
+      m_explorationProfile->count("tileBytesFromStorage", prepared.byteCount);
+    }
+    m_tileArray->loadSector(sector, std::move(prepared.store.tiles));
+    markTileSectorSynced(sector);
+    metadata.generationLevel = prepared.store.generationLevel;
+  } else {
+    if (m_explorationProfile)
+      m_explorationProfile->count("tileSectorsDefault");
+    if (!m_tileArray->sectorLoaded(sector))
+      m_tileArray->loadDefaultSector(sector);
+    m_tileArray->markSectorDirty(sector);
+    m_syncedTileRevisions.remove(sector);
+  }
+
+  metadata.loadLevel = SectorLoadLevel::Tiles;
+  metadata.timeToLive = randomizedSectorTTL();
+  if (m_sectorThreads)
+    m_sectorThreads->loaded(sector, m_tileArray->size());
+  if (m_regionObservation)
+    m_regionObservation->changed(Vec2U(sector));
+  m_generatorFacade->sectorLoadLevelChanged(this, sector, SectorLoadLevel::Tiles);
+}
+
+uint64_t WorldStorage::logicalTileLoadsPreparedOutsideLiveLock() const {
+  return m_logicalTileLoadsPreparedOutsideLiveLock.load(std::memory_order_relaxed);
+}
+
+void WorldStorage::setLogicalTilePrepareHold(bool hold) {
+  m_logicalTilePrepareHold.store(hold, std::memory_order_release);
+}
+
+bool WorldStorage::logicalTilePrepareHeld() const {
+  return m_logicalTilePrepareHeld.load(std::memory_order_acquire) != 0;
+}
+
 bool WorldStorage::advanceLogicalPhysicalSectorBody(Sector const& sector) {
   SectorGenerationLevel level = SectorGenerationLevel::None;
   uint64_t revision = 0;
   ServerTileSectorArray::ArrayPtr prepared;
   LogicalGenerationSnapshot snapshot;
+  bool havePreparedTiles = false;
+  LogicalPreparedTileLoad preparedTiles;
+  // SectorThreadTerrain: disk read and tile decode stay off the live lock.
+  // A caller that already holds that lock keeps the previous locked load.
+  if (m_logicalWindowPreview && !logicalWindowLiveHeldByThisThread()) {
+    bool needTiles = false;
+    {
+      RecursiveMutexLocker locker(m_logicalWindowLiveMutex);
+      LogicalRegionUnwindNote unwind(*this);
+      if (!m_tileArray || !m_tileArray->sectorValid(sector))
+        return false;
+      if (!m_logicalSectorRuntime)
+        return false;
+      auto metadata = m_sectorMetadata.ptr(sector);
+      needTiles = !metadata || metadata->loadLevel < SectorLoadLevel::Tiles;
+    }
+    if (needTiles) {
+      preparedTiles = prepareLogicalTileLoadOutsideLiveLock(sector);
+      havePreparedTiles = true;
+    }
+  }
   {
     RecursiveMutexLocker locker(m_logicalWindowLiveMutex);
     LogicalRegionUnwindNote unwind(*this);
@@ -3339,6 +3444,8 @@ bool WorldStorage::advanceLogicalPhysicalSectorBody(Sector const& sector) {
     // every neighbor would look like an open edge. Start nothing new.
     if (!m_logicalSectorRuntime)
       return false;
+    if (havePreparedTiles)
+      installPreparedLogicalTiles(sector, std::move(preparedTiles));
     m_logicalNeighborRecursion = false;
     try {
       loadSectorToLevel(sector, SectorLoadLevel::Loaded);

@@ -308,6 +308,12 @@ public:
   List<Vec2U> logicalPhysicalSectors(Vec2U const& region);
   List<Vec2U> logicalAdjacentSectors(Sector const& sector);
   bool advanceLogicalPhysicalSector(Sector const& sector);
+  // SectorThreadTerrain: tile bytes decoded without the live lock, before install.
+  uint64_t logicalTileLoadsPreparedOutsideLiveLock() const;
+  // Harness only. Holds the region thread after that decode so a test can take
+  // the live lock. Packaged callers leave this unset.
+  void setLogicalTilePrepareHold(bool hold);
+  bool logicalTilePrepareHeld() const;
   LogicalSectorFact captureLogicalSectorFact(Sector const& sector);
   void renewLogicalPhysicalSector(Sector const& sector);
   void serviceLogicalPhysicalSector(Sector const& sector, float dt);
@@ -498,6 +504,17 @@ private:
   static void closeAfterFailure(BTreeDatabase& db);
   void throwIfLogicalRegionThreadFailed();
   bool advanceLogicalPhysicalSectorBody(Sector const& sector);
+  // Exclusive decoded tiles. TileSectorStore owns a unique_ptr array; this
+  // aggregate is Rule of Zero and is only moved into the live install.
+  struct LogicalPreparedTileLoad {
+    bool found = false;
+    size_t byteCount = 0;
+    TileSectorStore store;
+  };
+  // Reads and decodes saved tiles. Caller must not hold the live lock.
+  LogicalPreparedTileLoad prepareLogicalTileLoadOutsideLiveLock(Sector const& sector);
+  // Installs a prepared tile sector. Caller holds the live lock.
+  void installPreparedLogicalTiles(Sector const& sector, LogicalPreparedTileLoad prepared);
 
   bool belongsInSector(Sector const& sector, Vec2F const& position) const;
 
@@ -593,6 +610,9 @@ private:
   // Changed under the live lock. Callers read it first, to decide whether to
   // take that lock.
   std::atomic<bool> m_logicalWindowPreview{false};
+  std::atomic<uint64_t> m_logicalTileLoadsPreparedOutsideLiveLock{0};
+  std::atomic<bool> m_logicalTilePrepareHold{false};
+  std::atomic<unsigned> m_logicalTilePrepareHeld{0};
   // Survives stopLogicalWindowThreads. ~WorldServer joins the region threads
   // before unloadAll, so the runtime pointer is already gone by then.
   std::atomic<bool> m_logicalRegionThreadFailed{false};
