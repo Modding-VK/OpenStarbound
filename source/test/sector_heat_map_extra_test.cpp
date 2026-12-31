@@ -2,6 +2,9 @@
 
 #include "StarSectorHeatMapExtra.hpp"
 
+#include <atomic>
+#include <thread>
+
 using namespace Star;
 
 class SectorHeatMapExtraTest : public ::testing::Test {
@@ -182,4 +185,37 @@ TEST_F(SectorHeatMapExtraTest, PaintPercentileSpanRejectsOutliers) {
     denom = 1e-9f;
   float tHot = (100.0f - span.lo) / denom;
   EXPECT_GT(tHot, 1.0f);
+}
+
+// clear and setEnabled(false) run on the client thread, including shutdown.
+// Notes run on the world thread and, for phases, on region owner threads.
+// This only checks that the concurrent calls return. It is not a sanitizer run.
+TEST_F(SectorHeatMapExtraTest, ClearConcurrentWithNotes) {
+  SectorHeatMapExtra::setEnabled(true);
+  std::atomic<bool> stop{false};
+  std::thread noter([&] {
+    int i = 0;
+    while (!stop.load(std::memory_order_relaxed)) {
+      int sx = i & 7;
+      SectorHeatMapExtra::noteSectorLoaded(sx, 0);
+      SectorHeatMapExtra::noteSectorCpuTick(sx, 0, 0.001f);
+      SectorHeatMapExtra::noteSectorQueueLoad(sx, 1, 1.0f);
+      SectorHeatMapExtra::noteSectorPhase(sx, 0, SectorPhaseKind::ObjectTick, 0.001);
+      SectorHeatMapExtra::noteWorldThreadLoad(0.25f);
+      SectorHeatMapExtra::publishViewport(0, 0);
+      ++i;
+    }
+  });
+  for (int n = 0; n < 400; ++n) {
+    SectorHeatMapExtra::clear();
+    SectorHeatMapExtra::setEnabled(true);
+    if ((n & 1) == 0)
+      SectorHeatMapExtra::setEnabled(false);
+    SectorHeatMapExtra::setEnabled(true);
+  }
+  stop.store(true, std::memory_order_relaxed);
+  noter.join();
+  SectorHeatMapExtra::setEnabled(false);
+  EXPECT_FALSE(SectorHeatMapExtra::enabled());
+  EXPECT_FALSE(SectorHeatMapExtra::latest());
 }

@@ -81,7 +81,8 @@ public:
   static bool trySample();
   static uint64_t sampleCount();
 
-  // World-thread only accumulators — no-op when OFF.
+  // Accumulators. No-op when OFF. Notes, publish and clear share one mutex,
+  // so a client-thread clear cannot race a world-thread or owner-thread note.
   static void noteWorldThreadLoad(float busyFraction01);
   static void noteSectorLoaded(int32_t sx, int32_t sy);
   static void noteSectorCpuTick(int32_t sx, int32_t sy, float seconds);
@@ -89,7 +90,6 @@ public:
   static void noteSectorQueueLoad(int32_t sx, int32_t sy, float weight);
   // Etapa 13 — attribute measured CPU seconds to (sx,sy,kind). No-op when OFF.
   // seconds < 0 increments negativeIgnored and leaves the cell unchanged.
-  // Not thread-safe for the same cell; caller owns (sx,sy) affinity.
   static void noteSectorPhase(int32_t sx, int32_t sy, SectorPhaseKind kind, double seconds);
   static uint64_t negativeIgnoredCount();
   // Builds viewport snapshot around anchor using current gridN, publishes, clears window.
