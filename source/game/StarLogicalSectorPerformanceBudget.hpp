@@ -9,9 +9,10 @@ namespace Star {
 // Pure SectorThreadTerrain budget. Inputs are performanceMode and core count.
 // sectorWorkers is not an input: it stays on the legacy single queue.
 //
-// The runtime does not call this yet. Until a later slice wires it, region
-// passes keep the fixed 4 ms deadline and WorldGenerator still sizes compute
-// leases from the processor count alone.
+// Slice 3: a published region pass reads regionPassDeadlineMilliseconds from
+// this function. A newly created WorldGenerator sizes its template compute
+// pool from computeLeases. A later performanceMode change does not rebuild a
+// pool that is already in use. sectorWorkers stays on the legacy queue.
 //
 // Deadlines scale from the current 4 ms region pass with the same default
 // ratios the legacy queue already uses (base 12 ms, adaptive/dynamic cap 24 ms,

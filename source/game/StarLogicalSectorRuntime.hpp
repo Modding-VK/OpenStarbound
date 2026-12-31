@@ -39,6 +39,12 @@ public:
   // outside the world. A neighbor whose region is not published must not
   // stall the published edge forever.
   virtual Maybe<Vec2U> logicalRegionForPhysicalSector(Vec2U const& sector) = 0;
+  // performanceMode for this pass. The default is the packed legacy profile.
+  // Hosts that read configuration return the live value so the next pass can
+  // pick up a mode change. sectorWorkers is not part of this path.
+  virtual String performanceMode() {
+    return "legacy";
+  }
 };
 
 // Owns one thread and one physical-sector queue per published logical region.
@@ -74,6 +80,9 @@ public:
 
   // Test hook: run one scheduling pass on the calling thread for a region.
   void runRegionPass(Vec2U const& region);
+
+  // Deadline milliseconds applied by the last published region pass.
+  unsigned lastRegionPassDeadlineMilliseconds() const;
 
   // Test hook: called by a region thread that drained, after it is marked
   // finished and before it returns. Set before the first publish.

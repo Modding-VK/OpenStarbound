@@ -1,8 +1,11 @@
 #include "StarLogicalSectorRuntime.hpp"
+#include "StarLogicalSectorPerformanceBudget.hpp"
 #include "StarLogicalWindow.hpp"
+#include "StarThread.hpp"
 
 #include "gtest/gtest.h"
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
@@ -217,6 +220,70 @@ TEST(LogicalWindowRuntimeTest, RegionPassAdvancesOwnedPhysicalSector) {
   runtime.runRegionPass(Vec2U(1, 1));
   EXPECT_TRUE(host.advanced.count({2, 2}));
   EXPECT_TRUE(runtime.fact(Vec2U(2, 2)).present);
+  runtime.stop();
+}
+
+namespace {
+
+class ModeLogicalHost : public FakeLogicalHost {
+public:
+  String mode = "legacy";
+  String performanceMode() override {
+    return mode;
+  }
+};
+
+}
+
+TEST(LogicalWindowRuntimeTest, RegionPassDeadlineMatchesBudgetForEachMode) {
+  ModeLogicalHost host;
+  LogicalSectorRuntime runtime(host);
+  unsigned const cores = Thread::numberOfProcessors();
+  for (auto const* mode : {"legacy", "adaptive", "aggressive", "dynamic"}) {
+    host.mode = mode;
+    runtime.runRegionPass(Vec2U(1, 1));
+    auto const budget = logicalSectorPerformanceBudget(mode, cores);
+    EXPECT_EQ(runtime.lastRegionPassDeadlineMilliseconds(), budget.regionPassDeadlineMilliseconds) << mode;
+  }
+  runtime.stop();
+}
+
+TEST(LogicalWindowRuntimeTest, DefaultRegionPassKeepsTheLegacyDeadline) {
+  FakeLogicalHost host;
+  LogicalSectorRuntime runtime(host);
+  runtime.runRegionPass(Vec2U(1, 1));
+  EXPECT_EQ(runtime.lastRegionPassDeadlineMilliseconds(),
+      logicalSectorPerformanceBudget("legacy", Thread::numberOfProcessors()).regionPassDeadlineMilliseconds);
+  EXPECT_EQ(runtime.lastRegionPassDeadlineMilliseconds(), 4u);
+  runtime.stop();
+}
+
+TEST(LogicalWindowRuntimeTest, LiveModeChangeUpdatesTheNextPassDeadline) {
+  ModeLogicalHost host;
+  LogicalSectorRuntime runtime(host);
+  host.mode = "legacy";
+  runtime.runRegionPass(Vec2U(1, 1));
+  EXPECT_EQ(runtime.lastRegionPassDeadlineMilliseconds(), 4u);
+
+  host.mode = "aggressive";
+  runtime.runRegionPass(Vec2U(1, 1));
+  EXPECT_EQ(runtime.lastRegionPassDeadlineMilliseconds(),
+      logicalSectorPerformanceBudget("aggressive", Thread::numberOfProcessors()).regionPassDeadlineMilliseconds);
+  EXPECT_EQ(runtime.lastRegionPassDeadlineMilliseconds(), 12u);
+  runtime.stop();
+}
+
+TEST(LogicalWindowRuntimeTest, PublishedRegionsKeepOneThreadEachBeyondCoreCount) {
+  FakeLogicalHost host;
+  LogicalSectorRuntime runtime(host);
+  unsigned const cores = std::max(1u, Thread::numberOfProcessors());
+  List<Vec2U> regions;
+  for (unsigned i = 0; i < cores + 3; ++i)
+    regions.append(Vec2U(i, 1));
+  runtime.publishLogicalRegions(regions, 1);
+  ASSERT_TRUE(waitUntil([&] { return runtime.threadCount() == regions.size(); }));
+  EXPECT_EQ(runtime.threadCount(), regions.size());
+  EXPECT_GT(runtime.threadCount(), cores);
   runtime.stop();
 }
 

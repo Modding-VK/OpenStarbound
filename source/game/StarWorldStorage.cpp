@@ -3184,6 +3184,12 @@ public:
   Maybe<Vec2U> logicalRegionForPhysicalSector(Vec2U const& sector) override {
     return m_storage.logicalRegionForPhysicalSector(sector);
   }
+  String performanceMode() override {
+    if (!RootBase::singletonPtr())
+      return "legacy";
+    return Root::singleton().configuration()->get("worldThreading", JsonObject())
+        .getString("performanceMode", "legacy");
+  }
 
 private:
   WorldStorage& m_storage;
@@ -3204,6 +3210,19 @@ void WorldStorage::setLogicalWindowPreview(bool enabled) {
 
 bool WorldStorage::logicalWindowPreviewEnabled() const {
   return m_logicalWindowPreview;
+}
+
+unsigned WorldStorage::lastLogicalRegionPassDeadlineMilliseconds() const {
+  RecursiveMutexLocker locker(m_logicalWindowLiveMutex);
+  if (!m_logicalSectorRuntime)
+    return 0;
+  return m_logicalSectorRuntime->lastRegionPassDeadlineMilliseconds();
+}
+
+size_t WorldStorage::logicalComputeLeaseLimit() const {
+  if (!m_generatorFacade)
+    return 0;
+  return m_generatorFacade->logicalComputeLeaseLimit();
 }
 
 void WorldStorage::publishLogicalWindow(List<Vec2U> const& regions, uint64_t epoch) {

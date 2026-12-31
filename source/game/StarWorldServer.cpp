@@ -4619,6 +4619,18 @@ bool WorldServer::logicalWindowPreviewEnabled() const {
   return m_worldStorage && m_worldStorage->logicalWindowPreviewEnabled();
 }
 
+unsigned WorldServer::lastLogicalRegionPassDeadlineMilliseconds() const {
+  if (!m_worldStorage)
+    return 0;
+  return m_worldStorage->lastLogicalRegionPassDeadlineMilliseconds();
+}
+
+size_t WorldServer::logicalComputeLeaseLimit() const {
+  if (!m_worldStorage)
+    return 0;
+  return m_worldStorage->logicalComputeLeaseLimit();
+}
+
 StringMap<LuaCallbacks> WorldServer::luaThreadCallbacks() const {
   return m_luaThreadCallbacks;
 }
