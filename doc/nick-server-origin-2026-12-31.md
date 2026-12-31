@@ -58,12 +58,13 @@ Compilação local com g++ 13.3.0, `-std=c++17 -c`, de `source/game/StarChatProc
 
 O CI da cabeça anterior `49702c16a5d84ff4f7930b93d21175081e5dcb77`, contra a base `ee9dd604`, passou. No Linux Tracy, job `163673669603`, `universe_world_locks` passou em 56.25 s e o `ctest` terminou com `100% tests passed, 0 tests failed out of 178`. No Windows, job `163673669042`, o mesmo teste passou em 64.08 s e o `ctest` também deu 178/178. A política RTX passou. O smoke RTX foi `skipped`. O CTest não nomeia o caso `ServerOriginNickDoesNotThrowOrRenameAClient`. Esses jobs não foram disparados por esta sessão.
 
-A cabeça rebased ainda não tem CI. Não houve jogo, Tracy local nem disparo de GitHub Actions nesta sessão.
+O CI da cabeça `9c1e9b0a69eefadb0a7d7a66f41cde99fc129054`, contra a base `36955d26f162670fca386d380f78e903ca54b95a`, passou. Os jobs começaram pelo evento `pull_request` do push, sem disparo desta sessão. No Linux Tracy, job `163706847553`, `universe_world_locks` passou em 50.46 s e o `ctest` terminou com `100% tests passed, 0 tests failed out of 178`. No Windows, job `163706821260`, o mesmo teste passou em 76.49 s e o `ctest` também deu 178/178. A política RTX, job `163706821563`, passou. O smoke RTX, job `163712244254`, foi `skipped`. O CTest não nomeia o caso `ServerOriginNickDoesNotThrowOrRenameAClient`. Os avisos de compilação destes jobs não falharam o `ctest`. Este parágrafo foi escrito depois desse CI; o commit que o regista só altera este relatório.
+
+Não houve jogo, Tracy local nem disparo de GitHub Actions nesta sessão.
 
 Ficam de fora:
 
 - a execução local do teste `universe_world_locks`;
-- o CI da cabeça rebased;
 - `/w` para a alcunha `server`, que `findNick` resolve para `ServerConnectionId` e `whisper` lê com `m_clients.get`;
 - a resposta de um comando de origem servidor, que continua sem cliente de destino;
 - o defeito antigo de `renick`, que calcula uma alcunha única e depois grava o nome pedido.
