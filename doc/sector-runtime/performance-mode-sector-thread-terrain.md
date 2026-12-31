@@ -5,8 +5,9 @@
 Contrato da intensidade. A fatia 1 fixou as regras sem mudar código. A fatia 2
 acrescenta a função pura de orçamento e os seus testes. A fatia 3 liga essa
 função ao prazo da passagem da região e aos leases de um mundo novo, com
-`logicalWindowPreview` ligado. Padrões empacotados, saves, mods e multiplayer
-permanecem.
+`logicalWindowPreview` ligado. A fatia 4 tira a leitura e a descodificação de
+tiles do lock vivo, com o mesmo gate. Padrões empacotados, saves, mods e
+multiplayer permanecem.
 
 **Tip de referência:** `cursor/integration-sector-runtime-7342` @
 `bdbca1a46b0a060c8f0d54764afefeaed8803471`. Nessa ponta o gate ainda se chama
@@ -104,14 +105,25 @@ A publicação de regiões continua a abrir uma thread por região publicada.
 Com `logicalWindowPreview` desligado, `generateQueue` e o pool de
 `sectorWorkers` permanecem o caminho legado.
 
+## Fatia 4: carga de tiles fora do lock vivo
+
+Com `logicalWindowPreview` ligado, a sector thread lê e descodifica os tiles
+do setor sem o lock do mundo vivo. A instalação desses tiles no array vivo,
+a carga de entidades e o commit de geração continuam serializados nesse lock.
+
+Se a mesma thread já segura o lock, a carga permanece no caminho anterior,
+para não soltar posses alheias. Com o gate desligado, `loadSector`,
+`generateQueue` e o pool de `sectorWorkers` permanecem o caminho legado.
+`logicalWindowPreview` não muda de nome.
+
 ## O que estas fatias não alteram
 
 - Interface Extras e padrões empacotados.
 - Fallback legado com SectorThreadTerrain desligado.
 - Serialização das escritas no mundo vivo.
 - Nome do gate `logicalWindowPreview` no código.
-- Carga de tiles fora do lock vivo, texto de Extras e desmarque automático
-  de `sectorWorkers`. Essas regras descrevem fatias posteriores.
+- Texto de Extras e desmarque automático de `sectorWorkers`. Essas regras
+  descrevem fatias posteriores.
 
 ## Compatibilidade
 
