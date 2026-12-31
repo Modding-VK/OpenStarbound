@@ -11,6 +11,7 @@
 #include <condition_variable>
 #include <future>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <set>
 #include <stdexcept>
@@ -221,6 +222,45 @@ TEST(LogicalWindowRuntimeTest, RegionPassAdvancesOwnedPhysicalSector) {
   EXPECT_TRUE(host.advanced.count({2, 2}));
   EXPECT_TRUE(runtime.fact(Vec2U(2, 2)).present);
   runtime.stop();
+}
+
+TEST(LogicalWindowRuntimeTest, RuntimeIsDestroyedBeforeTheHost) {
+  std::atomic<bool> alive{true};
+  std::atomic<bool> calledAfterDeath{false};
+  std::atomic<int> advances{0};
+
+  struct OrderHost : FakeLogicalHost {
+    std::atomic<bool>* alive = nullptr;
+    std::atomic<bool>* calledAfterDeath = nullptr;
+    std::atomic<int>* advances = nullptr;
+
+    ~OrderHost() override {
+      alive->store(false);
+    }
+
+    bool advancePhysicalSector(Vec2U const& sector) override {
+      if (!alive->load())
+        calledAfterDeath->store(true);
+      ++*advances;
+      return FakeLogicalHost::advancePhysicalSector(sector);
+    }
+  };
+
+  std::unique_ptr<LogicalSectorHost> host = std::make_unique<OrderHost>();
+  auto* order = static_cast<OrderHost*>(host.get());
+  order->alive = &alive;
+  order->calledAfterDeath = &calledAfterDeath;
+  order->advances = &advances;
+  std::unique_ptr<LogicalSectorRuntime> runtime = std::make_unique<LogicalSectorRuntime>(*host);
+  runtime->publishLogicalRegions({Vec2U(1, 1)}, 1);
+  ASSERT_TRUE(waitUntil([&] { return advances.load() > 0; }));
+
+  // Same order stopLogicalWindowThreads uses: the runtime joins its threads
+  // while the host is still alive, and only then is the host destroyed.
+  destroyLogicalSectorRuntimeBeforeHost(runtime, host);
+  EXPECT_FALSE(runtime);
+  EXPECT_FALSE(host);
+  EXPECT_FALSE(calledAfterDeath.load());
 }
 
 namespace {

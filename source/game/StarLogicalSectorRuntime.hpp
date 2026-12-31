@@ -7,6 +7,7 @@
 
 #include <cstdint>
 #include <functional>
+#include <memory>
 
 namespace Star {
 
@@ -94,7 +95,15 @@ public:
 
 private:
   struct Impl;
-  Impl* m_impl;
+  std::unique_ptr<Impl> m_impl;
 };
+
+// The runtime keeps a reference to the host. Destroy the runtime first.
+inline void destroyLogicalSectorRuntimeBeforeHost(
+    std::unique_ptr<LogicalSectorRuntime>& runtime,
+    std::unique_ptr<LogicalSectorHost>& host) {
+  runtime.reset();
+  host.reset();
+}
 
 }

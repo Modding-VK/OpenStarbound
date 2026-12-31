@@ -333,6 +333,59 @@ TEST_F(LogicalTemplatePoolTest, StopReturnsEveryLeaseWhileRegionThreadsWait) {
   EXPECT_EQ(Slot::alive.load(), 0);
 }
 
+TEST_F(LogicalTemplatePoolTest, WaitFailureRemovesTheComputeWaiterFromTheQueue) {
+  Pool pool(1);
+  auto held = pool.acquireCompute();
+  pool.failNextWaitForTest();
+  EXPECT_THROW(pool.acquireCompute(), std::runtime_error);
+  EXPECT_EQ(pool.usage().waiting, 0u);
+
+  auto again = std::async(std::launch::async, [&] { return bool(pool.acquireCompute()); });
+  ASSERT_TRUE(waitUntil([&] { return pool.usage().waiting == 1; }));
+  {
+    Pool::Lease released(std::move(held));
+  }
+  ASSERT_EQ(again.wait_for(std::chrono::seconds(10)), std::future_status::ready);
+  EXPECT_TRUE(again.get());
+  EXPECT_EQ(pool.usage().waiting, 0u);
+}
+
+TEST_F(LogicalTemplatePoolTest, WaitFailureRemovesTheCommitWaiterFromTheQueue) {
+  Pool pool(1);
+  auto held = pool.acquireCommit();
+  pool.failNextWaitForTest();
+  EXPECT_THROW(pool.acquireCommit(), std::runtime_error);
+  EXPECT_EQ(pool.usage().commitWaiting, 0u);
+
+  auto again = std::async(std::launch::async, [&] { return bool(pool.acquireCommit()); });
+  ASSERT_TRUE(waitUntil([&] { return pool.usage().commitWaiting == 1; }));
+  {
+    Pool::Lease released(std::move(held));
+  }
+  ASSERT_EQ(again.wait_for(std::chrono::seconds(10)), std::future_status::ready);
+  EXPECT_TRUE(again.get());
+  EXPECT_EQ(pool.usage().commitWaiting, 0u);
+}
+
+TEST_F(LogicalTemplatePoolTest, CloseWakesCommitWaitersAndTheyLeaveTheQueue) {
+  Pool pool(1);
+  auto held = pool.acquireCommit();
+  auto waiting = std::async(std::launch::async, [&] { return bool(pool.acquireCommit()); });
+  ASSERT_TRUE(waitUntil([&] { return pool.usage().commitWaiting == 1; }));
+
+  pool.close();
+  // The waiter leaves the queue. The commit slot is still held, so the waiter
+  // asks again and stays queued until that lease returns.
+  ASSERT_TRUE(waitUntil([&] { return pool.usage().commitWaiting == 1; }));
+  {
+    Pool::Lease released(std::move(held));
+  }
+  ASSERT_EQ(waiting.wait_for(std::chrono::seconds(10)), std::future_status::ready);
+  EXPECT_TRUE(waiting.get());
+  EXPECT_EQ(pool.usage().commitWaiting, 0u);
+  EXPECT_EQ(pool.usage().commitLeases, 0u);
+}
+
 TEST_F(LogicalTemplatePoolTest, NewSourceOrRevisionReplacesTheLentCopy) {
   struct Copy {
     unsigned source;

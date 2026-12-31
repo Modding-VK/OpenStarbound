@@ -10,6 +10,7 @@
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
+#include <exception>
 #include <map>
 #include <mutex>
 #include <thread>
@@ -305,11 +306,18 @@ struct LogicalSectorRuntime::Impl {
 };
 
 LogicalSectorRuntime::LogicalSectorRuntime(LogicalSectorHost& host)
-  : m_impl(new Impl(host)) {}
+  : m_impl(std::make_unique<Impl>(host)) {}
 
 LogicalSectorRuntime::~LogicalSectorRuntime() {
-  stop();
-  delete m_impl;
+  // stop() joins the region threads. If it throws, the unique_ptr still
+  // destroys Impl after this destructor body, so the block is not left behind.
+  try {
+    stop();
+  } catch (std::exception const& error) {
+    Logger::error("Logical sector runtime stop failed: {}", error.what());
+  } catch (...) {
+    Logger::error("Logical sector runtime stop failed");
+  }
 }
 
 void LogicalSectorRuntime::publishLogicalRegions(List<Vec2U> const& regions, uint64_t epoch) {
@@ -360,11 +368,21 @@ void LogicalSectorRuntime::stop() {
     threads.swap(m_impl->threads);
     m_impl->wake.notify_all();
   }
-  // Join without the mutex: the threads need it to leave.
+  // Join without the mutex: the threads need it to leave. Finish every join
+  // even if one throws, so a later thread is not left running against Impl.
+  std::exception_ptr joinError;
   for (auto& entry : threads) {
-    if (entry.second.joinable())
+    if (!entry.second.joinable())
+      continue;
+    try {
       entry.second.join();
+    } catch (...) {
+      if (!joinError)
+        joinError = std::current_exception();
+    }
   }
+  if (joinError)
+    std::rethrow_exception(joinError);
 }
 
 size_t LogicalSectorRuntime::threadCount() const {
