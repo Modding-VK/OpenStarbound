@@ -1,7 +1,12 @@
+#include "StarDataStreamDevices.hpp"
+#include "StarJsonRpc.hpp"
 #include "StarLogicalWindowTestWorld.hpp"
 #include "StarNetPackets.hpp"
+#include "StarServerClientContext.hpp"
+#include "StarUniverseSettings.hpp"
 
 #include <atomic>
+#include <thread>
 
 using namespace Star;
 
@@ -438,6 +443,13 @@ protected:
     }
     return false;
   }
+
+  static void deliverRpc(ServerClientContext& context, JsonRpc& clientRpc) {
+    ByteArray update = context.writeUpdate();
+    ASSERT_FALSE(update.empty());
+    DataStreamBuffer ds(std::move(update));
+    clientRpc.receive(ds.read<ByteArray>());
+  }
 };
 
 INSTANTIATE_TEST_SUITE_P(Preview, UniverseWorldLocksTest, testing::Bool(),
@@ -796,4 +808,112 @@ TEST_P(UniverseWorldLocksTest, ChatScriptsDoNotTakeTheLuaLockWhileHoldingTheMain
     EXPECT_TRUE(waitFor([&] { return sawBroadcast(client, "lock-order"); }));
     EXPECT_TRUE(waitFor([&] { return universe->clientWorld(joining.id) == joining.ship(); }));
   });
+}
+
+// The RPC copies the world and waits without the client mutex. If the player
+// leaves that world during the wait, the copied world must not keep the action
+// and containerPutItems must return the items that were not placed.
+TEST_P(UniverseWorldLocksTest, RpcDoesNotApplyOnAWorldThePlayerAlreadyLeft) {
+  WorldServerPtr worldServer;
+  WorldServerThreadPtr worldThread;
+  requireReturns("Preparing a world for the client RPC", [&] {
+    worldServer = make_shared<WorldServer>(Vec2U(2048, 256), File::ephemeralFile());
+    worldThread = make_shared<WorldServerThread>(worldServer, InstanceWorldId("rpc-world"));
+  });
+
+  ServerClientContext context(1, {}, NetCompatibilityRules(), Uuid(), "player", "fixture", false, {}, "");
+  context.setPlayerWorld(worldThread);
+
+  auto holdWorld = [&](std::atomic<bool>& holding, std::atomic<bool>& release) {
+    return std::thread([&] {
+      worldThread->executeAction([&](WorldServerThread*, WorldServer*) {
+        holding = true;
+        while (!release.load())
+          std::this_thread::sleep_for(std::chrono::milliseconds(1));
+      });
+    });
+  };
+  struct ReleaseAndJoin {
+    std::atomic<bool>& release;
+    std::thread holder;
+    std::thread caller;
+    ReleaseAndJoin(std::atomic<bool>& release, std::thread holder)
+      : release(release), holder(std::move(holder)) {}
+    ~ReleaseAndJoin() {
+      release = true;
+      if (caller.joinable())
+        caller.join();
+      if (holder.joinable())
+        holder.join();
+    }
+  };
+
+  requireReturns("Leaving the world while universe.setFlag waits", [&] {
+    JsonRpc setFlagRpc;
+    auto setFlagPromise = setFlagRpc.invokeRemote("universe.setFlag", "rpc-left-world");
+    ByteArray setFlagRequest = setFlagRpc.send();
+
+    std::atomic<bool> holding{false};
+    std::atomic<bool> release{false};
+    std::atomic<bool> setFlagDone{false};
+    ReleaseAndJoin threads(release, holdWorld(holding, release));
+    ASSERT_TRUE(waitFor([&] { return holding.load(); }));
+
+    threads.caller = std::thread([&] {
+      context.readUpdate(setFlagRequest);
+      setFlagDone = true;
+    });
+    letThreadsBlock();
+    EXPECT_FALSE(setFlagDone.load());
+    EXPECT_FALSE(context.isAdmin());
+    context.writeUpdate();
+    context.clearPlayerWorld();
+    EXPECT_FALSE(worldServer->universeSettings()->flags().contains("rpc-left-world"));
+    release = true;
+    threads.caller.join();
+    threads.holder.join();
+    EXPECT_TRUE(setFlagDone.load());
+    EXPECT_FALSE(worldServer->universeSettings()->flags().contains("rpc-left-world"));
+    deliverRpc(context, setFlagRpc);
+    EXPECT_TRUE(setFlagPromise.finished());
+  });
+
+  context.setPlayerWorld(worldThread);
+  Json items = JsonArray{JsonObject{{"name", "rpcfixture"}, {"count", 1}}};
+  requireReturns("Leaving the world while world.containerPutItems waits", [&] {
+    JsonRpc putRpc;
+    auto putPromise = putRpc.invokeRemote("world.containerPutItems", JsonObject{{"entityId", 1}, {"items", items}});
+    ByteArray putRequest = putRpc.send();
+
+    std::atomic<bool> holding{false};
+    std::atomic<bool> release{false};
+    std::atomic<bool> putDone{false};
+    ReleaseAndJoin threads(release, holdWorld(holding, release));
+    ASSERT_TRUE(waitFor([&] { return holding.load(); }));
+
+    threads.caller = std::thread([&] {
+      context.readUpdate(putRequest);
+      putDone = true;
+    });
+    letThreadsBlock();
+    EXPECT_FALSE(putDone.load());
+    context.clearPlayerWorld();
+    release = true;
+    threads.caller.join();
+    threads.holder.join();
+    EXPECT_TRUE(putDone.load());
+    deliverRpc(context, putRpc);
+    ASSERT_TRUE(putPromise.finished());
+    ASSERT_TRUE(putPromise.succeeded());
+    EXPECT_EQ(putPromise.result()->toArray().size(), 1u);
+    EXPECT_EQ(putPromise.result()->toArray()[0].getString("name"), "rpcfixture");
+  });
+
+  context.setPlayerWorld(worldThread);
+  JsonRpc stayRpc;
+  auto stayPromise = stayRpc.invokeRemote("universe.setFlag", "rpc-stayed-world");
+  context.readUpdate(stayRpc.send());
+  EXPECT_TRUE(worldServer->universeSettings()->flags().contains("rpc-stayed-world"));
+  deliverRpc(context, stayRpc);
+  EXPECT_TRUE(stayPromise.finished());
 }
