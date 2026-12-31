@@ -34,6 +34,8 @@ SET (star_frontend_HEADERS
     StarCraftingInterface.hpp
     StarErrorScreen.hpp
     StarExtrasMenu.hpp
+    StarGamepadFocus.hpp
+    StarGamepadFocusWidgets.hpp
     StarWorldThreadingExtras.hpp
     StarExplorationProfilingMenu.hpp
     StarGraphicsMenu.hpp
@@ -94,6 +96,7 @@ SET (star_frontend_SOURCES
     StarCraftingInterface.cpp
     StarErrorScreen.cpp
     StarExtrasMenu.cpp
+    StarGamepadFocus.cpp
     StarExplorationProfilingMenu.cpp
     StarGraphicsMenu.cpp
     StarInventory.cpp

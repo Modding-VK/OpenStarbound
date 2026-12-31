@@ -11,6 +11,7 @@
 #include "StarLabelWidget.hpp"
 #include "StarItemSlotWidget.hpp"
 #include "StarGamepadExtra.hpp"
+#include "StarGamepadFocusWidgets.hpp"
 #include "StarInputEvent.hpp"
 #include "StarCharSelection.hpp"
 #include "StarCharCreation.hpp"
@@ -184,7 +185,9 @@ void clearTitleFocusVisual(Widget* widget) {
   }
 }
 
-void applyTitleFocus(Widget*& focusSlot, Widget* next) {
+void applyTitleFocus(Widget*& focusSlot, Widget* next, List<Widget*> const& live) {
+  // Drop before clearTitleFocusVisual: the previous widget may already be gone.
+  dropGamepadFocusIfReleased(focusSlot, live);
   if (focusSlot && focusSlot != next)
     clearTitleFocusVisual(focusSlot);
   focusSlot = next;
@@ -260,6 +263,7 @@ bool TitleScreen::gamepadNavigateButtons(Vec2F direction) {
   if (focusables.empty())
     return false;
 
+  gamepadFocusForNavigation(m_gamepadFocusWidget, focusables);
   size_t current = resolveTitleFocusIndex(focusables, m_gamepadFocusWidget);
   List<Vec2F> centers;
   centers.reserve(focusables.size());
@@ -270,7 +274,7 @@ bool TitleScreen::gamepadNavigateButtons(Vec2F direction) {
   if (auto picked = GamepadExtra::pickNeighborButton(centers, current, direction))
     next = *picked;
 
-  applyTitleFocus(m_gamepadFocusWidget, focusables[next]);
+  applyTitleFocus(m_gamepadFocusWidget, focusables[next], focusables);
   return true;
 }
 
@@ -286,12 +290,13 @@ bool TitleScreen::menuCycleFocus(int delta) {
   if (focusables.empty())
     return false;
 
+  gamepadFocusForNavigation(m_gamepadFocusWidget, focusables);
   size_t current = resolveTitleFocusIndex(focusables, m_gamepadFocusWidget);
   int n = (int)focusables.size();
   int next = ((int)current + delta) % n;
   if (next < 0)
     next += n;
-  applyTitleFocus(m_gamepadFocusWidget, focusables[(size_t)next]);
+  applyTitleFocus(m_gamepadFocusWidget, focusables[(size_t)next], focusables);
   return true;
 }
 
@@ -314,16 +319,21 @@ bool TitleScreen::gamepadConfirmFocusedButton() {
 
   List<Widget*> focusables;
   collectTitleFocusablesAcrossTitlePanes(m_paneManager, focusables);
-  if (!focusables.contains(m_gamepadFocusWidget)) {
+  gamepadFocusForNavigation(m_gamepadFocusWidget, focusables);
+  if (!m_gamepadFocusWidget || !focusables.contains(m_gamepadFocusWidget)) {
     m_gamepadFocusWidget = nullptr;
     return false;
   }
 
   Vec2F center = Vec2F(m_gamepadFocusWidget->screenBoundRect().center()) * interfaceScale();
-  return gamepadPointerLeftClick(center);
+  bool clicked = gamepadPointerLeftClick(center);
+  // Save, delete, and character plates can rebuild the focused button.
+  dropGamepadFocusUnlessInPanes(m_gamepadFocusWidget, m_paneManager);
+  return clicked;
 }
 
 void TitleScreen::gamepadClearHudFocus() {
+  dropGamepadFocusUnlessInPanes(m_gamepadFocusWidget, m_paneManager);
   clearTitleFocusVisual(m_gamepadFocusWidget);
   m_gamepadFocusWidget = nullptr;
 }
@@ -334,6 +344,7 @@ void TitleScreen::gamepadBack() {
 }
 
 void TitleScreen::update(float dt) {
+  dropGamepadFocusUnlessInPanes(m_gamepadFocusWidget, m_paneManager);
   m_cursor.update(dt);
 
   for (auto p : m_rightAnchoredButtons)
@@ -542,6 +553,13 @@ void TitleScreen::initCharSelectionMenu() {
   charSelectionMenu->setAnchor(PaneAnchor::Center);
   charSelectionMenu->lockPosition();
 
+  charSelectionMenu->setPlatesWillRebuildCallback([this, charSelectionMenu]() {
+      // updateCharacterPlates recreates the trash button and releases the old one.
+      if (gamepadFocusInside(charSelectionMenu.get(), m_gamepadFocusWidget)) {
+        clearTitleFocusVisual(m_gamepadFocusWidget);
+        m_gamepadFocusWidget = nullptr;
+      }
+    });
   m_paneManager.registerPane("deleteDialog", PaneLayer::ModalWindow, deleteDialog, [=](PanePtr const&) {
       charSelectionMenu->updateCharacterPlates();
     });
@@ -566,6 +584,11 @@ void TitleScreen::initCharCreationMenu() {
 
 void TitleScreen::populateServerList(ListWidgetPtr list){
   if (!m_serverList.isNull()) {
+    // clear() releases the list items, including a focused delete button.
+    if (gamepadFocusInside(list.get(), m_gamepadFocusWidget)) {
+      clearTitleFocusVisual(m_gamepadFocusWidget);
+      m_gamepadFocusWidget = nullptr;
+    }
     list->clear();
     for (auto const& server : m_serverList.iterateArray()) {
       auto listItem = list->addItem();

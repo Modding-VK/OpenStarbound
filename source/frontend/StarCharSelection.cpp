@@ -96,7 +96,14 @@ void CharSelectionPane::selectCharacter(unsigned buttonIndex) {
   }
 }
 
+void CharSelectionPane::setPlatesWillRebuildCallback(function<void()> callback) {
+  m_platesWillRebuildCallback = std::move(callback);
+}
+
 void CharSelectionPane::updateCharacterPlates() {
+  // enableDelete releases the previous trash button before the new one exists.
+  if (m_platesWillRebuildCallback)
+    m_platesWillRebuildCallback();
 
   auto updatePlayerLine = [this](String name, unsigned scrollPosition) {
     m_filteredList = m_playerStorage->playerUuidListByName(m_search);
