@@ -1,6 +1,6 @@
 # Sussurro sem cliente de chat
 
-**Data:** 31/12/2026. **Branch:** `cursor/whisper-missing-chat-client-d3e9`, a partir do tip `ba6e68450d4793bba6e1f4bdb0779280f9b075b1` de `cursor/integration-sector-runtime-7342`. A [PR #396](https://github.com/Modding-VK/OpenStarbound/pull/396) foi fundida por `ViniKoerich` em `3bfbd5edaefd8b184045dc39d7c942c3538fe483`. Os pais desse merge são `ba6e68450d4793bba6e1f4bdb0779280f9b075b1` e a cabeça `085ed306e97b2e8eada3f9c231f23478c2f62bbb`. Esta atualização do relatório parte do tip `2d50b29978e28fe0fb6816553e962876ae3944a8`, merge da [PR #397](https://github.com/Modding-VK/OpenStarbound/pull/397). Sem merge desta PR de documentação.
+**Data:** 31/12/2026. **Branch:** `cursor/whisper-missing-chat-client-d3e9`, a partir do tip `ba6e68450d4793bba6e1f4bdb0779280f9b075b1` de `cursor/integration-sector-runtime-7342`. A [PR #396](https://github.com/Modding-VK/OpenStarbound/pull/396) foi fundida por `ViniKoerich` em `3bfbd5edaefd8b184045dc39d7c942c3538fe483`. Os pais desse merge são `ba6e68450d4793bba6e1f4bdb0779280f9b075b1` e a cabeça `085ed306e97b2e8eada3f9c231f23478c2f62bbb`. Esta atualização do relatório parte do tip `2d50b29978e28fe0fb6816553e962876ae3944a8`, merge da [PR #397](https://github.com/Modding-VK/OpenStarbound/pull/397).
 
 Contexto: residual da revisão da [PR #395](https://github.com/Modding-VK/OpenStarbound/pull/395) e do relatório [`/nick` com origem de servidor](nick-server-origin-2026-12-31.md). A #395 e a #396 já estão no tip. `logicalWindowPreview` continua desligado por padrão.
 
