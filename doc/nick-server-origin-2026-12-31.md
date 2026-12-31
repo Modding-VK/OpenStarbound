@@ -2,7 +2,7 @@
 
 **Data:** 31/12/2026. **Branch:** `cursor/nick-server-origin-282b`. Nasceu do tip `ee9dd6043e90649e8b25e225c13352caa9197f2c` de `cursor/integration-sector-runtime-7342`. Depois do merge da [PR #393](https://github.com/Modding-VK/OpenStarbound/pull/393), a branch foi rebased sobre `7edd1d00faad02a228dc3a8d3edee2ec7b9ea631`. Depois do merge da [PR #394](https://github.com/Modding-VK/OpenStarbound/pull/394), foi rebased sobre `36955d26f162670fca386d380f78e903ca54b95a`. A [PR #395](https://github.com/Modding-VK/OpenStarbound/pull/395) foi fundida por `ViniKoerich` em `ba6e68450d4793bba6e1f4bdb0779280f9b075b1`. Os pais desse merge são `36955d26` e a cabeça rebased `9c1e9b0a69eefadb0a7d7a66f41cde99fc129054`.
 
-Contexto: residual da revisão da #393. A #393 e a #394 já estão no tip. `logicalWindowPreview` continua desligado por padrão.
+Contexto: residual da revisão da #393. A #393, a #394, a #395 e a [PR #396](https://github.com/Modding-VK/OpenStarbound/pull/396) já estão no tip `3bfbd5edaefd8b184045dc39d7c942c3538fe483`. `logicalWindowPreview` continua desligado por padrão.
 
 ## Objetivo
 
@@ -26,7 +26,7 @@ A resposta habitual `Nick changed to …` só existe quando há cliente. Sem cli
 
 `renick` público, chamado com uma origem ausente, também deixa de lançar e não cria cliente. Com `ServerConnectionId` devolve `server`. Com outra origem ausente devolve uma string vazia.
 
-Um jogador ligado continua a poder mudar a própria alcunha com `/nick`. `/w` com origem de servidor já não lia `m_clients` para a origem; fica de fora.
+Um jogador ligado continua a poder mudar a própria alcunha com `/nick`. O residual de `whisper` e `adminWhisper` quando falta um cliente de chat foi tratado pela #396. `/w server` continua a responder `No such nick server`, porque `m_nicks` não contém `server` e esse comando não chama `whisper`.
 
 ## O que o tip fazia
 
@@ -60,14 +60,14 @@ O CI da cabeça anterior `49702c16a5d84ff4f7930b93d21175081e5dcb77`, contra a ba
 
 O CI da cabeça rebased `9c1e9b0a69eefadb0a7d7a66f41cde99fc129054`, contra a base `36955d26f162670fca386d380f78e903ca54b95a`, passou. Os jobs começaram pelo evento `pull_request` do push, sem disparo desta sessão. No Linux Tracy, job `163706847553`, `universe_world_locks` passou em 50.46 s e o `ctest` terminou com `100% tests passed, 0 tests failed out of 178`. No Windows, job `163706821260`, o mesmo teste passou em 76.49 s e o `ctest` também deu 178/178. A política RTX, job `163706821563`, passou. O smoke RTX, job `163712244254`, foi `skipped`. O CTest não nomeia o caso `ServerOriginNickDoesNotThrowOrRenameAClient`. Os avisos de compilação destes jobs não falharam o `ctest`.
 
-Não houve jogo, Tracy local nem disparo de GitHub Actions nesta sessão. O CI do merge `ba6e6845` no tip de integração não está neste relatório.
+O CI do tip `3bfbd5edaefd8b184045dc39d7c942c3538fe483`, depois do merge da #396, passou. No Linux CPU, job `163746647509`, o `ctest` terminou com `100% tests passed, 0 tests failed out of 178`. No Linux Tracy, job `163746647774`, o mesmo resultado. No Windows, job `163746648720`, também 178/178. Esses jobs não foram disparados por esta sessão.
+
+Não houve jogo, Tracy local nem disparo de GitHub Actions nesta sessão.
 
 Ficam de fora:
 
 - a execução local do teste `universe_world_locks`;
-- `/w` para a alcunha `server`, que `findNick` resolve para `ServerConnectionId` e `whisper` lê com `m_clients.get`;
 - a resposta de um comando de origem servidor, que continua sem cliente de destino;
-- o defeito antigo de `renick`, que calcula uma alcunha única e depois grava o nome pedido;
-- o CI do merge `ba6e6845` no tip de integração.
+- o defeito antigo de `renick`, que calcula uma alcunha única e depois grava o nome pedido.
 
 A cabeça `9c1e9b0a` teve revisão independente com veredito de aprovação antes do merge. O GitHub não tem review submetida nesta PR.
