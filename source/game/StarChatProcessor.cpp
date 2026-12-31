@@ -173,10 +173,22 @@ void ChatProcessor::message(ConnectionId sourceConnectionId, MessageContext::Mod
 void ChatProcessor::whisper(ConnectionId sourceConnectionId, ConnectionId targetClientId, String const& text, JsonObject data) {
   RecursiveMutexLocker locker(m_mutex);
 
+  // A missing origin is not a chat client. Do not invent a player and do not
+  // throw. ServerConnectionId is a valid origin even though it is not in
+  // m_clients.
+  String fromNick;
+  if (sourceConnectionId == ServerConnectionId) {
+    fromNick = ServerNick;
+  } else if (auto sourceClient = m_clients.ptr(sourceConnectionId)) {
+    fromNick = sourceClient->nick;
+  } else {
+    return;
+  }
+
   ChatReceivedMessage message = {
     {MessageContext::Whisper},
     sourceConnectionId,
-    connectionNick(sourceConnectionId),
+    fromNick,
     text
   };
 
@@ -185,10 +197,14 @@ void ChatProcessor::whisper(ConnectionId sourceConnectionId, ConnectionId target
   if (handleCommand(message, locker))
     return;
 
-  if (sourceConnectionId != ServerConnectionId)
-    m_clients.get(sourceConnectionId).pendingMessages.append(message);
+  if (sourceConnectionId != ServerConnectionId) {
+    if (auto sourceClient = m_clients.ptr(sourceConnectionId))
+      sourceClient->pendingMessages.append(message);
+  }
 
-  m_clients.get(targetClientId).pendingMessages.append(message);
+  // A missing destination, including ServerConnectionId, has no queue.
+  if (auto targetClient = m_clients.ptr(targetClientId))
+    targetClient->pendingMessages.append(message);
 }
 
 void ChatProcessor::adminBroadcast(String const& text) {

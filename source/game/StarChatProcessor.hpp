@@ -46,6 +46,9 @@ public:
 
   void broadcast(ConnectionId sourceConnectionId, String const& text, JsonObject data = {});
   void message(ConnectionId sourceConnectionId, MessageContext::Mode context, String const& channelName, String const& text, JsonObject data = {});
+  // Delivers a whisper when the destination is a connected chat client. A
+  // missing origin or destination, including ServerConnectionId as destination,
+  // does not throw and does not create a player.
   void whisper(ConnectionId sourceConnectionId, ConnectionId targetClientId, String const& text, JsonObject data = {});
 
   // Shorthand for passing ServerConnectionId as sourceConnectionId to
