@@ -732,6 +732,12 @@ etapa acima.
   do `CommandProcessor` e o do `LuaEngine` não entram neste caminho. Falta a
   revisão independente; ver
   [nick-server-origin-2026-12-31.md](nick-server-origin-2026-12-31.md).
+- [ ] Sussurro sem cliente de chat (31/12/2026): `whisper` e `adminWhisper`
+  deixam de lançar `MapException` quando a origem ou o destino não está em
+  `m_clients`. Nenhum jogador é criado. `/w server` continua a responder
+  `No such nick server`. Um sussurro entre clientes ligados continua a
+  chegar. Falta a revisão independente; ver
+  [whisper-missing-chat-client-2026-12-31.md](whisper-missing-chat-client-2026-12-31.md).
 - [ ] Janela de late-output partilhada entre mundos (29/12/2026): os ponteiros
   de processo `s_sectorOwnedSkip` e `s_dirty` passam a estado de cada
   `WorldServer`. Falta a revisão independente; ver

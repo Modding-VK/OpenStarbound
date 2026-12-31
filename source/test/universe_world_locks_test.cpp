@@ -444,6 +444,18 @@ protected:
     return false;
   }
 
+  bool sawWhisper(Client& client, String const& text) {
+    client.connection->receive();
+    while (auto packet = client.connection->pullSingle()) {
+      if (auto chat = as<ChatReceivePacket>(packet)) {
+        if (chat->receivedMessage.context.mode == MessageContext::Whisper
+            && chat->receivedMessage.text == text)
+          return true;
+      }
+    }
+    return false;
+  }
+
   static void deliverRpc(ServerClientContext& context, JsonRpc& clientRpc) {
     ByteArray update = context.writeUpdate();
     ASSERT_FALSE(update.empty());
@@ -937,5 +949,64 @@ TEST_P(UniverseWorldLocksTest, ServerOriginNickDoesNotThrowOrRenameAClient) {
   requireReturns("Renaming the connected client", [&] {
     sendCommand(client, "/nick RenamedFixture");
     EXPECT_TRUE(waitFor([&] { return universe->clientNick(client.id) == "RenamedFixture"; }));
+  });
+}
+
+// whisper and adminWhisper used to call m_clients.get on a destination that is
+// not a chat client. ServerConnectionId is not in m_clients. /w server stays a
+// command reply and must not start throwing.
+TEST_P(UniverseWorldLocksTest, WhisperDoesNotThrowWhenAChatClientIsMissing) {
+  universe->start();
+  auto client = connect();
+  auto other = connect();
+  auto otherNick = universe->clientNick(other.id);
+  auto before = universe->clientNick(client.id);
+
+  requireReturns("Whispering a destination that is not a chat client", [&] {
+    universe->adminWhisper(ServerConnectionId, "hello server");
+    auto serverId = universe->findNick("server");
+    EXPECT_TRUE(serverId.isValid());
+    if (serverId.isValid()) {
+      EXPECT_EQ(*serverId, ServerConnectionId);
+      universe->adminWhisper(*serverId, "hello findNick");
+    }
+  });
+
+  EXPECT_EQ(universe->clientNick(client.id), before);
+  EXPECT_EQ(universe->clientNick(ServerConnectionId), String("server"));
+  EXPECT_FALSE(universe->isConnectedClient(ServerConnectionId));
+  EXPECT_TRUE(universe->isConnectedClient(client.id));
+  EXPECT_TRUE(universe->isConnectedClient(other.id));
+  EXPECT_EQ(universe->numberOfClients(), 2u);
+  letThreadsBlock();
+  EXPECT_FALSE(sawWhisper(client, "hello server"));
+  EXPECT_FALSE(sawWhisper(other, "hello findNick"));
+
+  requireReturns("Answering /w server without throwing", [&] {
+    sendCommand(client, "/w server hello");
+    Maybe<String> result;
+    EXPECT_TRUE(waitFor([&] { return (result = takeCommandResult(client)).isValid(); }));
+    EXPECT_EQ(result, Maybe<String>("No such nick server"));
+  });
+
+  requireReturns("Whispering a connected player from the server", [&] {
+    universe->adminWhisper(client.id, "admin hello");
+    EXPECT_TRUE(waitFor([&] { return sawWhisper(client, "admin hello"); }));
+  });
+
+  requireReturns("Whispering a connected player from another player", [&] {
+    sendCommand(client, strf("/w {} player hello", otherNick));
+    bool otherSaw = false;
+    bool clientSaw = false;
+    EXPECT_TRUE(waitFor([&] {
+      otherSaw = otherSaw || sawWhisper(other, "player hello");
+      clientSaw = clientSaw || sawWhisper(client, "player hello");
+      return otherSaw && clientSaw;
+    }));
+  });
+
+  requireReturns("Renaming the connected client after the whisper checks", [&] {
+    sendCommand(client, "/nick StillRenamed");
+    EXPECT_TRUE(waitFor([&] { return universe->clientNick(client.id) == "StillRenamed"; }));
   });
 }
