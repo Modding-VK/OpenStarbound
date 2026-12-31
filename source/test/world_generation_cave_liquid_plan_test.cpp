@@ -49,11 +49,9 @@ WorldGenerationCaveLiquidSamples filledBounds(RectI bounds, WorldGenerationCaveL
   return samples;
 }
 
-// Independent seed lattice matching the legacy frequency formula.
+// Independent seed lattice. Density 25 stays inside the old formula's safe range.
 List<Vec2I> referenceSeeds(RectI sectorTiles, float seedDensity) {
   List<Vec2I> nodes;
-  if (!(seedDensity > 0.0f))
-    return nodes;
   int frequency = int(100 / seedDensity);
   if (frequency <= 0)
     return nodes;
@@ -79,6 +77,21 @@ TEST(WorldGenerationCaveLiquidPlanTest, SeedsMatchLegacyFrequencyLattice) {
   ASSERT_EQ(expected.size(), planned.size());
   for (size_t i = 0; i < expected.size(); ++i)
     EXPECT_EQ(expected[i], planned[i]);
+}
+
+TEST(WorldGenerationCaveLiquidPlanTest, SeedFrequencyStaysInsideIntAndNeverUsesZeroStep) {
+  EXPECT_EQ(worldGenerationCaveLiquidSeedFrequency(0.0f), 0);
+  EXPECT_EQ(worldGenerationCaveLiquidSeedFrequency(-1.0f), 0);
+  EXPECT_EQ(worldGenerationCaveLiquidSeedFrequency(25.0f), 4);
+  EXPECT_EQ(worldGenerationCaveLiquidSeedFrequency(100.0f), 1);
+  EXPECT_EQ(worldGenerationCaveLiquidSeedFrequency(200.0f), 1);
+  EXPECT_EQ(worldGenerationCaveLiquidSeedFrequency(1.0e-20f), std::numeric_limits<int>::max());
+
+  RectI sector(0, 0, 32, 32);
+  auto dense = planWorldGenerationCaveLiquidSeeds(sector, 200.0f);
+  EXPECT_EQ(dense.size(), 32u * 32u);
+  auto sparse = planWorldGenerationCaveLiquidSeeds(sector, 1.0e-20f);
+  EXPECT_LE(sparse.size(), 1u);
 }
 
 TEST(WorldGenerationCaveLiquidPlanTest, ZeroDensityProducesEmptyPlan) {

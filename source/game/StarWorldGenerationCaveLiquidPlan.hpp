@@ -96,13 +96,25 @@ inline RectI worldGenerationCaveLiquidReadBounds(RectI sectorTiles, Vec2U worldS
   return bounds;
 }
 
+// Step of the seed lattice. Zero means no seeds. The spacing is computed in
+// double so a small density cannot overflow the conversion to int, and a
+// density above 100 uses step 1 instead of a zero step.
+inline int worldGenerationCaveLiquidSeedFrequency(float seedDensity) {
+  if (!(seedDensity > 0.0f))
+    return 0;
+  double spacing = 100.0 / static_cast<double>(seedDensity);
+  if (!(spacing >= 1.0))
+    return 1;
+  if (spacing >= static_cast<double>(std::numeric_limits<int>::max()))
+    return std::numeric_limits<int>::max();
+  return static_cast<int>(spacing);
+}
+
 // Same seed lattice as the legacy caveLiquidSeeds path: frequency = 100/density,
 // points that fall inside the sector rectangle.
 inline List<Vec2I> planWorldGenerationCaveLiquidSeeds(RectI sectorTiles, float seedDensity) {
   List<Vec2I> nodes;
-  if (!(seedDensity > 0.0f))
-    return nodes;
-  int frequency = int(100 / seedDensity);
+  int frequency = worldGenerationCaveLiquidSeedFrequency(seedDensity);
   if (frequency <= 0)
     return nodes;
   for (int y = frequency * (int)floor((double)sectorTiles.min()[1] / frequency); y < sectorTiles.max()[1];

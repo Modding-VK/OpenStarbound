@@ -549,6 +549,41 @@ TEST(LuaTest, Integers) {
   EXPECT_EQ(context.get("n6"), LuaInt(5));
 }
 
+TEST(LuaTest, StringBytesSurviveAfterTheEngineMutexIsReleased) {
+  auto luaEngine = LuaEngine::create();
+  auto context = luaEngine->createContext();
+  context.eval("text = 'hello'");
+  auto text = context.get<LuaString>("text");
+  char const* bytes = text.ptr();
+  EXPECT_STREQ(bytes, "hello");
+  EXPECT_EQ(text.view(), "hello");
+
+  std::atomic<bool> sawHello{false};
+  std::thread other([&] {
+    auto again = context.get<LuaString>("text");
+    sawHello = again.toString() == "hello" && String(bytes) == "hello";
+  });
+  other.join();
+  EXPECT_TRUE(sawHello.load());
+  EXPECT_STREQ(text.ptr(), "hello");
+}
+
+TEST(LuaTest, DebugInfoIsCopiedOutOfTheEngine) {
+  auto luaEngine = LuaEngine::create();
+  auto context = luaEngine->createContext();
+  String seen;
+  context.set("probe", context.createFunction([&]() {
+      seen = luaEngine->debugInfo(1, "n").name;
+    }));
+  context.eval(R"SCRIPT(
+      function named()
+        probe()
+      end
+      named()
+    )SCRIPT");
+  EXPECT_EQ(seen, "named");
+}
+
 TEST(LuaTest, Require) {
   auto luaEngine = LuaEngine::create();
   auto context = luaEngine->createContext();

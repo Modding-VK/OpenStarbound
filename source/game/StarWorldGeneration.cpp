@@ -38,6 +38,7 @@
 #include "StarTime.hpp"
 #include "StarTrace.hpp"
 #include "StarXXHash.hpp"
+#include "StarWorldGenerationCaveLiquidPlan.hpp"
 
 #include <thread>
 #include <type_traits>
@@ -1005,8 +1006,8 @@ LogicalGenerationResult WorldGenerator::prepareLogicalGenerationStage(WorldStora
       auto samplePoint = sectorTiles.center();
       blockInfo = planet->blockInfo(samplePoint[0], samplePoint[1]);
       float seedDensity = blockInfo.caveLiquidSeedDensity;
-      if (seedDensity > 0) {
-        int frequency = int(100 / seedDensity);
+      int frequency = worldGenerationCaveLiquidSeedFrequency(seedDensity);
+      if (frequency > 0) {
         for (int y = frequency * floor(sectorTiles.min()[1] / frequency); y < sectorTiles.max()[1]; y += frequency) {
           for (int x = frequency * floor(sectorTiles.min()[0] / frequency); x < sectorTiles.max()[0]; x += frequency) {
             if (sectorTiles.contains(Vec2I(x, y)))
@@ -1194,16 +1195,25 @@ bool WorldGenerator::commitLogicalGenerationStage(WorldStorage* worldStorage, Lo
   }
   if (result.stage == SectorGenerationLevel::MicroDungeons) {
     List<MicroDungeonPlan> plans;
+    WorldTemplatePtr samplingTemplate;
     {
       MutexLocker locker(m_logicalStageMutex);
-      plans = m_logicalMicroDungeonPlans.value(result.sector);
+      auto stored = m_logicalMicroDungeonPlans.ptr(result.sector);
+      if (!stored || stored->empty()) {
+        m_logicalMicroDungeonPlans.remove(result.sector);
+        m_logicalQueuedPlacements.remove(result.sector);
+        return true;
+      }
+      if (!result.commitTemplate || !result.commitTemplate->lent || !result.commitTemplate->lent.value())
+        return false;
+      samplingTemplate = result.commitTemplate->lent.value();
+      if (!samplingTemplate)
+        return false;
+      plans = *stored;
       m_logicalMicroDungeonPlans.remove(result.sector);
       m_logicalQueuedPlacements.remove(result.sector);
     }
-    if (plans.empty())
-      return true;
-    auto const& samplingTemplate = result.commitTemplate->lent;
-    auto facade = make_shared<DungeonGeneratorWorld>(m_worldServer, false, samplingTemplate.value());
+    auto facade = make_shared<DungeonGeneratorWorld>(m_worldServer, false, samplingTemplate);
     for (auto const& plan : plans)
       applyMicroDungeonPlan(worldStorage, plan, facade, m_worldServer->explorationProfile(), false);
     return true;
@@ -1216,6 +1226,9 @@ bool WorldGenerator::commitLogicalGenerationStage(WorldStorage* worldStorage, Lo
     return true;
   }
   if (result.stage == SectorGenerationLevel::Finalize) {
+    if (!worldStorage->floatingDungeonWorld()
+        && (!result.commitTemplate || !result.commitTemplate->lent || !result.commitTemplate->lent.value()))
+      return false;
     if (result.tiles)
       worldStorage->tileArray()->loadSector(result.sector, make_unique<ServerTileSectorArray::Array>(*result.tiles));
     if (!worldStorage->floatingDungeonWorld())
@@ -2953,8 +2966,8 @@ Set<Vec2I> WorldGenerator::caveLiquidSeeds(WorldStorage* worldStorage, ServerTil
   auto blockInfo = m_worldServer->worldTemplate()->blockInfo(samplePoint[0], samplePoint[1]);
   float seedDensity = blockInfo.caveLiquidSeedDensity;
   Set<Vec2I> nodes;
-  if (seedDensity > 0) {
-    int frequency = int(100 / seedDensity);
+  int frequency = worldGenerationCaveLiquidSeedFrequency(seedDensity);
+  if (frequency > 0) {
     for (int y = frequency * floor(sectorTiles.min()[1] / frequency); y < sectorTiles.max()[1]; y += frequency) {
       for (int x = frequency * floor(sectorTiles.min()[0] / frequency); x < sectorTiles.max()[0]; x += frequency) {
         if (sectorTiles.contains(Vec2I(x, y)))

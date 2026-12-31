@@ -1519,6 +1519,12 @@ void WorldServer::update(float dt) {
     auto closeWsEntitiesZone = []() {};
 #endif
     openWsEntitiesZone();
+    // The zone is closed by hand around the fence waits. If an exception leaves
+    // this block, close it here so a Tracy build does not keep it open.
+    struct WsEntitiesZoneGuard {
+      decltype(closeWsEntitiesZone)& close;
+      ~WsEntitiesZoneGuard() { close(); }
+    } wsEntitiesZoneGuard{closeWsEntitiesZone};
     TileRevisionScope revisionScope(TileRevisionCause::Entity, m_tileArray->revisionTrackingEnabled());
     bool npcDetails = m_explorationProfile && m_explorationProfile->npcDetailsEnabled();
     uint64_t updatedNpcs = 0;

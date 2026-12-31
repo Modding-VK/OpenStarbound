@@ -27,6 +27,21 @@ OVERLAPPED makeOverlapped(StreamOffset offset) {
 
 namespace {
 
+// Closes the handle if a later step throws. The rename path allocates after
+// CreateFileW, so a failed allocation must not leave the handle open.
+struct WinHandle {
+  HANDLE handle = INVALID_HANDLE_VALUE;
+
+  explicit WinHandle(HANDLE handle) : handle(handle) {}
+  WinHandle(WinHandle const&) = delete;
+  WinHandle& operator=(WinHandle const&) = delete;
+
+  ~WinHandle() {
+    if (handle != INVALID_HANDLE_VALUE)
+      CloseHandle(handle);
+  }
+};
+
 // Moves in one step, so that the target always exists if it did before. Returns
 // the error, or ERROR_SUCCESS.
 DWORD moveFile(String const& source, String const& target) {
@@ -40,9 +55,9 @@ DWORD moveFile(String const& source, String const& target) {
 
   // That refuses to replace an open file, even if whoever opened it allows it
   // to be deleted. Windows 10 can do it on NTFS.
-  HANDLE file = CreateFileW(sourceName.get(), DELETE | SYNCHRONIZE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
-      NULL, OPEN_EXISTING, 0, NULL);
-  if (file == INVALID_HANDLE_VALUE)
+  WinHandle file(CreateFileW(sourceName.get(), DELETE | SYNCHRONIZE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+      NULL, OPEN_EXISTING, 0, NULL));
+  if (file.handle == INVALID_HANDLE_VALUE)
     return error;
 
   WCHAR fullTarget[MAX_PATH];
@@ -53,10 +68,9 @@ DWORD moveFile(String const& source, String const& target) {
     info->Flags = FILE_RENAME_FLAG_REPLACE_IF_EXISTS | FILE_RENAME_FLAG_POSIX_SEMANTICS;
     info->FileNameLength = length * sizeof(WCHAR);
     memcpy(info->FileName, fullTarget, info->FileNameLength);
-    if (SetFileInformationByHandle(file, FileRenameInfoEx, info, sizeof(buffer)))
+    if (SetFileInformationByHandle(file.handle, FileRenameInfoEx, info, sizeof(buffer)))
       error = ERROR_SUCCESS;
   }
-  CloseHandle(file);
   return error;
 }
 

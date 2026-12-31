@@ -754,6 +754,13 @@ etapa acima.
   `activateSector` volta com erro e o save seguinte, incluindo o de
   encerramento, é recusado. Falta a revisão independente; ver
   [region-thread-exceptions-2026-12-29.md](region-thread-exceptions-2026-12-29.md).
+- [ ] Correções de memória C++ na ponta `4d5163d3` (31/12/2026): guarda da
+  zona Tracy das entidades, RAII do handle de `moveFile` no Windows, passo
+  da semente de líquido dentro de `int` e diferente de zero, cópia Lua
+  depois do mutex, e teste de `commitTemplate` e `lent` antes da
+  desreferência. Sem merge e sem Build Windows. Falta a revisão
+  independente; ver
+  [cpp-memoria-raii-2026-12-31.md](cpp-memoria-raii-2026-12-31.md).
 
 ## Política merge H4/H5 (timer + idle antecipado)
 1. Timer 15–20 min CONTINUA — ao vencer, merge lote mesmo com frentes ativas.
