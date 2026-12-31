@@ -125,6 +125,21 @@ namespace LuaDetail {
 // attempt at printing tables.
 std::ostream& operator<<(std::ostream& os, LuaValue const& value);
 
+// Debug fields copied out of the Lua state. The strings are owned here, so
+// they stay valid after the engine mutex is released.
+struct LuaDebugInfo {
+  int event = 0;
+  String name;
+  String namewhat;
+  String what;
+  String source;
+  int currentline = -1;
+  int nups = 0;
+  int linedefined = -1;
+  int lastlinedefined = -1;
+  char short_src[LUA_IDSIZE] = {};
+};
+
 // Holds a reference to a LuaEngine and a value held internally inside the
 // registry of that engine.  The lifetime of the LuaEngine will be extended
 // until all LuaReferences referencing it are destroyed.
@@ -152,11 +167,16 @@ class LuaString : public LuaReference {
 public:
   using LuaReference::LuaReference;
 
+  // Bytes copied out of the Lua state. The pointer stays valid while this
+  // LuaString, or a copy that shares the cache, stays alive.
   char const* ptr() const;
   size_t length() const;
 
   String toString() const;
   StringView view() const;
+
+private:
+  mutable shared_ptr<String const> m_utf8;
 };
 
 bool operator==(LuaString const& s1, LuaString const& s2);
@@ -528,8 +548,8 @@ public:
   ByteArray compile(String const& contents, String const& name = String());
   ByteArray compile(ByteArray const& contents, String const& name = String());
 
-  // Returns the debug info of the state.
-  lua_Debug const& debugInfo(int level = 1, const char* what = "nSlu");
+  // Returns a copy of the debug info. The copy does not point into the Lua state.
+  LuaDebugInfo debugInfo(int level = 1, const char* what = "nSlu");
 
   // Generic from/to lua conversion, calls template specialization of
   // LuaConverter for actual conversion.
@@ -653,10 +673,12 @@ private:
   // pops error off the top of the from stack and pushes onto the to stack
   static void propagateErrorWithTraceback(lua_State* from, lua_State* to);
 
-  char const* stringPtr(int handleIndex);
+  // Copies made while the engine mutex is held. A pointer into the Lua state
+  // is not returned, because another thread may use that state afterwards.
+  String stringPtr(int handleIndex);
   size_t stringLength(int handleIndex);
   String string(int handleIndex);
-  StringView stringView(int handleIndex);
+  String stringView(int handleIndex);
 
   LuaValue tableGet(bool raw, int handleIndex, LuaValue const& key);
   LuaValue tableGet(bool raw, int handleIndex, char const* key);
@@ -751,7 +773,6 @@ private:
   unsigned m_recursionLimit;
   int m_nullTerminated;
   HashMap<tuple<String, unsigned>, shared_ptr<LuaProfileEntry>> m_profileEntries;
-  lua_Debug m_debugInfo;
 };
 
 // Built in conversions
@@ -1641,7 +1662,10 @@ inline int LuaReference::handleIndex() const {
 }
 
 inline char const* LuaString::ptr() const {
-  return engine().stringPtr(handleIndex());
+  RecursiveMutexLocker locker(engine().stateMutex());
+  if (!m_utf8)
+    m_utf8 = make_shared<String>(engine().string(handleIndex()));
+  return m_utf8->utf8Ptr();
 }
 
 inline size_t LuaString::length() const {
@@ -1653,7 +1677,9 @@ inline String LuaString::toString() const {
 }
 
 inline StringView LuaString::view() const {
-  return engine().stringView(handleIndex());
+  RecursiveMutexLocker locker(engine().stateMutex());
+  ptr();
+  return StringView(*m_utf8);
 }
 
 inline bool operator==(LuaString const& s1, LuaString const& s2) {

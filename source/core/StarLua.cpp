@@ -3,6 +3,8 @@
 #include "StarTime.hpp"
 #include "imgui_lua_bindings.hpp"
 
+#include <cstring>
+
 namespace Star {
 
 std::ostream& operator<<(std::ostream& os, LuaValue const& value) {
@@ -488,12 +490,29 @@ ByteArray LuaEngine::compile(ByteArray const& contents, String const& name) {
   return compile(contents.ptr(), contents.size(), name.empty() ? nullptr : name.utf8Ptr());
 }
 
-lua_Debug const& LuaEngine::debugInfo(int level, const char* what) {
+LuaDebugInfo LuaEngine::debugInfo(int level, const char* what) {
   RecursiveMutexLocker locker(m_stateMutex);
-  lua_Debug& debug = m_debugInfo = lua_Debug();
+  lua_Debug debug = {};
   lua_getstack(m_state, level, &debug);
   lua_getinfo(m_state, what, &debug);
-  return debug;
+
+  LuaDebugInfo info;
+  info.event = debug.event;
+  if (debug.name)
+    info.name = debug.name;
+  if (debug.namewhat)
+    info.namewhat = debug.namewhat;
+  if (debug.what)
+    info.what = debug.what;
+  if (debug.source)
+    info.source = debug.source;
+  info.currentline = debug.currentline;
+  info.nups = debug.nups;
+  info.linedefined = debug.linedefined;
+  info.lastlinedefined = debug.lastlinedefined;
+  memcpy(info.short_src, debug.short_src, sizeof(info.short_src));
+  info.short_src[sizeof(info.short_src) - 1] = '\0';
+  return info;
 }
 
 LuaString LuaEngine::createString(std::string const& str) {
@@ -797,9 +816,8 @@ void LuaEngine::propagateErrorWithTraceback(lua_State* from, lua_State* to) {
   }
 }
 
-char const* LuaEngine::stringPtr(int handleIndex) {
-  RecursiveMutexLocker locker(m_stateMutex);
-  return lua_tostring(m_handleThread, handleIndex);
+String LuaEngine::stringPtr(int handleIndex) {
+  return string(handleIndex);
 }
 
 size_t LuaEngine::stringLength(int handleIndex) {
@@ -824,15 +842,8 @@ String LuaEngine::string(int handleIndex) {
   }
 }
 
-StringView LuaEngine::stringView(int handleIndex) {
-  RecursiveMutexLocker locker(m_stateMutex);
-  if (m_nullTerminated > 0)
-    return StringView(lua_tostring(m_handleThread, handleIndex));
-  else {
-    size_t len = 0;
-    const char* data = lua_tolstring(m_handleThread, handleIndex, &len);
-    return StringView(data, len);
-  }
+String LuaEngine::stringView(int handleIndex) {
+  return string(handleIndex);
 }
 
 LuaValue LuaEngine::tableGet(bool raw, int handleIndex, LuaValue const& key) {
