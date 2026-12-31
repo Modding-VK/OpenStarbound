@@ -6,6 +6,7 @@
 #include <deque>
 #include <memory>
 #include <mutex>
+#include <stdexcept>
 #include <utility>
 #include <vector>
 
@@ -69,6 +70,39 @@ public:
     LeaseKind m_kind = LeaseKind::Compute;
   };
 
+  // Declared before the acquire paths, which name these types.
+  struct Waiter {
+    std::condition_variable wake;
+    std::unique_ptr<Slot> slot;
+    bool done = false;
+  };
+
+  class WaiterGuard {
+  public:
+    WaiterGuard(std::deque<Waiter*>& queue, Waiter& waiter, std::unique_lock<std::mutex>& lock)
+      : m_queue(&queue), m_waiter(&waiter), m_lock(&lock) {}
+    WaiterGuard(WaiterGuard const&) = delete;
+    WaiterGuard& operator=(WaiterGuard const&) = delete;
+    ~WaiterGuard() {
+      if (!m_waiter)
+        return;
+      try {
+        if (!m_lock->owns_lock())
+          m_lock->lock();
+      } catch (...) {
+        return;
+      }
+      auto found = std::find(m_queue->begin(), m_queue->end(), m_waiter);
+      if (found != m_queue->end())
+        m_queue->erase(found);
+    }
+
+  private:
+    std::deque<Waiter*>* m_queue;
+    Waiter* m_waiter;
+    std::unique_lock<std::mutex>* m_lock;
+  };
+
   explicit LogicalTemplatePool(size_t computeLeases) : m_computeLimit(std::max<size_t>(computeLeases, 1)) {
     // Giving a slot back must not allocate.
     m_idle.reserve(m_computeLimit + 1);
@@ -88,7 +122,10 @@ public:
     }
     Waiter waiter;
     m_waiters.push_back(&waiter);
-    waiter.wake.wait(lock, [&] { return waiter.done; });
+    // Removes this waiter before the stack object is destroyed, including
+    // when wait throws and the lock has already been released.
+    WaiterGuard guard(m_waiters, waiter, lock);
+    waitUntilDone(waiter, lock);
     if (!waiter.slot)
       return {};
     return Lease(this, std::move(waiter.slot), LeaseKind::Compute);
@@ -98,26 +135,37 @@ public:
   // computed must still commit, and each holder leaves after one commit.
   Lease acquireCommit() {
     std::unique_lock<std::mutex> lock(m_mutex);
-    if (!m_commitLeased) {
-      auto slot = takeSlot();
-      m_commitLeased = true;
-      return Lease(this, std::move(slot), LeaseKind::Commit);
+    for (;;) {
+      if (!m_commitLeased) {
+        auto slot = takeSlot();
+        m_commitLeased = true;
+        return Lease(this, std::move(slot), LeaseKind::Commit);
+      }
+      Waiter waiter;
+      m_commitWaiters.push_back(&waiter);
+      WaiterGuard guard(m_commitWaiters, waiter, lock);
+      waitUntilDone(waiter, lock);
+      if (waiter.slot)
+        return Lease(this, std::move(waiter.slot), LeaseKind::Commit);
+      // close() woke this waiter without a slot. The stage still has to
+      // commit, so take the slot if it is free or wait again.
     }
-    Waiter waiter;
-    m_commitWaiters.push_back(&waiter);
-    waiter.wake.wait(lock, [&] { return waiter.done; });
-    return Lease(this, std::move(waiter.slot), LeaseKind::Commit);
   }
 
-  // Refuses new compute leases and wakes every compute waiter with an empty one.
+  // Refuses new compute leases and wakes every waiter. A compute waiter
+  // leaves with an empty lease. A commit waiter wakes and asks again, so a
+  // stage that already computed can still commit.
   void close() {
     std::lock_guard<std::mutex> lock(m_mutex);
     m_closed = true;
-    for (auto waiter : m_waiters) {
-      waiter->done = true;
-      waiter->wake.notify_one();
-    }
-    m_waiters.clear();
+    wakeAndClear(m_waiters);
+    wakeAndClear(m_commitWaiters);
+  }
+
+  // Test hook: the next wait throws after the waiter is already queued.
+  void failNextWaitForTest() {
+    std::lock_guard<std::mutex> lock(m_mutex);
+    m_failNextWait = true;
   }
 
   void open() {
@@ -145,11 +193,21 @@ public:
   }
 
 private:
-  struct Waiter {
-    std::condition_variable wake;
-    std::unique_ptr<Slot> slot;
-    bool done = false;
-  };
+  void waitUntilDone(Waiter& waiter, std::unique_lock<std::mutex>& lock) {
+    if (m_failNextWait) {
+      m_failNextWait = false;
+      throw std::runtime_error("logical template wait failed");
+    }
+    waiter.wake.wait(lock, [&] { return waiter.done; });
+  }
+
+  static void wakeAndClear(std::deque<Waiter*>& waiters) {
+    for (auto waiter : waiters) {
+      waiter->done = true;
+      waiter->wake.notify_one();
+    }
+    waiters.clear();
+  }
 
   std::unique_ptr<Slot> takeSlot() {
     if (m_idle.empty())
@@ -186,6 +244,7 @@ private:
   size_t m_computeLeases = 0;
   bool m_commitLeased = false;
   bool m_closed = false;
+  bool m_failNextWait = false;
 };
 
 }

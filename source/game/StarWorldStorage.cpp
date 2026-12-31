@@ -2173,16 +2173,20 @@ void WorldStorage::stopLogicalWindowThreads() {
   // A harness hold must not keep join waiting: region threads leave the
   // prepare wait before this function joins them.
   m_logicalTilePrepareHold.store(false, std::memory_order_release);
-  unique_ptr<LogicalSectorRuntime> stoppingRuntime;
+  // The runtime holds LogicalSectorHost&. Declare the host first so the
+  // runtime is destroyed first, and reset in that order after the join.
   unique_ptr<LogicalSectorHost> stoppingHost;
+  unique_ptr<LogicalSectorRuntime> stoppingRuntime;
   {
     RecursiveMutexLocker locker(m_logicalWindowLiveMutex);
     stoppingRuntime = std::move(m_logicalSectorRuntime);
     stoppingHost = std::move(m_logicalHost);
     m_logicalNeighborRecursion = true;
   }
-  if (!stoppingRuntime)
+  if (!stoppingRuntime) {
+    stoppingHost.reset();
     return;
+  }
 
   // Join outside the live lock. A sector thread may be blocked on that lock
   // or inside Npc::init on the shared LuaEngine. The caller may already hold
@@ -2193,6 +2197,7 @@ void WorldStorage::stopLogicalWindowThreads() {
   joinLogicalSectorRuntime(*stoppingRuntime);
   if (stoppingRuntime->failed())
     m_logicalRegionThreadFailed.store(true);
+  destroyLogicalSectorRuntimeBeforeHost(stoppingRuntime, stoppingHost);
   for (unsigned i = 0; i < heldDepth; ++i)
     lockLogicalWindowLive();
 }
