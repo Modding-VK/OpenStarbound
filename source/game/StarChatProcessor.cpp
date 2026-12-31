@@ -79,10 +79,18 @@ String ChatProcessor::connectionNick(ConnectionId clientId) const {
 String ChatProcessor::renick(ConnectionId clientId, String const& nick) {
   RecursiveMutexLocker locker(m_mutex);
 
-  auto& clientInfo = m_clients.get(clientId);
-  m_nicks.remove(clientInfo.nick);
+  // ServerConnectionId is not a chat client. A missing origin must not throw
+  // and must not insert a player into m_clients.
+  auto clientInfo = m_clients.ptr(clientId);
+  if (!clientInfo) {
+    if (clientId == ServerConnectionId)
+      return ServerNick;
+    return {};
+  }
 
-  clientInfo.nick = makeNickUnique(nick);
+  m_nicks.remove(clientInfo->nick);
+
+  clientInfo->nick = makeNickUnique(nick);
   m_clients.get(clientId).nick = nick;
   m_nicks[nick] = clientId;
   return nick;
@@ -238,8 +246,12 @@ bool ChatProcessor::handleCommand(ChatReceivedMessage& message, RecursiveMutexLo
   String response;
 
   if (command == "nick") {
-    auto newNick = renick(message.fromConnection, commandLine.trim());
-    response = strf("Nick changed to {}", newNick);
+    // /nick only renames a connected chat client. A server origin, or any
+    // other origin without a client, is consumed and changes no nick.
+    if (m_clients.contains(message.fromConnection)) {
+      auto newNick = renick(message.fromConnection, commandLine.trim());
+      response = strf("Nick changed to {}", newNick);
+    }
   } else if (command == "w") {
     String target = commandLine.extract();
     if (m_nicks.contains(target))

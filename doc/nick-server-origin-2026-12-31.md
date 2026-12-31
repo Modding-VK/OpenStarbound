@@ -1,0 +1,68 @@
+# `/nick` com origem de servidor
+
+**Data:** 31/12/2026. **Branch:** `cursor/nick-server-origin-282b`, a partir do tip `ee9dd6043e90649e8b25e225c13352caa9197f2c` de `cursor/integration-sector-runtime-7342`. Sem merge.
+
+Contexto: residual da revisão da [PR #393](https://github.com/Modding-VK/OpenStarbound/pull/393), cabeça `baca17d5c88774ed72e51d9449891a4e3f7f5782`. Essa PR continua aberta e não é editada aqui. A [PR #394](https://github.com/Modding-VK/OpenStarbound/pull/394) também continua aberta. `logicalWindowPreview` continua desligado por padrão.
+
+## Objetivo
+
+`/nick` e `/w` continuam no `ChatProcessor` e não passam por `userCommand`. Um `adminBroadcast` cujo texto é `/nick …` chega a `handleCommand` com origem `ServerConnectionId`. Essa origem não está em `m_clients`. `renick` chamava `m_clients.get` e lançava `MapException`. Isto já acontecia no tip; a #393 só remove a recusa de `userCommand` com essa origem.
+
+Um comando de servidor sem cliente não pode lançar. Não se inventa um jogador. O mutex do `CommandProcessor` não entra neste caminho. O mutex do `LuaEngine` também não.
+
+## Comportamento escolhido
+
+Quando `/nick` chega sem um cliente em `m_clients`:
+
+- o comando é consumido e não é reenviado como mensagem de chat;
+- `renick` não corre;
+- nenhum cliente é criado;
+- `ServerNick` continua `server`;
+- o nome pedido não entra em `m_nicks`;
+- nenhuma alcunha de um cliente ligado muda;
+- não há `MapException`.
+
+A resposta habitual `Nick changed to …` só existe quando há cliente. Sem cliente, não há fila de mensagens para essa origem, como já acontece com o resultado de outros comandos de servidor.
+
+`renick` público, chamado com uma origem ausente, também deixa de lançar e não cria cliente. Com `ServerConnectionId` devolve `server`. Com outra origem ausente devolve uma string vazia.
+
+Um jogador ligado continua a poder mudar a própria alcunha com `/nick`. `/w` com origem de servidor já não lia `m_clients` para a origem; fica de fora.
+
+## O que o tip fazia
+
+No tip `ee9dd6043e90649e8b25e225c13352caa9197f2c`, `ChatProcessor::handleCommand` tratava `nick` chamando `renick(message.fromConnection, …)`. `renick` fazia `m_clients.get(clientId)`. `ServerConnectionId` vale `0` e nunca entra em `connectClient`. `Map::get` lança `MapException("Key '…' not found in Map::get()")`.
+
+`UniverseServer::adminBroadcast` chama `ChatProcessor::adminBroadcast`, que faz `broadcast(ServerConnectionId, text)`. Se o texto começa por `/` e não por `//`, `handleCommand` corre ainda no thread do chamador. O `rcon` `say` / `broadcast` e `universe.adminBroadcast` usam esse caminho.
+
+`handleCommand` para `/nick` corre com o mutex do chat preso. `renick` volta a tomar o mesmo mutex recursivo. Não há espera pelo mundo e não há chamada Lua. Esta correção não larga nem prende o mutex do `CommandProcessor` nem o do `LuaEngine`.
+
+## Alteração
+
+- `handleCommand` só chama `renick` quando `m_clients` contém a origem.
+- `renick` usa `m_clients.ptr` e, se a origem faltar, regressa sem alterar mapas.
+- O teste `universe_world_locks` ganha `ServerOriginNickDoesNotThrowOrRenameAClient`, com o preview ligado e desligado. A fixture já cobre o chat. O caso liga um cliente, chama `universe->adminBroadcast("/nick ServerAlias")` sem `pcall`, exige que a chamada volte, que a alcunha do cliente e a do servidor fiquem iguais, que `ServerAlias` não exista e que o texto não seja difundido. Depois o cliente envia `/nick RenamedFixture` e a alcunha muda.
+
+`StarCommandProcessor.cpp` e `StarServerClientContext.cpp` não mudam. As PRs #393 e #394 continuam abertas nesses ficheiros.
+
+## Compatibilidade
+
+Mods, formato de saves, protocolo multiplayer e a API Lua não mudam. O fallback de CPU e o caminho com `logicalWindowPreview` desligado usam o mesmo `ChatProcessor`. Não há caminho GPU nesta correção.
+
+O comportamento observável muda quando um texto de origem servidor é `/nick …`: o servidor continua, em vez de lançar. Um jogador que escreve `/nick` continua a mudar a própria alcunha. `/nick` com origem de servidor nunca alterou a alcunha `server` com sucesso; o tip lançava antes.
+
+## Evidência e limites
+
+Leitura do código no tip `ee9dd6043e90649e8b25e225c13352caa9197f2c`: `ChatProcessor::renick`, `handleCommand`, `broadcast`, `adminBroadcast`, `connectionNick`, `UniverseServer::adminBroadcast`, `processChat`, o relatório e a revisão da #393.
+
+Compilação local com g++ 13.3.0, `-std=c++17 -c`, de `source/game/StarChatProcessor.cpp`, e `-fsyntax-only` de `source/test/universe_world_locks_test.cpp`. Código de saída 0 nos dois. A configuração CMake com o compilador padrão `c++` falhou na ligação de um programa simples (`cannot find -lstdc++`). Com g++, a configuração parou em `find_package(imgui)` e, com `STAR_USE_VENDORED_IMGUI=ON`, em `find_package(SDL3)`. Não houve ligação do binário do teste, execução do teste, jogo, Tracy nem disparo de GitHub Actions. O caso novo ainda não foi observado a falhar no tip nem a passar com a correção.
+
+Ficam de fora:
+
+- a execução do teste `universe_world_locks` nesta máquina;
+- o CI da cabeça, que só corre se alguém pedir o build;
+- `/w` para a alcunha `server`, que `findNick` resolve para `ServerConnectionId` e `whisper` lê com `m_clients.get`;
+- a resposta de um comando de origem servidor, que continua sem cliente de destino;
+- o defeito antigo de `renick`, que calcula uma alcunha única e depois grava o nome pedido;
+- as PRs #393 e #394, cujas branches não foram editadas.
+
+A checklist registra esta correção à espera de revisão independente.

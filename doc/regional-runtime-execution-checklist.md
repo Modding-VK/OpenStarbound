@@ -726,6 +726,12 @@ etapa acima.
   jogador ainda estiver no mundo copiado antes da espera. A espera continua
   sem o mutex de `ServerClientContext`. Falta a revisão independente; ver
   [rpc-revalidation-result-2026-12-30.md](rpc-revalidation-result-2026-12-30.md).
+- [ ] `/nick` com origem de servidor (31/12/2026): o comando continua no
+  `ChatProcessor`. Sem cliente em `m_clients`, `/nick` é consumido, não cria
+  jogador e não lança `MapException`. `ServerNick` continua `server`. O mutex
+  do `CommandProcessor` e o do `LuaEngine` não entram neste caminho. Falta a
+  revisão independente; ver
+  [nick-server-origin-2026-12-31.md](nick-server-origin-2026-12-31.md).
 - [ ] Janela de late-output partilhada entre mundos (29/12/2026): os ponteiros
   de processo `s_sectorOwnedSkip` e `s_dirty` passam a estado de cada
   `WorldServer`. Falta a revisão independente; ver

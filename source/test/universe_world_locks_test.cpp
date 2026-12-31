@@ -917,3 +917,25 @@ TEST_P(UniverseWorldLocksTest, RpcDoesNotApplyOnAWorldThePlayerAlreadyLeft) {
   deliverRpc(context, stayRpc);
   EXPECT_TRUE(stayPromise.finished());
 }
+
+// /nick stays in ChatProcessor and does not go through userCommand. A server
+// origin is not in m_clients, so renick used to throw MapException.
+TEST_P(UniverseWorldLocksTest, ServerOriginNickDoesNotThrowOrRenameAClient) {
+  universe->start();
+  auto client = connect();
+  auto before = universe->clientNick(client.id);
+  requireReturns("Broadcasting /nick from the server", [&] {
+    universe->adminBroadcast("/nick ServerAlias");
+  });
+  EXPECT_EQ(universe->clientNick(client.id), before);
+  EXPECT_EQ(universe->clientNick(ServerConnectionId), String("server"));
+  EXPECT_FALSE(universe->findNick("ServerAlias").isValid());
+  EXPECT_TRUE(universe->isConnectedClient(client.id));
+  letThreadsBlock();
+  EXPECT_FALSE(sawBroadcast(client, "/nick ServerAlias"));
+
+  requireReturns("Renaming the connected client", [&] {
+    sendCommand(client, "/nick RenamedFixture");
+    EXPECT_TRUE(waitFor([&] { return universe->clientNick(client.id) == "RenamedFixture"; }));
+  });
+}
