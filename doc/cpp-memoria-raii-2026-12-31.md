@@ -99,7 +99,7 @@ Logs fora do Git, recolhidos em 31/12/2026:
 | `/tmp/san-cave-tests.log` | 1805 | `1e10c2107993dd884d8e8e1b06577b17c3191d737c396816563f5d87042c5938` |
 | `/tmp/san-core-tests-continue.log` | 1386279 | `de142d336dae1e8ae9b6f10d4e5520816bc90ef8e60c72d71095f68884e3223f` |
 
-Não houve Valgrind nem análise estática além da leitura do código. Não houve execução do jogo. Não houve compilação Windows. Não houve build com Tracy ligado. O commit das alterações fica no fim desta branch; este relatório não fixa o SHA antes do commit.
+Não houve Valgrind nem análise estática além da leitura do código. Não houve execução do jogo. Não houve compilação Windows. Não houve build com Tracy ligado. Commit das alterações: `9a306170b55e7f833bbb06d6752cfdb820b4b350`.
 
 ## O que não foi validado
 
