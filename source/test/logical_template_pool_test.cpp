@@ -162,6 +162,10 @@ TEST_F(LogicalTemplatePoolTest, LimitHoldsUnderLoadAndSlotsAreNeverShared) {
       for (int pass = 0; pass < 50; ++pass) {
         {
           auto lease = pool.acquireCompute();
+          if (!lease) {
+            shared = true;
+            return;
+          }
           int now = ++computing;
           int peak = peakComputing.load();
           while (now > peak && !peakComputing.compare_exchange_weak(peak, now)) {}
@@ -169,6 +173,10 @@ TEST_F(LogicalTemplatePoolTest, LimitHoldsUnderLoadAndSlotsAreNeverShared) {
           --computing;
         }
         auto lease = pool.acquireCommit();
+        if (!lease) {
+          shared = true;
+          return;
+        }
         std::lock_guard<std::mutex> lock(live);
         use(*lease);
       }
@@ -396,6 +404,7 @@ TEST_F(LogicalTemplatePoolTest, NewSourceOrRevisionReplacesTheLentCopy) {
   int produced = 0;
   auto borrow = [&](std::shared_ptr<unsigned> const& source, uint64_t revision) {
     auto lease = pool.acquireCompute();
+    ASSERT_TRUE(bool(lease));
     auto use = (*lease).get(source, revision, ledger, sizeof(Copy),
         +[](Copy const&) { return sizeof(Copy); },
         [&] { ++produced; return std::make_shared<Copy>(Copy{*source, revision}); });

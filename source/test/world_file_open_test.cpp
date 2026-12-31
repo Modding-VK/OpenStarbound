@@ -1,4 +1,5 @@
 #include "StarFile.hpp"
+#include "StarFileSizeLimit.hpp"
 #include "StarTestLockedFile.hpp"
 #include "StarThread.hpp"
 #include "StarUnixIoFault.hpp"
@@ -31,40 +32,39 @@ public:
   explicit WriteProtectedFile(String const& file)
     : m_handle(CreateFileW(stringToUtf16(file).get(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL,
           OPEN_EXISTING, 0, NULL)) {
+    if (m_handle == INVALID_HANDLE_VALUE)
+      return;
     OVERLAPPED start = {};
     m_active = LockFileEx(m_handle, LOCKFILE_FAIL_IMMEDIATELY, 0, MAXDWORD, MAXDWORD, &start) != 0;
   }
   ~WriteProtectedFile() {
-    CloseHandle(m_handle);
+    if (m_handle != INVALID_HANDLE_VALUE)
+      CloseHandle(m_handle);
   }
+  WriteProtectedFile(WriteProtectedFile const&) = delete;
+  WriteProtectedFile& operator=(WriteProtectedFile const&) = delete;
 
 private:
-  HANDLE m_handle;
+  HANDLE m_handle = INVALID_HANDLE_VALUE;
 #else
-  explicit WriteProtectedFile(String const&) {
-    m_oldHandler = signal(SIGXFSZ, SIG_IGN);
-    getrlimit(RLIMIT_FSIZE, &m_oldLimit);
-    rlimit limit = m_oldLimit;
-    limit.rlim_cur = 0;
-    m_active = setrlimit(RLIMIT_FSIZE, &limit) == 0;
-  }
-  ~WriteProtectedFile() {
-    setrlimit(RLIMIT_FSIZE, &m_oldLimit);
-    signal(SIGXFSZ, m_oldHandler);
-  }
+  explicit WriteProtectedFile(String const&) : m_limit(0) {}
 
-private:
-  void (*m_oldHandler)(int);
-  rlimit m_oldLimit;
+  Star::Test::FileSizeLimit m_limit;
 #endif
 
 public:
   bool active() const {
+#ifdef STAR_SYSTEM_WINDOWS
     return m_active;
+#else
+    return m_limit.active();
+#endif
   }
 
 private:
-  bool m_active;
+#ifdef STAR_SYSTEM_WINDOWS
+  bool m_active = false;
+#endif
 };
 
 WorldChunks fixtureChunks(uint8_t count) {

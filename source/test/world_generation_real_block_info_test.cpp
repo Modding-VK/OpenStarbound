@@ -23,6 +23,7 @@
 #include <array>
 #include <cstring>
 #include <functional>
+#include <stdexcept>
 #include <future>
 #include <tuple>
 #include <vector>
@@ -710,6 +711,8 @@ TEST_F(WorldGenerationRealBlockInfoTest, LentTemplatesMatchOneTemplatePerThread)
   LogicalTemplatePool<Slot> pool(3);
   auto lent = run([&](int thread, int stage, Slot&) {
     auto lease = pool.acquireCompute();
+    if (!lease)
+      throw std::runtime_error("compute lease was empty");
     return sample(filled(*lease), thread, stage);
   });
   EXPECT_EQ(perThread, lent);

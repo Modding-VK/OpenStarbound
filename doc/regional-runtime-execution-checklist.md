@@ -761,6 +761,13 @@ etapa acima.
   desreferência. Sem merge e sem Build Windows. Falta a revisão
   independente; ver
   [cpp-memoria-raii-2026-12-31.md](cpp-memoria-raii-2026-12-31.md).
+- [ ] Correções de memória nos testes (31/12/2026): o commit de teste deixa de
+  publicar um `shared_ptr` com ponteiro de outro tipo; o mapa de entidades usa
+  um `World` de teste; handles de teste não se copiam nem fecham um handle
+  inválido; `rlimit` e o sinal ficam iniciados; um lease vazio não é
+  desreferenciado. Sem merge e sem Build Windows. Falta a revisão
+  independente; ver
+  [cpp-memoria-testes-2026-12-31.md](cpp-memoria-testes-2026-12-31.md).
 
 ## Política merge H4/H5 (timer + idle antecipado)
 1. Timer 15–20 min CONTINUA — ao vencer, merge lote mesmo com frentes ativas.
