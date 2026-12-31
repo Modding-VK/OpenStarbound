@@ -40,7 +40,9 @@ void callBinderDrainInbox(SectorCallBinder& b);
 void callBindStepHooks(SectorStepHooks& hooks, SectorCallBinder& binder);
 
 // One object script tick. Depth stays 1, so a nested same-region
-// callScriptedEntity still runs inline and returns. Destructor clears TLS.
+// callScriptedEntity still runs inline and returns. The constructor saves
+// the TLS context that was active. The destructor restores that context,
+// including when the guarded call throws.
 class ObjectScriptCallGuard {
 public:
   ObjectScriptCallGuard(int64_t entityId, Vec2I tile, uint64_t step);
@@ -53,6 +55,7 @@ public:
 
 private:
   SectorCallBinder m_binder;
+  SectorMsgBindingContext m_previous;
 };
 
 }

@@ -3,6 +3,8 @@
 #include "StarSectorCallBinder.hpp"
 #include "StarString.hpp"
 
+#include <stdexcept>
+
 using namespace Star;
 
 namespace {
@@ -188,6 +190,49 @@ TEST(SectorCallBinderTest, GuardClearsTls) {
     EXPECT_TRUE(sectorMsgBindingActive());
   }
   EXPECT_FALSE(sectorMsgBindingActive());
+}
+
+TEST(SectorCallBinderTest, InnerGuardRestoresOuterTls) {
+  clearSectorMsgBinding();
+  ObjectScriptCallGuard outer(11, Vec2I(0, 0), 1);
+  ASSERT_TRUE(sectorMsgBindingActive());
+  EXPECT_EQ(sectorMsgBindingContext().sourceId, 11);
+  auto* outerInbox = sectorMsgBindingContext().inbox;
+  auto* outerOutbox = sectorMsgBindingContext().outbox;
+  ASSERT_EQ(outerInbox, &outer.binder().inbox);
+  ASSERT_EQ(outerOutbox, &outer.binder().outbox);
+
+  {
+    ObjectScriptCallGuard inner(22, Vec2I(2, 2), 2);
+    EXPECT_TRUE(sectorMsgBindingActive());
+    EXPECT_EQ(sectorMsgBindingContext().sourceId, 22);
+    EXPECT_EQ(sectorMsgBindingContext().inbox, &inner.binder().inbox);
+    EXPECT_NE(sectorMsgBindingContext().inbox, outerInbox);
+  }
+
+  EXPECT_TRUE(sectorMsgBindingActive());
+  EXPECT_EQ(sectorMsgBindingContext().sourceId, 11);
+  EXPECT_EQ(sectorMsgBindingContext().step, 1u);
+  EXPECT_EQ(sectorMsgBindingContext().inbox, outerInbox);
+  EXPECT_EQ(sectorMsgBindingContext().outbox, outerOutbox);
+}
+
+TEST(SectorCallBinderTest, InnerGuardRestoresOuterTlsAfterException) {
+  clearSectorMsgBinding();
+  ObjectScriptCallGuard outer(11, Vec2I(0, 0), 1);
+  auto* outerInbox = sectorMsgBindingContext().inbox;
+
+  try {
+    ObjectScriptCallGuard inner(22, Vec2I(2, 2), 2);
+    EXPECT_EQ(sectorMsgBindingContext().sourceId, 22);
+    throw std::runtime_error("script failed");
+  } catch (std::runtime_error const&) {
+  }
+
+  EXPECT_TRUE(sectorMsgBindingActive());
+  EXPECT_EQ(sectorMsgBindingContext().sourceId, 11);
+  EXPECT_EQ(sectorMsgBindingContext().inbox, outerInbox);
+  EXPECT_EQ(sectorMsgBindingContext().inbox, &outer.binder().inbox);
 }
 
 TEST(SectorCallBinderTest, OffPathRunStepIfOnSkipsBinder) {

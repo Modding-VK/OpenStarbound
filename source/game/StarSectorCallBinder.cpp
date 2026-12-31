@@ -34,6 +34,9 @@ void callBinderDrainInbox(SectorCallBinder& b) {
 }
 
 ObjectScriptCallGuard::ObjectScriptCallGuard(int64_t entityId, Vec2I tile, uint64_t step) {
+  // Copy before activate overwrites TLS. The pointers in that copy stay
+  // valid while the outer binder is still alive.
+  m_previous = sectorMsgBindingContext();
   m_binder.keepInactive = false;
   m_binder.base.step = step;
   m_binder.base.sourceId = entityId;
@@ -45,7 +48,10 @@ ObjectScriptCallGuard::ObjectScriptCallGuard(int64_t entityId, Vec2I tile, uint6
 }
 
 ObjectScriptCallGuard::~ObjectScriptCallGuard() {
-  callBinderClear(m_binder);
+  // Restore the saved context. Clearing TLS would drop an outer guard that
+  // is still on the stack. This also runs when the guarded call throws.
+  setSectorMsgBinding(m_previous);
+  m_binder.bindingWasActive = false;
 }
 
 SectorCallBinder& ObjectScriptCallGuard::binder() {
