@@ -32,6 +32,7 @@ STAR_CLASS(FallingBlocksWorld);
 STAR_CLASS(DungeonGeneratorWorld);
 STAR_CLASS(SpawnerWorld);
 STAR_CLASS(WorldGenerator);
+struct MicroDungeonFactoryProduct;
 STAR_CLASS(Plant);
 STAR_CLASS(LiquidsDatabase);
 
@@ -147,6 +148,8 @@ public:
   bool admitBaseTilesPreparation(WorldStorage* worldStorage, Sector const& sector) override;
   bool admitMicroDungeonPlanPreparation(WorldStorage* worldStorage, Sector const& sector) override;
   uint64_t ownerStagesComputedOnWorkers() const override;
+  uint64_t baseTilesComputedOnWorkers() const override;
+  uint64_t microDungeonFactoriesComputedOnWorkers() const override;
   bool prepareLogicalBaseTiles(WorldStorage* worldStorage, LogicalGenerationSnapshot const& snapshot, ServerTileSectorArray::Array& tiles) override;
   void captureLogicalGenerationSnapshot(WorldStorage* worldStorage, LogicalGenerationSnapshot& snapshot) override;
   LogicalGenerationResult prepareLogicalGenerationStage(WorldStorage* worldStorage, LogicalGenerationSnapshot const& snapshot) override;
@@ -317,12 +320,23 @@ private:
       WorldGenerationMemoryClass kind, WorldGenerationSizeEstimate const& estimate);
   void retireBaseTileTask(shared_ptr<WorldGenerationTask> const& task, WorldGenerationTaskOutcome outcome);
   SectorGenerationResult prepareTilesAsync(WorldStorage* worldStorage, Sector const& sector, bool allowAsync);
+  SectorGenerationResult prepareTilesSyncOnWorker(WorldStorage* worldStorage, Sector const& sector);
   SectorGenerationResult generateMicroDungeons(WorldStorage* worldStorage, Sector const& sector, bool allowAsync);
+  // Preview off, with workers. The factory runs on a snapshot; this thread
+  // waits or polls, then replays the recorded writes on the live world.
+  SectorGenerationResult applyMicroDungeonFactoriesAsync(WorldStorage* worldStorage, Sector const& sector,
+      List<MicroDungeonPlan> plans, bool allowAsync, ExplorationProfile* profile, bool planPreview);
   static MicroDungeonPlans planMicroDungeons(WorldTemplatePtr const& templateSource,
       MicroDungeonPlanSnapshot const& snapshot, MicroDungeonPlanAllocator const& allocator,
       WorldGenerationMemoryLedger& ledger);
+  // activateSector cannot return an incomplete sector. When the async plan
+  // queue is full, the plan still runs on a worker and this thread waits.
+  SectorGenerationResult planAndApplyMicroDungeonsOnWorker(WorldStorage* worldStorage, Sector const& sector,
+      ExplorationProfile* profile, bool planPreview);
   void applyMicroDungeonPlan(WorldStorage* worldStorage, MicroDungeonPlan const& plan,
       DungeonGeneratorWorldPtr const& facade, ExplorationProfile* profile, bool planPreview);
+  void publishMicroDungeonPlan(WorldStorage* worldStorage, MicroDungeonPlan const& plan,
+      bool generated, Set<Vec2I> const& footprint, ExplorationProfile* profile, bool planPreview);
   void generateCaveLiquid(WorldStorage* worldStorage, Sector const& sector);
   void prepareSector(WorldStorage* worldStorage, Sector const& sector);
   // Preview off. Copies the halo, computes CaveLiquid or Finalize on a worker,
@@ -363,7 +377,15 @@ private:
     Maybe<WorkerPoolPromise<shared_ptr<LogicalGenerationResult>>> promise;
   };
   HashMap<Sector, PendingOwnerStage> m_pendingOwnerStages;
+  struct PendingMicroDungeonFactory {
+    HashMap<Sector, uint64_t> revisions;
+    bool cancelled = false;
+    Maybe<WorkerPoolPromise<shared_ptr<MicroDungeonFactoryProduct>>> promise;
+  };
+  HashMap<Sector, PendingMicroDungeonFactory> m_pendingMicroDungeonFactories;
   std::atomic<uint64_t> m_ownerStagesOnWorkers{0};
+  std::atomic<uint64_t> m_baseTilesOnWorkers{0};
+  std::atomic<uint64_t> m_microDungeonFactoriesOnWorkers{0};
   Mutex m_logicalStageMutex;
   HashMap<Sector, List<MicroDungeonPlan>> m_logicalMicroDungeonPlans;
   HashMap<Sector, List<QueuedMicroDungeonPlacementSnapshot>> m_logicalQueuedPlacements;

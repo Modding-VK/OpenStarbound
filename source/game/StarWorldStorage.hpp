@@ -176,6 +176,8 @@ struct WorldGeneratorFacade {
   // CaveLiquid and Finalize stages whose calculation ran on a sector worker
   // while the logical window preview was off. The world thread only commits.
   virtual uint64_t ownerStagesComputedOnWorkers() const { return 0; }
+  virtual uint64_t baseTilesComputedOnWorkers() const { return 0; }
+  virtual uint64_t microDungeonFactoriesComputedOnWorkers() const { return 0; }
 
   // Fills a private tile array. Does not read or write WorldStorage tiles.
   // Returns false when the array was not filled and must be discarded.
@@ -307,6 +309,8 @@ public:
   unsigned lastLogicalRegionPassDeadlineMilliseconds() const;
   size_t logicalComputeLeaseLimit() const;
   uint64_t ownerStagesComputedOnWorkers() const;
+  uint64_t baseTilesComputedOnWorkers() const;
+  uint64_t microDungeonFactoriesComputedOnWorkers() const;
   void noteLogicalWindowInterest(List<Sector> const& sectors);
   List<Vec2U> takeLogicalWindowExtras();
   void lockLogicalWindowLive();

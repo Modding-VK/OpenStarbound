@@ -3239,6 +3239,18 @@ uint64_t WorldStorage::ownerStagesComputedOnWorkers() const {
   return m_generatorFacade->ownerStagesComputedOnWorkers();
 }
 
+uint64_t WorldStorage::baseTilesComputedOnWorkers() const {
+  if (!m_generatorFacade)
+    return 0;
+  return m_generatorFacade->baseTilesComputedOnWorkers();
+}
+
+uint64_t WorldStorage::microDungeonFactoriesComputedOnWorkers() const {
+  if (!m_generatorFacade)
+    return 0;
+  return m_generatorFacade->microDungeonFactoriesComputedOnWorkers();
+}
+
 void WorldStorage::publishLogicalWindow(List<Vec2U> const& regions, uint64_t epoch) {
   RecursiveMutexLocker locker(m_logicalWindowLiveMutex);
   if (!m_logicalWindowPreview)

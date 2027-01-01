@@ -190,6 +190,7 @@ SET (star_game_HEADERS
     StarWorldClient.hpp
     StarWorldClientThread.hpp
     StarWorldClientState.hpp
+    StarMicroDungeonSnapshot.hpp
     StarWorldGeneration.hpp
     StarWorldGenerationDependency.hpp
     StarWorldGenerationExecutiveShadow.hpp
@@ -663,6 +664,7 @@ SET (star_game_SOURCES
     StarWorldClient.cpp
     StarWorldClientThread.cpp
     StarWorldClientState.cpp
+    StarMicroDungeonSnapshot.cpp
     StarWorldGeneration.cpp
     StarWorldGenerationDependency.cpp
     StarWorldGenerationExecutiveShadow.cpp

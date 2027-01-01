@@ -3510,6 +3510,10 @@ void WorldServer::setTileProtectionEnabled(bool enabled) {
   m_tileProtectionEnabled = enabled;
 }
 
+bool WorldServer::tileProtectionEnabled() const {
+  return m_tileProtectionEnabled;
+}
+
 void WorldServer::setDungeonId(RectI const& tileArea, DungeonId dungeonId) {
   for (int x = tileArea.xMin(); x < tileArea.xMax(); ++x) {
     for (int y = tileArea.yMin(); y < tileArea.yMax(); ++y) {
@@ -4641,6 +4645,18 @@ uint64_t WorldServer::ownerStagesComputedOnWorkers() const {
   if (!m_worldStorage)
     return 0;
   return m_worldStorage->ownerStagesComputedOnWorkers();
+}
+
+uint64_t WorldServer::baseTilesComputedOnWorkers() const {
+  if (!m_worldStorage)
+    return 0;
+  return m_worldStorage->baseTilesComputedOnWorkers();
+}
+
+uint64_t WorldServer::microDungeonFactoriesComputedOnWorkers() const {
+  if (!m_worldStorage)
+    return 0;
+  return m_worldStorage->microDungeonFactoriesComputedOnWorkers();
 }
 
 StringMap<LuaCallbacks> WorldServer::luaThreadCallbacks() const {
