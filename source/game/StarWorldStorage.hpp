@@ -513,9 +513,8 @@ private:
   void throwIfLogicalRegionThreadFailed();
   bool advanceLogicalPhysicalSectorBody(Sector const& sector);
   // Caller holds the live lock. A complete sector that nobody requested
-  // drops to tiles once no published neighbor still needs its entities.
+  // drops to tiles, unless an entity asks for the sector to stay.
   void releaseAdvanceOnlySector(Sector const& sector);
-  bool advanceNeighborStillNeedsSector(Sector const& sector) const;
   // Exclusive decoded tiles. TileSectorStore owns a unique_ptr array; this
   // aggregate is Rule of Zero and is only moved into the live install.
   struct LogicalPreparedTileLoad {

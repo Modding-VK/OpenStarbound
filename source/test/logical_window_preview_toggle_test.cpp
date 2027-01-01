@@ -569,20 +569,22 @@ TEST_F(LogicalWindowPreviewToggleTest, UnrequestedAdvanceSectorDoesNotStayActive
   requested.append({0, 0});
   storage->noteSectorRequests(requested);
 
-  ASSERT_TRUE(waitFor([&] { return sectorActive({0, 0}); }));
+  bool advanceActiveWithoutRequest = false;
   ASSERT_TRUE(waitFor([&] {
     storage->lockLogicalWindowLive();
     auto level = storage->sectorGenerationLevel({2, 0});
+    bool advanceActive = storage->sectorActive({2, 0});
+    bool requestedActive = storage->sectorActive({0, 0});
+    auto load = storage->sectorLoadLevelOrNone({2, 0});
     storage->unlockLogicalWindowLive();
-    return level && *level == SectorGenerationLevel::Complete;
+    if (level && *level == SectorGenerationLevel::Complete && advanceActive)
+      advanceActiveWithoutRequest = true;
+    return requestedActive && level && *level == SectorGenerationLevel::Complete
+        && !advanceActive
+        && load >= SectorLoadLevel::Tiles && load < SectorLoadLevel::Loaded;
   }));
-  ASSERT_TRUE(waitFor([&] { return !sectorActive({2, 0}); }));
+  EXPECT_FALSE(advanceActiveWithoutRequest);
   EXPECT_TRUE(sectorActive({0, 0}));
-  storage->lockLogicalWindowLive();
-  auto released = storage->sectorLoadLevelOrNone({2, 0});
-  storage->unlockLogicalWindowLive();
-  EXPECT_GE((uint8_t)released, (uint8_t)SectorLoadLevel::Tiles);
-  EXPECT_LT((uint8_t)released, (uint8_t)SectorLoadLevel::Loaded);
 }
 
 // Prefetch loads tiles to advance work. Once the prefetch queue drops the

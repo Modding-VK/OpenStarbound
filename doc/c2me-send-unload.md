@@ -12,7 +12,7 @@ Um setor ainda incompleto fica pendente e não bloqueia o envio dos setores pron
 
 Até à primeira chamada de `noteSectorRequests`, a vida do setor publicado mantém o comportamento anterior. Depois disso, o servidor marca os setores monitorizados pelo cliente e, com o preview desligado, a margem activa. A margem de prefetch não conta como pedido.
 
-Um setor publicado só para adiantar a geração pode chegar a `Complete` para o vizinho pedido terminar o terraform. Quando nenhum vizinho publicado ainda precisa dele, desce a tiles: deixa de estar activo e as entidades saem. Uma entidade que pede para o setor ficar mantém-no.
+Um setor publicado só para adiantar a geração pode chegar a `Complete`, mas desce logo a tiles e deixa de estar activo. O terraform do vizinho pedido aceita esse vizinho completo ao nível de tiles. Uma entidade que pede para o setor ficar mantém-no.
 
 Com o preview desligado, um setor de prefetch que já não está na fila e ninguém pediu sai da memória no tick seguinte, sem esperar o tempo de vida normal do setor. A compressão dessa gravação continua no fio que descarrega; a etapa 5 não foi alterada.
 

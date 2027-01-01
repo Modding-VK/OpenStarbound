@@ -3292,20 +3292,6 @@ SectorLoadLevel WorldStorage::sectorLoadLevelOrNone(Sector const& sector) const 
   return SectorLoadLevel::None;
 }
 
-bool WorldStorage::advanceNeighborStillNeedsSector(Sector const& sector) const {
-  for (auto const& neighbor : adjacentSectors(sector)) {
-    auto metadata = m_sectorMetadata.ptr(neighbor);
-    // Complete and Terraform share no ordering with Finalize: Complete and
-    // Finalize are both 4, and Terraform is 5. Only Complete means finished.
-    if (!metadata || metadata->generationLevel == SectorGenerationLevel::Complete)
-      continue;
-    if (m_logicalWindowPreview && !logicalSectorRegionPublished(neighbor))
-      continue;
-    return true;
-  }
-  return false;
-}
-
 void WorldStorage::releaseAdvanceOnlySector(Sector const& sector) {
   if (!m_sectorRequestsTracked || m_requestedSectors.contains(sector))
     return;
@@ -3313,8 +3299,6 @@ void WorldStorage::releaseAdvanceOnlySector(Sector const& sector) {
   if (!metadata || metadata->generationLevel != SectorGenerationLevel::Complete)
     return;
   if (metadata->loadLevel <= SectorLoadLevel::Tiles)
-    return;
-  if (advanceNeighborStillNeedsSector(sector))
     return;
   if (m_entityMap) {
     bool keepAlive = false;
@@ -3542,18 +3526,7 @@ bool WorldStorage::advanceLogicalPhysicalSectorBody(Sector const& sector) {
       if (auto metadata = m_sectorMetadata.ptr(sector))
         level = metadata->generationLevel;
       if (level == SectorGenerationLevel::Complete) {
-        if (advanceNeighborStillNeedsSector(sector)) {
-          m_logicalNeighborRecursion = false;
-          try {
-            loadSectorToLevel(sector, SectorLoadLevel::Loaded);
-          } catch (...) {
-            m_logicalNeighborRecursion = true;
-            throw;
-          }
-          m_logicalNeighborRecursion = true;
-        } else {
-          releaseAdvanceOnlySector(sector);
-        }
+        releaseAdvanceOnlySector(sector);
         return sectorActive(sector);
       }
     }
@@ -3577,6 +3550,14 @@ bool WorldStorage::advanceLogicalPhysicalSectorBody(Sector const& sector) {
       if (sectorLoadLevel(sector) != SectorLoadLevel::Loaded)
         return false;
       for (auto const& neighbor : adjacentSectors(sector)) {
+        // A complete neighbor that nobody requested stays at tiles. Its tiles
+        // are enough for this terraform. An unfinished neighbor still has to
+        // be loaded.
+        if (auto neighborMeta = m_sectorMetadata.ptr(neighbor)) {
+          if (neighborMeta->generationLevel == SectorGenerationLevel::Complete
+              && neighborMeta->loadLevel >= SectorLoadLevel::Tiles)
+            continue;
+        }
         if (sectorLoadLevel(neighbor) < SectorLoadLevel::Entities)
           return false;
       }
