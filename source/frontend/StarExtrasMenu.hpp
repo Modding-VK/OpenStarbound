@@ -50,6 +50,7 @@ private:
   Json worldThreadingJson() const;
   void applyPerformanceMode(String const& mode);
   void applySectorWorkers(unsigned workers);
+  void applyLogicalWindowPreview(bool enabled);
   void applyRegionalSim(String const& mode);
   void applyThreadingBool(String const& key, bool enabled);
   void applyNpcShadowWorkers(unsigned workers);
