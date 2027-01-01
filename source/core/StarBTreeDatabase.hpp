@@ -261,6 +261,13 @@ private:
   void switchRoot();
   void selectRoot();
   void readRoot();
+  // Walks the tree and, if only the free list is damaged, rebuilds that list
+  // from the blocks the current root does not use. Throws if the tree itself
+  // cannot be read, or if the list cannot be rebuilt safely.
+  void repairFreeListIfNeeded();
+  void collectTreeBlocks(Set<BlockIndex>& used);
+  bool freeListCoversUnusedBlocks(Set<BlockIndex> const& used);
+  void rebuildFreeList(Set<BlockIndex> const& used);
   void doCommit();
   void commitWrites();
   // Shortens the file when enough of it is free. Nothing may be uncommitted.

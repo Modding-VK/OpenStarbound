@@ -1,5 +1,6 @@
 #include "StarBTreeDatabase.hpp"
 #include "StarBuffer.hpp"
+#include "StarDataStreamDevices.hpp"
 #include "StarFile.hpp"
 #include "StarRandom.hpp"
 
@@ -336,5 +337,98 @@ TEST(BTreeDatabaseTest, Threading) {
           }));
     }
   }
+}
+
+namespace {
+  uint32_t const TestBlockSize = 2048;
+  uint32_t const HeaderSize = 512;
+  size_t const RootSelectorBit = 32;
+  size_t const RootInfoStart = 33;
+  size_t const RootInfoSize = 17;
+
+  ByteArray keyBytes(uint32_t k) {
+    k = toBigEndian(k);
+    return ByteArray((char*)(&k), sizeof(k));
+  }
+
+  uint32_t readFreeListHead(String const& path) {
+    ByteArray file = File::readFile(path);
+    DataStreamBuffer stream(std::move(file));
+    stream.seek(RootSelectorBit);
+    bool altRoot = false;
+    stream.read(altRoot);
+    stream.seek(RootInfoStart + (altRoot ? RootInfoSize : 0));
+    return stream.read<uint32_t>();
+  }
+
+  void damageFreeListHead(String const& path) {
+    uint32_t head = readFreeListHead(path);
+    ASSERT_NE(head, (uint32_t)-1);
+    auto file = File::open(path, IOMode::ReadWrite);
+    file->writeFullAbsolute(HeaderSize + head * (StreamOffset)TestBlockSize, "XX", 2);
+    file->close();
+  }
+}
+
+// A world whose free list is damaged still opens and reads. The next save has
+// to succeed after the list is rebuilt, or the open has to be refused.
+TEST(BTreeDatabaseTest, DamagedFreeListSavesAgainOrRefusesToOpen) {
+  auto tmpFile = File::temporaryFile();
+  String path = tmpFile->deviceName();
+  auto cleanup = finally([&]() {
+    tmpFile.reset();
+    if (File::exists(path))
+      File::remove(path);
+    if (File::exists(path + ".fail"))
+      File::remove(path + ".fail");
+  });
+
+  BTreeDatabase db("TestDB", 4);
+  db.setAutoCommit(false);
+  db.setBlockSize(TestBlockSize);
+  db.setIODevice(tmpFile);
+  db.open();
+
+  for (uint32_t k = 1; k <= 200; ++k) {
+    ByteArray value(32, (char)(k % 251));
+    db.insert(keyBytes(k), value);
+  }
+  db.commit();
+  for (uint32_t k = 1; k <= 150; ++k)
+    db.remove(keyBytes(k));
+  db.commit();
+  db.close(true);
+
+  damageFreeListHead(path);
+
+  tmpFile->open(IOMode::ReadWrite);
+  bool opened = false;
+  try {
+    db.open();
+    opened = true;
+  } catch (std::exception const&) {
+    opened = false;
+  }
+
+  ASSERT_TRUE(opened);
+
+  auto kept = db.find(keyBytes(180));
+  ASSERT_TRUE((bool)kept);
+  EXPECT_EQ(*kept, ByteArray(32, (char)(180 % 251)));
+
+  ByteArray added(32, (char)7);
+  db.insert(keyBytes(900), added);
+  ASSERT_NO_THROW(db.commit());
+  db.close(true);
+
+  tmpFile->open(IOMode::ReadWrite);
+  db.open();
+  auto stored = db.find(keyBytes(900));
+  ASSERT_TRUE((bool)stored);
+  EXPECT_EQ(*stored, added);
+  EXPECT_EQ(db.totalBlockCount(), db.freeBlockCount() + db.indexBlockCount() + db.leafBlockCount());
+  db.close(true);
+
+  EXPECT_TRUE(File::exists(path + ".fail"));
 }
 

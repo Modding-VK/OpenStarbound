@@ -2,6 +2,7 @@
 #include "StarSha256.hpp"
 #include "StarVlqEncoding.hpp"
 #include "StarLogging.hpp"
+#include "StarFile.hpp"
 
 namespace Star {
 
@@ -137,6 +138,17 @@ bool BTreeDatabase::open() {
     m_keySize = ds.read<uint32_t>();
 
     readRoot();
+
+    // The tree can still be read when only the free list is damaged. Check that
+    // before the world is treated as open, and rebuild the list when the tree
+    // itself is intact.
+    try {
+      repairFreeListIfNeeded();
+    } catch (...) {
+      m_open = false;
+      m_indexCache.clear();
+      throw;
+    }
 
     if (m_device->isWritable()) {
       // If another process stopped right after selecting this root, make sure
@@ -973,6 +985,8 @@ auto BTreeDatabase::readFreeIndexBlock(BlockIndex blockIndex) -> FreeIndexBlock 
   rawReadBlock(blockIndex, 2 + sizeof(BlockIndex), buffer.ptr(), 4);
   buffer.seek(0);
   size_t numFree = buffer.read<uint32_t>();
+  if (numFree > maxFreeIndexLength())
+    throw DBException::format("Free index block {} lists more blocks than it can hold", blockIndex);
 
   for (size_t i = 0; i < numFree; ++i) {
     rawReadBlock(blockIndex, 6 + sizeof(BlockIndex) + sizeof(BlockIndex) * i, buffer.ptr(), sizeof(BlockIndex));
@@ -1123,6 +1137,133 @@ void BTreeDatabase::readRoot() {
   // the disk. Do not cut off blocks that only the other one uses.
   if (m_rootUnconfirmed)
     m_deviceSize = max(m_deviceSize, m_device->size());
+}
+
+void BTreeDatabase::collectTreeBlocks(Set<BlockIndex>& used) {
+  if (m_blockSize == 0 || m_deviceSize < HeaderSize || (m_deviceSize - HeaderSize) % m_blockSize != 0)
+    throw DBException("Database size is not a whole number of blocks");
+
+  BlockIndex blockCount = (m_deviceSize - HeaderSize) / m_blockSize;
+  checkBlockIndex(m_root);
+
+  auto note = [&](BlockIndex block) {
+    checkBlockIndex(block);
+    if (!used.add(block))
+      throw DBException::format("Block {} is used twice by the tree", block);
+  };
+
+  struct TreeBlocksVisitor {
+    bool operator()(shared_ptr<IndexNode> const& index) {
+      note(index->self);
+      return true;
+    }
+
+    bool operator()(shared_ptr<LeafNode> const& leaf) {
+      note(leaf->self);
+      BlockIndex next = leaf->self;
+      for (BlockIndex step = 0; step < blockCount; ++step) {
+        DataStreamBuffer pointerBuffer(sizeof(BlockIndex));
+        parent->readBlock(next, parent->m_blockSize - sizeof(BlockIndex), pointerBuffer.ptr(), sizeof(BlockIndex));
+        pointerBuffer.seek(0);
+        next = pointerBuffer.read<BlockIndex>();
+        if (next == InvalidBlockIndex)
+          return true;
+        note(next);
+      }
+      throw DBException("Leaf block chain does not end");
+    }
+
+    BTreeDatabase* parent = nullptr;
+    function<void(BlockIndex)> note;
+    BlockIndex blockCount = 0;
+  };
+
+  TreeBlocksVisitor visitor;
+  visitor.parent = this;
+  visitor.note = note;
+  visitor.blockCount = blockCount;
+  m_impl.forAllNodes(visitor);
+}
+
+bool BTreeDatabase::freeListCoversUnusedBlocks(Set<BlockIndex> const& used) {
+  BlockIndex blockCount = (m_deviceSize - HeaderSize) / m_blockSize;
+  Set<BlockIndex> accounted = used;
+
+  try {
+    BlockIndex next = m_headFreeIndexBlock;
+    while (next != InvalidBlockIndex) {
+      if (accounted.size() >= blockCount)
+        return false;
+      checkBlockIndex(next);
+      if (!accounted.add(next))
+        return false;
+
+      FreeIndexBlock indexBlock = readFreeIndexBlock(next);
+      for (BlockIndex block : indexBlock.freeBlocks) {
+        checkBlockIndex(block);
+        if (!accounted.add(block))
+          return false;
+      }
+      next = indexBlock.nextFreeBlock;
+    }
+  } catch (DBException const&) {
+    return false;
+  }
+
+  return accounted.size() == blockCount;
+}
+
+void BTreeDatabase::rebuildFreeList(Set<BlockIndex> const& used) {
+  String path = m_device->deviceName();
+  if (File::isFile(path)) {
+    m_device->sync();
+    String backup = path + ".fail";
+    if (!File::exists(backup))
+      File::copy(path, backup);
+    if (!File::isFile(backup))
+      throw DBException::format("Could not keep a copy of '{}' before rebuilding its free list", path);
+  }
+
+  m_availableBlocks.clear();
+  m_pendingFree.clear();
+  m_indexCache.clear();
+  m_uncommitted.clear();
+  m_uncommittedWrites.clear();
+
+  BlockIndex blockCount = (m_deviceSize - HeaderSize) / m_blockSize;
+  for (BlockIndex block = 0; block < blockCount; ++block) {
+    if (!used.contains(block))
+      m_pendingFree.add(block);
+  }
+  m_headFreeIndexBlock = InvalidBlockIndex;
+
+  if (m_pendingFree.empty()) {
+    if (m_rootUnconfirmed)
+      selectRoot();
+    writeRoot();
+    switchRoot();
+  } else {
+    doCommit();
+  }
+
+  Logger::warn("[BTreeDatabase] Rebuilt the free block list of '{}'", path);
+}
+
+void BTreeDatabase::repairFreeListIfNeeded() {
+  Set<BlockIndex> used;
+  collectTreeBlocks(used);
+  if (freeListCoversUnusedBlocks(used))
+    return;
+
+  if (!m_device->isWritable())
+    throw DBException::format("Free block list of '{}' is damaged and the database is not writable", m_device->deviceName());
+
+  rebuildFreeList(used);
+
+  used.clear();
+  collectTreeBlocks(used);
+  if (!freeListCoversUnusedBlocks(used))
+    throw DBException::format("Could not rebuild the free block list of '{}'", m_device->deviceName());
 }
 
 void BTreeDatabase::doRollback() {
