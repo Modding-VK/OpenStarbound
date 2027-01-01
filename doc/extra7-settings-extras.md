@@ -17,7 +17,8 @@ still lists category `gamepad` (dual-path, Q7).
   category art as Game Binds): **THREAD** | **CLOUD** | **OTHER**.
 - **THREAD** holds OpenStarbound / sector-runtime `worldThreading` keys.
   Boolean gates use checkboxes. Keys with more than two values use a button
-  that opens a list (`choiceMenu`); the game has no native dropdown.
+  that opens a selectable list beside the button, the same model as
+  `performanceMode`. The stored values are unchanged.
 - **CLOUD** holds only Sync Cloud / Cloud Storage.
 - **OTHER** holds the previous Extra checkboxes plus **Diagnostics**, which
   opens `ExplorationProfilingMenu` (same lazy pane as before via
@@ -76,9 +77,9 @@ Does **not** reset Keybindings, Programs, DenseUint32, or unrelated config.
 
 ## Implementation
 
-- `source/frontend/StarExtrasMenu.{hpp,cpp}` — Diagnostics callback into OptionsMenu; list overlay for multi-value threading keys
+- `source/frontend/StarExtrasMenu.{hpp,cpp}` — Diagnostics callback into OptionsMenu; selectable list beside each multi-value threading key
 - `source/frontend/StarWorldThreadingExtras.hpp` — merge helpers that keep sibling `worldThreading` keys
-- `assets/opensb/interface/opensb/extras/extras.config` — three tabs + `choiceMenu`
+- `assets/opensb/interface/opensb/extras/extras.config` — three tabs and the `performanceMode` list
 - `assets/opensb/interface/optionsmenu/optionsmenu.config.patch` — `showExtras` @ Diagnostics slot; `showDiagnostics` null
 - `OptionsMenu::displayExtras` / `displayDiagnostics` + Agent child wiring (TitleScreen / MainInterface)
 - Runtime gate: `StarChat::tryAutocompleteCommand` reads `opensbChatCommandAutocomplete`
