@@ -127,6 +127,21 @@ ENDIF()
 ADD_TEST(NAME entity_map COMMAND $<TARGET_FILE:entity_map_tests>)
 SET_TESTS_PROPERTIES(entity_map PROPERTIES LABELS "NoAssets" TIMEOUT 120)
 
+# Saved-sector read and sector writes run on the WorldStorage disk thread.
+ADD_EXECUTABLE(world_storage_disk_thread_tests
+  $<TARGET_OBJECTS:star_extern> $<TARGET_OBJECTS:star_core> $<TARGET_OBJECTS:star_base> $<TARGET_OBJECTS:star_game>
+  gtest/gtest-all.cc
+  core_tests_main.cpp
+  StarWorldGenerationTestDirectory.hpp
+  world_storage_disk_thread_test.cpp)
+IF(STAR_ENABLE_TRACY)
+  TARGET_LINK_LIBRARIES(world_storage_disk_thread_tests PRIVATE ${STAR_EXT_LIBS} Tracy::TracyClient)
+ELSE()
+  TARGET_LINK_LIBRARIES(world_storage_disk_thread_tests PRIVATE ${STAR_EXT_LIBS})
+ENDIF()
+ADD_TEST(NAME world_storage_disk_thread COMMAND $<TARGET_FILE:world_storage_disk_thread_tests>)
+SET_TESTS_PROPERTIES(world_storage_disk_thread PROPERTIES LABELS "NoAssets" TIMEOUT 120)
+
 # Real WorldStorage and region threads under a Root with first-party fixture
 # files, so it needs no installed game assets.
 ADD_EXECUTABLE(logical_window_preview_toggle_tests

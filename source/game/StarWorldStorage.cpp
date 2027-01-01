@@ -638,18 +638,44 @@ WorldStorage::WorldStorage(WorldChunks const& chunks, WorldGeneratorFacadePtr co
   m_entityMap = make_shared<EntityMap>(worldSize, MinServerEntityId, MaxServerEntityId);
 }
 
+struct WorldStorage::PendingDiskWrite {
+  uint64_t sequence = 0;
+  ByteArray key;
+  Maybe<TileSectorStore> tiles;
+  Maybe<EntitySectorStore> entities;
+  Maybe<ByteArray> compressed;
+};
+
+struct WorldStorage::DiskDecodeJob {
+  ByteArray bytes;
+  bool tiles = true;
+  Maybe<TileSectorStore> tileStore;
+  Maybe<EntitySectorStore> entityStore;
+  std::exception_ptr failure;
+  bool done = false;
+};
+
+struct WorldStorage::DiskReadJob {
+  ByteArray key;
+  Maybe<ByteArray> result;
+  std::exception_ptr failure;
+  bool done = false;
+};
+
 WorldStorage::~WorldStorage() {
   stopLogicalWindowThreads();
   // An exception leaving a destructor would end the whole server.
   try {
     if (m_db.isOpen()) {
       unloadAll(true);
+      flushDiskWrites();
       m_db.close();
     }
   } catch (std::exception const& e) {
     Logger::error("WorldStorage: Could not save the world while closing it: {}", outputException(e, false));
     closeAfterFailure();
   }
+  stopDiskThread(false);
 }
 
 VersionedJson WorldStorage::worldMetadata() {
@@ -2135,8 +2161,8 @@ void WorldStorage::tick(float dt, String const* worldId) {
 
         if (!zombiesToStore.empty()) {
           EntitySectorStore sectorStore;
-          if (auto res = m_db.find(entitySectorKey(sector)))
-            sectorStore = readEntitySector(*res);
+          if (auto res = findSectorRecord(entitySectorKey(sector)))
+            sectorStore = readSavedEntitySector(*res);
 
           UniqueIndexStore storedUniques;
           for (auto const& entity : zombiesToStore) {
@@ -2146,7 +2172,7 @@ void WorldStorage::tick(float dt, String const* worldId) {
               storedUniques.add(*uniqueId, {sector, entity->position()});
             sectorStore.append(entityFactory->storeVersionedEntity(entity));
           }
-          m_db.insert(entitySectorKey(sector), writeEntitySector(sectorStore));
+          enqueueEntitySectorWrite(entitySectorKey(sector), std::move(sectorStore));
           mergeSectorUniques(sector, storedUniques);
         }
       }
@@ -2254,6 +2280,7 @@ void WorldStorage::sync() {
     throwIfLogicalRegionThreadFailed();
     for (auto const& pair : m_sectorMetadata)
       syncSector(pair.first);
+    flushDiskWrites();
     ExplorationProfile::Scope commitTiming(m_explorationProfile.get(), "storage.sync.commit");
     m_db.commit();
   } catch (std::exception const& e) {
@@ -2273,6 +2300,7 @@ WorldChunks WorldStorage::readChunks() {
     throwIfLogicalRegionThreadFailed();
     for (auto const& pair : m_sectorMetadata)
       syncSector(pair.first);
+    flushDiskWrites();
 
     WorldChunks chunks;
     m_db.forAll([&chunks](ByteArray k, ByteArray v) {
@@ -2500,6 +2528,7 @@ WorldStorage::WorldStorage() {
 }
 
 void WorldStorage::closeAfterFailure() {
+  stopDiskThread(false);
   closeAfterFailure(m_db);
 }
 
@@ -2754,9 +2783,9 @@ void WorldStorage::loadSectorToLevel(Sector const& sector, SectorLoadLevel targe
 
     if (currentLoad == SectorLoadLevel::Tiles) {
       ExplorationProfile::Scope total(m_explorationProfile.get(), "storage.tiles.total");
-      // A full load may immediately proceed to entities and callbacks. Keep
-      // that legacy contract synchronous; only background Tiles-only callers
-      // may defer immutable-byte decoding to the sector worker pool.
+      // The caller still waits so entities and callbacks see installed tiles.
+      // The database read and the decode run on the disk thread. A Tiles-only
+      // caller may still defer decoding to the sector worker pool.
       bool decodePreview = targetLoadLevel == SectorLoadLevel::Tiles
           && Root::singleton().configuration()->get("worldThreading", JsonObject())
               .getBool("savedTileDecodeAsyncPreview", false)
@@ -2768,7 +2797,7 @@ void WorldStorage::loadSectorToLevel(Sector const& sector, SectorLoadLevel targe
           return;
       }
       ExplorationProfile::Scope timing(m_explorationProfile.get(), "storage.tiles.read");
-      auto res = m_db.find(tileSectorKey(sector));
+      auto res = findSectorRecord(tileSectorKey(sector));
       timing.stop();
       if (res) {
         if (m_explorationProfile) {
@@ -2799,7 +2828,7 @@ void WorldStorage::loadSectorToLevel(Sector const& sector, SectorLoadLevel targe
           if (m_explorationProfile)
             m_explorationProfile->count("storage.tiles.async.pendingLimit");
         }
-        TileSectorStore sectorStore = readTileSector(*res, m_explorationProfile.get());
+        TileSectorStore sectorStore = readSavedTileSector(*res);
         timing.next("storage.tiles.install");
         m_tileArray->loadSector(sector, std::move(sectorStore.tiles));
         markTileSectorSynced(sector);
@@ -2829,14 +2858,14 @@ void WorldStorage::loadSectorToLevel(Sector const& sector, SectorLoadLevel targe
       ExplorationProfile::Scope total(m_explorationProfile.get(), "storage.entities.total");
       List<EntityPtr> addedEntities;
       ExplorationProfile::Scope timing(m_explorationProfile.get(), "storage.entities.read");
-      auto res = m_db.find(entitySectorKey(sector));
+      auto res = findSectorRecord(entitySectorKey(sector));
       timing.stop();
       if (res) {
         if (m_explorationProfile) {
           m_explorationProfile->count("entitySectorsFromStorage");
           m_explorationProfile->count("entityBytesFromStorage", res->size());
         }
-        EntitySectorStore sectorStore = readEntitySector(*res, m_explorationProfile.get());
+        EntitySectorStore sectorStore = readSavedEntitySector(*res);
         timing.next("storage.entities.create");
         for (auto const& entityStore : sectorStore) {
           try {
@@ -2977,8 +3006,8 @@ bool WorldStorage::unloadSectorToLevel(Sector const& sector, SectorLoadLevel tar
       // not loaded, we need to load and merge with them, otherwise we should be
       // overwriting them.
       if (metadata.loadLevel < SectorLoadLevel::Entities) {
-        if (auto res = m_db.find(entitySectorKey(sector)))
-          sectorStore = readEntitySector(*res);
+        if (auto res = findSectorRecord(entitySectorKey(sector)))
+          sectorStore = readSavedEntitySector(*res);
       }
 
       UniqueIndexStore storedUniques;
@@ -2990,7 +3019,7 @@ bool WorldStorage::unloadSectorToLevel(Sector const& sector, SectorLoadLevel tar
           storedUniques.add(*uniqueId, {sector, position});
         sectorStore.append(entityFactory->storeVersionedEntity(entity));
       }
-      m_db.insert(entitySectorKey(sector), writeEntitySector(sectorStore));
+      enqueueEntitySectorWrite(entitySectorKey(sector), std::move(sectorStore));
       if (metadata.loadLevel < SectorLoadLevel::Entities)
         mergeSectorUniques(sector, storedUniques);
       else
@@ -3012,7 +3041,7 @@ bool WorldStorage::unloadSectorToLevel(Sector const& sector, SectorLoadLevel tar
       TileSectorStore sectorStore;
       sectorStore.tiles = m_tileArray->unloadSector(sector);
       sectorStore.generationLevel = metadata.generationLevel;
-      m_db.insert(tileSectorKey(sector), writeTileSector(sectorStore));
+      enqueueTileSectorWrite(tileSectorKey(sector), std::move(sectorStore));
       m_syncedTileRevisions.remove(sector);
       // Unloading does not remove existing queue interest. Preserve the request
       // identity and report an observation rather than a false terminal event.
@@ -3057,7 +3086,7 @@ void WorldStorage::syncSector(Sector const& sector) {
         sectorStore.append(entityFactory->storeVersionedEntity(entity));
       }
     }
-    m_db.insert(entitySectorKey(sector), writeEntitySector(sectorStore));
+    enqueueEntitySectorWrite(entitySectorKey(sector), std::move(sectorStore));
     updateSectorUniques(sector, storedUniques);
   }
 
@@ -3066,7 +3095,7 @@ void WorldStorage::syncSector(Sector const& sector) {
     TileSectorStore sectorStore;
     sectorStore.tiles = m_tileArray->copySector(sector);
     sectorStore.generationLevel = metadata.generationLevel;
-    m_db.insert(tileSectorKey(sector), writeTileSector(sectorStore));
+    enqueueTileSectorWrite(tileSectorKey(sector), std::move(sectorStore));
     markTileSectorSynced(sector);
     if (m_explorationProfile)
       m_explorationProfile->count("storage.sync.dirtyTiles");
@@ -3338,11 +3367,11 @@ WorldStorage::LogicalPreparedTileLoad WorldStorage::prepareLogicalTileLoadOutsid
   LogicalPreparedTileLoad prepared;
   // Database reads already take their own lock. Decode uses Root databases and
   // no live tile array. ExplorationProfile is updated later, under the live lock.
-  auto res = m_db.find(tileSectorKey(sector));
+  auto res = findSectorRecord(tileSectorKey(sector));
   if (res) {
     prepared.found = true;
     prepared.byteCount = res->size();
-    prepared.store = readTileSector(*res, nullptr);
+    prepared.store = readSavedTileSector(*res);
   }
   m_logicalTileLoadsPreparedOutsideLiveLock.fetch_add(1, std::memory_order_relaxed);
   // Harness hold: RAII so an exception cannot leave the held count stuck.
@@ -3722,6 +3751,298 @@ void WorldStorage::removeUniqueIndexEntry(String const& uniqueId, Sector const& 
         else
           m_db.insert(uniqueIndexKey(uniqueId), writeUniqueIndexStore(*uniqueIndex));
       }
+    }
+  }
+}
+
+void WorldStorage::setDiskWriteHold(bool hold) {
+  m_diskWriteHold.store(hold, std::memory_order_release);
+  MutexLocker locker(m_diskMutex);
+  if (!hold)
+    m_diskWriteHeld.store(false, std::memory_order_release);
+  m_diskCv.broadcast();
+}
+
+bool WorldStorage::diskWriteHeld() const {
+  return m_diskWriteHeld.load(std::memory_order_acquire);
+}
+
+void WorldStorage::throwIfDiskFailed() {
+  std::exception_ptr failure;
+  {
+    MutexLocker locker(m_diskMutex);
+    failure = m_diskFailure;
+  }
+  if (failure)
+    std::rethrow_exception(failure);
+}
+
+void WorldStorage::ensureDiskThread() {
+  if (!m_diskThread)
+    m_diskThread = Thread::invoke("WorldStorageDisk", [this]() { diskThreadMain(); });
+}
+
+void WorldStorage::failDiskJobs() {
+  auto stopped = std::make_exception_ptr(WorldStorageException("WorldStorage disk thread stopped"));
+  for (auto& job : m_diskDecodeJobs) {
+    if (!job->done) {
+      job->failure = stopped;
+      job->done = true;
+    }
+  }
+  m_diskDecodeJobs.clear();
+  for (auto& job : m_diskReadJobs) {
+    if (!job->done) {
+      job->failure = stopped;
+      job->done = true;
+    }
+  }
+  m_diskReadJobs.clear();
+  m_diskCv.broadcast();
+}
+
+Maybe<ByteArray> WorldStorage::findSectorRecord(ByteArray const& key) {
+  throwIfDiskFailed();
+  auto job = make_shared<DiskReadJob>();
+  job->key = key;
+  MutexLocker locker(m_diskMutex);
+  ensureDiskThread();
+  m_diskReadJobs.append(job);
+  m_diskCv.broadcast();
+  while (!job->done && !m_diskFailure && !m_diskStop)
+    m_diskCv.wait(m_diskMutex);
+  if (job->failure)
+    std::rethrow_exception(job->failure);
+  if (m_diskFailure)
+    std::rethrow_exception(m_diskFailure);
+  if (!job->done)
+    throw WorldStorageException("WorldStorage disk thread stopped before the sector read finished");
+  return job->result;
+}
+
+WorldStorage::TileSectorStore WorldStorage::readSavedTileSector(ByteArray const& bytes) {
+  auto job = make_shared<DiskDecodeJob>();
+  job->bytes = bytes;
+  job->tiles = true;
+  {
+    MutexLocker locker(m_diskMutex);
+    ensureDiskThread();
+    m_diskDecodeJobs.append(job);
+    m_diskCv.broadcast();
+    while (!job->done && !m_diskFailure && !m_diskStop)
+      m_diskCv.wait(m_diskMutex);
+    if (job->failure)
+      std::rethrow_exception(job->failure);
+    if (m_diskFailure)
+      std::rethrow_exception(m_diskFailure);
+    if (!job->done)
+      throw WorldStorageException("WorldStorage disk thread stopped before the tile decode finished");
+  }
+  return std::move(*job->tileStore);
+}
+
+WorldStorage::EntitySectorStore WorldStorage::readSavedEntitySector(ByteArray const& bytes) {
+  auto job = make_shared<DiskDecodeJob>();
+  job->bytes = bytes;
+  job->tiles = false;
+  {
+    MutexLocker locker(m_diskMutex);
+    ensureDiskThread();
+    m_diskDecodeJobs.append(job);
+    m_diskCv.broadcast();
+    while (!job->done && !m_diskFailure && !m_diskStop)
+      m_diskCv.wait(m_diskMutex);
+    if (job->failure)
+      std::rethrow_exception(job->failure);
+    if (m_diskFailure)
+      std::rethrow_exception(m_diskFailure);
+    if (!job->done)
+      throw WorldStorageException("WorldStorage disk thread stopped before the entity decode finished");
+  }
+  return std::move(*job->entityStore);
+}
+
+void WorldStorage::enqueueTileSectorWrite(ByteArray key, TileSectorStore store) {
+  throwIfDiskFailed();
+  auto pending = make_shared<PendingDiskWrite>();
+  pending->key = key;
+  pending->tiles = std::move(store);
+  MutexLocker locker(m_diskMutex);
+  ensureDiskThread();
+  pending->sequence = ++m_nextDiskSequence;
+  m_pendingDiskWrites[std::move(key)] = std::move(pending);
+  m_diskCv.broadcast();
+}
+
+void WorldStorage::enqueueEntitySectorWrite(ByteArray key, EntitySectorStore store) {
+  throwIfDiskFailed();
+  auto pending = make_shared<PendingDiskWrite>();
+  pending->key = key;
+  pending->entities = std::move(store);
+  MutexLocker locker(m_diskMutex);
+  ensureDiskThread();
+  pending->sequence = ++m_nextDiskSequence;
+  m_pendingDiskWrites[std::move(key)] = std::move(pending);
+  m_diskCv.broadcast();
+}
+
+void WorldStorage::flushDiskWrites() {
+  if (!m_diskThread)
+    return;
+  MutexLocker locker(m_diskMutex);
+  while ((!m_pendingDiskWrites.empty() || !m_diskDecodeJobs.empty() || !m_diskReadJobs.empty()) && !m_diskFailure)
+    m_diskCv.wait(m_diskMutex);
+  if (m_diskFailure)
+    std::rethrow_exception(m_diskFailure);
+}
+
+void WorldStorage::stopDiskThread(bool flush) {
+  if (!m_diskThread)
+    return;
+  if (flush) {
+    try {
+      flushDiskWrites();
+    } catch (...) {
+    }
+  }
+  {
+    MutexLocker locker(m_diskMutex);
+    m_diskStop = true;
+    m_diskWriteHold.store(false, std::memory_order_release);
+    m_diskWriteHeld.store(false, std::memory_order_release);
+    m_diskCv.broadcast();
+  }
+  m_diskThread.finish();
+  MutexLocker locker(m_diskMutex);
+  failDiskJobs();
+}
+
+void WorldStorage::diskThreadMain() {
+  while (true) {
+    shared_ptr<DiskDecodeJob> decode;
+    shared_ptr<DiskReadJob> read;
+    shared_ptr<PendingDiskWrite> write;
+    bool compress = false;
+    {
+      MutexLocker locker(m_diskMutex);
+      while (true) {
+        if (!m_diskDecodeJobs.empty()) {
+          decode = m_diskDecodeJobs.takeLast();
+          break;
+        }
+
+        for (auto const& pending : m_pendingDiskWrites) {
+          if (!pending.second->compressed) {
+            write = pending.second;
+            compress = true;
+            break;
+          }
+        }
+        if (write)
+          break;
+
+        if (!m_diskReadJobs.empty()) {
+          read = m_diskReadJobs.takeLast();
+          break;
+        }
+
+        if (!m_diskWriteHold.load(std::memory_order_acquire)) {
+          for (auto const& pending : m_pendingDiskWrites) {
+            write = pending.second;
+            break;
+          }
+        }
+        if (write)
+          break;
+
+        m_diskWriteHeld.store(m_diskWriteHold.load(std::memory_order_acquire) && !m_pendingDiskWrites.empty(),
+            std::memory_order_release);
+        if (m_diskStop)
+          return;
+        m_diskCv.wait(m_diskMutex);
+      }
+    }
+
+    try {
+      if (decode) {
+        if (decode->tiles)
+          decode->tileStore = readTileSector(decode->bytes, nullptr);
+        else
+          decode->entityStore = readEntitySector(decode->bytes, nullptr);
+        MutexLocker locker(m_diskMutex);
+        decode->done = true;
+        m_diskCv.broadcast();
+        continue;
+      }
+
+      if (compress) {
+        ByteArray compressed = write->tiles ? writeTileSector(*write->tiles) : writeEntitySector(*write->entities);
+        MutexLocker locker(m_diskMutex);
+        auto current = m_pendingDiskWrites.ptr(write->key);
+        if (current && (*current)->sequence == write->sequence)
+          (*current)->compressed = std::move(compressed);
+        m_diskCv.broadcast();
+        continue;
+      }
+
+      if (read) {
+        bool defer = false;
+        Maybe<ByteArray> found;
+        {
+          MutexLocker locker(m_diskMutex);
+          if (auto pending = m_pendingDiskWrites.ptr(read->key)) {
+            if ((*pending)->compressed)
+              found = *(*pending)->compressed;
+            else
+              defer = true;
+          }
+        }
+        if (defer) {
+          MutexLocker locker(m_diskMutex);
+          m_diskReadJobs.append(read);
+          continue;
+        }
+        if (!found)
+          found = m_db.find(read->key);
+        MutexLocker locker(m_diskMutex);
+        // A write may have been queued while the database read ran.
+        if (auto pending = m_pendingDiskWrites.ptr(read->key)) {
+          if (!(*pending)->compressed) {
+            m_diskReadJobs.append(read);
+            m_diskCv.broadcast();
+            continue;
+          }
+          found = *(*pending)->compressed;
+        }
+        read->result = std::move(found);
+        read->done = true;
+        m_diskCv.broadcast();
+        continue;
+      }
+
+      ByteArray key = write->key;
+      ByteArray compressed = *write->compressed;
+      uint64_t sequence = write->sequence;
+      m_db.insert(key, compressed);
+      MutexLocker locker(m_diskMutex);
+      auto current = m_pendingDiskWrites.ptr(key);
+      if (current && (*current)->sequence == sequence)
+        m_pendingDiskWrites.remove(key);
+      if (m_pendingDiskWrites.empty())
+        m_diskWriteHeld.store(false, std::memory_order_release);
+      m_diskCv.broadcast();
+    } catch (...) {
+      MutexLocker locker(m_diskMutex);
+      if (decode) {
+        decode->failure = std::current_exception();
+        decode->done = true;
+      } else if (read) {
+        read->failure = std::current_exception();
+        read->done = true;
+      } else if (!m_diskFailure) {
+        m_diskFailure = std::current_exception();
+      }
+      m_diskCv.broadcast();
     }
   }
 }
