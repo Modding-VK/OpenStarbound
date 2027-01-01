@@ -453,7 +453,7 @@ TEST_F(LogicalWindowPreviewToggleTest, OrdinaryActivationWorksAfterTurningOff) {
     storage->lockLogicalWindowLive();
     storage->setLogicalWindowPreview(false);
     storage->activateSector({1, 1});
-    EXPECT_TRUE(storage->sectorActive({1, 1}));
+    EXPECT_TRUE(waitFor([&] { return storage->sectorActive({1, 1}); }));
     storage->unlockLogicalWindowLive();
   });
 }

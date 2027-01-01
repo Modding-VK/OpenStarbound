@@ -639,6 +639,7 @@ WorldStorage::WorldStorage(WorldChunks const& chunks, WorldGeneratorFacadePtr co
 }
 
 WorldStorage::~WorldStorage() {
+  stopPreviewOffGenerationThread();
   stopLogicalWindowThreads();
   // An exception leaving a destructor would end the whole server.
   try {
@@ -767,12 +768,19 @@ SectorLoadLevel WorldStorage::sectorLoadLevel(Sector sector) const {
 }
 
 Maybe<SectorGenerationLevel> WorldStorage::sectorGenerationLevel(Sector sector) const {
+  RecursiveMutexLocker previewOffLocker(m_previewOffGenerationMutex);
   if (auto p = m_sectorMetadata.ptr(sector))
     return p->generationLevel;
   return {};
 }
 
+size_t WorldStorage::generationQueueSize() const {
+  RecursiveMutexLocker previewOffLocker(m_previewOffGenerationMutex);
+  return m_generationQueue.size();
+}
+
 bool WorldStorage::sectorActive(Sector sector) const {
+  RecursiveMutexLocker previewOffLocker(m_previewOffGenerationMutex);
   if (auto p = m_sectorMetadata.ptr(sector)) {
     if (p->loadLevel == SectorLoadLevel::Loaded && p->generationLevel == SectorGenerationLevel::Complete)
       return true;
@@ -854,6 +862,64 @@ void WorldStorage::loadHarnessSector(Sector sector) {
   metadata.timeToLive = randomizedSectorTTL();
 }
 
+void WorldStorage::lockPreviewOffGeneration() {
+  m_previewOffGenerationMutex.lock();
+}
+
+void WorldStorage::unlockPreviewOffGeneration() {
+  m_previewOffGenerationMutex.unlock();
+}
+
+bool WorldStorage::previewOffGenerationThreadRunning() const {
+  return m_previewOffGenerationRunning.load(std::memory_order_relaxed);
+}
+
+void WorldStorage::setPreviewOffGenerationBudget(Maybe<size_t> sectorGenerationLevelLimit, double timeLimit) {
+  RecursiveMutexLocker locker(m_previewOffGenerationMutex);
+  m_previewOffGenerationLevelLimit = sectorGenerationLevelLimit;
+  m_previewOffGenerationTimeLimit = timeLimit;
+}
+
+void WorldStorage::setPreviewOffGenerationOrdering(function<bool(Sector, Sector)> sectorOrdering) {
+  RecursiveMutexLocker locker(m_previewOffGenerationMutex);
+  m_previewOffGenerationOrdering = std::move(sectorOrdering);
+}
+
+void WorldStorage::ensurePreviewOffGenerationThread() {
+  if (m_logicalWindowPreview || worldSectorWorkerPool().getWorkerCount() == 0)
+    return;
+  if (m_previewOffGenerationRunning.load(std::memory_order_relaxed))
+    return;
+  m_previewOffGenerationStop = false;
+  m_previewOffGenerationRunning = true;
+  m_previewOffGenerationThread = ThreadFunction<void>([this]() { previewOffGenerationLoop(); }, "PreviewOffGeneration");
+}
+
+void WorldStorage::stopPreviewOffGenerationThread() {
+  m_previewOffGenerationStop = true;
+  if (m_previewOffGenerationThread)
+    m_previewOffGenerationThread.finish();
+  m_previewOffGenerationRunning = false;
+}
+
+void WorldStorage::previewOffGenerationLoop() {
+  while (!m_previewOffGenerationStop.load(std::memory_order_relaxed)) {
+    {
+      RecursiveMutexLocker locker(m_previewOffGenerationMutex);
+      if (!m_logicalWindowPreview && worldSectorWorkerPool().getWorkerCount() > 0) {
+        try {
+          generateQueue(m_previewOffGenerationLevelLimit, m_previewOffGenerationTimeLimit, m_previewOffGenerationOrdering);
+        } catch (std::exception const& e) {
+          Logger::error("Preview-off generation thread failed: {}", outputException(e, true));
+          closeAfterFailure();
+          m_previewOffGenerationStop = true;
+        }
+      }
+    }
+    Thread::sleep(1);
+  }
+}
+
 void WorldStorage::activateSector(Sector sector) {
   try {
     throwIfLogicalRegionThreadFailed();
@@ -913,6 +979,16 @@ void WorldStorage::activateSector(Sector sector) {
         throwIfLogicalRegionThreadFailed();
       return;
     }
+    // With workers, the requesting thread only queues the sector. The
+    // generation thread publishes it later. Waiting here would keep
+    // activateSector, init and addClient on the sector until Complete.
+    if (worldSectorWorkerPool().getWorkerCount() > 0) {
+      RecursiveMutexLocker locker(m_previewOffGenerationMutex);
+      ensurePreviewOffGenerationThread();
+      queueSectorActivation(sector);
+      setSectorTimeToLive(sector, randomizedSectorTTL());
+      return;
+    }
     auto threading = Root::singleton().configuration()->get("worldThreading", JsonObject());
     bool initialRegionAsyncPreview = threading.getBool("initialRegionAsyncPreview", false);
     if (!initialRegionAsyncPreview) {
@@ -945,6 +1021,8 @@ void WorldStorage::activateSector(Sector sector) {
 }
 
 void WorldStorage::queueSectorActivation(Sector sector) {
+  RecursiveMutexLocker previewOffLocker(m_previewOffGenerationMutex);
+  ensurePreviewOffGenerationThread();
   m_prefetchQueue.remove(sector);
   if (auto p = m_sectorMetadata.ptr(sector)) {
     p->timeToLive = randomizedSectorTTL();
@@ -974,6 +1052,7 @@ void WorldStorage::queueSectorActivation(Sector sector) {
 }
 
 void WorldStorage::queueSectorPrefetch(Sector sector) {
+  RecursiveMutexLocker previewOffLocker(m_previewOffGenerationMutex);
   if (!m_tileArray->sectorValid(sector) || m_generationQueue.contains(sector))
     return;
   if (auto metadata = m_sectorMetadata.ptr(sector)) {
@@ -1100,6 +1179,7 @@ Maybe<float> WorldStorage::sectorTimeToLive(Sector sector) const {
 }
 
 bool WorldStorage::setSectorTimeToLive(Sector sector, float newTimeToLive) {
+  RecursiveMutexLocker previewOffLocker(m_previewOffGenerationMutex);
   if (auto p = m_sectorMetadata.ptr(sector)) {
     p->timeToLive = newTimeToLive;
     return true;
@@ -1154,6 +1234,7 @@ void WorldStorage::generateQueue(Maybe<size_t> sectorGenerationLevelLimit, doubl
     function<bool(Sector, Sector)> sectorOrdering) {
   if (m_logicalWindowPreview)
     return;
+  RecursiveMutexLocker previewOffLocker(m_previewOffGenerationMutex);
   STAR_TRACE_ZONE("WorldStorage generate queue");
   try {
     double visiblePassStart = Time::monotonicTime();
@@ -2206,6 +2287,7 @@ void WorldStorage::unloadAll(bool force) {
   // Save & Quit uninits Lua on this thread. Sector threads must already have
   // left loadSectorToLevel / Npc::init, or the shared LuaEngine is used after
   // another thread has begun destroying script state.
+  stopPreviewOffGenerationThread();
   stopLogicalWindowThreads();
   // A region-thread failure can leave a sector half-updated in memory. The
   // shutdown save must keep the last commit, including a metadata insert that
@@ -3214,6 +3296,10 @@ void WorldStorage::setLogicalWindowPreview(bool enabled) {
   // runtime while the threads of the old one finish.
   if (!enabled)
     stopLogicalWindowThreads();
+  if (enabled)
+    stopPreviewOffGenerationThread();
+  else
+    ensurePreviewOffGenerationThread();
 }
 
 bool WorldStorage::logicalWindowPreviewEnabled() const {

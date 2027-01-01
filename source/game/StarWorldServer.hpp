@@ -433,6 +433,9 @@ private:
   typedef function<ServerTile const& (Vec2I)> ServerTileGetter;
 
   void init(bool firstTime);
+  // Waits until a queued preview-off region is complete. The generation lock
+  // stays free while this waits.
+  void waitForGeneratedRegion(RectI const& region);
 
   // Returns nothing if the processing defined by the given configuration entry
   // should not run this tick, if it should run this tick, returns the number

@@ -26,6 +26,11 @@ protected:
         {"performanceMode", performanceMode},
         {"sectorWorkers", sectorWorkers}});
   }
+
+  // With workers and the preview off, generateRegion only queues the sector.
+  bool waitForRegion(RectI const& region) {
+    return waitFor([&] { return regionActive(region); });
+  }
 };
 
 }
@@ -104,7 +109,7 @@ TEST_F(LogicalWindowSectorTableTest, PreviewOffComputesCaveLiquidAndFinalizeOnWo
     server->generateRegion(RectI::withSize({16, 16}, {1, 1}));
   });
   EXPECT_FALSE(server->logicalWindowPreviewEnabled());
-  EXPECT_TRUE(regionActive(RectI::withSize({16, 16}, {1, 1})));
+  EXPECT_TRUE(waitForRegion(RectI::withSize({16, 16}, {1, 1})));
   // The pool is process-wide and keeps the size chosen on first use. This
   // suite asks for workers before any world starts, so the two stages must
   // have run on them.
@@ -130,7 +135,7 @@ TEST_F(LogicalWindowSectorTableTest, PreviewOffReloadsSavedCompleteSectors) {
     createWorld(File::open(path, IOMode::ReadWrite));
     server->generateRegion(RectI::withSize({16, 16}, {1, 1}));
   });
-  EXPECT_TRUE(regionActive(RectI::withSize({16, 16}, {1, 1})));
+  EXPECT_TRUE(waitForRegion(RectI::withSize({16, 16}, {1, 1})));
   ASSERT_GT(worldSectorWorkerPool().getWorkerCount(), 0u);
   EXPECT_GT(server->ownerStagesComputedOnWorkers(), 0u);
   requireReturns("Stopping the saved world", [&] {
@@ -147,14 +152,14 @@ TEST_F(LogicalWindowSectorTableTest, PreviewOffReloadsSavedCompleteSectors) {
     thread = std::make_unique<WorldServerThread>(server, InstanceWorldId("fixture"));
     server->generateRegion(RectI::withSize({16, 16}, {1, 1}));
   });
-  EXPECT_TRUE(regionActive(RectI::withSize({16, 16}, {1, 1})));
+  EXPECT_TRUE(waitForRegion(RectI::withSize({16, 16}, {1, 1})));
   // A Complete sector comes back from disk. CaveLiquid and Finalize do not run again.
   EXPECT_EQ(server->ownerStagesComputedOnWorkers(), 0u);
 }
 
-// With the preview off, WorldServer::update still runs generateQueue. The
-// queue asks for CaveLiquid and Finalize without waiting, so those stages
-// must finish on the workers across ticks.
+// With the preview off and workers, the generation thread runs generateQueue.
+// The queue asks for CaveLiquid and Finalize without waiting, so those stages
+// must finish on the workers after the region is signalled.
 TEST_F(LogicalWindowSectorTableTest, PreviewOffQueueFinishesCaveLiquidAndFinalizeOnWorkers) {
   setThreading(false, "aggressive", 8);
   RectI const region = RectI::withSize({512, 16}, {1, 1});
@@ -194,7 +199,7 @@ TEST_F(LogicalWindowSectorTableTest, PreviewOffComputesBaseTilesAndFinalizeOnWor
     server->generateRegion(RectI::withSize({16, 16}, {1, 1}));
   });
   EXPECT_FALSE(server->logicalWindowPreviewEnabled());
-  EXPECT_TRUE(regionActive(RectI::withSize({16, 16}, {1, 1})));
+  EXPECT_TRUE(waitForRegion(RectI::withSize({16, 16}, {1, 1})));
   ASSERT_GT(worldSectorWorkerPool().getWorkerCount(), 0u);
   EXPECT_GT(server->baseTilesComputedOnWorkers(), 0u);
   EXPECT_GT(server->ownerStagesComputedOnWorkers(), 0u);
@@ -209,6 +214,7 @@ TEST_F(LogicalWindowSectorTableTest, PreviewOffFloatingDungeonComputesFinalizeOn
   });
   EXPECT_FALSE(server->logicalWindowPreviewEnabled());
   ASSERT_GT(worldSectorWorkerPool().getWorkerCount(), 0u);
+  ASSERT_TRUE(waitFor([&] { return server->ownerStagesComputedOnWorkers() > 0u; }));
   EXPECT_GT(server->ownerStagesComputedOnWorkers(), 0u);
 }
 
@@ -219,7 +225,7 @@ TEST_F(LogicalWindowSectorTableTest, PreviewOffKeepsLegacyGeneration) {
     server->generateRegion(RectI::withSize({16, 16}, {1, 1}));
   });
   EXPECT_FALSE(server->logicalWindowPreviewEnabled());
-  EXPECT_TRUE(regionActive(RectI::withSize({16, 16}, {1, 1})));
+  EXPECT_TRUE(waitForRegion(RectI::withSize({16, 16}, {1, 1})));
   EXPECT_EQ(server->lastLogicalRegionPassDeadlineMilliseconds(), 0u);
   // The unused template pool is still sized at world creation. The legacy
   // queue and sectorWorkers pool are the path that generated this region.
@@ -301,7 +307,7 @@ TEST_F(LogicalWindowMicroDungeonFactoryTest, PreviewOffComputesMicroDungeonFacto
   });
   EXPECT_FALSE(server->logicalWindowPreviewEnabled());
   ASSERT_GT(worldSectorWorkerPool().getWorkerCount(), 0u);
-  EXPECT_TRUE(server->regionActive(surfaceRegion));
+  ASSERT_TRUE(waitFor([&] { return server->regionActive(surfaceRegion); }));
   EXPECT_GT(server->baseTilesComputedOnWorkers(), 0u);
   EXPECT_GT(server->microDungeonFactoriesComputedOnWorkers(), 0u);
   unsigned dungeonTiles = 0;

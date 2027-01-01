@@ -352,9 +352,18 @@ public:
   // JsonException @64a77b7b; 0xC0000409 @af659805). Enough for captureRegionalSnapshots.
   void loadHarnessSector(Sector sector);
   // Fully load, reset the TTL, and if necessary, fully generate the given
-  // sector. `initialRegionAsyncPreview` may use private worker calculations,
-  // but this method still returns only after owner-thread publication.
+  // sector. With the preview off and workers in the pool, this queues the
+  // sector and returns before it is complete. The generation thread finishes
+  // it. With no workers, this still returns only after publication.
   void activateSector(Sector sector);
+  // Preview off, with workers: the tick does not run generateQueue. This
+  // thread does, and callers that touch the same storage take the same lock.
+  void lockPreviewOffGeneration();
+  void unlockPreviewOffGeneration();
+  bool previewOffGenerationThreadRunning() const;
+  void setPreviewOffGenerationBudget(Maybe<size_t> sectorGenerationLevelLimit, double timeLimit);
+  void setPreviewOffGenerationOrdering(function<bool(Sector, Sector)> sectorOrdering);
+  void stopPreviewOffGenerationThread();
   // Queue the given sector for activation, if it is not already active.  If
   // the sector is loaded at all, also resets the TTL.
   void queueSectorActivation(Sector sector);
@@ -403,7 +412,7 @@ public:
   WorldGenerationQueueSnapshot generationQueueSnapshot(double overdueSeconds);
   // Owner-thread-only snapshot for the performance policy.  Unlike
   // generationQueueSnapshot, this does not reset performance-window counters.
-  size_t generationQueueSize() const { return m_generationQueue.size(); }
+  size_t generationQueueSize() const;
   // Extra 1 S2: push generation/prefetch queue weights into SectorHeatMapExtra (no-op if OFF).
   void sampleSectorHeatMapQueues() const;
   void setPerformanceSamplingEnabled(bool enabled);
@@ -615,6 +624,17 @@ private:
   // How many lockLogicalWindowLive holds the calling thread has. One thread can
   // hold the locks of two worlds, so each storage counts its own.
   unsigned logicalWindowLiveHolds() const;
+
+  void ensurePreviewOffGenerationThread();
+  void previewOffGenerationLoop();
+
+  mutable RecursiveMutex m_previewOffGenerationMutex;
+  ThreadFunction<void> m_previewOffGenerationThread;
+  std::atomic<bool> m_previewOffGenerationStop{false};
+  std::atomic<bool> m_previewOffGenerationRunning{false};
+  Maybe<size_t> m_previewOffGenerationLevelLimit;
+  double m_previewOffGenerationTimeLimit = 0.008;
+  function<bool(Sector, Sector)> m_previewOffGenerationOrdering;
 
   mutable RecursiveMutex m_logicalWindowLiveMutex;
   // Written only by the thread that holds the mutex.
