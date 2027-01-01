@@ -2,7 +2,6 @@
 
 #include <cmath>
 #include <cstddef>
-#include <limits>
 
 namespace Star {
 
@@ -47,7 +46,9 @@ inline SectorQueueScore sectorQueueScore(
     score.distance = 0;
     return score;
   }
-  score.distance = std::numeric_limits<float>::infinity();
+  // Release builds use -ffast-math. Infinity is undefined under that flag, so
+  // the closest player is tracked explicitly instead of starting from infinity.
+  bool haveClosest = false;
   SectorPlayerFocus const* closest = nullptr;
   float closestDx = 0;
   float closestDy = 0;
@@ -55,7 +56,8 @@ inline SectorQueueScore sectorQueueScore(
     float const dx = wrappedDelta(centerX - players[i].x, worldWidth);
     float const dy = centerY - players[i].y;
     float const distance = std::sqrt(dx * dx + dy * dy);
-    if (distance < score.distance) {
+    if (!haveClosest || distance < score.distance) {
+      haveClosest = true;
       score.distance = distance;
       closest = &players[i];
       closestDx = dx;

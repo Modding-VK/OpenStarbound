@@ -54,8 +54,10 @@ public:
   }
   // Players whose sector and movement direction order this region's queue.
   // Empty keeps the previous order: generation level, then y, then x.
-  virtual List<SectorPlayerFocus> playerFocus() {
-    return {};
+  // The host writes into the caller's list. The region pass does not take
+  // ownership of a list returned by value.
+  virtual void collectPlayerFocus(List<SectorPlayerFocus>& players) {
+    players.clear();
   }
   // Horizontal wrap of the world, in tiles. 0 means the queue does not wrap.
   virtual float worldWidthTiles() {

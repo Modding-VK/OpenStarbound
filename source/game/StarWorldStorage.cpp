@@ -3204,8 +3204,8 @@ public:
     return Root::singleton().configuration()->get("worldThreading", JsonObject())
         .getUInt("reservedSystemWorkers", 1);
   }
-  List<SectorPlayerFocus> playerFocus() override {
-    return m_storage.logicalPlayerFocus();
+  void collectPlayerFocus(List<SectorPlayerFocus>& players) override {
+    players = m_storage.logicalPlayerFocus();
   }
   float worldWidthTiles() override {
     return m_storage.logicalWorldWidthTiles();

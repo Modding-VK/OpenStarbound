@@ -719,8 +719,10 @@ public:
     sectors.append(Vec2U(x + 1, y + 1));
     return sectors;
   }
-  List<SectorPlayerFocus> playerFocus() override {
-    return players;
+  void collectPlayerFocus(List<SectorPlayerFocus>& out) override {
+    out.clear();
+    for (auto const& player : players)
+      out.append(player);
   }
   bool advancePhysicalSector(Vec2U const& sector) override {
     {

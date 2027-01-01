@@ -115,14 +115,15 @@ struct LogicalSectorRuntime::Impl {
     std::stable_sort(queue.begin(), queue.end(), [&](Vec2U const& left, Vec2U const& right) {
       if (!players.empty()) {
         float const sectorSize = static_cast<float>(WorldSectorSize);
+        SectorPlayerFocus const* samples = players.empty() ? nullptr : &players[0];
         auto const leftScore = sectorQueueScore(
             sectorCenterCoordinate(left.x(), sectorSize),
             sectorCenterCoordinate(left.y(), sectorSize),
-            players.ptr(), players.size(), worldWidth);
+            samples, players.size(), worldWidth);
         auto const rightScore = sectorQueueScore(
             sectorCenterCoordinate(right.x(), sectorSize),
             sectorCenterCoordinate(right.y(), sectorSize),
-            players.ptr(), players.size(), worldWidth);
+            samples, players.size(), worldWidth);
         if (leftScore.distance != rightScore.distance || leftScore.ahead != rightScore.ahead)
           return sectorServesPlayerFirst(leftScore, rightScore);
       }
@@ -223,7 +224,8 @@ struct LogicalSectorRuntime::Impl {
 
     List<Vec2U> queue;
     size_t threadCountNow = 0;
-    auto const players = host.playerFocus();
+    List<SectorPlayerFocus> players;
+    host.collectPlayerFocus(players);
     float const worldWidth = host.worldWidthTiles();
     {
       std::lock_guard<std::mutex> lock(mutex);

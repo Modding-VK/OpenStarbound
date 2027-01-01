@@ -26,7 +26,7 @@ Pool, leases e threads de região ficam contados em separado.
 Ordem das filas:
 
 - **Preview desligado.** `generateQueue` serve primeiro o setor mais perto do jogador mais próximo. À mesma distância, o setor à frente do movimento passa à frente do setor atrás. O empate seguinte usa y e depois x.
-- **Preview ligado.** A fila da região usa a mesma proximidade e a mesma direção. Depois vem o nível de geração, y e x. Sem amostras de jogador, a ordem antiga mantém-se: nível, y, x.
+- **Preview ligado.** A fila da região usa a mesma proximidade e a mesma direção. Depois vem o nível de geração, y e x. Sem amostras de jogador, a ordem antiga mantém-se: nível, y, x. O host escreve as amostras na lista da passagem; a pontuação não parte de infinito, porque o build de release usa `-ffast-math`.
 - O setor sob o jogador é o mais perto. Não há raio fixo. A distância horizontal usa o wrap do mundo.
 
 `WorldServer::update` grava a posição e a velocidade dos jogadores antes de gerar ou de publicar a janela.

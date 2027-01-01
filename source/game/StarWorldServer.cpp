@@ -2530,8 +2530,9 @@ void WorldServer::update(float dt) {
         Vec2F const centerA = RectF(*m_worldStorage->regionForSector(a)).center();
         Vec2F const centerB = RectF(*m_worldStorage->regionForSector(b)).center();
         float const worldWidth = m_worldStorage->logicalWorldWidthTiles();
-        auto const scoreA = sectorQueueScore(centerA[0], centerA[1], playerFocus.ptr(), playerFocus.size(), worldWidth);
-        auto const scoreB = sectorQueueScore(centerB[0], centerB[1], playerFocus.ptr(), playerFocus.size(), worldWidth);
+        SectorPlayerFocus const* samples = playerFocus.empty() ? nullptr : &playerFocus[0];
+        auto const scoreA = sectorQueueScore(centerA[0], centerA[1], samples, playerFocus.size(), worldWidth);
+        auto const scoreB = sectorQueueScore(centerB[0], centerB[1], samples, playerFocus.size(), worldWidth);
         if (scoreA.distance != scoreB.distance || scoreA.ahead != scoreB.ahead)
           return sectorServesPlayerFirst(scoreA, scoreB);
         if (a[1] != b[1])
