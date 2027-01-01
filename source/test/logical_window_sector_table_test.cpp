@@ -1,6 +1,7 @@
 #include "StarLogicalSectorPerformanceBudget.hpp"
 #include "StarLogicalWindowTestWorld.hpp"
 #include "StarThread.hpp"
+#include "StarWorldGeneration.hpp"
 
 using namespace Star;
 
@@ -30,7 +31,9 @@ protected:
 // lock, like the one that creates a world. Only ThreadSanitizer can see an
 // unlocked lookup here; without it this checks that all regions finish.
 TEST_F(LogicalWindowSectorTableTest, RegionsGenerateWhileTheSectorTableGrows) {
-  setPreview(true);
+  // The sector worker pool is created once. Ask for workers before the first
+  // world, so a later preview-off test still has them.
+  setThreading(true, "aggressive", 8);
   requireReturns("Generating regions across the world", [&] {
     createWorld();
     for (int x = 16; x < 2048; x += 384) {
@@ -88,6 +91,96 @@ TEST_F(LogicalWindowSectorTableTest, RegionPassDeadlineMatchesBudgetWhenPreviewI
       server.reset();
     });
   }
+}
+
+TEST_F(LogicalWindowSectorTableTest, PreviewOffComputesCaveLiquidAndFinalizeOnWorkers) {
+  setThreading(false, "aggressive", 8);
+  requireReturns("Generating with CaveLiquid and Finalize off the world thread", [&] {
+    createWorld();
+    server->generateRegion(RectI::withSize({16, 16}, {1, 1}));
+  });
+  EXPECT_FALSE(server->logicalWindowPreviewEnabled());
+  EXPECT_TRUE(regionActive(RectI::withSize({16, 16}, {1, 1})));
+  // The pool is process-wide and keeps the size chosen on first use. This
+  // suite asks for workers before any world starts, so the two stages must
+  // have run on them.
+  ASSERT_GT(worldSectorWorkerPool().getWorkerCount(), 0u);
+  EXPECT_GT(server->ownerStagesComputedOnWorkers(), 0u);
+}
+
+TEST_F(LogicalWindowSectorTableTest, PreviewOnDoesNotUseOwnerStageWorkers) {
+  setPreview(true);
+  requireReturns("Generating with the logical window preview", [&] {
+    createWorld();
+    server->generateRegion(RectI::withSize({512, 16}, {1, 1}));
+  });
+  EXPECT_TRUE(server->logicalWindowPreviewEnabled());
+  EXPECT_TRUE(regionActive(RectI::withSize({512, 16}, {1, 1})));
+  EXPECT_EQ(server->ownerStagesComputedOnWorkers(), 0u);
+}
+
+TEST_F(LogicalWindowSectorTableTest, PreviewOffReloadsSavedCompleteSectors) {
+  setThreading(false, "aggressive", 8);
+  String path = File::relativeTo(storageDirectory.path(), "saved-world");
+  requireReturns("Generating a world that will be saved", [&] {
+    createWorld(File::open(path, IOMode::ReadWrite));
+    server->generateRegion(RectI::withSize({16, 16}, {1, 1}));
+  });
+  EXPECT_TRUE(regionActive(RectI::withSize({16, 16}, {1, 1})));
+  ASSERT_GT(worldSectorWorkerPool().getWorkerCount(), 0u);
+  EXPECT_GT(server->ownerStagesComputedOnWorkers(), 0u);
+  requireReturns("Stopping the saved world", [&] {
+    if (thread)
+      thread->stop();
+    thread.reset();
+    server.reset();
+  });
+
+  requireReturns("Reloading the saved world", [&] {
+    // createWorld writes a new database and clears the file. Open the saved
+    // world so Complete sectors come back from disk.
+    server = make_shared<WorldServer>(File::open(path, IOMode::ReadWrite));
+    thread = std::make_unique<WorldServerThread>(server, InstanceWorldId("fixture"));
+    server->generateRegion(RectI::withSize({16, 16}, {1, 1}));
+  });
+  EXPECT_TRUE(regionActive(RectI::withSize({16, 16}, {1, 1})));
+  // A Complete sector comes back from disk. CaveLiquid and Finalize do not run again.
+  EXPECT_EQ(server->ownerStagesComputedOnWorkers(), 0u);
+}
+
+// With the preview off, WorldServer::update still runs generateQueue. The
+// queue asks for CaveLiquid and Finalize without waiting, so those stages
+// must finish on the workers across ticks.
+TEST_F(LogicalWindowSectorTableTest, PreviewOffQueueFinishesCaveLiquidAndFinalizeOnWorkers) {
+  setThreading(false, "aggressive", 8);
+  RectI const region = RectI::withSize({512, 16}, {1, 1});
+  requireReturns("Starting a world whose queue will generate a far region", [&] {
+    createWorld();
+    EXPECT_FALSE(regionActive(region));
+    thread->start();
+    thread->executeAction([&](WorldServerThread*, WorldServer* world) {
+      world->signalRegion(region);
+    });
+  });
+  ASSERT_TRUE(waitFor([&] {
+    if (thread->serverErrorOccurred())
+      return true;
+    bool active = false;
+    thread->executeAction([&](WorldServerThread*, WorldServer* world) {
+      active = world->regionActive(region);
+    });
+    return active;
+  }));
+  EXPECT_FALSE(thread->serverErrorOccurred());
+  bool active = false;
+  uint64_t stages = 0;
+  thread->executeAction([&](WorldServerThread*, WorldServer* world) {
+    active = world->regionActive(region);
+    stages = world->ownerStagesComputedOnWorkers();
+  });
+  EXPECT_TRUE(active);
+  ASSERT_GT(worldSectorWorkerPool().getWorkerCount(), 0u);
+  EXPECT_GT(stages, 0u);
 }
 
 TEST_F(LogicalWindowSectorTableTest, PreviewOffKeepsLegacyGeneration) {

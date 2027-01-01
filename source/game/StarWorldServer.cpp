@@ -4637,6 +4637,12 @@ size_t WorldServer::logicalComputeLeaseLimit() const {
   return m_worldStorage->logicalComputeLeaseLimit();
 }
 
+uint64_t WorldServer::ownerStagesComputedOnWorkers() const {
+  if (!m_worldStorage)
+    return 0;
+  return m_worldStorage->ownerStagesComputedOnWorkers();
+}
+
 StringMap<LuaCallbacks> WorldServer::luaThreadCallbacks() const {
   return m_luaThreadCallbacks;
 }

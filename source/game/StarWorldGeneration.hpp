@@ -19,6 +19,7 @@
 #include "StarWorldGenerationWorkerCache.hpp"
 #include "StarLogicalTemplatePool.hpp"
 
+#include <atomic>
 #include <optional>
 #include <vector>
 
@@ -136,6 +137,7 @@ private:
 class WorldGenerator : public WorldGeneratorFacade {
 public:
   WorldGenerator(WorldServer* server);
+  ~WorldGenerator();
 
   SectorGenerationResult generateSectorLevel(WorldStorage* worldStorage, Sector const& sector,
       SectorGenerationLevel generationLevel, bool allowAsync) override;
@@ -144,6 +146,7 @@ public:
   List<Sector> readyMicroDungeonPlanSectors(WorldStorage* worldStorage) override;
   bool admitBaseTilesPreparation(WorldStorage* worldStorage, Sector const& sector) override;
   bool admitMicroDungeonPlanPreparation(WorldStorage* worldStorage, Sector const& sector) override;
+  uint64_t ownerStagesComputedOnWorkers() const override;
   bool prepareLogicalBaseTiles(WorldStorage* worldStorage, LogicalGenerationSnapshot const& snapshot, ServerTileSectorArray::Array& tiles) override;
   void captureLogicalGenerationSnapshot(WorldStorage* worldStorage, LogicalGenerationSnapshot& snapshot) override;
   LogicalGenerationResult prepareLogicalGenerationStage(WorldStorage* worldStorage, LogicalGenerationSnapshot const& snapshot) override;
@@ -322,6 +325,11 @@ private:
       DungeonGeneratorWorldPtr const& facade, ExplorationProfile* profile, bool planPreview);
   void generateCaveLiquid(WorldStorage* worldStorage, Sector const& sector);
   void prepareSector(WorldStorage* worldStorage, Sector const& sector);
+  // Preview off. Copies the halo, computes CaveLiquid or Finalize on a worker,
+  // and commits the ready result on the calling owner thread.
+  SectorGenerationResult generateOwnerStageAsync(WorldStorage* worldStorage, Sector const& sector,
+      SectorGenerationLevel stage, bool allowAsync);
+  bool captureOwnerStageSnapshot(WorldStorage* worldStorage, LogicalGenerationSnapshot& snapshot);
   void prepareSectorBiomeBlocks(WorldStorage* worldStorage, Sector const& sector);
 
   void placeBiomeGrass(WorldStorage* worldStorage, ServerTile* tile, Vec2I const& position);
@@ -345,6 +353,17 @@ private:
   HashMap<Sector, PendingBaseTiles> m_pendingBaseTiles;
   HashMap<Sector, ReadyBaseTiles> m_readyBaseTiles;
   HashMap<Sector, PendingMicroDungeonPlan> m_pendingMicroDungeonPlans;
+  // One CaveLiquid or Finalize job per sector. The snapshot is private. The
+  // promise is read only by the owner thread that commits the stage.
+  struct PendingOwnerStage {
+    LogicalGenerationSnapshot snapshot;
+    SectorGenerationLevel stage = SectorGenerationLevel::None;
+    double scheduledAt = 0.0;
+    bool cancelled = false;
+    Maybe<WorkerPoolPromise<shared_ptr<LogicalGenerationResult>>> promise;
+  };
+  HashMap<Sector, PendingOwnerStage> m_pendingOwnerStages;
+  std::atomic<uint64_t> m_ownerStagesOnWorkers{0};
   Mutex m_logicalStageMutex;
   HashMap<Sector, List<MicroDungeonPlan>> m_logicalMicroDungeonPlans;
   HashMap<Sector, List<QueuedMicroDungeonPlacementSnapshot>> m_logicalQueuedPlacements;

@@ -122,6 +122,10 @@ struct LogicalGenerationSnapshot {
   shared_ptr<WorldGenerationJsonSnapshot const> templateStore;
   // The commit samples the template too, not only the preparation.
   bool commitSamplesTemplate = false;
+  // Copied with the tiles so a worker can finish the stage without the live array.
+  Vec2U worldSize;
+  ServerTile defaultTile;
+  bool floatingDungeonWorld = false;
 };
 
 struct LogicalGenerationResult {
@@ -168,6 +172,10 @@ struct WorldGeneratorFacade {
   // have established all BaseTiles prerequisites; applying a completed plan
   // remains exclusively in the normal generation path.
   virtual bool admitMicroDungeonPlanPreparation(WorldStorage*, Sector const&) { return false; }
+
+  // CaveLiquid and Finalize stages whose calculation ran on a sector worker
+  // while the logical window preview was off. The world thread only commits.
+  virtual uint64_t ownerStagesComputedOnWorkers() const { return 0; }
 
   // Fills a private tile array. Does not read or write WorldStorage tiles.
   // Returns false when the array was not filled and must be discarded.
@@ -298,6 +306,7 @@ public:
   // 0 when SectorThreadTerrain is off and no region runtime exists.
   unsigned lastLogicalRegionPassDeadlineMilliseconds() const;
   size_t logicalComputeLeaseLimit() const;
+  uint64_t ownerStagesComputedOnWorkers() const;
   void noteLogicalWindowInterest(List<Sector> const& sectors);
   List<Vec2U> takeLogicalWindowExtras();
   void lockLogicalWindowLive();

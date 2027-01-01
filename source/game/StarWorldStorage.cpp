@@ -3233,6 +3233,12 @@ size_t WorldStorage::logicalComputeLeaseLimit() const {
   return m_generatorFacade->logicalComputeLeaseLimit();
 }
 
+uint64_t WorldStorage::ownerStagesComputedOnWorkers() const {
+  if (!m_generatorFacade)
+    return 0;
+  return m_generatorFacade->ownerStagesComputedOnWorkers();
+}
+
 void WorldStorage::publishLogicalWindow(List<Vec2U> const& regions, uint64_t epoch) {
   RecursiveMutexLocker locker(m_logicalWindowLiveMutex);
   if (!m_logicalWindowPreview)

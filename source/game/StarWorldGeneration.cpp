@@ -882,6 +882,19 @@ WorldGenerator::WorldGenerator(WorldServer* server)
   m_microDungeonFactory = make_shared<MicroDungeonFactory>();
 }
 
+WorldGenerator::~WorldGenerator() {
+  // Workers may still be inside a CaveLiquid or Finalize snapshot. Wait before
+  // this generator and its world template leases go away.
+  for (auto& entry : m_pendingOwnerStages) {
+    if (!entry.second.promise)
+      continue;
+    try {
+      entry.second.promise->get();
+    } catch (...) {}
+  }
+  m_pendingOwnerStages.clear();
+}
+
 void WorldGenerator::logicalGenerationStarting() {
   m_logicalTemplates.open();
 }
@@ -896,6 +909,10 @@ void WorldGenerator::logicalGenerationStopped() {
 
 size_t WorldGenerator::logicalComputeLeaseLimit() const {
   return m_logicalTemplates.computeLimit();
+}
+
+uint64_t WorldGenerator::ownerStagesComputedOnWorkers() const {
+  return m_ownerStagesOnWorkers.load(std::memory_order_relaxed);
 }
 
 WorldGenerator::LogicalSamplingTemplate WorldGenerator::borrowLogicalTemplate(LogicalTemplates::Lease lease,
@@ -919,16 +936,25 @@ bool WorldGenerator::prepareLogicalBaseTiles(WorldStorage* worldStorage, Logical
 
 namespace {
 
-ServerTile logicalSnapshotTile(WorldStorage* worldStorage, LogicalGenerationSnapshot const& snapshot, Vec2I const& position) {
-  auto tileArray = worldStorage->tileArray();
-  if (position[1] < 0 || position[1] >= (int)tileArray->size()[1])
-    return tileArray->defaultTile();
-  Vec2I wrapped(pmod<int>(position[0], (int)tileArray->size()[0]), position[1]);
-  auto sector = tileArray->sectorFor(wrapped);
+RectI snapshotSectorRegion(LogicalGenerationSnapshot const& snapshot, ServerTileSectorArray::Sector const& sector) {
+  Vec2I corner((int)sector[0] * (int)WorldSectorSize, (int)sector[1] * (int)WorldSectorSize);
+  return RectI::withSize(corner, {
+      min<int>((int)WorldSectorSize, (int)snapshot.worldSize[0] - corner[0]),
+      min<int>((int)WorldSectorSize, (int)snapshot.worldSize[1] - corner[1])});
+}
+
+ServerTile logicalSnapshotTile(WorldStorage*, LogicalGenerationSnapshot const& snapshot, Vec2I const& position) {
+  if (snapshot.worldSize[0] == 0 || snapshot.worldSize[1] == 0)
+    return snapshot.defaultTile;
+  if (position[1] < 0 || position[1] >= (int)snapshot.worldSize[1])
+    return snapshot.defaultTile;
+  Vec2I wrapped(pmod<int>(position[0], (int)snapshot.worldSize[0]), position[1]);
+  ServerTileSectorArray::Sector sector(
+      (unsigned)wrapped[0] / WorldSectorSize, (unsigned)wrapped[1] / WorldSectorSize);
   auto tiles = snapshot.sectors.ptr(sector);
   if (!tiles || !*tiles)
-    return tileArray->defaultTile();
-  auto region = tileArray->sectorRegion(sector);
+    return snapshot.defaultTile;
+  auto region = snapshotSectorRegion(snapshot, sector);
   return (**tiles)((size_t)(wrapped[0] - region.xMin()), (size_t)(wrapped[1] - region.yMin()));
 }
 
@@ -944,6 +970,11 @@ void WorldGenerator::captureLogicalGenerationSnapshot(WorldStorage* worldStorage
       snapshot.templateSource, snapshot.templateRevision);
   snapshot.commitSamplesTemplate = !worldStorage->floatingDungeonWorld()
       && (snapshot.stage == SectorGenerationLevel::MicroDungeons || snapshot.stage == SectorGenerationLevel::Finalize);
+  if (auto tileArray = worldStorage->tileArray()) {
+    snapshot.worldSize = Vec2U(tileArray->size());
+    snapshot.defaultTile = tileArray->defaultTile();
+  }
+  snapshot.floatingDungeonWorld = worldStorage->floatingDungeonWorld();
 }
 
 LogicalGenerationResult WorldGenerator::prepareLogicalGenerationStage(WorldStorage* worldStorage,
@@ -951,10 +982,10 @@ LogicalGenerationResult WorldGenerator::prepareLogicalGenerationStage(WorldStora
   LogicalGenerationResult result;
   result.sector = snapshot.sector;
   result.stage = snapshot.stage;
-  if (!worldStorage || !worldStorage->tileArray() || !snapshot.sectors.contains(snapshot.sector))
+  if (snapshot.worldSize[0] == 0 || !snapshot.sectors.contains(snapshot.sector))
     return result;
 
-  if (worldStorage->floatingDungeonWorld() && snapshot.stage != SectorGenerationLevel::Finalize) {
+  if (snapshot.floatingDungeonWorld && snapshot.stage != SectorGenerationLevel::Finalize) {
     result.ready = true;
     return result;
   }
@@ -965,8 +996,7 @@ LogicalGenerationResult WorldGenerator::prepareLogicalGenerationStage(WorldStora
       MutexLocker locker(m_logicalStageMutex);
       queued = m_logicalQueuedPlacements.value(snapshot.sector);
     }
-    auto tileArray = worldStorage->tileArray();
-    RectI sectorTiles = tileArray->sectorRegion(snapshot.sector);
+    RectI sectorTiles = snapshotSectorRegion(snapshot, snapshot.sector);
     MicroDungeonPlanSnapshot planSnapshot{{}, {}, snapshot.templateRevision, snapshot.sector,
         sectorTiles, sectorTiles.padded(WorldSectorSize - 1), {}, {}, queued};
     List<MicroDungeonPlan> stored;
@@ -998,7 +1028,7 @@ LogicalGenerationResult WorldGenerator::prepareLogicalGenerationStage(WorldStora
       auto planet = borrowLogicalTemplate(m_logicalTemplates.acquireCompute(), snapshot);
       if (!planet)
         return result;
-      RectI sectorTiles = worldStorage->tileArray()->sectorRegion(snapshot.sector);
+      RectI sectorTiles = snapshotSectorRegion(snapshot, snapshot.sector);
       auto samplePoint = sectorTiles.center();
       blockInfo = planet->blockInfo(samplePoint[0], samplePoint[1]);
       float seedDensity = blockInfo.caveLiquidSeedDensity;
@@ -1019,10 +1049,9 @@ LogicalGenerationResult WorldGenerator::prepareLogicalGenerationStage(WorldStora
       return result;
     }
 
-    auto tileArray = worldStorage->tileArray();
-    Vec2I dimensions(tileArray->size());
+    Vec2I dimensions(snapshot.worldSize);
     auto wrapCoords = [=](Vec2I const& coord) -> Vec2I { return Vec2I{pmod<int>(coord[0], dimensions[0]), coord[1]}; };
-    RectI sectorTiles = tileArray->sectorRegion(snapshot.sector);
+    RectI sectorTiles = snapshotSectorRegion(snapshot, snapshot.sector);
     RectI bounds = sectorTiles.padded(Vec2I(WorldSectorSize - 1, WorldSectorSize - 1));
     bounds.min()[1] = clamp<int>(bounds.min()[1], 0, dimensions[1] - 1);
     bounds.max()[1] = clamp<int>(bounds.max()[1], 0, dimensions[1] - 1);
@@ -1123,13 +1152,12 @@ LogicalGenerationResult WorldGenerator::prepareLogicalGenerationStage(WorldStora
     auto planet = borrowLogicalTemplate(m_logicalTemplates.acquireCompute(), snapshot);
     if (!planet)
       return result;
-    auto tileArray = worldStorage->tileArray();
-    RectI sectorTiles = tileArray->sectorRegion(snapshot.sector);
+    RectI sectorTiles = snapshotSectorRegion(snapshot, snapshot.sector);
     auto source = snapshot.sectors.ptr(snapshot.sector);
     if (!source || !*source)
       return result;
     result.tiles = make_unique<ServerTileSectorArray::Array>(**source);
-    bool floating = worldStorage->floatingDungeonWorld();
+    bool floating = snapshot.floatingDungeonWorld;
     for (int x = sectorTiles.xMin(); x < sectorTiles.xMax(); ++x) {
       for (int y = sectorTiles.yMin(); y < sectorTiles.yMax(); ++y) {
         Vec2I position(x, y);
@@ -1255,13 +1283,22 @@ SectorGenerationResult WorldGenerator::generateSectorLevel(WorldStorage* worldSt
       return generateMicroDungeons(worldStorage, sector, allowAsync);
   } else if (generationLevel == SectorGenerationLevel::CaveLiquid) {
     STAR_TRACE_ZONE("Generate cave liquid");
-    if (!worldStorage->floatingDungeonWorld())
+    if (!worldStorage->floatingDungeonWorld()) {
+      // Preview off: the flood reads a snapshot on a worker. The owner only
+      // installs the tiles that the flood decided to fill.
+      if (!worldStorage->logicalWindowPreviewEnabled() && worldSectorWorkerPool().getWorkerCount() > 0)
+        return generateOwnerStageAsync(worldStorage, sector, generationLevel, allowAsync);
       generateCaveLiquid(worldStorage, sector);
+    }
   } else if (generationLevel == SectorGenerationLevel::Finalize) {
     STAR_TRACE_ZONE("Finalize sector");
-    if (!worldStorage->floatingDungeonWorld())
+    if (!worldStorage->floatingDungeonWorld()) {
+      // Preview off: tile normalization runs on the snapshot. Biome entities
+      // and the liquid region are installed afterwards, on this thread.
+      if (!worldStorage->logicalWindowPreviewEnabled() && worldSectorWorkerPool().getWorkerCount() > 0)
+        return generateOwnerStageAsync(worldStorage, sector, generationLevel, allowAsync);
       prepareSector(worldStorage, sector);
-    else
+    } else
       prepareSectorBiomeBlocks(worldStorage, sector);
     m_worldServer->activateLiquidRegion(worldStorage->tileArray()->sectorRegion(sector));
   }
@@ -1289,6 +1326,8 @@ void WorldGenerator::sectorLoadLevelChanged(WorldStorage* worldStorage, Sector c
         profile->recordGenerationTask(pending->task->identity, "invalidated", pending->task->reservedBytes);
       }
     }
+    if (auto pending = m_pendingOwnerStages.ptr(sector))
+      pending->cancelled = true;
   }
 
   if (loadLevel == SectorLoadLevel::Loaded) {
@@ -1937,6 +1976,11 @@ SectorGenerationResult WorldGenerator::generateMicroDungeons(WorldStorage* world
   auto threading = Root::singleton().configuration()->get("worldThreading", JsonObject());
   bool planPreview = threading.getBool("microDungeonPlanPreview", false);
   bool workerPreview = threading.getBool("microDungeonPlanningWorkerPreview", false);
+  // Preview off already owns generation on the world thread. With workers,
+  // planning leaves that thread even when the two planning previews are off.
+  // Applying the plan still writes tiles and entities on the owner.
+  bool previewOffWorkers = !worldStorage->logicalWindowPreviewEnabled()
+      && worldSectorWorkerPool().getWorkerCount() > 0;
   double now = Time::monotonicTime();
   if (profile && workerPreview && allowAsync) {
     profile->count("generation.microDungeonPlan.pendingDepthSamples");
@@ -2068,7 +2112,7 @@ SectorGenerationResult WorldGenerator::generateMicroDungeons(WorldStorage* world
   }
 
   auto& workerPool = worldSectorWorkerPool();
-  if (workerPreview && allowAsync && workerPool.getWorkerCount() > 0) {
+  if ((workerPreview || previewOffWorkers) && (allowAsync || previewOffWorkers) && workerPool.getWorkerCount() > 0) {
     size_t pendingLimit = workerPool.getWorkerCount() * 2;
     if (m_pendingMicroDungeonPlans.size() >= pendingLimit)
       return {false, {}};
@@ -2187,6 +2231,10 @@ SectorGenerationResult WorldGenerator::generateMicroDungeons(WorldStorage* world
       profile->count("generation.microDungeonPlan.snapshotBytes", *bytes);
       profile->recordGenerationTask(task->identity, "reserved", *bytes);
     }
+    // A synchronous caller still needs the plan applied before it returns.
+    // The wait is on the worker; applying the plan stays on this thread.
+    if (!allowAsync)
+      return generateMicroDungeons(worldStorage, sector, false);
     return {false, {}};
   }
 
@@ -2607,6 +2655,127 @@ void WorldGenerator::placeSectorBiomeItems(WorldStorage* worldStorage, ServerTil
         m_worldServer->addEntity(treasureContainer);
     }
   }
+}
+
+bool WorldGenerator::captureOwnerStageSnapshot(WorldStorage* worldStorage, LogicalGenerationSnapshot& snapshot) {
+  auto tileArray = worldStorage->tileArray();
+  if (!tileArray || !tileArray->sectorValid(snapshot.sector))
+    return false;
+  int halo = snapshot.stage == SectorGenerationLevel::Finalize ? 1 : (int)WorldSectorSize - 1;
+  auto haloSectors = tileArray->validSectorsFor(tileArray->sectorRegion(snapshot.sector).padded(halo));
+  for (auto const& haloSector : haloSectors) {
+    if (!tileArray->sectorLoaded(haloSector))
+      return false;
+    auto copied = tileArray->copySector(haloSector);
+    if (!copied)
+      return false;
+    snapshot.sectors[haloSector] = shared_ptr<ServerTileSectorArray::Array>(std::move(copied));
+    snapshot.revisions[haloSector] = tileArray->sectorRevision(haloSector);
+  }
+  captureLogicalGenerationSnapshot(worldStorage, snapshot);
+  return snapshot.sectors.contains(snapshot.sector);
+}
+
+SectorGenerationResult WorldGenerator::generateOwnerStageAsync(WorldStorage* worldStorage, Sector const& sector,
+    SectorGenerationLevel stage, bool allowAsync) {
+  auto profile = m_worldServer->explorationProfile();
+  if (auto pending = m_pendingOwnerStages.ptr(sector)) {
+    if (pending->cancelled) {
+      if (!pending->promise || !pending->promise->done())
+        return {false, {}};
+      try {
+        pending->promise->get();
+      } catch (...) {}
+      m_pendingOwnerStages.remove(sector);
+      return {false, {}};
+    }
+    if (pending->stage != stage) {
+      if (!pending->promise || !pending->promise->done())
+        return {false, {}};
+      try {
+        pending->promise->get();
+      } catch (...) {}
+      m_pendingOwnerStages.remove(sector);
+    } else {
+      if (allowAsync && pending->promise && !pending->promise->done())
+        return {false, {}};
+      shared_ptr<LogicalGenerationResult> result;
+      try {
+        result = pending->promise->get();
+      } catch (...) {
+        m_pendingOwnerStages.remove(sector);
+        throw;
+      }
+      if (!result)
+        result = make_shared<LogicalGenerationResult>();
+      LogicalGenerationSnapshot snapshot = pending->snapshot;
+      m_pendingOwnerStages.remove(sector);
+      bool current = result->ready && logicalTemplateCurrent(snapshot);
+      if (current) {
+        for (auto const& entry : snapshot.revisions.pairs()) {
+          if (worldStorage->tileArray()->sectorRevision(entry.first) != entry.second) {
+            current = false;
+            break;
+          }
+        }
+      }
+      if (!current) {
+        if (profile)
+          profile->count("generation.ownerStage.staleResults");
+        if (!allowAsync)
+          return generateOwnerStageAsync(worldStorage, sector, stage, false);
+        return {false, {}};
+      }
+      // Template copy stays off the commit. Entity placement and the tile
+      // writes are the short install on this thread.
+      prepareLogicalCommit(snapshot, *result);
+      if (!commitLogicalGenerationStage(worldStorage, *result))
+        return {false, {}};
+      if (stage == SectorGenerationLevel::Finalize)
+        m_worldServer->activateLiquidRegion(worldStorage->tileArray()->sectorRegion(sector));
+      if (profile)
+        profile->count(stage == SectorGenerationLevel::CaveLiquid
+            ? "generation.caveLiquid.workerCommitted" : "generation.finalize.workerCommitted");
+      return {true, {}};
+    }
+  }
+
+  auto& workerPool = worldSectorWorkerPool();
+  if (workerPool.getWorkerCount() == 0)
+    return {false, {}};
+  size_t pendingLimit = workerPool.getWorkerCount() * 2;
+  if (m_pendingOwnerStages.size() >= pendingLimit && allowAsync)
+    return {false, {}};
+
+  LogicalGenerationSnapshot snapshot;
+  snapshot.sector = sector;
+  snapshot.stage = stage;
+  if (!captureOwnerStageSnapshot(worldStorage, snapshot))
+    return {false, {}};
+
+  auto snapshotHolder = make_shared<LogicalGenerationSnapshot>(std::move(snapshot));
+  auto& pendingRecord = m_pendingOwnerStages[sector];
+  pendingRecord.snapshot = *snapshotHolder;
+  pendingRecord.stage = stage;
+  pendingRecord.scheduledAt = Time::monotonicTime();
+  pendingRecord.cancelled = false;
+  try {
+    pendingRecord.promise.emplace(workerPool.addProducer<shared_ptr<LogicalGenerationResult>>(
+        [this, snapshotHolder, counter = &m_ownerStagesOnWorkers]() {
+          STAR_TRACE_ZONE("Owner generation stage worker");
+          counter->fetch_add(1, std::memory_order_relaxed);
+          return make_shared<LogicalGenerationResult>(prepareLogicalGenerationStage(nullptr, *snapshotHolder));
+        }));
+  } catch (...) {
+    m_pendingOwnerStages.remove(sector);
+    throw;
+  }
+  if (profile)
+    profile->count(stage == SectorGenerationLevel::CaveLiquid
+        ? "generation.caveLiquid.workerScheduled" : "generation.finalize.workerScheduled");
+  if (!allowAsync)
+    return generateOwnerStageAsync(worldStorage, sector, stage, false);
+  return {false, {}};
 }
 
 void WorldGenerator::prepareSectorBiomeBlocks(WorldStorage* worldStorage, ServerTileSectorArray::Sector const& sector) {
