@@ -75,10 +75,34 @@ inline JsonObject worldThreadingSetPerformanceMode(Json const& threading, String
   return worldThreadingSet(threading, "performanceMode", canonical);
 }
 
+inline bool worldThreadingLogicalWindowPreview(Json const& threading) {
+  return worldThreadingBool(threading, "logicalWindowPreview", false);
+}
+
 inline JsonObject worldThreadingSetSectorWorkers(Json const& threading, unsigned workers) {
+  // While sector threads are on, the legacy pool control stays unmarked.
+  if (worldThreadingLogicalWindowPreview(threading))
+    workers = 0;
   if (workers > 32)
     workers = 32;
   return worldThreadingSet(threading, "sectorWorkers", workers);
+}
+
+inline JsonObject worldThreadingSetLogicalWindowPreview(Json const& threading, bool enabled) {
+  JsonObject out = worldThreadingSet(threading, "logicalWindowPreview", enabled);
+  // Turning sector threads on unmarks sectorWorkers and stores 0. Turning them
+  // off leaves the stored worker count as it is.
+  if (enabled)
+    out["sectorWorkers"] = 0;
+  return out;
+}
+
+inline JsonObject worldThreadingKeepSectorWorkersUnmarked(Json const& threading) {
+  if (!worldThreadingLogicalWindowPreview(threading))
+    return worldThreadingObject(threading);
+  if (worldThreadingSectorWorkers(threading) == 0)
+    return worldThreadingObject(threading);
+  return worldThreadingSetSectorWorkers(threading, 0);
 }
 
 inline JsonObject worldThreadingSetRegionalSim(Json const& threading, String const& mode) {

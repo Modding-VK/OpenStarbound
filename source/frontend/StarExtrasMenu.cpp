@@ -73,7 +73,7 @@ ExtrasMenu::ExtrasMenu(std::function<void()> openDiagnostics)
   });
   reader.registerCallback("logicalWindowPreview", [=](Widget*) {
     if (m_logicalWindowPreviewButton)
-      applyThreadingBool("logicalWindowPreview", m_logicalWindowPreviewButton->isChecked());
+      applyLogicalWindowPreview(m_logicalWindowPreviewButton->isChecked());
   });
   reader.registerCallback("closeChoiceMenu", [=](Widget*) { closeChoiceMenu(); });
   reader.registerCallback("wiringAdmission", [=](Widget*) {
@@ -315,8 +315,14 @@ void ExtrasMenu::syncGuiFromConf() {
     m_syncCloudButton->setChecked(syncCloud);
 
   Json threading = worldThreadingJson();
+  if (worldThreadingLogicalWindowPreview(threading) && worldThreadingSectorWorkers(threading) != 0) {
+    writeWorldThreading(worldThreadingKeepSectorWorkersUnmarked(threading));
+    threading = worldThreadingJson();
+  }
   setChoiceButtonText(m_performanceModeButton, performanceModeLabel(worldThreadingPerformanceMode(threading)));
   setChoiceButtonText(m_sectorWorkersButton, toString(worldThreadingSectorWorkers(threading)));
+  if (m_sectorWorkersButton)
+    m_sectorWorkersButton->setEnabled(!worldThreadingLogicalWindowPreview(threading));
   setChoiceButtonText(m_regionalSimButton, worldThreadingRegionalSim(threading));
   setChoiceButtonText(m_npcShadowWorkersButton, toString(worldThreadingNpcShadowWorkers(threading)));
   setChoiceButtonText(m_logicalWindowSizeButton, toString(worldThreadingLogicalWindowSize(threading)));
@@ -494,6 +500,13 @@ void ExtrasMenu::applyPerformanceMode(String const& mode) {
 void ExtrasMenu::applySectorWorkers(unsigned workers) {
   writeWorldThreading(worldThreadingSetSectorWorkers(worldThreadingJson(), workers));
   setChoiceButtonText(m_sectorWorkersButton, toString(worldThreadingSectorWorkers(worldThreadingJson())));
+  if (m_sectorWorkersButton)
+    m_sectorWorkersButton->setEnabled(!worldThreadingLogicalWindowPreview(worldThreadingJson()));
+}
+
+void ExtrasMenu::applyLogicalWindowPreview(bool enabled) {
+  writeWorldThreading(worldThreadingSetLogicalWindowPreview(worldThreadingJson(), enabled));
+  syncGuiFromConf();
 }
 
 void ExtrasMenu::applyRegionalSim(String const& mode) {
@@ -574,6 +587,10 @@ void ExtrasMenu::openThreadingChoice(ThreadingChoice choice) {
       m_choiceTitle->setText("performanceMode");
     populateChoiceMenu(worldThreadingPerformanceModeOptions(), worldThreadingPerformanceMode(threading));
   } else if (choice == ThreadingChoice::SectorWorkers) {
+    if (worldThreadingLogicalWindowPreview(threading)) {
+      closeChoiceMenu();
+      return;
+    }
     if (m_choiceTitle)
       m_choiceTitle->setText("sectorWorkers");
     populateChoiceMenu(worldThreadingSectorWorkerOptions(), toString(worldThreadingSectorWorkers(threading)));

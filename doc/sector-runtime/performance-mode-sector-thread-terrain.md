@@ -56,14 +56,15 @@ threads lógicas. Despachar o mesmo trabalho outra vez para o pool de
 
 ## Menu Extras
 
-Quando SectorThreadTerrain for ativado no menu Extras, o controlo de
-`sectorWorkers` será desmarcado e o valor gravado será `0`. Na tip, o clique
-ainda passa por `logicalWindowPreview`, e `sectorWorkers` é a lista `0-32`,
+Quando SectorThreadTerrain é ativado no menu Extras, o controlo de
+`sectorWorkers` fica desmarcado e o valor gravado é `0`. O clique continua a
+passar por `logicalWindowPreview`, e `sectorWorkers` continua a lista `0-32`,
 em que `0` é o valor desligado desta regra.
 
 Desligar SectorThreadTerrain não volta a marcar `sectorWorkers`. Enquanto
-SectorThreadTerrain estiver ligado, esse controlo permanece desmarcado. Esta
-fatia ainda não altera o menu.
+SectorThreadTerrain estiver ligado, esse controlo permanece desmarcado e uma
+escolha nova não grava outro valor. O texto de Extras de `performanceMode`,
+das threads de setor e de `sectorWorkers` descreve estas regras.
 
 ## Uma thread por região publicada 2×2
 
@@ -118,12 +119,10 @@ para não soltar posses alheias. Com o gate desligado, `loadSector`,
 
 ## O que estas fatias não alteram
 
-- Interface Extras e padrões empacotados.
+- Padrões empacotados.
 - Fallback legado com SectorThreadTerrain desligado.
 - Serialização das escritas no mundo vivo.
 - Nome do gate `logicalWindowPreview` no código.
-- Texto de Extras e desmarque automático de `sectorWorkers`. Essas regras
-  descrevem fatias posteriores.
 
 ## Compatibilidade
 
