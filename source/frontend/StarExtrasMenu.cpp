@@ -14,9 +14,9 @@
 #include "StarGamepadExtra.hpp"
 #include "StarGuiContext.hpp"
 #include "StarGuiReader.hpp"
+#include "StarImageWidget.hpp"
 #include "StarLabelWidget.hpp"
 #include "StarLexicalCast.hpp"
-#include "StarListWidget.hpp"
 #include "StarRoot.hpp"
 #include "StarScrollArea.hpp"
 #include "StarTextBoxWidget.hpp"
@@ -60,22 +60,21 @@ ExtrasMenu::ExtrasMenu(std::function<void()> openDiagnostics)
   });
   reader.registerCallback("performanceModeListCatch", [=](Widget*) {});
   reader.registerCallback("openSectorWorkers", [=](Widget*) {
-    openThreadingChoice(ThreadingChoice::SectorWorkers);
+    toggleSectorWorkersList();
   });
   reader.registerCallback("openRegionalSim", [=](Widget*) {
-    openThreadingChoice(ThreadingChoice::RegionalSim);
+    toggleRegionalSimList();
   });
   reader.registerCallback("openNpcShadowWorkers", [=](Widget*) {
-    openThreadingChoice(ThreadingChoice::NpcShadowWorkers);
+    toggleNpcShadowWorkersList();
   });
   reader.registerCallback("openLogicalWindowSize", [=](Widget*) {
-    openThreadingChoice(ThreadingChoice::LogicalWindowSize);
+    toggleLogicalWindowSizeList();
   });
   reader.registerCallback("logicalWindowPreview", [=](Widget*) {
     if (m_logicalWindowPreviewButton)
       applyLogicalWindowPreview(m_logicalWindowPreviewButton->isChecked());
   });
-  reader.registerCallback("closeChoiceMenu", [=](Widget*) { closeChoiceMenu(); });
   reader.registerCallback("wiringAdmission", [=](Widget*) {
     if (m_wiringAdmissionButton)
       applyThreadingBool("wiringAdmission", m_wiringAdmissionButton->isChecked());
@@ -154,16 +153,15 @@ ExtrasMenu::ExtrasMenu(std::function<void()> openDiagnostics)
   m_logicalWindowPreviewButton = fetchChild<ButtonWidget>("extrasTabs.tabs.thread.threadScroll.threadList.logicalWindowPreviewBlock.logicalWindowPreviewCheckbox");
   m_performanceModeList = fetchChild("extrasTabs.tabs.thread.threadScroll.threadList.performanceModeBlock.performanceModeList");
   closePerformanceModeList();
-  m_choiceMenu = fetchChild("choiceMenu");
-  m_choiceTitle = fetchChild<LabelWidget>("choiceMenu.choiceTitle");
-  m_choiceList = fetchChild<ListWidget>("choiceMenu.choiceScroll.choiceList");
-  if (m_choiceList) {
-    m_choiceList->registerMemberCallback("selectChoice", [=](Widget* widget) {
-      if (widget && widget->parent())
-        applyChoiceValue(widget->parent()->data().toString());
-    });
-  }
-  closeChoiceMenu();
+  m_sectorWorkersList = buildOptionList(m_sectorWorkersButton, worldThreadingSectorWorkerOptions(),
+    [this](String const& value) { pickSectorWorkers(value); });
+  m_regionalSimList = buildOptionList(m_regionalSimButton, worldThreadingRegionalSimOptions(),
+    [this](String const& value) { pickRegionalSim(value); });
+  m_npcShadowWorkersList = buildOptionList(m_npcShadowWorkersButton, worldThreadingNpcShadowWorkerOptions(),
+    [this](String const& value) { pickNpcShadowWorkers(value); });
+  m_logicalWindowSizeList = buildOptionList(m_logicalWindowSizeButton, worldThreadingLogicalWindowSizeOptions(),
+    [this](String const& value) { pickLogicalWindowSize(value); });
+  closeThreadingLists();
   m_syncCloudButton = fetchChild<ButtonWidget>("extrasTabs.tabs.cloud.cloudScroll.cloudList.syncCloudBlock.syncCloudCheckbox");
   m_oauthGoogleDriveButton = fetchChild<ButtonWidget>("extrasTabs.tabs.cloud.cloudScroll.cloudList.oauthBlock.oauthGoogleDrive");
   m_oauthOneDriveButton = fetchChild<ButtonWidget>("extrasTabs.tabs.cloud.cloudScroll.cloudList.oauthBlock.oauthOneDrive");
@@ -192,7 +190,7 @@ ExtrasMenu::ExtrasMenu(std::function<void()> openDiagnostics)
 void ExtrasMenu::show() {
   Pane::show();
   closePerformanceModeList();
-  closeChoiceMenu();
+  closeThreadingLists();
   setResetConfirmVisible(false);
   setSyncConflictVisible(false);
   CloudSyncIntegrity::cleanupTemp(m_sciSession);
@@ -200,27 +198,35 @@ void ExtrasMenu::show() {
 }
 
 bool ExtrasMenu::sendEvent(InputEvent const& event) {
+  WidgetPtr openList;
+  ButtonWidgetPtr openButton;
   if (m_performanceModeList && m_performanceModeList->active()) {
-    if (event.is<MouseButtonDownEvent>()) {
-      Vec2I mousePos = *context()->mousePosition(event);
-      bool const onList = m_performanceModeList->inMember(mousePos);
-      bool const onButton = m_performanceModeButton && m_performanceModeButton->inMember(mousePos);
-      if (!onList && !onButton)
-        closePerformanceModeList();
-      else if (onList && !onButton) {
-        // Keep a click on the open list from reaching the rows underneath.
-        Pane::sendEvent(event);
-        return true;
-      }
-    }
+    openList = m_performanceModeList;
+    openButton = m_performanceModeButton;
+  } else if (m_sectorWorkersList && m_sectorWorkersList->active()) {
+    openList = m_sectorWorkersList;
+    openButton = m_sectorWorkersButton;
+  } else if (m_regionalSimList && m_regionalSimList->active()) {
+    openList = m_regionalSimList;
+    openButton = m_regionalSimButton;
+  } else if (m_npcShadowWorkersList && m_npcShadowWorkersList->active()) {
+    openList = m_npcShadowWorkersList;
+    openButton = m_npcShadowWorkersButton;
+  } else if (m_logicalWindowSizeList && m_logicalWindowSizeList->active()) {
+    openList = m_logicalWindowSizeList;
+    openButton = m_logicalWindowSizeButton;
   }
-  if (m_choiceMenu && m_choiceMenu->active()) {
-    if (event.is<MouseButtonDownEvent>()) {
-      Vec2I mousePos = *context()->mousePosition(event);
-      if (!m_choiceMenu->inMember(mousePos)) {
-        closeChoiceMenu();
-        return true;
-      }
+  if (openList && event.is<MouseButtonDownEvent>()) {
+    Vec2I mousePos = *context()->mousePosition(event);
+    bool const onList = openList->inMember(mousePos);
+    bool const onButton = openButton && openButton->inMember(mousePos);
+    if (!onList && !onButton) {
+      closePerformanceModeList();
+      closeThreadingLists();
+    } else if (onList && !onButton) {
+      // Keep a click on the open list from reaching the rows underneath.
+      openList->sendEvent(event);
+      return true;
     }
   }
   return Pane::sendEvent(event);
@@ -506,6 +512,7 @@ void ExtrasMenu::applySectorWorkers(unsigned workers) {
 
 void ExtrasMenu::applyLogicalWindowPreview(bool enabled) {
   writeWorldThreading(worldThreadingSetLogicalWindowPreview(worldThreadingJson(), enabled));
+  closeThreadingLists();
   syncGuiFromConf();
 }
 
@@ -528,19 +535,13 @@ void ExtrasMenu::applyLogicalWindowSize(unsigned size) {
   setChoiceButtonText(m_logicalWindowSizeButton, toString(worldThreadingLogicalWindowSize(worldThreadingJson())));
 }
 
-void ExtrasMenu::closeChoiceMenu() {
-  m_openChoice = ThreadingChoice::None;
-  if (m_choiceMenu)
-    m_choiceMenu->hide();
-}
-
 void ExtrasMenu::closePerformanceModeList() {
   if (m_performanceModeList)
     m_performanceModeList->hide();
 }
 
 void ExtrasMenu::togglePerformanceModeList() {
-  closeChoiceMenu();
+  closeThreadingLists();
   if (!m_performanceModeList)
     return;
   if (m_performanceModeList->active()) {
@@ -548,12 +549,7 @@ void ExtrasMenu::togglePerformanceModeList() {
     return;
   }
   m_performanceModeList->show();
-  // The scroll area clips its content, so bring the whole list into view.
-  if (auto scroll = fetchChild<ScrollArea>("extrasTabs.tabs.thread.threadScroll")) {
-    int hidden = scroll->screenPosition()[1] - m_performanceModeList->screenPosition()[1];
-    if (hidden > 0)
-      scroll->scrollAreaBy({0, -hidden});
-  }
+  revealOptionList(m_performanceModeList);
 }
 
 void ExtrasMenu::pickPerformanceMode(String const& mode) {
@@ -561,72 +557,141 @@ void ExtrasMenu::pickPerformanceMode(String const& mode) {
   closePerformanceModeList();
 }
 
-void ExtrasMenu::populateChoiceMenu(StringList const& options, String const& current) {
-  if (!m_choiceList)
-    return;
-  m_choiceList->clear();
-  size_t selected = NPos;
+WidgetPtr ExtrasMenu::buildOptionList(ButtonWidgetPtr const& button, StringList const& options, std::function<void(String const&)> pick) {
+  if (!button || !button->parent() || options.empty())
+    return {};
+
+  // Same footprint as the performance-mode list: selector.png is 100x54.
+  int const listWidth = 100;
+  int const listHeight = 54;
+  int const rowHeight = 12;
+  int const bottomPad = 4;
+  bool const scroll = options.size() > 4;
+
+  auto list = make_shared<Widget>();
+  list->markAsContainer();
+  list->setSize({listWidth, listHeight});
+  list->setPosition({button->relativePosition()[0], button->relativePosition()[1] - listHeight});
+  list->hide();
+
+  auto background = make_shared<ImageWidget>("/interface/opensb/extras/selector.png");
+  background->setPosition({0, 0});
+  list->addChild("background", background);
+
+  auto catcher = make_shared<ButtonWidget>();
+  catcher->setInvisible(true);
+  catcher->setPosition({0, 0});
+  catcher->setSize({listWidth, listHeight});
+  catcher->setCallback([](Widget*) {});
+  list->addChild("catcher", catcher);
+
+  WidgetPtr host = list;
+  int buttonWidth = 92;
+  if (scroll) {
+    auto area = make_shared<ScrollArea>();
+    area->setPosition({0, 0});
+    area->setSize({listWidth, listHeight});
+    area->setVerticalScroll(true);
+    area->setHorizontalScroll(false);
+    list->addChild("scroll", area);
+    host = area;
+    buttonWidth = 80;
+  }
+
+  int const contentHeight = scroll ? bottomPad + (int)options.size() * rowHeight + 2 : listHeight;
   for (size_t i = 0; i < options.size(); ++i) {
-    auto item = m_choiceList->addItem();
-    item->setData(options[i]);
-    if (auto button = item->fetchChild<ButtonWidget>("button"))
-      button->setText(options[i]);
-    if (options[i] == current)
-      selected = i;
+    auto option = make_shared<ButtonWidget>();
+    option->setInvisible(true);
+    option->setSize({buttonWidth, rowHeight});
+    int y = contentHeight - 2 - (int)(i + 1) * rowHeight;
+    if (!scroll)
+      y = listHeight - 2 - (int)(i + 1) * rowHeight;
+    option->setPosition({4, y});
+    option->setText(options[i]);
+    option->setTextAlign(HorizontalAnchor::LeftAnchor);
+    option->setFontSize(8);
+    option->setData(options[i]);
+    option->setCallback([pick](Widget* widget) {
+      if (widget)
+        pick(widget->data().toString());
+    });
+    host->addChild(options[i], option);
   }
-  if (selected != NPos)
-    m_choiceList->setSelected(selected);
+
+  button->parent()->addChild(button->name() + "List", list);
+  return list;
 }
 
-void ExtrasMenu::openThreadingChoice(ThreadingChoice choice) {
+void ExtrasMenu::closeThreadingLists() {
+  if (m_sectorWorkersList)
+    m_sectorWorkersList->hide();
+  if (m_regionalSimList)
+    m_regionalSimList->hide();
+  if (m_npcShadowWorkersList)
+    m_npcShadowWorkersList->hide();
+  if (m_logicalWindowSizeList)
+    m_logicalWindowSizeList->hide();
+}
+
+void ExtrasMenu::revealOptionList(WidgetPtr const& list) {
+  if (!list)
+    return;
+  // The scroll area clips its content, so bring the whole list into view.
+  if (auto scroll = fetchChild<ScrollArea>("extrasTabs.tabs.thread.threadScroll")) {
+    int hidden = scroll->screenPosition()[1] - list->screenPosition()[1];
+    if (hidden > 0)
+      scroll->scrollAreaBy({0, -hidden});
+  }
+}
+
+void ExtrasMenu::toggleOptionList(WidgetPtr const& list) {
+  bool const open = list && list->active();
   closePerformanceModeList();
-  Json threading = worldThreadingJson();
-  m_openChoice = choice;
-  if (choice == ThreadingChoice::PerformanceMode) {
-    if (m_choiceTitle)
-      m_choiceTitle->setText("performanceMode");
-    populateChoiceMenu(worldThreadingPerformanceModeOptions(), worldThreadingPerformanceMode(threading));
-  } else if (choice == ThreadingChoice::SectorWorkers) {
-    if (worldThreadingLogicalWindowPreview(threading)) {
-      closeChoiceMenu();
-      return;
-    }
-    if (m_choiceTitle)
-      m_choiceTitle->setText("sectorWorkers");
-    populateChoiceMenu(worldThreadingSectorWorkerOptions(), toString(worldThreadingSectorWorkers(threading)));
-  } else if (choice == ThreadingChoice::RegionalSim) {
-    if (m_choiceTitle)
-      m_choiceTitle->setText("regionalSim");
-    populateChoiceMenu(worldThreadingRegionalSimOptions(), worldThreadingRegionalSim(threading));
-  } else if (choice == ThreadingChoice::NpcShadowWorkers) {
-    if (m_choiceTitle)
-      m_choiceTitle->setText("npcShadowWorkers");
-    populateChoiceMenu(worldThreadingNpcShadowWorkerOptions(), toString(worldThreadingNpcShadowWorkers(threading)));
-  } else if (choice == ThreadingChoice::LogicalWindowSize) {
-    if (m_choiceTitle)
-      m_choiceTitle->setText("logicalWindowSize");
-    populateChoiceMenu(worldThreadingLogicalWindowSizeOptions(), toString(worldThreadingLogicalWindowSize(threading)));
-  } else {
-    closeChoiceMenu();
+  closeThreadingLists();
+  if (!list || open)
+    return;
+  list->show();
+  revealOptionList(list);
+}
+
+void ExtrasMenu::toggleSectorWorkersList() {
+  if (worldThreadingLogicalWindowPreview(worldThreadingJson())) {
+    closeThreadingLists();
     return;
   }
-  if (m_choiceMenu)
-    m_choiceMenu->show();
+  toggleOptionList(m_sectorWorkersList);
 }
 
-void ExtrasMenu::applyChoiceValue(String const& value) {
-  ThreadingChoice choice = m_openChoice;
-  closeChoiceMenu();
-  if (choice == ThreadingChoice::PerformanceMode)
-    applyPerformanceMode(value);
-  else if (choice == ThreadingChoice::SectorWorkers)
-    applySectorWorkers(lexicalCast<unsigned>(value));
-  else if (choice == ThreadingChoice::RegionalSim)
-    applyRegionalSim(value);
-  else if (choice == ThreadingChoice::NpcShadowWorkers)
-    applyNpcShadowWorkers(lexicalCast<unsigned>(value));
-  else if (choice == ThreadingChoice::LogicalWindowSize)
-    applyLogicalWindowSize(lexicalCast<unsigned>(value));
+void ExtrasMenu::toggleRegionalSimList() {
+  toggleOptionList(m_regionalSimList);
+}
+
+void ExtrasMenu::toggleNpcShadowWorkersList() {
+  toggleOptionList(m_npcShadowWorkersList);
+}
+
+void ExtrasMenu::toggleLogicalWindowSizeList() {
+  toggleOptionList(m_logicalWindowSizeList);
+}
+
+void ExtrasMenu::pickSectorWorkers(String const& value) {
+  applySectorWorkers(lexicalCast<unsigned>(value));
+  closeThreadingLists();
+}
+
+void ExtrasMenu::pickRegionalSim(String const& value) {
+  applyRegionalSim(value);
+  closeThreadingLists();
+}
+
+void ExtrasMenu::pickNpcShadowWorkers(String const& value) {
+  applyNpcShadowWorkers(lexicalCast<unsigned>(value));
+  closeThreadingLists();
+}
+
+void ExtrasMenu::pickLogicalWindowSize(String const& value) {
+  applyLogicalWindowSize(lexicalCast<unsigned>(value));
+  closeThreadingLists();
 }
 
 void ExtrasMenu::applyThreadingResetDefaults() {
@@ -1141,7 +1206,7 @@ void ExtrasMenu::setResetConfirmVisible(bool visible) {
 
 void ExtrasMenu::beginResetConfirm() {
   closePerformanceModeList();
-  closeChoiceMenu();
+  closeThreadingLists();
   setResetConfirmVisible(true);
 }
 

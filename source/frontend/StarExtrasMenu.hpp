@@ -11,7 +11,6 @@ namespace Star {
 
 STAR_CLASS(ButtonWidget);
 STAR_CLASS(LabelWidget);
-STAR_CLASS(ListWidget);
 STAR_CLASS(TextBoxWidget);
 STAR_CLASS(Widget);
 STAR_CLASS(ExtrasMenu);
@@ -29,15 +28,6 @@ public:
   bool sendEvent(InputEvent const& event) override;
 
 private:
-  enum class ThreadingChoice {
-    None,
-    PerformanceMode,
-    SectorWorkers,
-    RegionalSim,
-    NpcShadowWorkers,
-    LogicalWindowSize
-  };
-
   void syncGuiFromConf();
   void updateSyncCloudControlsEnabled();
   void updateOAuthAccountLabel();
@@ -56,13 +46,21 @@ private:
   void applyNpcShadowWorkers(unsigned workers);
   void applyLogicalWindowSize(unsigned size);
   void applyThreadingResetDefaults();
-  void openThreadingChoice(ThreadingChoice choice);
-  void closeChoiceMenu();
   void closePerformanceModeList();
   void togglePerformanceModeList();
   void pickPerformanceMode(String const& mode);
-  void populateChoiceMenu(StringList const& options, String const& current);
-  void applyChoiceValue(String const& value);
+  WidgetPtr buildOptionList(ButtonWidgetPtr const& button, StringList const& options, std::function<void(String const&)> pick);
+  void closeThreadingLists();
+  void revealOptionList(WidgetPtr const& list);
+  void toggleOptionList(WidgetPtr const& list);
+  void toggleSectorWorkersList();
+  void toggleRegionalSimList();
+  void toggleNpcShadowWorkersList();
+  void toggleLogicalWindowSizeList();
+  void pickSectorWorkers(String const& value);
+  void pickRegionalSim(String const& value);
+  void pickNpcShadowWorkers(String const& value);
+  void pickLogicalWindowSize(String const& value);
   void setChoiceButtonText(ButtonWidgetPtr const& button, String const& value);
   String performanceModeLabel(String const& mode) const;
   void selectOAuthProvider(CloudOAuthProvider provider, bool enabled);
@@ -98,7 +96,9 @@ private:
   ButtonWidgetPtr m_performanceModeButton;
   WidgetPtr m_performanceModeList;
   ButtonWidgetPtr m_sectorWorkersButton;
+  WidgetPtr m_sectorWorkersList;
   ButtonWidgetPtr m_regionalSimButton;
+  WidgetPtr m_regionalSimList;
   ButtonWidgetPtr m_wiringAdmissionButton;
   ButtonWidgetPtr m_wiringRegionStepHandoffButton;
   ButtonWidgetPtr m_wiringRegionStepAsyncBarrierButton;
@@ -107,7 +107,9 @@ private:
   ButtonWidgetPtr m_regionShadowButton;
   ButtonWidgetPtr m_regionOwnerThreadMetricsButton;
   ButtonWidgetPtr m_npcShadowWorkersButton;
+  WidgetPtr m_npcShadowWorkersList;
   ButtonWidgetPtr m_logicalWindowSizeButton;
+  WidgetPtr m_logicalWindowSizeList;
   ButtonWidgetPtr m_logicalWindowPreviewButton;
   ButtonWidgetPtr m_syncCloudButton;
   ButtonWidgetPtr m_oauthGoogleDriveButton;
@@ -128,10 +130,6 @@ private:
   ButtonWidgetPtr m_confirmResetButton;
   ButtonWidgetPtr m_cancelResetButton;
   LabelWidgetPtr m_resetConfirmLabel;
-  WidgetPtr m_choiceMenu;
-  LabelWidgetPtr m_choiceTitle;
-  ListWidgetPtr m_choiceList;
-  ThreadingChoice m_openChoice = ThreadingChoice::None;
 
   bool m_browseDialogOpen = false;
   // Guards async SDL folder-dialog callback if this pane is destroyed mid-pick.
