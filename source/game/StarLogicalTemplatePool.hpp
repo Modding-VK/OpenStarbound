@@ -111,24 +111,43 @@ public:
   LogicalTemplatePool& operator=(LogicalTemplatePool const&) = delete;
 
   // Waits for a free slot. Returns an empty lease once the pool is closed.
+  // A wake with no slot means the limit changed; the waiter asks again.
   Lease acquireCompute() {
     std::unique_lock<std::mutex> lock(m_mutex);
-    if (m_closed)
-      return {};
-    if (m_computeLeases < m_computeLimit) {
-      auto slot = takeSlot();
-      ++m_computeLeases;
-      return Lease(this, std::move(slot), LeaseKind::Compute);
+    for (;;) {
+      if (m_closed)
+        return {};
+      if (m_computeLeases < m_computeLimit) {
+        auto slot = takeSlot();
+        ++m_computeLeases;
+        return Lease(this, std::move(slot), LeaseKind::Compute);
+      }
+      Waiter waiter;
+      m_waiters.push_back(&waiter);
+      // Removes this waiter before the stack object is destroyed, including
+      // when wait throws and the lock has already been released.
+      WaiterGuard guard(m_waiters, waiter, lock);
+      waitUntilDone(waiter, lock);
+      if (waiter.slot)
+        return Lease(this, std::move(waiter.slot), LeaseKind::Compute);
+      if (m_closed)
+        return {};
     }
-    Waiter waiter;
-    m_waiters.push_back(&waiter);
-    // Removes this waiter before the stack object is destroyed, including
-    // when wait throws and the lock has already been released.
-    WaiterGuard guard(m_waiters, waiter, lock);
-    waitUntilDone(waiter, lock);
-    if (!waiter.slot)
-      return {};
-    return Lease(this, std::move(waiter.slot), LeaseKind::Compute);
+  }
+
+  // A later performanceMode change updates the live limit. Raising wakes
+  // waiters so they can take the new slots. Lowering lets leases already
+  // held finish; new acquires wait until the held count falls to the limit.
+  void setComputeLimit(size_t computeLeases) {
+    size_t const limit = std::max<size_t>(computeLeases, 1);
+    std::lock_guard<std::mutex> lock(m_mutex);
+    if (limit == m_computeLimit)
+      return;
+    bool const raised = limit > m_computeLimit;
+    m_computeLimit = limit;
+    m_idle.reserve(m_computeLimit + 1);
+    if (raised)
+      wakeAndClear(m_waiters);
   }
 
   // Waits for the reserved slot. Works on a closed pool too: a stage already
@@ -181,8 +200,9 @@ public:
     idle.swap(m_idle);
   }
 
-  // Limit chosen at construction. The pool does not resize.
+  // Live compute limit. setComputeLimit changes it after construction.
   size_t computeLimit() const {
+    std::lock_guard<std::mutex> lock(m_mutex);
     return m_computeLimit;
   }
 
@@ -236,7 +256,7 @@ private:
     m_idle.push_back(std::move(slot));
   }
 
-  size_t const m_computeLimit;
+  size_t m_computeLimit;
   mutable std::mutex m_mutex;
   std::vector<std::unique_ptr<Slot>> m_idle;
   std::deque<Waiter*> m_waiters;

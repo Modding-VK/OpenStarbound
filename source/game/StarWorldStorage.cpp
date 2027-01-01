@@ -3198,6 +3198,18 @@ public:
     return Root::singleton().configuration()->get("worldThreading", JsonObject())
         .getString("performanceMode", "legacy");
   }
+  unsigned reservedSystemWorkers() override {
+    if (!RootBase::singletonPtr())
+      return 1;
+    return Root::singleton().configuration()->get("worldThreading", JsonObject())
+        .getUInt("reservedSystemWorkers", 1);
+  }
+  List<SectorPlayerFocus> playerFocus() override {
+    return m_storage.logicalPlayerFocus();
+  }
+  float worldWidthTiles() override {
+    return m_storage.logicalWorldWidthTiles();
+  }
 
 private:
   WorldStorage& m_storage;
@@ -3269,6 +3281,22 @@ List<Vec2U> WorldStorage::takeLogicalWindowExtras() {
   auto extras = m_logicalWindowExtras;
   m_logicalWindowExtras.clear();
   return extras;
+}
+
+void WorldStorage::setLogicalPlayerFocus(List<SectorPlayerFocus> focus) {
+  MutexLocker locker(m_logicalPlayerFocusMutex);
+  m_logicalPlayerFocus = std::move(focus);
+}
+
+List<SectorPlayerFocus> WorldStorage::logicalPlayerFocus() const {
+  MutexLocker locker(m_logicalPlayerFocusMutex);
+  return m_logicalPlayerFocus;
+}
+
+float WorldStorage::logicalWorldWidthTiles() const {
+  if (!m_tileArray)
+    return 0;
+  return static_cast<float>(m_tileArray->size()[0]);
 }
 
 void WorldStorage::lockLogicalWindowLive() {

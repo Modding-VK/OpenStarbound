@@ -19,6 +19,7 @@
 #include "StarWorldRegionCoordinator.hpp"
 #include "StarWorldRegionRuntime.hpp"
 #include "StarLogicalWindow.hpp"
+#include "StarSectorQueuePriority.hpp"
 #include "StarLogicalSectorRuntime.hpp"
 #include "StarWorldRegionPartition.hpp"
 #include "StarItemDescriptor.hpp"
@@ -1165,6 +1166,11 @@ void WorldServer::setUpdateProfilingEnabled(bool enabled) {
   m_updateProfilingEnabled = enabled;
   m_updateProfile = {};
   m_worldStorage->setGenerationProfilingEnabled(enabled);
+}
+
+void WorldServer::setLogicalPlayerFocus(List<SectorPlayerFocus> focus) {
+  if (m_worldStorage)
+    m_worldStorage->setLogicalPlayerFocus(std::move(focus));
 }
 
 Json WorldServer::updateProfilingData() const {
@@ -2504,19 +2510,33 @@ void WorldServer::update(float dt) {
       }
     }
     double generationTimeLimit = generationMilliseconds / 1000.0;
+    // Preview off: generateQueue serves the sector nearest the closest player
+    // first. At the same distance, the sector ahead of that player's movement
+    // passes before the sector behind. The region edge stays after both.
+    List<SectorPlayerFocus> playerFocus;
+    for (auto const& pair : m_clientInfo) {
+      if (auto player = get<Player>(pair.second->clientState.playerId())) {
+        SectorPlayerFocus sample;
+        sample.x = player->position()[0];
+        sample.y = player->position()[1];
+        sample.vx = player->velocity()[0];
+        sample.vy = player->velocity()[1];
+        playerFocus.append(sample);
+      }
+    }
+    setLogicalPlayerFocus(playerFocus);
     if (!logicalPreviewAtStart) {
-    m_worldStorage->generateQueue(m_fidelityConfig.optUInt("worldStorageGenerationLevelLimit"), generationTimeLimit, [this](WorldStorage::Sector a, WorldStorage::Sector b) {
-        auto distanceToClosestPlayer = [this](WorldStorage::Sector sector) {
-          Vec2F sectorCenter = RectF(*m_worldStorage->regionForSector(sector)).center();
-          float distance = highest<float>();
-          for (auto const& pair : m_clientInfo) {
-            if (auto player = get<Player>(pair.second->clientState.playerId()))
-              distance = min(vmag(sectorCenter - player->position()), distance);
-          }
-          return distance;
-        };
-
-        return distanceToClosestPlayer(a) < distanceToClosestPlayer(b);
+    m_worldStorage->generateQueue(m_fidelityConfig.optUInt("worldStorageGenerationLevelLimit"), generationTimeLimit, [this, playerFocus](WorldStorage::Sector a, WorldStorage::Sector b) {
+        Vec2F const centerA = RectF(*m_worldStorage->regionForSector(a)).center();
+        Vec2F const centerB = RectF(*m_worldStorage->regionForSector(b)).center();
+        float const worldWidth = m_worldStorage->logicalWorldWidthTiles();
+        auto const scoreA = sectorQueueScore(centerA[0], centerA[1], playerFocus.ptr(), playerFocus.size(), worldWidth);
+        auto const scoreB = sectorQueueScore(centerB[0], centerB[1], playerFocus.ptr(), playerFocus.size(), worldWidth);
+        if (scoreA.distance != scoreB.distance || scoreA.ahead != scoreB.ahead)
+          return sectorServesPlayerFirst(scoreA, scoreB);
+        if (a[1] != b[1])
+          return a[1] < b[1];
+        return a[0] < b[0];
       });
     }
   }

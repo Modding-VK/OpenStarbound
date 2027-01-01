@@ -2,7 +2,9 @@
 #include "StarException.hpp"
 #include "StarLogging.hpp"
 #include "StarLogicalGenerationMetrics.hpp"
+#include "StarGameTypes.hpp"
 #include "StarLogicalSectorPerformanceBudget.hpp"
+#include "StarSectorQueuePriority.hpp"
 #include "StarThread.hpp"
 #include "StarTime.hpp"
 
@@ -34,6 +36,11 @@ struct LogicalSectorRuntime::Impl {
   std::atomic<bool> paused{false};
   std::atomic<bool> failed{false};
   std::atomic<unsigned> lastRegionPassDeadlineMilliseconds{LogicalSectorLegacyRegionPassDeadlineMilliseconds};
+  std::atomic<size_t> lastRegionAdvanceCeiling{1};
+  std::mutex gateMutex;
+  std::condition_variable gateWake;
+  size_t gateLimit = 1;
+  size_t gateInFlight = 0;
   String failure;
   uint64_t epoch = 0;
   float pendingDt = 0.0f;
@@ -97,9 +104,28 @@ struct LogicalSectorRuntime::Impl {
     return true;
   }
 
-  List<Vec2U> orderedQueue(List<Vec2U> const& sectors) {
+  // Region queue order:
+  // 1. With player samples: nearer to the closest player, then the sector
+  //    ahead of that player's movement, then generation level, y, x.
+  // 2. With no player samples: generation level, then y, then x.
+  // The sector under the player is the nearest. The sector ahead of movement
+  // beats a sector behind at the same distance. No fixed radius is used.
+  List<Vec2U> orderedQueue(List<Vec2U> const& sectors, List<SectorPlayerFocus> const& players, float worldWidth) {
     List<Vec2U> queue = sectors;
     std::stable_sort(queue.begin(), queue.end(), [&](Vec2U const& left, Vec2U const& right) {
+      if (!players.empty()) {
+        float const sectorSize = static_cast<float>(WorldSectorSize);
+        auto const leftScore = sectorQueueScore(
+            sectorCenterCoordinate(left.x(), sectorSize),
+            sectorCenterCoordinate(left.y(), sectorSize),
+            players.ptr(), players.size(), worldWidth);
+        auto const rightScore = sectorQueueScore(
+            sectorCenterCoordinate(right.x(), sectorSize),
+            sectorCenterCoordinate(right.y(), sectorSize),
+            players.ptr(), players.size(), worldWidth);
+        if (leftScore.distance != rightScore.distance || leftScore.ahead != rightScore.ahead)
+          return sectorServesPlayerFirst(leftScore, rightScore);
+      }
       auto leftFact = facts.find({left.x(), left.y()});
       auto rightFact = facts.find({right.x(), right.y()});
       uint8_t leftLevel = leftFact == facts.end() ? 0 : leftFact->second.generationLevel;
@@ -111,6 +137,35 @@ struct LogicalSectorRuntime::Impl {
       return left.x() < right.x();
     });
     return queue;
+  }
+
+  void setGateLimit(size_t limit) {
+    std::lock_guard<std::mutex> lock(gateMutex);
+    gateLimit = std::max<size_t>(limit, 1);
+    gateWake.notify_all();
+  }
+
+  // Waits for a generation/load slot. Returns false when the pass deadline
+  // or a stop ends the wait. The caller does not hold the runtime mutex.
+  bool acquireAdvance(std::chrono::steady_clock::time_point deadline) {
+    std::unique_lock<std::mutex> lock(gateMutex);
+    while (gateInFlight >= gateLimit) {
+      if (stopping.load() || failed.load() || paused.load())
+        return false;
+      if (gateWake.wait_until(lock, deadline) == std::cv_status::timeout && gateInFlight >= gateLimit)
+        return false;
+    }
+    if (stopping.load() || failed.load())
+      return false;
+    ++gateInFlight;
+    return true;
+  }
+
+  void releaseAdvance() {
+    std::lock_guard<std::mutex> lock(gateMutex);
+    if (gateInFlight > 0)
+      --gateInFlight;
+    gateWake.notify_all();
   }
 
   // Returns false when the region thread should exit after drain.
@@ -168,9 +223,11 @@ struct LogicalSectorRuntime::Impl {
 
     List<Vec2U> queue;
     size_t threadCountNow = 0;
+    auto const players = host.playerFocus();
+    float const worldWidth = host.worldWidthTiles();
     {
       std::lock_guard<std::mutex> lock(mutex);
-      queue = orderedQueue(sectors);
+      queue = orderedQueue(sectors, players, worldWidth);
       threadCountNow = threads.size();
     }
     if (LogicalGenerationMetrics::enabled()) {
@@ -193,9 +250,16 @@ struct LogicalSectorRuntime::Impl {
     // Live performanceMode may change between passes. The next published pass
     // reads the current mode. Region publication and thread count stay equal to
     // the published set; this deadline does not cap threads by core count.
+    // The advance ceiling limits how many of those threads generate or load
+    // together, including the disk read that happens inside the advance.
     auto const budget = logicalSectorPerformanceBudget(
-        host.performanceMode().utf8(), Thread::numberOfProcessors());
+        host.performanceMode().utf8(), Thread::numberOfProcessors(), host.reservedSystemWorkers());
     lastRegionPassDeadlineMilliseconds.store(budget.regionPassDeadlineMilliseconds);
+    size_t advanceCeiling = budget.regionAdvanceCeiling;
+    if (size_t const overrideCeiling = host.regionAdvanceCeilingOverride())
+      advanceCeiling = overrideCeiling;
+    lastRegionAdvanceCeiling.store(advanceCeiling);
+    setGateLimit(advanceCeiling);
     auto deadline = std::chrono::steady_clock::now()
         + std::chrono::milliseconds(budget.regionPassDeadlineMilliseconds);
     for (auto const& sector : queue) {
@@ -210,7 +274,15 @@ struct LogicalSectorRuntime::Impl {
       }
       if (LogicalGenerationMetrics::enabled())
         LogicalGenerationMetrics::noteNeighborReady((int)sector.x(), (int)sector.y(), Time::monotonicTime());
-      host.advancePhysicalSector(sector);
+      if (!acquireAdvance(deadline))
+        break;
+      try {
+        host.advancePhysicalSector(sector);
+      } catch (...) {
+        releaseAdvance();
+        throw;
+      }
+      releaseAdvance();
       auto fact = host.captureFact(sector);
       fact.epoch = currentEpoch;
       std::lock_guard<std::mutex> lock(mutex);
@@ -345,6 +417,7 @@ void LogicalSectorRuntime::publishLogicalRegions(List<Vec2U> const& regions, uin
 void LogicalSectorRuntime::pause() {
   m_impl->paused.store(true);
   m_impl->wake.notify_all();
+  m_impl->gateWake.notify_all();
 }
 
 void LogicalSectorRuntime::resume(float dt) {
@@ -367,6 +440,7 @@ void LogicalSectorRuntime::stop() {
     m_impl->paused.store(false);
     threads.swap(m_impl->threads);
     m_impl->wake.notify_all();
+    m_impl->gateWake.notify_all();
   }
   // Join without the mutex: the threads need it to leave. Finish every join
   // even if one throws, so a later thread is not left running against Impl.
@@ -462,6 +536,10 @@ void LogicalSectorRuntime::runRegionPass(Vec2U const& region) {
 
 unsigned LogicalSectorRuntime::lastRegionPassDeadlineMilliseconds() const {
   return m_impl->lastRegionPassDeadlineMilliseconds.load();
+}
+
+size_t LogicalSectorRuntime::lastRegionAdvanceCeiling() const {
+  return m_impl->lastRegionAdvanceCeiling.load();
 }
 
 }
