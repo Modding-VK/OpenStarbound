@@ -111,6 +111,8 @@ public:
   ~OtherProgram() {
     close();
   }
+  OtherProgram(OtherProgram const&) = delete;
+  OtherProgram& operator=(OtherProgram const&) = delete;
 
   bool active() const {
     return m_file != INVALID_HANDLE_VALUE;
@@ -123,8 +125,7 @@ public:
   }
 
 private:
-  HANDLE m_file;
-};
+  HANDLE m_file = INVALID_HANDLE_VALUE;};
 
 DWORD const ShareAll = FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE;
 

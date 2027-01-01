@@ -19,14 +19,17 @@ public:
   explicit LockedFile(String const& file)
     : m_handle(CreateFileW(stringToUtf16(file).get(), GENERIC_READ, FILE_SHARE_DELETE, NULL, OPEN_EXISTING, 0, NULL)) {}
   ~LockedFile() {
-    CloseHandle(m_handle);
+    if (m_handle != INVALID_HANDLE_VALUE)
+      CloseHandle(m_handle);
   }
+  LockedFile(LockedFile const&) = delete;
+  LockedFile& operator=(LockedFile const&) = delete;
   bool active() const {
     return m_handle != INVALID_HANDLE_VALUE;
   }
 
 private:
-  HANDLE m_handle;
+  HANDLE m_handle = INVALID_HANDLE_VALUE;
 #else
   explicit LockedFile(String const& file) : m_file(file) {
     ::chmod(m_file.utf8Ptr(), 0);
@@ -34,6 +37,8 @@ private:
   ~LockedFile() {
     ::chmod(m_file.utf8Ptr(), 0600);
   }
+  LockedFile(LockedFile const&) = delete;
+  LockedFile& operator=(LockedFile const&) = delete;
   // The administrator can always open it.
   bool active() const {
     return ::access(m_file.utf8Ptr(), R_OK) != 0;

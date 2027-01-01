@@ -882,10 +882,6 @@ WorldGenerator::WorldGenerator(WorldServer* server)
   m_microDungeonFactory = make_shared<MicroDungeonFactory>();
 }
 
-struct LogicalCommitTemplate {
-  WorldGenerator::LogicalSamplingTemplate lent;
-};
-
 void WorldGenerator::logicalGenerationStarting() {
   m_logicalTemplates.open();
 }

@@ -357,4 +357,10 @@ private:
   LogicalTemplates m_logicalTemplates;
 };
 
+// Held by LogicalGenerationResult until the commit releases the live lock.
+// The pointer in that result must designate one of these, not another type.
+struct LogicalCommitTemplate {
+  WorldGenerator::LogicalSamplingTemplate lent;
+};
+
 }

@@ -1517,6 +1517,7 @@ IF(STAR_BUILD_ROOT_LIFECYCLE_TESTS)
     ../game/StarWorldGenerationMemoryEnvelope.cpp
     ../game/StarWorldGenerationMemoryEstimate.cpp
     ../game/StarWorldGenerationBaseTiles.cpp
+    ../game/StarWorldGenerationEffectBoundary.cpp
     ../game/StarWorldGenerationTasks.cpp
     ../game/StarWorldRegionPartition.cpp
     ../game/StarWorldTiles.cpp

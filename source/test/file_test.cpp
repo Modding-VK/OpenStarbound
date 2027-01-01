@@ -3,6 +3,7 @@
 #include "StarString.hpp"
 #include "StarFormat.hpp"
 #include "StarUnixIoFault.hpp"
+#include "StarFileSizeLimit.hpp"
 
 #include "gtest/gtest.h"
 
@@ -87,36 +88,6 @@ TEST(FileTest, FailedAbsoluteReadAndWriteThrow) {
   File::removeDirectoryRecursive(dir);
 }
 
-namespace {
-
-// Makes writes past a size fail like on a full disk: the first one is cut short
-// and the next one returns an error.
-class FileSizeLimit {
-public:
-  explicit FileSizeLimit(rlim_t bytes) {
-    m_oldHandler = signal(SIGXFSZ, SIG_IGN);
-    getrlimit(RLIMIT_FSIZE, &m_oldLimit);
-    rlimit limit = m_oldLimit;
-    limit.rlim_cur = bytes;
-    m_active = setrlimit(RLIMIT_FSIZE, &limit) == 0;
-  }
-  ~FileSizeLimit() {
-    setrlimit(RLIMIT_FSIZE, &m_oldLimit);
-    signal(SIGXFSZ, m_oldHandler);
-  }
-
-  bool active() const {
-    return m_active;
-  }
-
-private:
-  void (*m_oldHandler)(int);
-  rlimit m_oldLimit;
-  bool m_active;
-};
-
-}
-
 TEST(FileTest, InterruptedSequentialIoRetries) {
   if (!Star::Test::UnixIoFault::available())
     GTEST_SKIP() << "this build cannot interrupt file reads";
@@ -165,7 +136,7 @@ TEST(FileTest, WritePastTheAvailableSpaceStops) {
   auto file = File::open(path, IOMode::ReadWrite);
   ByteArray data(4096, 'x');
   {
-    FileSizeLimit limit(1024);
+    Star::Test::FileSizeLimit limit(1024);
     ASSERT_TRUE(limit.active());
     EXPECT_EQ(file->writeAbsolute(0, data.ptr(), data.size()), 1024u);
     // Without an exception here the full write below would never return.

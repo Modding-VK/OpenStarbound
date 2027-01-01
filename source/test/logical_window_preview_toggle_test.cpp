@@ -127,11 +127,21 @@ struct PoolFacade : CountingFacade {
     use(*lease);
     return CountingFacade::prepareLogicalGenerationStage(storage, snapshot);
   }
+  struct HeldCommitLease : LogicalCommitTemplate {
+    Pool::Lease lease;
+    explicit HeldCommitLease(Pool::Lease lease) : lease(std::move(lease)) {}
+  };
+
   void prepareLogicalCommit(LogicalGenerationSnapshot const&, LogicalGenerationResult& result) override {
-    auto lease = make_shared<Pool::Lease>(pool.acquireCommit());
-    use(**lease);
-    // Keeps the lease until the commit is over. Nothing here reads the type.
-    result.commitTemplate = shared_ptr<LogicalCommitTemplate>(lease, reinterpret_cast<LogicalCommitTemplate*>(lease.get()));
+    auto lease = pool.acquireCommit();
+    if (!lease)
+      return;
+    use(*lease);
+    // The result owns a LogicalCommitTemplate. The lease stays alive until that
+    // result is destroyed, after the commit. lent stays empty: this facade does
+    // not sample a world template.
+    auto held = make_shared<HeldCommitLease>(std::move(lease));
+    result.commitTemplate = held;
   }
 };
 

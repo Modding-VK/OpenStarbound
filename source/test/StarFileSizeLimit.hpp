@@ -13,15 +13,23 @@ namespace Star::Test {
 class FileSizeLimit {
 public:
   explicit FileSizeLimit(rlim_t bytes) {
-    m_oldHandler = signal(SIGXFSZ, SIG_IGN);
-    getrlimit(RLIMIT_FSIZE, &m_oldLimit);
+    auto previous = signal(SIGXFSZ, SIG_IGN);
+    if (previous != SIG_ERR) {
+      m_oldHandler = previous;
+      m_restoreHandler = true;
+    }
+    if (getrlimit(RLIMIT_FSIZE, &m_oldLimit) != 0)
+      return;
+    m_restoreLimit = true;
     rlimit limit = m_oldLimit;
     limit.rlim_cur = bytes;
     m_active = setrlimit(RLIMIT_FSIZE, &limit) == 0;
   }
   ~FileSizeLimit() {
-    setrlimit(RLIMIT_FSIZE, &m_oldLimit);
-    signal(SIGXFSZ, m_oldHandler);
+    if (m_restoreLimit)
+      setrlimit(RLIMIT_FSIZE, &m_oldLimit);
+    if (m_restoreHandler)
+      signal(SIGXFSZ, m_oldHandler);
   }
   FileSizeLimit(FileSizeLimit const&) = delete;
   FileSizeLimit& operator=(FileSizeLimit const&) = delete;
@@ -31,9 +39,11 @@ public:
   }
 
 private:
-  void (*m_oldHandler)(int);
-  rlimit m_oldLimit;
-  bool m_active;
+  void (*m_oldHandler)(int) = SIG_DFL;
+  rlimit m_oldLimit{};
+  bool m_active = false;
+  bool m_restoreLimit = false;
+  bool m_restoreHandler = false;
 };
 
 }
