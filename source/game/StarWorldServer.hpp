@@ -25,6 +25,7 @@
 #include "StarSectorWirePublish.hpp" // F4 prior Fase A peer publish
 #include "StarWorldRegionLocalShadow.hpp" // F2 SectorStepFence pending join list
 #include "StarThread.hpp" // OT-486 RecursiveMutex Lua script affinity
+#include "StarSectorQueuePriority.hpp"
 
 namespace Star {
 
@@ -104,10 +105,22 @@ public:
   // If there is an active central structure, it is removed and all unmodified
   // objects and blocks associated with the structure are removed.
   void removeCentralStructure();
+  // Applies a queued central-structure write once its sectors are active.
+  // The thread that requested the structure does not wait here.
+  void applyPendingCentralStructure();
+  // Changes the template after every queued terraform sector is flagged.
+  void applyPendingBiomeChanges();
+  bool biomeChangePending() const;
+  // A save waits here until queued terraform, biome changes and the central
+  // structure have been written. The request that queued them does not wait.
+  void finishPendingTerrainChanges();
 
   void setPlayerStart(Vec2F const& startPosition, bool respawnInWorld = false);
 
   bool spawnTargetValid(SpawnTarget const& spawnTarget) const;
+  // True while a unique spawn target is still loading. The caller must not
+  // treat that as a missing target.
+  bool spawnTargetPending(SpawnTarget const& spawnTarget) const;
 
   // Returns false if the client id already exists, or the spawn target is
   // invalid.
@@ -154,8 +167,14 @@ public:
   bool logicalWindowPreviewEnabled() const;
   unsigned lastLogicalRegionPassDeadlineMilliseconds() const;
   size_t logicalComputeLeaseLimit() const;
+  uint64_t ownerStagesComputedOnWorkers() const;
+  uint64_t baseTilesComputedOnWorkers() const;
+  uint64_t microDungeonFactoriesComputedOnWorkers() const;
   // Enable opt-in wall-clock timing of the major WorldServer::update phases.
   void setUpdateProfilingEnabled(bool enabled);
+  // Player samples for the sector queues. Written on the world thread before
+  // generation or window publication.
+  void setLogicalPlayerFocus(List<SectorPlayerFocus> focus);
   Json updateProfilingData() const;
   // Called by the owning WorldServerThread after the update and optional sleep.
   void recordPerformanceTick(double busySeconds, double idleSeconds);
@@ -243,6 +262,7 @@ public:
   size_t setTileProtection(List<DungeonId> const& dungeonIds, bool isProtected);
   // used to globally, temporarily disable protection for certain operations
   void setTileProtectionEnabled(bool enabled);
+  bool tileProtectionEnabled() const;
 
   void setDungeonGravity(DungeonId dungeonId, Maybe<float> gravity);
   void setDungeonBreathable(DungeonId dungeonId, Maybe<bool> breathable);
@@ -270,6 +290,8 @@ public:
   ServerTile* modifyServerTile(Vec2I const& position, bool withSignal = false);
 
   EntityId loadUniqueEntity(String const& uniqueId);
+  // Lua world.loadUniqueEntity. Waits in this script call only.
+  EntityId loadUniqueEntityForScript(String const& uniqueId);
 
   WorldTemplatePtr worldTemplate() const;
   void setTemplate(WorldTemplatePtr newTemplate);
@@ -429,6 +451,9 @@ private:
   typedef function<ServerTile const& (Vec2I)> ServerTileGetter;
 
   void init(bool firstTime);
+  // Waits until a queued preview-off region is complete. The generation lock
+  // stays free while this waits.
+  void waitForGeneratedRegion(RectI const& region);
 
   // Returns nothing if the processing defined by the given configuration entry
   // should not run this tick, if it should run this tick, returns the number
@@ -472,6 +497,9 @@ private:
   ServerWeatherPtr surfaceWeather() const;
 
   Json m_serverConfig;
+  // One built tile packet per sector per update, reused by each client that
+  // still has budget for that sector.
+  HashMap<ServerTileSectorArray::Sector, shared_ptr<TileArrayUpdatePacket>> m_sectorTilePackets;
 
   WorldTemplatePtr m_worldTemplate;
   WorldStructure m_centralStructure;
@@ -505,6 +533,17 @@ private:
   LuaRootPtr m_luaRoot;
   bool m_templateChangeFromLua = false;
   bool m_pendingTemplateRebind = false;
+  struct PendingBiomeChange {
+    bool expand = false;
+    Vec2I position;
+    String biomeName;
+    String subBlockSelector;
+    int width = 0;
+    List<ServerTileSectorArray::Sector> sectors;
+  };
+  List<PendingBiomeChange> m_pendingBiomeChanges;
+  Maybe<WorldStructure> m_pendingCentralRemoval;
+  bool m_pendingCentralPlacement = false;
   void rebindClientsAfterTemplateChange();
 
   StringMap<ScriptComponentPtr> m_scriptContexts;
@@ -577,6 +616,31 @@ private:
 
   HashMap<Uuid, pair<ConnectionId, MVariant<ConnectionId, RpcPromiseKeeper<Json>>>> m_entityMessageResponses;
   HashMap<Uuid, pair<ConnectionId, RpcPromise<Json>>> m_entityMessagePromises;
+  struct PendingUniqueFind {
+    ConnectionId clientId;
+    String uniqueId;
+  };
+  List<PendingUniqueFind> m_pendingUniqueFinds;
+  struct PendingUniqueClientMessage {
+    ConnectionId clientId;
+    shared_ptr<EntityMessagePacket> packet;
+  };
+  List<PendingUniqueClientMessage> m_pendingUniqueClientMessages;
+  struct PendingUniqueFindPromise {
+    String uniqueId;
+    RpcPromiseKeeper<Vec2F> promise;
+  };
+  List<PendingUniqueFindPromise> m_pendingUniqueFindPromises;
+  struct PendingUniqueServerMessage {
+    String uniqueId;
+    String message;
+    JsonArray args;
+    RpcPromiseKeeper<Json> promise;
+  };
+  List<PendingUniqueServerMessage> m_pendingUniqueServerMessages;
+  void retryPendingUniqueLoads();
+  void deliverUniqueEntityMessage(ConnectionId clientId, shared_ptr<EntityMessagePacket> const& entityMessagePacket,
+      bool canInteract);
 
   List<PhysicsForceRegion> m_forceRegions;
 

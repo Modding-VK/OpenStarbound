@@ -418,6 +418,8 @@ void WireProcessor::loadNetwork(Vec2I tilePosition, HashSet<EntityId> const& exc
         highestTtl = ttl;
     } else {
       m_worldStorage->loadSector(*sector);
+      if (m_worldStorage->sectorLoadLevel(*sector) != SectorLoadLevel::Loaded)
+        return false;
       ++newlyLoaded;
       m_worldStorage->entityMap()->forEachEntity(RectF(*m_worldStorage->regionForSector(*sector)), [&](EntityPtr const& entity) {
           if (auto wireEntity = as<WireEntity>(entity.get()))

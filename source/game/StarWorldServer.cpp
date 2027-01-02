@@ -4,6 +4,7 @@
 #include "StarIterator.hpp"
 #include "StarTime.hpp"
 #include "StarDataStreamExtra.hpp"
+#include "StarDataStreamDevices.hpp"
 #include "StarBiome.hpp"
 #include "StarWireProcessor.hpp"
 #include "StarWireEntity.hpp"
@@ -19,6 +20,8 @@
 #include "StarWorldRegionCoordinator.hpp"
 #include "StarWorldRegionRuntime.hpp"
 #include "StarLogicalWindow.hpp"
+#include "StarSectorSendBudget.hpp"
+#include "StarSectorQueuePriority.hpp"
 #include "StarLogicalSectorRuntime.hpp"
 #include "StarWorldRegionPartition.hpp"
 #include "StarItemDescriptor.hpp"
@@ -189,6 +192,30 @@ private:
   WorldStorage* m_storage;
 };
 
+// Preview off: the generation thread writes the same storage. Null takes nothing.
+class PreviewOffGenerationGuard {
+public:
+  explicit PreviewOffGenerationGuard(WorldStorage* storage) : m_storage(storage) {
+    if (m_storage)
+      m_storage->lockPreviewOffGeneration();
+  }
+  ~PreviewOffGenerationGuard() {
+    if (m_storage)
+      m_storage->unlockPreviewOffGeneration();
+  }
+  PreviewOffGenerationGuard(PreviewOffGenerationGuard const&) = delete;
+  PreviewOffGenerationGuard& operator=(PreviewOffGenerationGuard const&) = delete;
+
+private:
+  WorldStorage* m_storage;
+};
+
+WorldStorage* previewOffGenerationStorage(WorldStorage* storage) {
+  if (storage && !storage->logicalWindowPreviewEnabled())
+    return storage;
+  return nullptr;
+}
+
 }
 
 EnumMap<WorldServerFidelity> const WorldServerFidelityNames{
@@ -253,6 +280,7 @@ WorldServer::~WorldServer() {
     m_explorationProfile->report(true);
   // World scripts and entity scripts share LuaRoot's LuaEngine. Join sector
   // threads before any uninit, including the later unloadAll path.
+  m_worldStorage->stopPreviewOffGenerationThread();
   m_worldStorage->stopLogicalWindowThreads();
   for (auto& p : m_scriptContexts)
     p.second->uninit();
@@ -394,20 +422,66 @@ void WorldServer::initLua(UniverseServer* universe) {
   }
 }
 
-WorldStructure WorldServer::setCentralStructure(WorldStructure centralStructure) {
-  // generateRegion releases this while it waits for the sector threads.
-  LogicalWindowLiveGuard liveGuard(m_worldStorage->logicalWindowPreviewEnabled() ? m_worldStorage.get() : nullptr);
-  removeCentralStructure();
+void WorldServer::waitForGeneratedRegion(RectI const& region) {
+  // The caller must not hold the preview-off generation lock: the generation
+  // thread needs it to finish the sector.
+  if (!m_worldStorage->previewOffGenerationThreadRunning())
+    return;
+  while (!regionActive(region))
+    Thread::sleep(1);
+}
 
-  m_centralStructure = std::move(centralStructure);
-  m_centralStructure.setAnchorPosition(Vec2I(m_geometry.size()) / 2);
+static void queueCentralStructureRegions(WorldServer* server, WorldStructure const& structure) {
+  for (auto const& block : structure.foregroundBlocks())
+    server->generateRegion(RectI::withSize(block.position, {1, 1}));
+  for (auto const& block : structure.backgroundBlocks())
+    server->generateRegion(RectI::withSize(block.position, {1, 1}));
+  for (auto const& structureObject : structure.objects())
+    server->generateRegion(RectI::withSize(structureObject.position, {1, 1}));
+}
 
-  m_playerStart = Vec2F(m_centralStructure.flaggedBlocks("playerSpawn").first()) + Vec2F(0, 1);
-  m_adjustPlayerStart = false;
+static bool centralStructureRegionsReady(WorldServer* server, WorldStructure const& structure) {
+  for (auto const& block : structure.foregroundBlocks()) {
+    if (!server->regionActive(RectI::withSize(block.position, {1, 1})))
+      return false;
+  }
+  for (auto const& block : structure.backgroundBlocks()) {
+    if (!server->regionActive(RectI::withSize(block.position, {1, 1})))
+      return false;
+  }
+  for (auto const& structureObject : structure.objects()) {
+    if (!server->regionActive(RectI::withSize(structureObject.position, {1, 1})))
+      return false;
+  }
+  return true;
+}
 
+void WorldServer::applyPendingCentralStructure() {
+  if (m_pendingCentralRemoval) {
+    queueCentralStructureRegions(this, *m_pendingCentralRemoval);
+    if (!centralStructureRegionsReady(this, *m_pendingCentralRemoval))
+      return;
+    WorldStructure previous = std::move(*m_pendingCentralRemoval);
+    m_pendingCentralRemoval.reset();
+    // The live structure was already replaced. Remove the previous blocks now
+    // that their sectors are active, without waiting on this thread.
+    WorldStructure held = std::move(m_centralStructure);
+    m_centralStructure = std::move(previous);
+    m_pendingCentralRemoval.reset();
+    removeCentralStructure();
+    m_centralStructure = std::move(held);
+    if (m_pendingCentralRemoval)
+      return;
+  }
+  if (!m_pendingCentralPlacement)
+    return;
+  queueCentralStructureRegions(this, m_centralStructure);
+  if (!centralStructureRegionsReady(this, m_centralStructure))
+    return;
+
+  PreviewOffGenerationGuard generationGuard(previewOffGenerationStorage(m_worldStorage.get()));
   auto materialDatabase = Root::singleton().materialDatabase();
   for (auto const& foregroundBlock : m_centralStructure.foregroundBlocks()) {
-    generateRegion(RectI::withSize(foregroundBlock.position, {1, 1}));
     if (auto tile = m_tileArray->modifyTile(foregroundBlock.position)) {
       if (tile->foreground == EmptyMaterialId) {
         tile->foreground = foregroundBlock.materialId;
@@ -420,9 +494,7 @@ WorldStructure WorldServer::setCentralStructure(WorldStructure centralStructure)
       }
     }
   }
-
   for (auto const& backgroundBlock : m_centralStructure.backgroundBlocks()) {
-    generateRegion(RectI::withSize(backgroundBlock.position, {1, 1}));
     if (auto tile = m_tileArray->modifyTile(backgroundBlock.position)) {
       if (tile->background == EmptyMaterialId) {
         tile->background = backgroundBlock.materialId;
@@ -433,13 +505,28 @@ WorldStructure WorldServer::setCentralStructure(WorldStructure centralStructure)
       }
     }
   }
-
   auto objectDatabase = Root::singleton().objectDatabase();
   for (auto structureObject : m_centralStructure.objects()) {
-    generateRegion(RectI::withSize(structureObject.position, {1, 1}));
     if (auto object = objectDatabase->createForPlacement(this, structureObject.name, structureObject.position, structureObject.direction, structureObject.parameters))
       addEntity(object);
   }
+  m_pendingCentralPlacement = false;
+}
+
+WorldStructure WorldServer::setCentralStructure(WorldStructure centralStructure) {
+  // generateRegion releases this while it waits for the sector threads.
+  LogicalWindowLiveGuard liveGuard(m_worldStorage->logicalWindowPreviewEnabled() ? m_worldStorage.get() : nullptr);
+  removeCentralStructure();
+
+  m_centralStructure = std::move(centralStructure);
+  m_centralStructure.setAnchorPosition(Vec2I(m_geometry.size()) / 2);
+
+  m_playerStart = Vec2F(m_centralStructure.flaggedBlocks("playerSpawn").first()) + Vec2F(0, 1);
+  m_adjustPlayerStart = false;
+
+  queueCentralStructureRegions(this, m_centralStructure);
+  m_pendingCentralPlacement = true;
+  applyPendingCentralStructure();
 
   for (auto const& pair : m_clientInfo)
     pair.second->outgoingPackets.append(make_shared<CentralStructureUpdatePacket>(m_centralStructure.store()));
@@ -452,9 +539,21 @@ WorldStructure const& WorldServer::centralStructure() const {
 }
 
 void WorldServer::removeCentralStructure() {
-  for (auto const& structureObject : m_centralStructure.objects()) {
+  if (m_centralStructure.objects().empty() && m_centralStructure.foregroundBlocks().empty()
+      && m_centralStructure.backgroundBlocks().empty() && !m_pendingCentralRemoval)
+    return;
+
+  WorldStructure const& structure = m_pendingCentralRemoval ? *m_pendingCentralRemoval : m_centralStructure;
+  queueCentralStructureRegions(this, structure);
+  if (!centralStructureRegionsReady(this, structure)) {
+    if (!m_pendingCentralRemoval)
+      m_pendingCentralRemoval = m_centralStructure;
+    return;
+  }
+
+  PreviewOffGenerationGuard generationGuard(previewOffGenerationStorage(m_worldStorage.get()));
+  for (auto const& structureObject : structure.objects()) {
     if (!structureObject.residual) {
-      generateRegion(RectI::withSize(structureObject.position, {1, 1}));
       for (auto const& objectEntity : atTile<Object>(structureObject.position)) {
         if (objectEntity->tilePosition() == structureObject.position && objectEntity->name() == structureObject.name)
           removeEntity(objectEntity->entityId(), false);
@@ -462,9 +561,8 @@ void WorldServer::removeCentralStructure() {
     }
   }
 
-  for (auto const& backgroundBlock : m_centralStructure.backgroundBlocks()) {
+  for (auto const& backgroundBlock : structure.backgroundBlocks()) {
     if (!backgroundBlock.residual) {
-      generateRegion(RectI::withSize(backgroundBlock.position, {1, 1}));
       if (auto tile = m_tileArray->modifyTile(backgroundBlock.position)) {
         if (tile->background == backgroundBlock.materialId) {
           tile->background = EmptyMaterialId;
@@ -475,9 +573,8 @@ void WorldServer::removeCentralStructure() {
     }
   }
 
-  for (auto const& foregroundBlock : m_centralStructure.foregroundBlocks()) {
+  for (auto const& foregroundBlock : structure.foregroundBlocks()) {
     if (!foregroundBlock.residual) {
-      generateRegion(RectI::withSize(foregroundBlock.position, {1, 1}));
       if (auto tile = m_tileArray->modifyTile(foregroundBlock.position)) {
         if (tile->foreground == foregroundBlock.materialId) {
           tile->foreground = EmptyMaterialId;
@@ -489,15 +586,24 @@ void WorldServer::removeCentralStructure() {
       }
     }
   }
+  m_pendingCentralRemoval.reset();
 }
 
 bool WorldServer::spawnTargetValid(SpawnTarget const& spawnTarget) const {
   if (spawnTarget.is<SpawnTargetUniqueEntity>()) {
-    // This loads a sector and runs entity scripts on the calling thread.
+    // This starts the sector load. The caller asks again until the entity is
+    // installed, or until the unique id is known to be missing.
     LogicalWindowLiveGuard liveGuard(m_worldStorage->logicalWindowPreviewEnabled() ? m_worldStorage.get() : nullptr);
     return (bool)m_entityMap->get<WarpTargetEntity>(m_worldStorage->loadUniqueEntity(spawnTarget.get<SpawnTargetUniqueEntity>()));
   }
   return true;
+}
+
+bool WorldServer::spawnTargetPending(SpawnTarget const& spawnTarget) const {
+  if (!spawnTarget.is<SpawnTargetUniqueEntity>())
+    return false;
+  LogicalWindowLiveGuard liveGuard(m_worldStorage->logicalWindowPreviewEnabled() ? m_worldStorage.get() : nullptr);
+  return m_worldStorage->uniqueEntityLoadPending(spawnTarget.get<SpawnTargetUniqueEntity>());
 }
 
 bool WorldServer::addClient(ConnectionId clientId, SpawnTarget const& spawnTarget, bool isLocal, bool isAdmin, NetCompatibilityRules netRules, ClientSubWorldId subWorldId) {
@@ -928,8 +1034,11 @@ void WorldServer::handleIncomingPackets(ConnectionId clientId, List<PacketPtr> c
         }
       }
     } else if (auto findUniqueEntity = as<FindUniqueEntityPacket>(packet)) {
-      clientInfo->outgoingPackets.append(make_shared<FindUniqueEntityResponsePacket>(findUniqueEntity->uniqueEntityId,
-          m_worldStorage->findUniqueEntity(findUniqueEntity->uniqueEntityId)));
+      Maybe<Vec2F> position;
+      if (!m_worldStorage->tryFindUniqueEntity(findUniqueEntity->uniqueEntityId, position))
+        m_pendingUniqueFinds.append({clientId, findUniqueEntity->uniqueEntityId});
+      else
+        clientInfo->outgoingPackets.append(make_shared<FindUniqueEntityResponsePacket>(findUniqueEntity->uniqueEntityId, position));
 
     } else if (auto entityMessagePacket = as<EntityMessagePacket>(packet)) {
       auto rejectMessage = [&](String const& reason) {
@@ -1027,34 +1136,12 @@ void WorldServer::handleIncomingPackets(ConnectionId clientId, List<PacketPtr> c
       if (messageRejected)
         continue;
 
-      EntityPtr entity;
-      if (entityMessagePacket->entityId.is<EntityId>())
-        entity = m_entityMap->entity(entityMessagePacket->entityId.get<EntityId>());
-      else
-        entity = m_entityMap->entity(loadUniqueEntity(entityMessagePacket->entityId.get<String>()));
-
-      if (!entity) {
-        clientInfo->outgoingPackets.append(make_shared<EntityMessageResponsePacket>(makeLeft("Unknown entity"), entityMessagePacket->uuid));
-      } else {
-        if (entity->isMaster()) {
-          if (canInteract || !connectionHasPermission(entity->originConnection(),WorldPermissionType::Interact)) {
-            if (auto response = entity->receiveMessage(clientId, entityMessagePacket->message, entityMessagePacket->args)) {
-              if (response->is<Json>())
-                clientInfo->outgoingPackets.append(make_shared<EntityMessageResponsePacket>(makeRight(response->get<Json>()), entityMessagePacket->uuid));
-              else {
-                // delay the response until this promise is done
-                m_entityMessagePromises[entityMessagePacket->uuid] = make_pair(clientId, response->get<RpcPromise<Json>>());
-              }
-            } else
-              clientInfo->outgoingPackets.append(make_shared<EntityMessageResponsePacket>(makeLeft("Message not handled by entity"), entityMessagePacket->uuid));
-          } else
-            clientInfo->outgoingPackets.append(make_shared<EntityMessageResponsePacket>(makeLeft("No interact permissions."), entityMessagePacket->uuid));
-        } else if (auto const& clientInfo = m_clientInfo.value(connectionForEntity(entity->entityId()))) {
-          m_entityMessageResponses[entityMessagePacket->uuid] = {clientInfo->clientId, clientId};
-          entityMessagePacket->fromConnection = clientId;
-          clientInfo->outgoingPackets.append(std::move(entityMessagePacket));
-        }
+      if (entityMessagePacket->entityId.is<String>()
+          && m_worldStorage->uniqueEntityLoadPending(entityMessagePacket->entityId.get<String>())) {
+        m_pendingUniqueClientMessages.append({clientId, entityMessagePacket});
+        continue;
       }
+      deliverUniqueEntityMessage(clientId, entityMessagePacket, canInteract);
 
     } else if (auto entityMessageResponsePacket = as<EntityMessageResponsePacket>(packet)) {
       if (!m_entityMessageResponses.contains(entityMessageResponsePacket->uuid))
@@ -1165,6 +1252,11 @@ void WorldServer::setUpdateProfilingEnabled(bool enabled) {
   m_updateProfilingEnabled = enabled;
   m_updateProfile = {};
   m_worldStorage->setGenerationProfilingEnabled(enabled);
+}
+
+void WorldServer::setLogicalPlayerFocus(List<SectorPlayerFocus> focus) {
+  if (m_worldStorage)
+    m_worldStorage->setLogicalPlayerFocus(std::move(focus));
 }
 
 Json WorldServer::updateProfilingData() const {
@@ -1346,14 +1438,120 @@ void WorldServer::publishPerformanceSnapshot() {
   m_performanceWindowStart = now;
 }
 
+void WorldServer::retryPendingUniqueLoads() {
+  m_worldStorage->pumpUniqueIndex(false);
+
+  auto finds = take(m_pendingUniqueFinds);
+  for (auto const& pending : finds) {
+    auto clientInfo = m_clientInfo.value(pending.clientId);
+    if (!clientInfo)
+      continue;
+    Maybe<Vec2F> position;
+    if (!m_worldStorage->tryFindUniqueEntity(pending.uniqueId, position))
+      m_pendingUniqueFinds.append(pending);
+    else
+      clientInfo->outgoingPackets.append(make_shared<FindUniqueEntityResponsePacket>(pending.uniqueId, position));
+  }
+
+  auto messages = take(m_pendingUniqueClientMessages);
+  for (auto const& pending : messages) {
+    if (!m_clientInfo.contains(pending.clientId))
+      continue;
+    if (pending.packet->entityId.is<String>()
+        && m_worldStorage->uniqueEntityLoadPending(pending.packet->entityId.get<String>())) {
+      m_pendingUniqueClientMessages.append(pending);
+      continue;
+    }
+    bool canInteract = connectionHasPermission(pending.clientId, WorldPermissionType::Interact);
+    deliverUniqueEntityMessage(pending.clientId, pending.packet, canInteract);
+  }
+
+  auto findPromises = take(m_pendingUniqueFindPromises);
+  for (auto& pending : findPromises) {
+    Maybe<Vec2F> position;
+    if (!m_worldStorage->tryFindUniqueEntity(pending.uniqueId, position))
+      m_pendingUniqueFindPromises.append(std::move(pending));
+    else if (position)
+      pending.promise.fulfill(*position);
+    else
+      pending.promise.fail("Unknown entity");
+  }
+
+  auto serverMessages = take(m_pendingUniqueServerMessages);
+  for (auto& pending : serverMessages) {
+    if (m_worldStorage->uniqueEntityLoadPending(pending.uniqueId)) {
+      m_pendingUniqueServerMessages.append(std::move(pending));
+      continue;
+    }
+    auto entity = m_entityMap->entity(loadUniqueEntity(pending.uniqueId));
+    if (!entity) {
+      pending.promise.fail("Unknown entity");
+    } else if (entity->isMaster()) {
+      if (auto resp = entity->receiveMessage(ServerConnectionId, pending.message, pending.args)) {
+        if (resp->is<Json>())
+          pending.promise.fulfill(resp->get<Json>());
+        else
+          pending.promise.chain(resp->get<RpcPromise<Json>>());
+      } else {
+        pending.promise.fail("Message not handled by entity");
+      }
+    } else {
+      auto clientInfo = m_clientInfo.get(connectionForEntity(entity->entityId()));
+      Uuid uuid;
+      m_entityMessageResponses[uuid] = {clientInfo->clientId, pending.promise};
+      clientInfo->outgoingPackets.append(make_shared<EntityMessagePacket>(entity->entityId(), pending.message, pending.args, uuid));
+    }
+  }
+}
+
+void WorldServer::deliverUniqueEntityMessage(ConnectionId clientId, shared_ptr<EntityMessagePacket> const& entityMessagePacket,
+    bool canInteract) {
+  auto clientInfo = m_clientInfo.value(clientId);
+  if (!clientInfo)
+    return;
+
+  EntityPtr entity;
+  if (entityMessagePacket->entityId.is<EntityId>())
+    entity = m_entityMap->entity(entityMessagePacket->entityId.get<EntityId>());
+  else
+    entity = m_entityMap->entity(loadUniqueEntity(entityMessagePacket->entityId.get<String>()));
+
+  if (!entity) {
+    clientInfo->outgoingPackets.append(make_shared<EntityMessageResponsePacket>(makeLeft("Unknown entity"), entityMessagePacket->uuid));
+  } else {
+    if (entity->isMaster()) {
+      if (canInteract || !connectionHasPermission(entity->originConnection(), WorldPermissionType::Interact)) {
+        if (auto response = entity->receiveMessage(clientId, entityMessagePacket->message, entityMessagePacket->args)) {
+          if (response->is<Json>())
+            clientInfo->outgoingPackets.append(make_shared<EntityMessageResponsePacket>(makeRight(response->get<Json>()), entityMessagePacket->uuid));
+          else {
+            // delay the response until this promise is done
+            m_entityMessagePromises[entityMessagePacket->uuid] = make_pair(clientId, response->get<RpcPromise<Json>>());
+          }
+        } else
+          clientInfo->outgoingPackets.append(make_shared<EntityMessageResponsePacket>(makeLeft("Message not handled by entity"), entityMessagePacket->uuid));
+      } else
+        clientInfo->outgoingPackets.append(make_shared<EntityMessageResponsePacket>(makeLeft("No interact permissions."), entityMessagePacket->uuid));
+    } else if (auto const& ownerInfo = m_clientInfo.value(connectionForEntity(entity->entityId()))) {
+      m_entityMessageResponses[entityMessagePacket->uuid] = {ownerInfo->clientId, clientId};
+      entityMessagePacket->fromConnection = clientId;
+      ownerInfo->outgoingPackets.append(entityMessagePacket);
+    }
+  }
+}
+
 void WorldServer::update(float dt) {
   STAR_TRACE_ZONE("WorldServer update");
+  retryPendingUniqueLoads();
   auto logicalThreadingAtStart = Root::singleton().configuration()->get("worldThreading", JsonObject());
   bool logicalPreviewAtStart = logicalThreadingAtStart.getBool("logicalWindowPreview", false);
   m_worldStorage->setLogicalWindowPreview(logicalPreviewAtStart);
   // The live lock covers this update and the short commit. Sector threads
   // keep preparing terrain outside that lock.
   LogicalWindowLiveGuard logicalWindowLiveGuard(logicalPreviewAtStart ? m_worldStorage.get() : nullptr);
+  // Preview off with workers: the generation thread writes storage between
+  // ticks. This update holds the same lock for the tick.
+  PreviewOffGenerationGuard previewOffGenerationGuard(previewOffGenerationStorage(m_worldStorage.get()));
   if (logicalPreviewAtStart)
     m_worldStorage->setLogicalWindowDelta(dt);
   double updateStartedAt = Time::monotonicTime();
@@ -1420,6 +1618,8 @@ void WorldServer::update(float dt) {
 
   m_currentTime += dt;
   ++m_currentStep;
+  applyPendingBiomeChanges();
+  applyPendingCentralStructure();
   for (auto const& pair : m_clientInfo) {
     pair.second->interpolationTracker.update(m_currentTime);
     if (pair.second->clientState.netCompatibilityRules().version() < 20) {
@@ -2504,20 +2704,39 @@ void WorldServer::update(float dt) {
       }
     }
     double generationTimeLimit = generationMilliseconds / 1000.0;
+    // Preview off: generateQueue serves the sector nearest the closest player
+    // first. At the same distance, the sector ahead of that player's movement
+    // passes before the sector behind. The region edge stays after both.
+    List<SectorPlayerFocus> playerFocus;
+    for (auto const& pair : m_clientInfo) {
+      if (auto player = get<Player>(pair.second->clientState.playerId())) {
+        SectorPlayerFocus sample;
+        sample.x = player->position()[0];
+        sample.y = player->position()[1];
+        sample.vx = player->velocity()[0];
+        sample.vy = player->velocity()[1];
+        playerFocus.append(sample);
+      }
+    }
+    setLogicalPlayerFocus(playerFocus);
     if (!logicalPreviewAtStart) {
-    m_worldStorage->generateQueue(m_fidelityConfig.optUInt("worldStorageGenerationLevelLimit"), generationTimeLimit, [this](WorldStorage::Sector a, WorldStorage::Sector b) {
-        auto distanceToClosestPlayer = [this](WorldStorage::Sector sector) {
-          Vec2F sectorCenter = RectF(*m_worldStorage->regionForSector(sector)).center();
-          float distance = highest<float>();
-          for (auto const& pair : m_clientInfo) {
-            if (auto player = get<Player>(pair.second->clientState.playerId()))
-              distance = min(vmag(sectorCenter - player->position()), distance);
-          }
-          return distance;
-        };
-
-        return distanceToClosestPlayer(a) < distanceToClosestPlayer(b);
-      });
+      auto sectorOrdering = [this, playerFocus](WorldStorage::Sector a, WorldStorage::Sector b) {
+        Vec2F const centerA = RectF(*m_worldStorage->regionForSector(a)).center();
+        Vec2F const centerB = RectF(*m_worldStorage->regionForSector(b)).center();
+        float const worldWidth = m_worldStorage->logicalWorldWidthTiles();
+        SectorPlayerFocus const* samples = playerFocus.empty() ? nullptr : &playerFocus[0];
+        auto const scoreA = sectorQueueScore(centerA[0], centerA[1], samples, playerFocus.size(), worldWidth);
+        auto const scoreB = sectorQueueScore(centerB[0], centerB[1], samples, playerFocus.size(), worldWidth);
+        if (scoreA.distance != scoreB.distance || scoreA.ahead != scoreB.ahead)
+          return sectorServesPlayerFirst(scoreA, scoreB);
+        if (a[1] != b[1])
+          return a[1] < b[1];
+        return a[0] < b[0];
+      };
+      // The generation thread runs the queue, including when the worker pool
+      // is empty. The tick only publishes the budget and the player order.
+      m_worldStorage->setPreviewOffGenerationBudget(m_fidelityConfig.optUInt("worldStorageGenerationLevelLimit"), generationTimeLimit);
+      m_worldStorage->setPreviewOffGenerationOrdering(sectorOrdering);
     }
   }
 
@@ -2553,6 +2772,18 @@ void WorldServer::update(float dt) {
   bool workersEnabled = threading.getUInt("sectorWorkers", 0) > 0
       || performanceMode == "adaptive" || performanceMode == "aggressive" || performanceMode == "dynamic";
   bool prefetchEnabled = prefetchPad > 0 && workersEnabled;
+  List<WorldStorage::Sector> requestedSectors;
+  for (auto const& pair : m_clientInfo) {
+    for (auto const& monitoredRegion : pair.second->monitoringRegions(m_entityMap)) {
+      requestedSectors.appendAll(m_worldStorage->sectorsForRegion(monitoredRegion));
+      // With the preview off, the active pad is what the server keeps
+      // simulated around the client. The prefetch ring is not a request.
+      if (!logicalPreviewAtStart)
+        requestedSectors.appendAll(m_worldStorage->sectorsForRegion(monitoredRegion.padded(activeRegionPad)));
+    }
+  }
+  m_worldStorage->noteSectorRequests(requestedSectors);
+  m_sectorTilePackets.clear();
   if (logicalPreviewAtStart) {
     // The world thread publishes logical regions only. Sector threads process
     // the physical terrain of those regions.
@@ -2862,6 +3093,7 @@ uint64_t WorldServer::currentStep() const {
 }
 
 MaterialId WorldServer::material(Vec2I const& pos, TileLayer layer) const {
+  PreviewOffGenerationGuard generationGuard(previewOffGenerationStorage(m_worldStorage.get()));
   return m_tileArray->tile(pos).material(layer);
 }
 
@@ -3223,6 +3455,7 @@ TileDamageResult WorldServer::damageTiles(List<Vec2I> const& positions, TileLaye
 }
 
 DungeonId WorldServer::dungeonId(Vec2I const& pos) const {
+  PreviewOffGenerationGuard generationGuard(previewOffGenerationStorage(m_worldStorage.get()));
   return m_tileArray->tile(pos).dungeonId;
 }
 
@@ -3300,6 +3533,8 @@ bool WorldServer::placeDungeon(String const& dungeonName, Vec2I const& position,
 void WorldServer::addBiomeRegion(Vec2I const& position, String const& biomeName, String const& subBlockSelector, int width) {
   // Sectors reach the Terraform level before the template changes. Hold the lock
   // until both are done, or a region thread reapplies the old biome.
+  // With the preview off, the generation thread may be inside the same template.
+  PreviewOffGenerationGuard generationGuard(previewOffGenerationStorage(m_worldStorage.get()));
   LogicalWindowLiveGuard logicalWindowLiveGuard(
       m_worldStorage->logicalWindowPreviewEnabled() ? m_worldStorage.get() : nullptr);
 
@@ -3312,16 +3547,23 @@ void WorldServer::addBiomeRegion(Vec2I const& position, String const& biomeName,
     return;
   }
 
+  PendingBiomeChange change;
+  change.position = position;
+  change.biomeName = biomeName;
+  change.subBlockSelector = subBlockSelector;
+  change.width = width;
   for (auto region : regions) {
-    for (auto sector : m_worldStorage->sectorsForRegion(region))
+    for (auto sector : m_worldStorage->sectorsForRegion(region)) {
       m_worldStorage->triggerTerraformSector(sector);
+      change.sectors.append(sector);
+    }
   }
-
-  m_worldTemplate->addBiomeRegion(position, biomeName, subBlockSelector, width);
+  m_pendingBiomeChanges.append(std::move(change));
 }
 
 void WorldServer::expandBiomeRegion(Vec2I const& position, int newWidth) {
   // Same as addBiomeRegion.
+  PreviewOffGenerationGuard generationGuard(previewOffGenerationStorage(m_worldStorage.get()));
   LogicalWindowLiveGuard logicalWindowLiveGuard(
       m_worldStorage->logicalWindowPreviewEnabled() ? m_worldStorage.get() : nullptr);
 
@@ -3329,17 +3571,70 @@ void WorldServer::expandBiomeRegion(Vec2I const& position, int newWidth) {
 
   auto regions = m_worldTemplate->previewExpandBiomeRegion(position, newWidth);
 
-  if (regions.empty()) {
+  // The add that creates this biome may still be queued. Keep the expand and
+  // choose its sectors after that add has changed the template.
+  if (regions.empty() && m_pendingBiomeChanges.empty()) {
     Logger::info("Aborting expandBiomeRegion as it would have no result!");
     return;
   }
 
+  PendingBiomeChange change;
+  change.expand = true;
+  change.position = position;
+  change.width = newWidth;
   for (auto region : regions) {
-    for (auto sector : m_worldStorage->sectorsForRegion(region))
+    for (auto sector : m_worldStorage->sectorsForRegion(region)) {
       m_worldStorage->triggerTerraformSector(sector);
+      change.sectors.append(sector);
+    }
   }
+  m_pendingBiomeChanges.append(std::move(change));
+}
 
-  m_worldTemplate->expandBiomeRegion(position, newWidth);
+bool WorldServer::biomeChangePending() const {
+  return !m_pendingBiomeChanges.empty();
+}
+
+void WorldServer::finishPendingTerrainChanges() {
+  // The generation thread and, with the preview on, the region threads do the
+  // work. This thread only waits, and it does not hold the generation lock.
+  double deadline = Time::monotonicTime() + 30.0;
+  while (Time::monotonicTime() < deadline) {
+    applyPendingBiomeChanges();
+    applyPendingCentralStructure();
+    if (!biomeChangePending() && !m_pendingCentralPlacement && !m_pendingCentralRemoval
+        && !m_worldStorage->terraformWorkPending())
+      return;
+    Thread::sleep(1);
+  }
+}
+
+void WorldServer::applyPendingBiomeChanges() {
+  while (!m_pendingBiomeChanges.empty()) {
+    auto& change = m_pendingBiomeChanges.first();
+    if (change.expand && change.sectors.empty()) {
+      auto regions = m_worldTemplate->previewExpandBiomeRegion(change.position, change.width);
+      if (regions.empty())
+        return;
+      for (auto region : regions) {
+        for (auto sector : m_worldStorage->sectorsForRegion(region)) {
+          m_worldStorage->triggerTerraformSector(sector);
+          change.sectors.append(sector);
+        }
+      }
+      return;
+    }
+    for (auto const& sector : change.sectors) {
+      auto level = m_worldStorage->sectorGenerationLevel(sector);
+      if (!level || *level != SectorGenerationLevel::Terraform)
+        return;
+    }
+    if (change.expand)
+      m_worldTemplate->expandBiomeRegion(change.position, change.width);
+    else
+      m_worldTemplate->addBiomeRegion(change.position, change.biomeName, change.subBlockSelector, change.width);
+    m_pendingBiomeChanges.eraseAt(0);
+  }
 }
 
 bool WorldServer::pregenerateAddBiome(Vec2I const& position, int width) {
@@ -3363,6 +3658,7 @@ bool WorldServer::pregenerateExpandBiome(Vec2I const& position, int newWidth) {
 }
 
 void WorldServer::setLayerEnvironmentBiome(Vec2I const& position) {
+  PreviewOffGenerationGuard generationGuard(previewOffGenerationStorage(m_worldStorage.get()));
   LogicalWindowLiveGuard logicalWindowLiveGuard(
       m_worldStorage->logicalWindowPreviewEnabled() ? m_worldStorage.get() : nullptr);
 
@@ -3374,6 +3670,7 @@ void WorldServer::setLayerEnvironmentBiome(Vec2I const& position) {
 }
 
 void WorldServer::setPlanetType(String const& planetType, String const& primaryBiomeName) {
+  PreviewOffGenerationGuard generationGuard(previewOffGenerationStorage(m_worldStorage.get()));
   LogicalWindowLiveGuard logicalWindowLiveGuard(
       m_worldStorage->logicalWindowPreviewEnabled() ? m_worldStorage.get() : nullptr);
 
@@ -3508,6 +3805,10 @@ size_t WorldServer::setTileProtection(List<DungeonId> const& dungeonIds, bool is
 
 void WorldServer::setTileProtectionEnabled(bool enabled) {
   m_tileProtectionEnabled = enabled;
+}
+
+bool WorldServer::tileProtectionEnabled() const {
+  return m_tileProtectionEnabled;
 }
 
 void WorldServer::setDungeonId(RectI const& tileArea, DungeonId dungeonId) {
@@ -3949,10 +4250,19 @@ bool WorldServer::signalRegion(RectI const& region) {
     // When generating a dungeon, all sector activations should immediately
     // load whatever is available and make the sector active for writing, but
     // should trigger no generation (for world generation speed).
-    for (auto const& sector : sectors)
-      m_worldStorage->loadSector(sector);
+    for (auto const& sector : sectors) {
+      // loadSector starts the disk read and can return before the tiles exist.
+      // The dungeon write that follows needs those tiles in the array.
+      while (m_worldStorage->sectorLoadLevelOrNone(sector) < SectorLoadLevel::Tiles) {
+        m_worldStorage->loadSector(sector);
+        if (m_worldStorage->sectorLoadLevelOrNone(sector) < SectorLoadLevel::Tiles)
+          Thread::yield();
+      }
+    }
   } else if (m_worldStorage->logicalWindowPreviewEnabled()) {
     m_worldStorage->noteLogicalWindowInterest(sectors);
+    for (auto const& sector : sectors)
+      m_worldStorage->noteSectorRequest(sector);
   } else {
     for (auto const& sector : sectors)
       m_worldStorage->queueSectorActivation(sector);
@@ -3966,7 +4276,8 @@ bool WorldServer::signalRegion(RectI const& region) {
 
 void WorldServer::generateRegion(RectI const& region) {
   // With the preview gate on, activateSector publishes the logical region and
-  // waits for that region's sector thread. The world thread does not generate.
+  // waits for that region's sector thread. With the preview off, activateSector
+  // only queues the sector. The generation thread finishes it.
   for (auto sector : m_worldStorage->sectorsForRegion(region))
     m_worldStorage->activateSector(sector);
 }
@@ -3994,6 +4305,7 @@ ServerTile const& WorldServer::getServerTile(Vec2I const& position, bool withSig
   if (withSignal)
     signalRegion(RectI::withSize(position, {1, 1}));
 
+  PreviewOffGenerationGuard generationGuard(previewOffGenerationStorage(m_worldStorage.get()));
   return m_tileArray->tile(position);
 }
 
@@ -4001,6 +4313,7 @@ ServerTile* WorldServer::modifyServerTile(Vec2I const& position, bool withSignal
   if (withSignal)
     signalRegion(RectI::withSize(position, {1, 1}));
 
+  PreviewOffGenerationGuard generationGuard(previewOffGenerationStorage(m_worldStorage.get()));
   auto tile = m_tileArray->modifyTile(position);
   if (tile) {
     dirtyCollision(RectI::withSize(position, {1, 1}));
@@ -4012,6 +4325,11 @@ ServerTile* WorldServer::modifyServerTile(Vec2I const& position, bool withSignal
 
 EntityId WorldServer::loadUniqueEntity(String const& uniqueId) {
   return m_worldStorage->loadUniqueEntity(uniqueId);
+}
+
+EntityId WorldServer::loadUniqueEntityForScript(String const& uniqueId) {
+  LogicalWindowLiveGuard liveGuard(m_worldStorage->logicalWindowPreviewEnabled() ? m_worldStorage.get() : nullptr);
+  return m_worldStorage->loadUniqueEntityAndWait(uniqueId);
 }
 
 WorldTemplatePtr WorldServer::worldTemplate() const {
@@ -4157,23 +4475,45 @@ void WorldServer::queueUpdatePackets(ConnectionId clientId, bool sendRemoteUpdat
       clientInfo->outgoingPackets.append(make_shared<EnvironmentUpdatePacket>(std::move(skyDelta), std::move(weatherDelta)));
   }
 
-  for (auto sector : clientInfo->pendingSectors.values()) {
-    if (!m_worldStorage->sectorActive(sector))
-      continue;
-
-    auto tileArrayUpdate = make_shared<TileArrayUpdatePacket>();
-    auto sectorTiles = m_tileArray->sectorRegion(sector);
-    tileArrayUpdate->min = sectorTiles.min();
-    tileArrayUpdate->array.resize(Vec2S(sectorTiles.width(), sectorTiles.height()));
-    for (int x = sectorTiles.xMin(); x < sectorTiles.xMax(); ++x) {
-      for (int y = sectorTiles.yMin(); y < sectorTiles.yMax(); ++y)
-        writeNetTile({x, y}, tileArrayUpdate->array(x - sectorTiles.xMin(), y - sectorTiles.yMin()));
+  unsigned sendBudget = sectorSendBudgetPerClient(m_serverConfig.optUInt("sectorSendBudgetPerClient"));
+  size_t byteBudget = sectorSendByteBudgetPerClient(m_serverConfig.optUInt("sectorSendByteBudgetPerClient"));
+  auto readySectors = selectReadySectorsToSend(clientInfo->pendingSectors.values(),
+      [this](ServerTileSectorArray::Sector const& sector) {
+        return m_worldStorage->sectorActive(sector);
+      },
+      sendBudget);
+  size_t bytesSent = 0;
+  unsigned sectorsSent = 0;
+  for (auto sector : readySectors) {
+    shared_ptr<TileArrayUpdatePacket> tileArrayUpdate;
+    if (auto cached = m_sectorTilePackets.ptr(sector)) {
+      tileArrayUpdate = *cached;
+    } else {
+      tileArrayUpdate = make_shared<TileArrayUpdatePacket>();
+      auto sectorTiles = m_tileArray->sectorRegion(sector);
+      tileArrayUpdate->min = sectorTiles.min();
+      tileArrayUpdate->array.resize(Vec2S(sectorTiles.width(), sectorTiles.height()));
+      for (int x = sectorTiles.xMin(); x < sectorTiles.xMax(); ++x) {
+        for (int y = sectorTiles.yMin(); y < sectorTiles.yMax(); ++y)
+          writeNetTile({x, y}, tileArrayUpdate->array(x - sectorTiles.xMin(), y - sectorTiles.yMin()));
+      }
+      m_sectorTilePackets.add(sector, tileArrayUpdate);
     }
+
+    DataStreamBuffer packetBytes;
+    tileArrayUpdate->write(packetBytes);
+    size_t packetSize = packetBytes.data().size();
+    // The first sector of the update still goes out when it alone exceeds the
+    // byte budget, so a client is not stuck behind a packet that never fits.
+    if (sectorsSent > 0 && bytesSent + packetSize > byteBudget)
+      break;
 
     clientInfo->outgoingPackets.append(tileArrayUpdate);
     if (m_explorationProfile)
       m_explorationProfile->recordTilePacket(tileArrayUpdate->min);
     clientInfo->pendingSectors.remove(sector);
+    bytesSent += packetSize;
+    ++sectorsSent;
   }
 
   for (auto pos : clientInfo->pendingTileUpdates) {
@@ -4277,6 +4617,10 @@ void WorldServer::updateDamage(float dt) {
 }
 
 void WorldServer::sync() {
+  finishPendingTerrainChanges();
+  // The generation thread writes the same sectors. Hold it still while they
+  // are copied out, or a neighbor can be unloaded between the wait and the save.
+  PreviewOffGenerationGuard generationGuard(previewOffGenerationStorage(m_worldStorage.get()));
   writeMetadata();
   m_worldStorage->sync();
 }
@@ -4286,6 +4630,9 @@ void WorldServer::unloadAll(bool force) {
 }
 
 WorldChunks WorldServer::readChunks() {
+  // A save must see the biome and the structure after the queued work finished.
+  finishPendingTerrainChanges();
+  PreviewOffGenerationGuard generationGuard(previewOffGenerationStorage(m_worldStorage.get()));
   writeMetadata();
   return m_worldStorage->readChunks();
 }
@@ -4637,6 +4984,24 @@ size_t WorldServer::logicalComputeLeaseLimit() const {
   return m_worldStorage->logicalComputeLeaseLimit();
 }
 
+uint64_t WorldServer::ownerStagesComputedOnWorkers() const {
+  if (!m_worldStorage)
+    return 0;
+  return m_worldStorage->ownerStagesComputedOnWorkers();
+}
+
+uint64_t WorldServer::baseTilesComputedOnWorkers() const {
+  if (!m_worldStorage)
+    return 0;
+  return m_worldStorage->baseTilesComputedOnWorkers();
+}
+
+uint64_t WorldServer::microDungeonFactoriesComputedOnWorkers() const {
+  if (!m_worldStorage)
+    return 0;
+  return m_worldStorage->microDungeonFactoriesComputedOnWorkers();
+}
+
 StringMap<LuaCallbacks> WorldServer::luaThreadCallbacks() const {
   return m_luaThreadCallbacks;
 }
@@ -4703,10 +5068,15 @@ void WorldServer::setConnectionHasPermission(ConnectionId const& connectionId, W
 }
 
 RpcPromise<Vec2F> WorldServer::findUniqueEntity(String const& uniqueId) {
-  if (auto pos = m_worldStorage->findUniqueEntity(uniqueId))
+  Maybe<Vec2F> pos;
+  if (!m_worldStorage->tryFindUniqueEntity(uniqueId, pos)) {
+    auto pair = RpcPromise<Vec2F>::createPair();
+    m_pendingUniqueFindPromises.append({uniqueId, pair.second});
+    return pair.first;
+  }
+  if (pos)
     return RpcPromise<Vec2F>::createFulfilled(*pos);
-  else
-    return RpcPromise<Vec2F>::createFailed("Unknown entity");
+  return RpcPromise<Vec2F>::createFailed("Unknown entity");
 }
 
 RpcPromise<Json> WorldServer::sendEntityMessage(Variant<EntityId, String> const& entityId, String const& message, JsonArray const& args) {
@@ -4715,7 +5085,11 @@ RpcPromise<Json> WorldServer::sendEntityMessage(Variant<EntityId, String> const&
   EntityPtr entity;
   if (entityId.is<EntityId>())
     entity = m_entityMap->entity(entityId.get<EntityId>());
-  else
+  else if (m_worldStorage->uniqueEntityLoadPending(entityId.get<String>())) {
+    auto pair = RpcPromise<Json>::createPair();
+    m_pendingUniqueServerMessages.append({entityId.get<String>(), message, args, pair.second});
+    return pair.first;
+  } else
     entity = m_entityMap->entity(loadUniqueEntity(entityId.get<String>()));
 
   if (!entity) {
@@ -4766,6 +5140,13 @@ Vec2F WorldServer::findPlayerStart(Maybe<Vec2F> firstTry) {
     pos = *firstTry;
   else
     pos = sensibleStart();
+
+  // With the preview off, activateSector returns before the tiles exist.
+  // init and addClient must not wait for that search.
+  if (!m_worldStorage->logicalWindowPreviewEnabled()) {
+    generateRegion(RectI::integral(RectF(pos, pos)).padded(m_serverConfig.getInt("playerStartInitialGenRadius")));
+    return pos;
+  }
 
   CollisionSet collideWithAnything{CollisionKind::Null, CollisionKind::Block, CollisionKind::Dynamic, CollisionKind::Platform, CollisionKind::Slippery};
   for (int t = 0; t < maximumTries; ++t) {
@@ -4822,6 +5203,11 @@ Vec2F WorldServer::findPlayerSpaceStart(float targetX) {
   auto maximumTries = m_serverConfig.getInt("playerSpaceStartMaximumTries");
 
   Vec2F basePos = Vec2F(targetX, m_geometry.height() * 0.5);
+
+  if (!m_worldStorage->logicalWindowPreviewEnabled()) {
+    generateRegion(RectI::integral(RectF::withCenter(basePos, testRectSize)));
+    return basePos;
+  }
 
   CollisionSet collideWithAnything{CollisionKind::Null, CollisionKind::Block, CollisionKind::Dynamic, CollisionKind::Platform, CollisionKind::Slippery};
   auto liveStorage = m_worldStorage->logicalWindowPreviewEnabled() ? m_worldStorage.get() : nullptr;

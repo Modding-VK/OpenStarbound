@@ -196,7 +196,17 @@ protected:
     source.write("metamaterials.config", "[]");
     source.write("humanoid.config", "{\"humanoidTiming\":{}}");
     source.write("worldstorage.config",
-        "{\"sectorTimeToLive\":[60,60],\"generationQueueTimeToLive\":60,\"forceUnloadTries\":1}");
+        "{\"sectorTimeToLive\":[60,60],\"generationQueueTimeToLive\":60,\"forceUnloadTries\":1,"
+        "\"replacementMaterialId\":65534,\"replacementModId\":0,\"replacementLiquidId\":0}");
+    source.write("liquids.config", R"({
+      "liquidEngineParameters": {
+        "lateralMoveFactor": 0, "spreadOverfillUpFactor": 0, "spreadOverfillLateralFactor": 0,
+        "spreadOverfillDownFactor": 0, "pressureEqualizeFactor": 0, "pressureMoveFactor": 0,
+        "maximumPressureLevelImbalance": 0, "minimumLivenPressureChange": 0,
+        "minimumLivenLevelChange": 0, "minimumLiquidLevel": 0, "interactTransformationLevel": 0
+      },
+      "backgroundDrain": 0
+    })");
     source.write("versioning.config", "{}");
     auto versioning = File::relativeTo(source.path(), "versioning");
     File::makeDirectory(versioning);
@@ -453,7 +463,7 @@ TEST_F(LogicalWindowPreviewToggleTest, OrdinaryActivationWorksAfterTurningOff) {
     storage->lockLogicalWindowLive();
     storage->setLogicalWindowPreview(false);
     storage->activateSector({1, 1});
-    EXPECT_TRUE(storage->sectorActive({1, 1}));
+    EXPECT_TRUE(waitFor([&] { return storage->sectorActive({1, 1}); }));
     storage->unlockLogicalWindowLive();
   });
 }
@@ -530,7 +540,10 @@ TEST_F(LogicalWindowPreviewToggleTest, PreviewOnPreparesTilesWithoutTheLiveLock)
 // the unlocked prepare path does not run.
 TEST_F(LogicalWindowPreviewToggleTest, PreviewOffLoadSectorStaysOnTheLegacyPath) {
   EXPECT_FALSE(storage->logicalWindowPreviewEnabled());
-  storage->loadSector({0, 0});
+  ASSERT_TRUE(waitFor([&] {
+    storage->loadSector({0, 0});
+    return storage->sectorLoadLevel({0, 0}) >= SectorLoadLevel::Tiles;
+  }));
   EXPECT_GE((uint8_t)storage->sectorLoadLevel({0, 0}), (uint8_t)SectorLoadLevel::Tiles);
   EXPECT_EQ(storage->logicalTileLoadsPreparedOutsideLiveLock(), 0u);
 }
@@ -558,4 +571,58 @@ TEST_F(LogicalWindowPreviewToggleTest, PreviewOffKeepsTheLegacyQueueAndWorkerPoo
   EXPECT_EQ(worldSectorWorkerPool().getWorkerCount(), workersBefore);
   EXPECT_FALSE(storage->logicalWindowPreviewEnabled());
   EXPECT_EQ(storage->lastLogicalRegionPassDeadlineMilliseconds(), 0u);
+}
+
+// A published sector that nobody requested may finish generation, then it
+// leaves the active set. The requested sector stays active.
+TEST_F(LogicalWindowPreviewToggleTest, UnrequestedAdvanceSectorDoesNotStayActive) {
+  storage->setLogicalWindowPreview(true);
+  storage->publishLogicalWindow(firstRegions(), 1);
+  List<WorldStorage::Sector> requested;
+  requested.append({0, 0});
+  storage->noteSectorRequests(requested);
+
+  bool advanceActiveWithoutRequest = false;
+  ASSERT_TRUE(waitFor([&] {
+    storage->lockLogicalWindowLive();
+    auto level = storage->sectorGenerationLevel({2, 0});
+    bool advanceActive = storage->sectorActive({2, 0});
+    bool requestedActive = storage->sectorActive({0, 0});
+    auto load = storage->sectorLoadLevelOrNone({2, 0});
+    storage->unlockLogicalWindowLive();
+    if (level && *level == SectorGenerationLevel::Complete && advanceActive)
+      advanceActiveWithoutRequest = true;
+    return requestedActive && level && *level == SectorGenerationLevel::Complete
+        && !advanceActive
+        && load >= SectorLoadLevel::Tiles && load < SectorLoadLevel::Loaded;
+  }));
+  EXPECT_FALSE(advanceActiveWithoutRequest);
+  EXPECT_TRUE(sectorActive({0, 0}));
+}
+
+// Prefetch loads tiles to advance work. Once the prefetch queue drops the
+// sector and nobody requested it, the tiles leave memory before the sector TTL.
+TEST_F(LogicalWindowPreviewToggleTest, PrefetchSectorLeavesMemoryWhenNoLongerQueued) {
+  storage->queueSectorPrefetch({3, 3});
+  storage->generateQueue({}, 2.0);
+  ASSERT_TRUE(waitFor([&] {
+    storage->generateQueue({}, 0.25);
+    auto level = storage->sectorGenerationLevel({3, 3});
+    return level && *level >= SectorGenerationLevel::BaseTiles;
+  }));
+  EXPECT_FALSE(sectorActive({3, 3}));
+
+  ASSERT_TRUE(waitFor([&] {
+    storage->tick(0.05f, nullptr);
+    return storage->sectorLoadLevelOrNone({3, 3}) == SectorLoadLevel::None;
+  }));
+
+  // Leaving memory is not enough. The unload write must still be readable.
+  ASSERT_TRUE(waitFor([&] {
+    storage->loadSector({3, 3});
+    return storage->sectorLoadLevel({3, 3}) >= SectorLoadLevel::Tiles;
+  }));
+  auto restored = storage->sectorGenerationLevel({3, 3});
+  ASSERT_TRUE(restored);
+  EXPECT_GE(*restored, SectorGenerationLevel::BaseTiles);
 }

@@ -149,6 +149,17 @@ protected:
     return active;
   }
 
+  // Preview off: generateRegion only queues. The generation thread finishes it.
+  bool waitForRegion(RectI const& region) {
+    auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+    while (std::chrono::steady_clock::now() < deadline) {
+      if (regionActive(region))
+        return true;
+      std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    return false;
+  }
+
   StringList objectsIn(RectI const& region) {
     StringList objects;
     server->lockLogicalWindowLive();
@@ -186,6 +197,7 @@ TEST_F(LogicalWindowTerraformTest, EnteringATerraformedZoneReturns) {
     server->generateRegion(surroundingsAt(1000));
   });
   EXPECT_TRUE(regionActive(surroundingsAt(1000)));
+  ASSERT_TRUE(waitForRegion(surroundingsAt(1000)));
   expectGround(zoneAt(1000), "newblock");
   expectTilesFollowTheTemplate(surroundingsAt(1000));
 }
@@ -199,6 +211,7 @@ TEST_F(LogicalWindowTerraformTest, EnteringAnExpandedZoneReturns) {
     server->expandBiomeRegion({1000, SurfaceY}, ZoneWidth * 3);
     server->generateRegion(surroundingsAt(1000).padded(Vec2I(ZoneWidth, 0)));
   });
+  ASSERT_TRUE(waitForRegion(surroundingsAt(1000).padded(Vec2I(ZoneWidth, 0))));
   expectGround(zoneAt(1000).padded(Vec2I(ZoneWidth, 0)), "newblock");
   expectTilesFollowTheTemplate(surroundingsAt(1000).padded(Vec2I(ZoneWidth, 0)));
 }
@@ -208,13 +221,16 @@ TEST_F(LogicalWindowTerraformTest, StoredTerraformSectorsCompleteAfterReopening)
   createTerrestrialWorld();
   server->generateRegion(surroundingsAt(1000));
   server->addBiomeRegion({1000, SurfaceY}, "newbiome", "none", ZoneWidth);
-  EXPECT_FALSE(server->regionActive(zoneAt(1000)));
+  server->generateRegion(surroundingsAt(1000));
+  ASSERT_TRUE(waitForRegion(surroundingsAt(1000)));
+  expectGround(zoneAt(1000), "newblock");
 
   setPreview(true);
   requireReturns("Entering a zone stored before it was terraformed", [&] {
     reopenWorld();
     server->generateRegion(surroundingsAt(1000));
   });
+  ASSERT_TRUE(waitForRegion(surroundingsAt(1000)));
   expectGround(zoneAt(1000), "newblock");
   expectTilesFollowTheTemplate(surroundingsAt(1000));
 }
@@ -226,6 +242,7 @@ TEST_F(LogicalWindowTerraformTest, StoredTilesKeepEveryField) {
   createTerrestrialWorld();
   server->addBiomeRegion({1000, SurfaceY}, "newbiome", "none", ZoneWidth);
   server->generateRegion(surroundingsAt(1000));
+  ASSERT_TRUE(waitForRegion(surroundingsAt(1000)));
   auto region = surroundingsAt(1000);
   unsigned transitions = 0;
   for (int x = region.xMin(); x < region.xMax(); ++x)
@@ -235,6 +252,7 @@ TEST_F(LogicalWindowTerraformTest, StoredTilesKeepEveryField) {
   auto before = tilesOf(region);
   reopenWorld();
   server->generateRegion(region);
+  ASSERT_TRUE(waitForRegion(region));
   EXPECT_EQ(before, tilesOf(region));
 }
 
@@ -316,8 +334,10 @@ TEST_F(LogicalWindowTerraformTest, PreviewGivesTheSameTilesAsTheOrdinaryPath) {
     requireReturns("Terraforming one zone", [&] {
       createTerrestrialWorld();
       server->generateRegion(surroundingsAt(1000));
+      ASSERT_TRUE(waitForRegion(surroundingsAt(1000)));
       server->addBiomeRegion({1000, SurfaceY}, "newbiome", "none", ZoneWidth);
       server->generateRegion(surroundingsAt(1000));
+      ASSERT_TRUE(waitForRegion(surroundingsAt(1000)));
       tiles.append(tilesOf(surroundingsAt(1000)));
       thread.reset();
       server.reset();
@@ -336,6 +356,7 @@ TEST_F(LogicalWindowTerraformTest, StoredSurfaceTerraformsWithItsNeighborsAndObj
   RectI around = RectI::withCenter({1000, OpenSurfaceY}, {ZoneWidth * 3, ZoneWidth * 2});
   RectI zone = RectI::withCenter({1000, OpenSurfaceY}, {ZoneWidth - 4, 32});
   server->generateRegion(around);
+  ASSERT_TRUE(waitForRegion(around));
   auto before = objectsIn(zone);
   ASSERT_FALSE(before.empty());
   server->addBiomeRegion(position, "newbiome", "none", ZoneWidth);
@@ -350,6 +371,7 @@ TEST_F(LogicalWindowTerraformTest, StoredSurfaceTerraformsWithItsNeighborsAndObj
     requireReturns("Entering a stored surface", [&] {
       adoptWorld(make_shared<WorldServer>(stored));
       server->generateRegion(around);
+      ASSERT_TRUE(waitForRegion(around));
     });
     auto grass = root->materialDatabase()->modId("newbiomegrass");
     for (int x = zone.xMin(); x < zone.xMax(); ++x)

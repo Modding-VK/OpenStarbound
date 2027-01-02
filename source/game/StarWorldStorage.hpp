@@ -2,6 +2,7 @@
 
 #include <array>
 #include <atomic>
+#include <exception>
 #include <thread>
 
 #include "StarBTreeDatabase.hpp"
@@ -17,6 +18,7 @@
 #include "StarSectorWireBorder.hpp"
 #include "StarThread.hpp"
 #include "StarLogicalSectorRuntime.hpp"
+#include "StarSectorQueuePriority.hpp"
 
 namespace Star {
 
@@ -122,6 +124,10 @@ struct LogicalGenerationSnapshot {
   shared_ptr<WorldGenerationJsonSnapshot const> templateStore;
   // The commit samples the template too, not only the preparation.
   bool commitSamplesTemplate = false;
+  // Copied with the tiles so a worker can finish the stage without the live array.
+  Vec2U worldSize;
+  ServerTile defaultTile;
+  bool floatingDungeonWorld = false;
 };
 
 struct LogicalGenerationResult {
@@ -164,10 +170,23 @@ struct WorldGeneratorFacade {
   // responsible for later validation and publication.
   virtual bool admitBaseTilesPreparation(WorldStorage*, Sector const&) { return false; }
 
+  // Called when every sector queued for terraforming has reached Terraform.
+  // The template change waits for this, so generation does not reapply the
+  // previous biome.
+  virtual void terraformQueueDrained() {}
+  // False while a biome change is queued and the template has not changed.
+  virtual bool terraformTemplateReady() { return true; }
+
   // Admit only the private MicroDungeons planning producer. The caller must
   // have established all BaseTiles prerequisites; applying a completed plan
   // remains exclusively in the normal generation path.
   virtual bool admitMicroDungeonPlanPreparation(WorldStorage*, Sector const&) { return false; }
+
+  // CaveLiquid and Finalize stages whose calculation ran on a sector worker
+  // while the logical window preview was off. The world thread only commits.
+  virtual uint64_t ownerStagesComputedOnWorkers() const { return 0; }
+  virtual uint64_t baseTilesComputedOnWorkers() const { return 0; }
+  virtual uint64_t microDungeonFactoriesComputedOnWorkers() const { return 0; }
 
   // Fills a private tile array. Does not read or write WorldStorage tiles.
   // Returns false when the array was not filled and must be discarded.
@@ -195,8 +214,8 @@ struct WorldGeneratorFacade {
   virtual void logicalGenerationStopping() {}
   virtual void logicalGenerationStopped() {}
 
-  // Compute leases chosen when this generator was created. Facades without a
-  // template pool report 0. A later performanceMode change does not change it.
+  // Live compute-lease limit. Facades without a template pool report 0.
+  // A later performanceMode change updates the limit on the next read.
   virtual size_t logicalComputeLeaseLimit() const {
     return 0;
   }
@@ -298,7 +317,23 @@ public:
   // 0 when SectorThreadTerrain is off and no region runtime exists.
   unsigned lastLogicalRegionPassDeadlineMilliseconds() const;
   size_t logicalComputeLeaseLimit() const;
+  uint64_t ownerStagesComputedOnWorkers() const;
+  uint64_t baseTilesComputedOnWorkers() const;
+  uint64_t microDungeonFactoriesComputedOnWorkers() const;
   void noteLogicalWindowInterest(List<Sector> const& sectors);
+  // Replaces the sectors a client or an activation asked for on this update.
+  // Until the first call, published sectors keep the previous lifetime.
+  void noteSectorRequests(List<Sector> const& sectors);
+  void noteSectorRequest(Sector const& sector);
+  bool sectorRequested(Sector const& sector) const;
+  // Load level of a sector that is not in metadata. Unlike sectorLoadLevel,
+  // a missing sector reads as None.
+  SectorLoadLevel sectorLoadLevelOrNone(Sector const& sector) const;
+  // Player samples used by the region queue. The world thread writes them
+  // before it publishes the window. Region threads only read the copy.
+  void setLogicalPlayerFocus(List<SectorPlayerFocus> focus);
+  List<SectorPlayerFocus> logicalPlayerFocus() const;
+  float logicalWorldWidthTiles() const;
   List<Vec2U> takeLogicalWindowExtras();
   void lockLogicalWindowLive();
   void unlockLogicalWindowLive();
@@ -314,6 +349,10 @@ public:
   // the live lock. Packaged callers leave this unset.
   void setLogicalTilePrepareHold(bool hold);
   bool logicalTilePrepareHeld() const;
+  // Harness only. Holds the disk thread after compression and before the
+  // database insert, so a following read can observe the pending record.
+  void setDiskWriteHold(bool hold);
+  bool diskWriteHeld() const;
   LogicalSectorFact captureLogicalSectorFact(Sector const& sector);
   void renewLogicalPhysicalSector(Sector const& sector);
   void serviceLogicalPhysicalSector(Sector const& sector, float dt);
@@ -339,18 +378,34 @@ public:
   // JsonException @64a77b7b; 0xC0000409 @af659805). Enough for captureRegionalSnapshots.
   void loadHarnessSector(Sector sector);
   // Fully load, reset the TTL, and if necessary, fully generate the given
-  // sector. `initialRegionAsyncPreview` may use private worker calculations,
-  // but this method still returns only after owner-thread publication.
+  // sector. With the preview off, this queues the sector and returns before
+  // it is complete, including when the worker pool is empty. The generation
+  // thread finishes it.
   void activateSector(Sector sector);
+  // Preview off: the tick does not run generateQueue. The generation thread
+  // does, including when the worker pool is empty, and callers that touch
+  // the same storage take the same lock.
+  void lockPreviewOffGeneration();
+  void unlockPreviewOffGeneration();
+  bool previewOffGenerationThreadRunning() const;
+  void setPreviewOffGenerationBudget(Maybe<size_t> sectorGenerationLevelLimit, double timeLimit);
+  void setPreviewOffGenerationOrdering(function<bool(Sector, Sector)> sectorOrdering);
+  void stopPreviewOffGenerationThread();
   // Queue the given sector for activation, if it is not already active.  If
   // the sector is loaded at all, also resets the TTL.
   void queueSectorActivation(Sector sector);
   // Prepare only base tiles outside the active area; entities stay unloaded.
   void queueSectorPrefetch(Sector sector);
 
-  // Immediately (synchronously) fully generates the sector, then flags it as requiring
-  // terraforming (biome reapplication) which will be handled by the normal generation process
+  // Queues the sector for terraforming and returns. The generation thread, or
+  // the region thread when the preview is on, loads it, generates it to
+  // Complete, and flags Terraform. The caller does not generate.
   void triggerTerraformSector(Sector sector);
+  void processTerraformQueue();
+  bool terraformSectorFlagged(Sector const& sector) const;
+  // True while a queued sector still has to be generated, or a flagged sector
+  // still has to have the new biome reapplied.
+  bool terraformWorkPending() const;
 
   // Queues up a microdungeon. Fulfills the rpc promise with the position the
   // microdungeon was placed at
@@ -373,10 +428,22 @@ public:
   // Returns the position for a given unique entity if it exists in this world,
   // loaded or not.
   Maybe<Vec2F> findUniqueEntity(String const& uniqueId);
+  // False while the unique index read, or a queued index write, is still open.
+  // Does not wait for the disk thread.
+  bool tryFindUniqueEntity(String const& uniqueId, Maybe<Vec2F>& position);
 
-  // If the given unique entity is not loaded, loads its sector and then if the
-  // unique entity is found, returns the entity id, otherwise NullEntityId.
+  // If the given unique entity is not loaded, starts its sector load and
+  // returns the entity id only when that sector is already installed.
+  // A later call advances the same load. This call does not wait.
   EntityId loadUniqueEntity(String const& uniqueId);
+  // True while the unique index or the sector install is still unfinished.
+  bool uniqueEntityLoadPending(String const& uniqueId);
+  // Script-only. Waits until the unique load is finished, then returns the
+  // live id or NullEntityId. The tick and other lookups do not use this.
+  EntityId loadUniqueEntityAndWait(String const& uniqueId);
+  // Applies finished unique-index reads and queued index writes.
+  // wait is only for save and shutdown.
+  void pumpUniqueIndex(bool wait);
 
   // Does any queued generation work, potentially limiting the total number of
   // increases of SectorGenerationLevel by the sectorGenerationLevelLimit, if
@@ -390,7 +457,7 @@ public:
   WorldGenerationQueueSnapshot generationQueueSnapshot(double overdueSeconds);
   // Owner-thread-only snapshot for the performance policy.  Unlike
   // generationQueueSnapshot, this does not reset performance-window counters.
-  size_t generationQueueSize() const { return m_generationQueue.size(); }
+  size_t generationQueueSize() const;
   // Extra 1 S2: push generation/prefetch queue weights into SectorHeatMapExtra (no-op if OFF).
   void sampleSectorHeatMapQueues() const;
   void setPerformanceSamplingEnabled(bool enabled);
@@ -504,9 +571,13 @@ private:
   static void closeAfterFailure(BTreeDatabase& db);
   void throwIfLogicalRegionThreadFailed();
   bool advanceLogicalPhysicalSectorBody(Sector const& sector);
+  // Caller holds the live lock. A complete sector that nobody requested
+  // drops to tiles, unless an entity asks for the sector to stay.
+  void releaseAdvanceOnlySector(Sector const& sector);
   // Exclusive decoded tiles. TileSectorStore owns a unique_ptr array; this
   // aggregate is Rule of Zero and is only moved into the live install.
   struct LogicalPreparedTileLoad {
+    bool ready = true;
     bool found = false;
     size_t byteCount = 0;
     TileSectorStore store;
@@ -530,8 +601,9 @@ private:
   pair<bool, size_t> generateSectorToLevel(Sector const& sector, SectorGenerationLevel targetGenerationLevel,
       size_t sectorGenerationLevelLimit, bool allowAsync, double generationDeadline);
 
-  // Bring the sector up to the given load level, and all surrounding sectors
-  // as appropriate.  If the load level is brought up, also resets the TTL.
+  // Starts the disk read and decode for the sector and returns. Installation
+  // happens on a later call, once the disk thread has finished. The caller
+  // does not wait for that installation.
   void loadSectorToLevel(Sector const& sector, SectorLoadLevel targetLoadLevel);
   bool applySavedTileDecode(Sector const& sector);
   void cancelSavedTileDecode(Sector const& sector, char const* reason);
@@ -562,6 +634,16 @@ private:
   void mergeSectorUniques(Sector const& sector, UniqueIndexStore const& sectorUniques);
 
   Maybe<SectorAndPosition> getUniqueIndexEntry(String const& uniqueId);
+  // False while that unique-index bucket is still being read.
+  bool tryGetUniqueIndexEntry(String const& uniqueId, Maybe<SectorAndPosition>& entry);
+  bool pollUniqueRecord(ByteArray const& key, Maybe<ByteArray>& bytes);
+  void rememberUniqueRecord(ByteArray const& key, Maybe<ByteArray> bytes);
+  struct PendingUniqueMutation;
+  bool uniqueMutationReady(PendingUniqueMutation const& mutation);
+  void applyUniqueMutation(PendingUniqueMutation const& mutation);
+  bool applySectorUniqueUpdate(Sector const& sector, UniqueIndexStore const& sectorUniques, bool merge);
+  bool applyUniqueIndexSet(String const& uniqueId, SectorAndPosition const& sectorAndPosition);
+  bool applyUniqueIndexRemove(String const& uniqueId, Sector const& sector);
   void setUniqueIndexEntry(String const& uniqueId, SectorAndPosition const& sectorAndPosition);
   // Remove the index entry for this unique id, if the index entry found points
   // to the given sector
@@ -594,14 +676,41 @@ private:
   };
   // Workers retain only an immutable snapshot; the owner holds the promise.
   StableHashMap<Sector, PendingSavedTileDecode> m_pendingSavedTileDecodes;
+  struct DiskDecodeJob;
+  struct DiskReadJob;
+  struct PendingSectorDiskLoad {
+    shared_ptr<DiskReadJob> tileRead;
+    shared_ptr<DiskDecodeJob> tileDecode;
+    shared_ptr<DiskReadJob> entityRead;
+    shared_ptr<DiskDecodeJob> entityDecode;
+  };
+  StableHashMap<Sector, PendingSectorDiskLoad> m_pendingSectorDiskLoads;
+  HashSet<Sector> m_terraformQueue;
   uint64_t m_savedTileDecodeEpoch = 0;
   uint64_t m_nextSavedTileDecodeTicket = 0;
   unique_ptr<WorldSectorThreads> m_sectorThreads;
   unique_ptr<LogicalSectorHost> m_logicalHost;
   unique_ptr<LogicalSectorRuntime> m_logicalSectorRuntime;
+  mutable Mutex m_logicalPlayerFocusMutex;
+  List<SectorPlayerFocus> m_logicalPlayerFocus;
   // How many lockLogicalWindowLive holds the calling thread has. One thread can
   // hold the locks of two worlds, so each storage counts its own.
   unsigned logicalWindowLiveHolds() const;
+
+  void ensurePreviewOffGenerationThread();
+  void previewOffGenerationLoop();
+
+  mutable RecursiveMutex m_previewOffGenerationMutex;
+  ThreadFunction<void> m_previewOffGenerationThread;
+  std::atomic<bool> m_previewOffGenerationStop{false};
+  std::atomic<bool> m_previewOffGenerationRunning{false};
+  std::atomic<std::thread::id> m_previewOffGenerationThreadId{};
+  Mutex m_fullLoadMutex;
+  ConditionVariable m_fullLoadCv;
+  size_t m_fullLoadInFlight = 0;
+  Maybe<size_t> m_previewOffGenerationLevelLimit;
+  double m_previewOffGenerationTimeLimit = 0.008;
+  function<bool(Sector, Sector)> m_previewOffGenerationOrdering;
 
   mutable RecursiveMutex m_logicalWindowLiveMutex;
   // Written only by the thread that holds the mutex.
@@ -620,6 +729,9 @@ private:
   float m_logicalWindowDelta = 0.0f;
   uint64_t m_logicalWindowEpoch = 0;
   List<Vec2U> m_logicalWindowExtras;
+  bool m_sectorRequestsTracked = false;
+  HashSet<Sector> m_requestedSectors;
+  HashSet<Sector> m_advanceOnlySectors;
   // Tile data exposes mutation revisions through TileSectorArray. Entity state
   // remains fully synchronized because scripts can mutate entities without
   // passing through WorldStorage.
@@ -667,6 +779,92 @@ private:
   size_t m_performancePeakQueuedSectors = 0;
   size_t m_performanceLateCompletedSectors = 0;
   double m_performanceMaximumQueuedSeconds = 0;
+  // Saved-sector bytes, including a write that has been compressed and is not
+  // yet in the database. The caller may wait for that compression.
+  Maybe<ByteArray> findSectorRecord(ByteArray const& key);
+  struct DiskReadJob;
+  // Starts the read if needed. Returns false while the disk thread still owns
+  // it. Does not wait.
+  bool tryFindSectorRecord(ByteArray const& key, Maybe<ByteArray>& bytes, shared_ptr<DiskReadJob>& job);
+  // Decode on the disk thread. Installation stays on the caller.
+  TileSectorStore readSavedTileSector(ByteArray const& bytes);
+  EntitySectorStore readSavedEntitySector(ByteArray const& bytes);
+  shared_ptr<DiskReadJob> beginSectorRead(ByteArray const& key);
+  bool sectorReadDone(shared_ptr<DiskReadJob> const& job);
+  // Region-thread tile preparation waits here. The caller does not hold the
+  // live lock, and the world thread does not use this wait.
+  void waitForDiskRead(shared_ptr<DiskReadJob> const& job);
+  void waitForDiskDecode(shared_ptr<DiskDecodeJob> const& job);
+  shared_ptr<DiskDecodeJob> beginTileDecode(ByteArray const& bytes);
+  shared_ptr<DiskDecodeJob> beginEntityDecode(ByteArray const& bytes);
+  bool sectorDecodeDone(shared_ptr<DiskDecodeJob> const& job);
+  // Starts the entity-sector read and decode on the disk thread.
+  // Returns false while either is still running. Does not wait unless
+  // unloadAll is finishing the save.
+  bool pollSavedEntitySector(Sector const& sector, Maybe<EntitySectorStore>& store);
+  void waitForSavedEntitySector(Sector const& sector, Maybe<EntitySectorStore>& store);
+  void waitForDiskProgress();
+  // Advances a load that is waiting on the disk thread. Returns false while
+  // the read or decode is still running, so the caller can return.
+  bool advancePendingSectorLoad(Sector const& sector, SectorLoadLevel targetLoadLevel);
+  void enqueueTileSectorWrite(ByteArray key, TileSectorStore store);
+  void enqueueEntitySectorWrite(ByteArray key, EntitySectorStore store);
+  // Unique-index bytes are already compressed. The disk thread writes them.
+  void enqueueRecordWrite(ByteArray key, ByteArray bytes);
+  void enqueueRecordRemove(ByteArray key);
+  bool acquireFullLoadSlot();
+  void releaseFullLoadSlot();
+  void flushDiskWrites();
+  void stopDiskThread(bool flush);
+  void diskThreadMain();
+  void throwIfDiskFailed();
+
+  struct PendingDiskWrite;
+  struct DiskDecodeJob;
+  struct DiskReadJob;
+  void ensureDiskThread();
+  void failDiskJobs();
+  Mutex m_diskMutex;
+  ConditionVariable m_diskCv;
+  ThreadFunction<void> m_diskThread;
+  bool m_diskStop = false;
+  std::exception_ptr m_diskFailure;
+  uint64_t m_nextDiskSequence = 0;
+  HashMap<ByteArray, shared_ptr<PendingDiskWrite>> m_pendingDiskWrites;
+  List<shared_ptr<DiskDecodeJob>> m_diskDecodeJobs;
+  List<shared_ptr<DiskReadJob>> m_diskReadJobs;
+  std::atomic<bool> m_diskWriteHold{false};
+  std::atomic<bool> m_diskWriteHeld{false};
+
+  struct PendingUniqueMutation {
+    enum class Kind { UpdateSector, MergeSector, SetEntry, RemoveEntry };
+    Kind kind = Kind::SetEntry;
+    Sector sector;
+    UniqueIndexStore sectorUniques;
+    String uniqueId;
+    SectorAndPosition entry;
+  };
+  mutable RecursiveMutex m_uniqueIndexMutex;
+  HashMap<ByteArray, Maybe<ByteArray>> m_uniqueRecordCache;
+  HashMap<ByteArray, shared_ptr<DiskReadJob>> m_uniqueRecordReads;
+  List<PendingUniqueMutation> m_pendingUniqueMutations;
+  bool m_applyingUniqueMutation = false;
+
+  struct DiskDecodeJob;
+  struct PendingLogicalTilePrepare {
+    shared_ptr<DiskReadJob> read;
+    shared_ptr<DiskDecodeJob> decode;
+  };
+  Mutex m_logicalTilePrepareMutex;
+  StableHashMap<Sector, PendingLogicalTilePrepare> m_pendingLogicalTilePrepares;
+  struct PendingSavedEntitySector {
+    shared_ptr<DiskReadJob> read;
+    shared_ptr<DiskDecodeJob> decode;
+  };
+  StableHashMap<Sector, PendingSavedEntitySector> m_pendingSavedEntitySectors;
+  // Set only while unloadAll finishes the save. Tick and ordinary unload leave it false.
+  bool m_finishSavedEntityStore = false;
+
   BTreeDatabase m_db;
 };
 

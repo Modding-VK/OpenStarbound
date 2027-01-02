@@ -10,7 +10,12 @@ os critérios técnicos/dependências deste roadmap nem mede horas ou aceleraç�
 
 Este é o **plano principal de execução**, adotado em 08/11/2026. A ponta
 atual da integração é `cursor/integration-sector-runtime-7342` @ `7e0cc0ed`,
-depois do PR #349. O painel marca H0–H5/R1/R2 em 100% cloud-safe. A janela
+depois do PR #349. Em 01/01/2027, o ramo `cursor/c2me-teto-prioridade-ebca`
+implementa as etapas 2 e 3 da adequação C2ME a partir de `0c9f08ef`: teto de
+trabalho em voo e prioridade do setor perto do jogador. A validação local
+está no [relatório](../sector-runtime-c2me-teto-prioridade-2027-01-01.md).
+Isso fica fora do denominador 196 e não altera o percentual. A revisão fica
+no PR contra a integração, sem merge. O painel marca H0–H5/R1/R2 em 100% cloud-safe. A janela
 lógica já entrou no runtime; `logicalWindowPreview` continua desligado por
 padrão. Listas anteriores não estabelecem uma sequência concorrente.
 

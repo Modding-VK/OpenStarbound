@@ -2,7 +2,9 @@
 #include "StarException.hpp"
 #include "StarLogging.hpp"
 #include "StarLogicalGenerationMetrics.hpp"
+#include "StarGameTypes.hpp"
 #include "StarLogicalSectorPerformanceBudget.hpp"
+#include "StarSectorQueuePriority.hpp"
 #include "StarThread.hpp"
 #include "StarTime.hpp"
 
@@ -26,14 +28,25 @@ struct LogicalSectorRuntime::Impl {
   LogicalSectorHost& host;
   mutable std::mutex mutex;
   std::condition_variable wake;
-  std::map<std::pair<unsigned, unsigned>, std::thread> threads;
+  struct RegionWorker {
+    std::thread thread;
+    std::shared_ptr<std::atomic<bool>> done;
+  };
+  std::vector<RegionWorker> workers;
   std::map<std::pair<unsigned, unsigned>, bool> published;
-  std::map<std::pair<unsigned, unsigned>, bool> finished;
+  std::map<std::pair<unsigned, unsigned>, bool> draining;
+  std::map<std::pair<unsigned, unsigned>, bool> claimed;
+  Maybe<std::pair<unsigned, unsigned>> scheduleCursor;
   std::map<std::pair<unsigned, unsigned>, LogicalSectorFact> facts;
   std::atomic<bool> stopping{false};
   std::atomic<bool> paused{false};
   std::atomic<bool> failed{false};
   std::atomic<unsigned> lastRegionPassDeadlineMilliseconds{LogicalSectorLegacyRegionPassDeadlineMilliseconds};
+  std::atomic<size_t> lastRegionAdvanceCeiling{1};
+  std::mutex gateMutex;
+  std::condition_variable gateWake;
+  size_t gateLimit = 1;
+  size_t gateInFlight = 0;
   String failure;
   uint64_t epoch = 0;
   float pendingDt = 0.0f;
@@ -97,9 +110,29 @@ struct LogicalSectorRuntime::Impl {
     return true;
   }
 
-  List<Vec2U> orderedQueue(List<Vec2U> const& sectors) {
+  // Region queue order:
+  // 1. With player samples: nearer to the closest player, then the sector
+  //    ahead of that player's movement, then generation level, y, x.
+  // 2. With no player samples: generation level, then y, then x.
+  // The sector under the player is the nearest. The sector ahead of movement
+  // beats a sector behind at the same distance. No fixed radius is used.
+  List<Vec2U> orderedQueue(List<Vec2U> const& sectors, List<SectorPlayerFocus> const& players, float worldWidth) {
     List<Vec2U> queue = sectors;
     std::stable_sort(queue.begin(), queue.end(), [&](Vec2U const& left, Vec2U const& right) {
+      if (!players.empty()) {
+        float const sectorSize = static_cast<float>(WorldSectorSize);
+        SectorPlayerFocus const* samples = players.empty() ? nullptr : &players[0];
+        auto const leftScore = sectorQueueScore(
+            sectorCenterCoordinate(left.x(), sectorSize),
+            sectorCenterCoordinate(left.y(), sectorSize),
+            samples, players.size(), worldWidth);
+        auto const rightScore = sectorQueueScore(
+            sectorCenterCoordinate(right.x(), sectorSize),
+            sectorCenterCoordinate(right.y(), sectorSize),
+            samples, players.size(), worldWidth);
+        if (leftScore.distance != rightScore.distance || leftScore.ahead != rightScore.ahead)
+          return sectorServesPlayerFirst(leftScore, rightScore);
+      }
       auto leftFact = facts.find({left.x(), left.y()});
       auto rightFact = facts.find({right.x(), right.y()});
       uint8_t leftLevel = leftFact == facts.end() ? 0 : leftFact->second.generationLevel;
@@ -111,6 +144,35 @@ struct LogicalSectorRuntime::Impl {
       return left.x() < right.x();
     });
     return queue;
+  }
+
+  void setGateLimit(size_t limit) {
+    std::lock_guard<std::mutex> lock(gateMutex);
+    gateLimit = std::max<size_t>(limit, 1);
+    gateWake.notify_all();
+  }
+
+  // Waits for a generation/load slot. Returns false when the pass deadline
+  // or a stop ends the wait. The caller does not hold the runtime mutex.
+  bool acquireAdvance(std::chrono::steady_clock::time_point deadline) {
+    std::unique_lock<std::mutex> lock(gateMutex);
+    while (gateInFlight >= gateLimit) {
+      if (stopping.load() || failed.load() || paused.load())
+        return false;
+      if (gateWake.wait_until(lock, deadline) == std::cv_status::timeout && gateInFlight >= gateLimit)
+        return false;
+    }
+    if (stopping.load() || failed.load())
+      return false;
+    ++gateInFlight;
+    return true;
+  }
+
+  void releaseAdvance() {
+    std::lock_guard<std::mutex> lock(gateMutex);
+    if (gateInFlight > 0)
+      --gateInFlight;
+    gateWake.notify_all();
   }
 
   // Returns false when the region thread should exit after drain.
@@ -156,11 +218,10 @@ struct LogicalSectorRuntime::Impl {
       }
       if (!anyLoaded) {
         std::lock_guard<std::mutex> lock(mutex);
-        // Published again since this pass began. That publish found this
-        // thread and started no other, so leaving now would strand the region.
+        // Published again since this pass began. Leaving now would strand
+        // the region, because the publish does not start a worker per region.
         if (regionIsPublished(region))
           return true;
-        finished[key(region)] = true;
         published[key(region)] = false;
       }
       return anyLoaded;
@@ -168,10 +229,13 @@ struct LogicalSectorRuntime::Impl {
 
     List<Vec2U> queue;
     size_t threadCountNow = 0;
+    List<SectorPlayerFocus> players;
+    host.collectPlayerFocus(players);
+    float const worldWidth = host.worldWidthTiles();
     {
       std::lock_guard<std::mutex> lock(mutex);
-      queue = orderedQueue(sectors);
-      threadCountNow = threads.size();
+      queue = orderedQueue(sectors, players, worldWidth);
+      threadCountNow = workers.size();
     }
     if (LogicalGenerationMetrics::enabled()) {
       double now = Time::monotonicTime();
@@ -191,11 +255,18 @@ struct LogicalSectorRuntime::Impl {
       LogicalGenerationMetrics::noteLogicalThreads(threadCountNow);
     }
     // Live performanceMode may change between passes. The next published pass
-    // reads the current mode. Region publication and thread count stay equal to
-    // the published set; this deadline does not cap threads by core count.
+    // reads the current mode. The worker count is the published set capped by
+    // the advance ceiling. Regions above that cap share the workers.
+    // The same ceiling limits how many advances generate or load together,
+    // including the disk read that happens inside the advance.
     auto const budget = logicalSectorPerformanceBudget(
-        host.performanceMode().utf8(), Thread::numberOfProcessors());
+        host.performanceMode().utf8(), Thread::numberOfProcessors(), host.reservedSystemWorkers());
     lastRegionPassDeadlineMilliseconds.store(budget.regionPassDeadlineMilliseconds);
+    size_t advanceCeiling = budget.regionAdvanceCeiling;
+    if (size_t const overrideCeiling = host.regionAdvanceCeilingOverride())
+      advanceCeiling = overrideCeiling;
+    lastRegionAdvanceCeiling.store(advanceCeiling);
+    setGateLimit(advanceCeiling);
     auto deadline = std::chrono::steady_clock::now()
         + std::chrono::milliseconds(budget.regionPassDeadlineMilliseconds);
     for (auto const& sector : queue) {
@@ -210,7 +281,15 @@ struct LogicalSectorRuntime::Impl {
       }
       if (LogicalGenerationMetrics::enabled())
         LogicalGenerationMetrics::noteNeighborReady((int)sector.x(), (int)sector.y(), Time::monotonicTime());
-      host.advancePhysicalSector(sector);
+      if (!acquireAdvance(deadline))
+        break;
+      try {
+        host.advancePhysicalSector(sector);
+      } catch (...) {
+        releaseAdvance();
+        throw;
+      }
+      releaseAdvance();
       auto fact = host.captureFact(sector);
       fact.epoch = currentEpoch;
       std::lock_guard<std::mutex> lock(mutex);
@@ -235,66 +314,155 @@ struct LogicalSectorRuntime::Impl {
     Logger::error("Logical region thread exception in region {}: {}", region, logged);
   }
 
-  void threadMain(Vec2U region) {
+  size_t workCountLocked() const {
+    size_t count = 0;
+    for (auto const& entry : published) {
+      if (entry.second)
+        ++count;
+    }
+    for (auto const& entry : draining) {
+      if (entry.second)
+        ++count;
+    }
+    return count;
+  }
+
+  bool pickRegionLocked(Vec2U& region) {
+    // One worker serves every published region in turn. Always taking the
+    // first key would starve the rest, and a later stage waits for those
+    // neighbors.
+    std::vector<std::pair<unsigned, unsigned>> candidates;
+    for (auto const& entry : published) {
+      if (entry.second && !claimed[entry.first])
+        candidates.push_back(entry.first);
+    }
+    for (auto const& entry : draining) {
+      if (!entry.second || claimed[entry.first])
+        continue;
+      bool seen = false;
+      for (auto const& candidate : candidates) {
+        if (candidate == entry.first)
+          seen = true;
+      }
+      if (!seen)
+        candidates.push_back(entry.first);
+    }
+    if (candidates.empty())
+      return false;
+    std::sort(candidates.begin(), candidates.end());
+    auto chosen = candidates.front();
+    if (scheduleCursor) {
+      for (auto const& candidate : candidates) {
+        if (candidate > *scheduleCursor) {
+          chosen = candidate;
+          break;
+        }
+      }
+    }
+    scheduleCursor = chosen;
+    claimed[chosen] = true;
+    region = Vec2U(chosen.first, chosen.second);
+    return true;
+  }
+
+  void workerMain(std::shared_ptr<std::atomic<bool>> done) {
     struct RegionThreadFlag {
       RegionThreadFlag() { g_logicalRegionThread = true; }
       ~RegionThreadFlag() { g_logicalRegionThread = false; }
     } flag;
-    while (!stopping.load() && !failed.load()) {
+    while (!stopping.load()) {
+      if (failed.load()) {
+        std::unique_lock<std::mutex> lock(mutex);
+        wake.wait(lock, [&] { return stopping.load(); });
+        break;
+      }
+      Vec2U region;
+      bool haveRegion = false;
       {
         std::unique_lock<std::mutex> lock(mutex);
         wake.wait(lock, [&] {
           if (stopping.load() || failed.load() || !paused.load())
             return true;
           if (pauseWaitHook)
-            pauseWaitHook(region);
+            pauseWaitHook(Vec2U());
           return false;
         });
-        if (stopping.load() || failed.load())
+        if (stopping.load())
           break;
+        if (failed.load())
+          continue;
+        haveRegion = pickRegionLocked(region);
+        if (!haveRegion && workCountLocked() == 0)
+          break;
+      }
+      if (!haveRegion) {
+        std::unique_lock<std::mutex> lock(mutex);
+        wake.wait_for(lock, std::chrono::milliseconds(1), [&] {
+          return stopping.load() || paused.load() || failed.load();
+        });
+        continue;
       }
       bool keepRunning = true;
       try {
         keepRunning = runRegion(region);
       } catch (std::exception const& e) {
         recordFailure(region, printException(e, true));
-        break;
+        std::lock_guard<std::mutex> lock(mutex);
+        claimed[key(region)] = false;
+        continue;
       } catch (...) {
         recordFailure(region, "unknown exception");
-        break;
+        std::lock_guard<std::mutex> lock(mutex);
+        claimed[key(region)] = false;
+        continue;
       }
-      if (!keepRunning) {
-        if (regionExitHook)
-          regionExitHook(region);
-        break;
+      if (!keepRunning && regionExitHook)
+        regionExitHook(region);
+      {
+        std::lock_guard<std::mutex> lock(mutex);
+        claimed[key(region)] = false;
+        if (!keepRunning) {
+          draining[key(region)] = false;
+          auto publishedFound = published.find(key(region));
+          if (publishedFound != published.end() && !publishedFound->second)
+            published.erase(publishedFound);
+        }
       }
       std::unique_lock<std::mutex> lock(mutex);
       wake.wait_for(lock, std::chrono::milliseconds(1), [&] {
         return stopping.load() || paused.load() || failed.load();
       });
     }
-    // Do not mark finished here. The drain in runRegion already did, and once
-    // it did, a publish may have replaced this thread: the key would then
-    // belong to the live replacement and the next publish would join it.
-    // Threads that leave through stopping are joined by stop().
+    done->store(true);
   }
 
   std::vector<std::thread> takeFinishedThreads() {
     std::vector<std::thread> done;
-    for (auto it = threads.begin(); it != threads.end();) {
-      auto finishedFound = finished.find(it->first);
-      if (finishedFound != finished.end() && finishedFound->second && it->second.joinable()) {
-        done.push_back(std::move(it->second));
-        finished.erase(it->first);
-        auto publishedFound = published.find(it->first);
-        if (publishedFound != published.end() && !publishedFound->second)
-          published.erase(publishedFound);
-        it = threads.erase(it);
+    for (auto it = workers.begin(); it != workers.end();) {
+      if (it->done->load() && it->thread.joinable()) {
+        done.push_back(std::move(it->thread));
+        it = workers.erase(it);
       } else {
         ++it;
       }
     }
     return done;
+  }
+
+  void ensureWorkersLocked(size_t ceiling) {
+    size_t const want = workCountLocked() == 0 ? 0 : std::min(workCountLocked(), std::max<size_t>(ceiling, 1));
+    size_t live = 0;
+    for (auto const& worker : workers) {
+      if (!worker.done->load())
+        ++live;
+    }
+    while (live < want && !stopping.load() && !failed.load()) {
+      RegionWorker worker;
+      worker.done = std::make_shared<std::atomic<bool>>(false);
+      worker.thread = std::thread([this, done = worker.done] { workerMain(done); });
+      workers.push_back(std::move(worker));
+      ++live;
+    }
   }
 
   void joinThreads(std::vector<std::thread>& done) {
@@ -321,22 +489,29 @@ LogicalSectorRuntime::~LogicalSectorRuntime() {
 }
 
 void LogicalSectorRuntime::publishLogicalRegions(List<Vec2U> const& regions, uint64_t epoch) {
+  auto const budget = logicalSectorPerformanceBudget(
+      m_impl->host.performanceMode().utf8(), Thread::numberOfProcessors(), m_impl->host.reservedSystemWorkers());
+  size_t ceiling = budget.regionAdvanceCeiling;
+  if (size_t const overrideCeiling = m_impl->host.regionAdvanceCeilingOverride())
+    ceiling = overrideCeiling;
+  m_impl->lastRegionAdvanceCeiling.store(ceiling);
+
   std::vector<std::thread> done;
   {
     std::lock_guard<std::mutex> lock(m_impl->mutex);
     done = m_impl->takeFinishedThreads();
     m_impl->epoch = epoch;
-    for (auto& entry : m_impl->published)
+    for (auto& entry : m_impl->published) {
+      if (entry.second)
+        m_impl->draining[entry.first] = true;
       entry.second = false;
+    }
     for (auto const& region : regions) {
       auto regionKey = Impl::key(region);
       m_impl->published[regionKey] = true;
-      m_impl->finished[regionKey] = false;
-      if (m_impl->threads.find(regionKey) == m_impl->threads.end() && !m_impl->stopping.load()
-          && !m_impl->failed.load()) {
-        m_impl->threads.emplace(regionKey, std::thread([this, region] { m_impl->threadMain(region); }));
-      }
+      m_impl->draining[regionKey] = false;
     }
+    m_impl->ensureWorkersLocked(ceiling);
     m_impl->wake.notify_all();
   }
   m_impl->joinThreads(done);
@@ -345,6 +520,7 @@ void LogicalSectorRuntime::publishLogicalRegions(List<Vec2U> const& regions, uin
 void LogicalSectorRuntime::pause() {
   m_impl->paused.store(true);
   m_impl->wake.notify_all();
+  m_impl->gateWake.notify_all();
 }
 
 void LogicalSectorRuntime::resume(float dt) {
@@ -357,7 +533,7 @@ void LogicalSectorRuntime::resume(float dt) {
 void LogicalSectorRuntime::stop() {
   if (!m_impl)
     return;
-  std::map<std::pair<unsigned, unsigned>, std::thread> threads;
+  std::vector<Impl::RegionWorker> workers;
   {
     // Change the wait condition under the mutex. Otherwise a paused thread
     // that has already seen it false, but is not asleep yet, misses the
@@ -365,17 +541,18 @@ void LogicalSectorRuntime::stop() {
     std::lock_guard<std::mutex> lock(m_impl->mutex);
     m_impl->stopping.store(true);
     m_impl->paused.store(false);
-    threads.swap(m_impl->threads);
+    workers.swap(m_impl->workers);
     m_impl->wake.notify_all();
+    m_impl->gateWake.notify_all();
   }
   // Join without the mutex: the threads need it to leave. Finish every join
   // even if one throws, so a later thread is not left running against Impl.
   std::exception_ptr joinError;
-  for (auto& entry : threads) {
-    if (!entry.second.joinable())
+  for (auto& worker : workers) {
+    if (!worker.thread.joinable())
       continue;
     try {
-      entry.second.join();
+      worker.thread.join();
     } catch (...) {
       if (!joinError)
         joinError = std::current_exception();
@@ -391,7 +568,7 @@ size_t LogicalSectorRuntime::threadCount() const {
   {
     std::lock_guard<std::mutex> lock(m_impl->mutex);
     done = m_impl->takeFinishedThreads();
-    count = m_impl->threads.size();
+    count = m_impl->workers.size();
   }
   m_impl->joinThreads(done);
   return count;
@@ -462,6 +639,10 @@ void LogicalSectorRuntime::runRegionPass(Vec2U const& region) {
 
 unsigned LogicalSectorRuntime::lastRegionPassDeadlineMilliseconds() const {
   return m_impl->lastRegionPassDeadlineMilliseconds.load();
+}
+
+size_t LogicalSectorRuntime::lastRegionAdvanceCeiling() const {
+  return m_impl->lastRegionAdvanceCeiling.load();
 }
 
 }

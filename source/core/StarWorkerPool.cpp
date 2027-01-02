@@ -181,6 +181,15 @@ WorkerPool& WorkerPool::operator=(WorkerPool&&) = default;
 void WorkerPool::start(unsigned threadCount) {
   MutexLocker threadLock(m_threadMutex);
 
+  // Growing does not join the workers that are already running. Shrinking
+  // still joins, so the caller does that only while the pool is idle.
+  if (threadCount >= m_workerThreads.size()) {
+    for (size_t i = m_workerThreads.size(); i < threadCount; ++i)
+      m_workerThreads.append(make_unique<WorkerThread>(this));
+    m_monitor->workers = threadCount;
+    return;
+  }
+
   for (auto const& workerThread : m_workerThreads)
     workerThread->shouldStop = true;
 

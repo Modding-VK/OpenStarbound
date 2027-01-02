@@ -1136,7 +1136,6 @@ void UniverseServer::warpPlayer(ConnectionId clientId) {
   clientsLocker.unlock();
   locker.unlock();
 
-  Logger::info("UniverseServer: Warping player {} to {}", clientId, printWarpAction(warpToWorld));
   auto toWorld = maybeToWorld.take();
   if (!toWorld) {
     Logger::info("UniverseServer: Warping player {} failed, invalid world '{}' or world failed to load", clientId, printWorldId(warpToWorld.world));
@@ -1150,6 +1149,15 @@ void UniverseServer::warpPlayer(ConnectionId clientId) {
   // World scripts can call the universe, so these calls must not hold its
   // locks. The client stays connected until endWarp. The world can stop, and
   // then shutdownInactiveWorlds sends its clients to their ships.
+  if (toWorld->spawnTargetPending(warpToWorld.target)) {
+    // The unique entity is still loading. Ask again on the next update.
+    locker.lock();
+    m_pendingPlayerWarps.insert({clientId, request.take()});
+    return;
+  }
+
+  Logger::info("UniverseServer: Warping player {} to {}", clientId, printWarpAction(warpToWorld));
+
   if (!toWorld->spawnTargetValid(warpToWorld.target)) {
     Logger::info("UniverseServer: Warping player {} failed, invalid spawn target '{}'", clientId, printSpawnTarget(warpToWorld.target));
     locker.lock();

@@ -1,5 +1,6 @@
 #include "StarLogicalSectorPerformanceBudget.hpp"
 #include "StarLogicalTemplatePool.hpp"
+#include "StarSectorQueuePriority.hpp"
 
 #include "gtest/gtest.h"
 
@@ -8,9 +9,6 @@
 #include <string_view>
 
 using namespace Star;
-
-static_assert(LogicalSectorMaximumComputeLeases == LogicalTemplatePool<char>::MaximumComputeLeases,
-    "SectorThreadTerrain budget keeps the current compute-lease hard cap");
 
 namespace {
 
@@ -29,10 +27,9 @@ constexpr ModeCase kModes[] = {
 constexpr std::size_t kCoreCounts[] = {1, 4, 8, 64};
 
 std::size_t expectedLeases(std::string_view mode, std::size_t cores) {
-  std::size_t const hardware = LogicalTemplatePool<char>::computeLeasesFor(cores);
   if (mode == "legacy")
     return 1;
-  return hardware;
+  return logicalSectorInFlightCeiling(cores);
 }
 
 }
@@ -47,7 +44,16 @@ TEST(LogicalSectorPerformanceBudgetTest, CoversModesAndCoreCounts) {
           << std::string(modeCase.mode) << " cores=" << cores;
       EXPECT_GE(budget.computeLeases, 1u);
       EXPECT_LE(budget.computeLeases, cores);
-      EXPECT_LE(budget.computeLeases, LogicalTemplatePool<char>::MaximumComputeLeases);
+      EXPECT_LE(budget.computeLeases, budget.inFlightCeiling);
+      EXPECT_EQ(budget.inFlightCeiling, logicalSectorInFlightCeiling(cores));
+      if (cores > 1)
+        EXPECT_EQ(budget.reservedCores, 1u);
+      else
+        EXPECT_EQ(budget.reservedCores, 0u);
+      if (modeCase.mode == "legacy")
+        EXPECT_EQ(budget.regionAdvanceCeiling, 1u);
+      else
+        EXPECT_EQ(budget.regionAdvanceCeiling, budget.inFlightCeiling);
     }
   }
 }
@@ -93,5 +99,38 @@ TEST(LogicalSectorPerformanceBudgetTest, DoesNotReadSectorWorkers) {
   // updating the call sites below.
   auto const budget = logicalSectorPerformanceBudget(std::string_view{"dynamic"}, std::size_t{64});
   EXPECT_EQ(budget.regionPassDeadlineMilliseconds, 8u);
-  EXPECT_EQ(budget.computeLeases, 8u);
+  EXPECT_EQ(budget.computeLeases, logicalSectorInFlightCeiling(64));
+}
+
+TEST(LogicalSectorPerformanceBudgetTest, ReservationLeavesACoreAndDoesNotCopyAForeignCeiling) {
+  EXPECT_EQ(logicalSectorInFlightCeiling(1), 1u);
+  EXPECT_EQ(logicalSectorInFlightCeiling(4), 3u);
+  EXPECT_EQ(logicalSectorInFlightCeiling(8), 7u);
+  EXPECT_EQ(logicalSectorPerformanceBudget("adaptive", 4).computeLeases, 3u);
+  EXPECT_EQ(logicalSectorPerformanceBudget("adaptive", 8).computeLeases, 7u);
+  EXPECT_EQ(logicalSectorPerformanceBudget("adaptive", 64).computeLeases, 63u);
+  EXPECT_EQ(logicalSectorGenerationWorkerCount(0, "legacy", 4), 0u);
+  EXPECT_EQ(logicalSectorGenerationWorkerCount(0, "adaptive", 4), 3u);
+  EXPECT_EQ(logicalSectorGenerationWorkerCount(32, "adaptive", 4), 3u);
+  EXPECT_EQ(logicalSectorGenerationWorkerCount(0, "aggressive", 64), 63u);
+  EXPECT_EQ(logicalSectorGenerationWorkerCount(8, "legacy", 64), 8u);
+}
+
+TEST(LogicalSectorPerformanceBudgetTest, PlayerSectorAndMovementPassAheadOfTheEdge) {
+  SectorPlayerFocus player;
+  player.x = 16.0f;
+  player.y = 16.0f;
+  player.vx = 4.0f;
+  player.vy = 0.0f;
+  // Sector (0,0) is under the player. (1,0) is ahead. (-1,0) is behind at the
+  // same distance. (3,0) is the edge. Centers use the 32-tile sector.
+  auto under = sectorQueueScore(16.0f, 16.0f, &player, 1);
+  auto ahead = sectorQueueScore(48.0f, 16.0f, &player, 1);
+  auto behind = sectorQueueScore(-16.0f, 16.0f, &player, 1);
+  auto edge = sectorQueueScore(112.0f, 16.0f, &player, 1);
+  EXPECT_TRUE(sectorServesPlayerFirst(under, ahead));
+  EXPECT_TRUE(sectorServesPlayerFirst(ahead, behind));
+  EXPECT_TRUE(sectorServesPlayerFirst(ahead, edge));
+  EXPECT_TRUE(sectorServesPlayerFirst(behind, edge));
+  EXPECT_FALSE(sectorServesPlayerFirst(edge, under));
 }
