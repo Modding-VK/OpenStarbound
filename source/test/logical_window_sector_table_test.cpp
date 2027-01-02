@@ -133,11 +133,19 @@ TEST_F(LogicalWindowSectorTableTest, PreviewOnDoesNotUseOwnerStageWorkers) {
 TEST_F(LogicalWindowSectorTableTest, PreviewOffReloadsSavedCompleteSectors) {
   setThreading(false, "aggressive", 8);
   String path = File::relativeTo(storageDirectory.path(), "saved-world");
+  // The fixture world is 2048x256 and has no terrain layout, so init starts
+  // at (0, 128) and queues that point padded by playerStartInitialGenRadius 8.
+  // {16, 16} is a different sector. Preview off returns from createWorld
+  // before the halo is Complete, and waiting only for {16, 16} can save the
+  // halo below CaveLiquid. The reload then finishes those sectors on workers.
+  RectI const requested = RectI::withSize({16, 16}, {1, 1});
+  RectI const spawnHalo = RectI::integral(RectF(Vec2F(0.0f, 128.0f), Vec2F(0.0f, 128.0f))).padded(8);
   requireReturns("Generating a world that will be saved", [&] {
     createWorld(File::open(path, IOMode::ReadWrite));
-    server->generateRegion(RectI::withSize({16, 16}, {1, 1}));
+    server->generateRegion(requested);
   });
-  EXPECT_TRUE(waitForRegion(RectI::withSize({16, 16}, {1, 1})));
+  EXPECT_TRUE(waitForRegion(requested));
+  EXPECT_TRUE(waitForRegion(spawnHalo));
   ASSERT_GT(worldSectorWorkerPool().getWorkerCount(), 0u);
   EXPECT_GT(server->ownerStagesComputedOnWorkers(), 0u);
   requireReturns("Stopping the saved world", [&] {
@@ -152,9 +160,10 @@ TEST_F(LogicalWindowSectorTableTest, PreviewOffReloadsSavedCompleteSectors) {
     // world so Complete sectors come back from disk.
     server = make_shared<WorldServer>(File::open(path, IOMode::ReadWrite));
     thread = std::make_unique<WorldServerThread>(server, InstanceWorldId("fixture"));
-    server->generateRegion(RectI::withSize({16, 16}, {1, 1}));
+    server->generateRegion(requested);
   });
-  EXPECT_TRUE(waitForRegion(RectI::withSize({16, 16}, {1, 1})));
+  EXPECT_TRUE(waitForRegion(requested));
+  EXPECT_TRUE(waitForRegion(spawnHalo));
   // A Complete sector comes back from disk. CaveLiquid and Finalize do not run again.
   EXPECT_EQ(server->ownerStagesComputedOnWorkers(), 0u);
 }
