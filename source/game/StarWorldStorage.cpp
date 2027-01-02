@@ -935,9 +935,46 @@ void WorldStorage::ensurePreviewOffGenerationThread() {
 
 void WorldStorage::stopPreviewOffGenerationThread() {
   m_previewOffGenerationStop = true;
+  noteWorldGenerationProgress();
   if (m_previewOffGenerationThread)
     m_previewOffGenerationThread.finish();
   m_previewOffGenerationRunning = false;
+}
+
+void WorldStorage::noteWorldGenerationProgress() {
+  {
+    MutexLocker locker(m_worldGenerationProgressMutex);
+    ++m_worldGenerationProgress;
+    m_worldGenerationProgressCv.broadcast();
+  }
+  // The region worker may be idle after the published sectors completed.
+  // Terraform and a later activation have to wake it; a 1 ms poll used to
+  // hide that wake, and that poll is about 15 ms on Windows.
+  if (m_logicalSectorRuntime)
+    m_logicalSectorRuntime->wakeWorkers();
+}
+
+void WorldStorage::waitForWorldGenerationProgress() {
+  uint64_t seen = 0;
+  {
+    MutexLocker locker(m_worldGenerationProgressMutex);
+    seen = m_worldGenerationProgress;
+  }
+  MutexLocker locker(m_worldGenerationProgressMutex);
+  // A missed note must not hang the caller. The caller checks the sector again.
+  if (!m_previewOffGenerationStop.load(std::memory_order_relaxed) && m_worldGenerationProgress == seen)
+    m_worldGenerationProgressCv.wait(locker.mutex(), 50);
+}
+
+bool WorldStorage::previewOffGenerationPending() const {
+  RecursiveMutexLocker previewOffLocker(m_previewOffGenerationMutex);
+  if (!m_generationQueue.empty() || !m_prefetchQueue.empty() || !m_terraformQueue.empty())
+    return true;
+  for (auto const& entry : m_sectorMetadata) {
+    if (entry.second.generationLevel == SectorGenerationLevel::Terraform)
+      return true;
+  }
+  return false;
 }
 
 void WorldStorage::previewOffGenerationLoop() {
@@ -954,7 +991,23 @@ void WorldStorage::previewOffGenerationLoop() {
         }
       }
     }
-    Thread::sleep(1);
+    noteWorldGenerationProgress();
+    if (m_previewOffGenerationStop.load(std::memory_order_relaxed))
+      break;
+    // The time budget already limits one pass. Sleeping 1 ms after that pass
+    // costs about 15 ms on Windows and stretches sector activation.
+    if (!previewOffGenerationPending()) {
+      uint64_t seen = 0;
+      {
+        MutexLocker locker(m_worldGenerationProgressMutex);
+        seen = m_worldGenerationProgress;
+      }
+      if (!previewOffGenerationPending() && !m_previewOffGenerationStop.load(std::memory_order_relaxed)) {
+        MutexLocker locker(m_worldGenerationProgressMutex);
+        if (m_worldGenerationProgress == seen)
+          m_worldGenerationProgressCv.wait(locker.mutex(), 50);
+      }
+    }
   }
 }
 
@@ -1063,6 +1116,8 @@ void WorldStorage::queueSectorActivation(Sector sector) {
     m_performancePeakQueuedSectors = max(m_performancePeakQueuedSectors, m_generationQueue.size());
   p.first->second = m_generationQueueTimeToLive;
   m_generationQueue.toFront(p.first);
+  previewOffLocker.unlock();
+  noteWorldGenerationProgress();
 }
 
 void WorldStorage::queueSectorPrefetch(Sector sector) {
@@ -1077,6 +1132,8 @@ void WorldStorage::queueSectorPrefetch(Sector sector) {
   inserted.first->second = m_generationQueueTimeToLive;
   if (!m_sectorRequestsTracked || !m_requestedSectors.contains(sector))
     m_advanceOnlySectors.add(sector);
+  previewOffLocker.unlock();
+  noteWorldGenerationProgress();
 }
 
 void WorldStorage::triggerTerraformSector(Sector sector) {
@@ -1086,6 +1143,8 @@ void WorldStorage::triggerTerraformSector(Sector sector) {
   m_terraformQueue.add(sector);
   if (!m_logicalWindowPreview)
     ensurePreviewOffGenerationThread();
+  previewOffLocker.unlock();
+  noteWorldGenerationProgress();
 }
 
 bool WorldStorage::terraformWorkPending() const {
@@ -3650,6 +3709,9 @@ public:
   bool physicalSectorLoaded(Vec2U const& sector) override {
     return m_storage.logicalPhysicalSectorLoaded(asSector(sector));
   }
+  bool logicalWorkPending() override {
+    return m_storage.terraformWorkPending();
+  }
   Maybe<Vec2U> logicalRegionForPhysicalSector(Vec2U const& sector) override {
     return m_storage.logicalRegionForPhysicalSector(sector);
   }
@@ -3887,7 +3949,9 @@ List<Vec2U> WorldStorage::logicalAdjacentSectors(Sector const& sector) {
 
 bool WorldStorage::advanceLogicalPhysicalSector(Sector const& sector) {
   try {
-    return advanceLogicalPhysicalSectorBody(sector);
+    bool advanced = advanceLogicalPhysicalSectorBody(sector);
+    noteWorldGenerationProgress();
+    return advanced;
   } catch (...) {
     // Covers the unlocked preparation stages. Locked stages already noted the
     // failure before releasing the live lock.

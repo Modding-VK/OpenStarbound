@@ -391,6 +391,7 @@ public:
   void setPreviewOffGenerationBudget(Maybe<size_t> sectorGenerationLevelLimit, double timeLimit);
   void setPreviewOffGenerationOrdering(function<bool(Sector, Sector)> sectorOrdering);
   void stopPreviewOffGenerationThread();
+  bool previewOffGenerationPending() const;
   // Queue the given sector for activation, if it is not already active.  If
   // the sector is loaded at all, also resets the TTL.
   void queueSectorActivation(Sector sector);
@@ -406,6 +407,10 @@ public:
   // True while a queued sector still has to be generated, or a flagged sector
   // still has to have the new biome reapplied.
   bool terraformWorkPending() const;
+  // Wakes a thread that is waiting for preview-off generation or for a region
+  // thread to advance a sector. Windows rounds a 1 ms sleep up to about 15 ms.
+  void noteWorldGenerationProgress();
+  void waitForWorldGenerationProgress();
 
   // Queues up a microdungeon. Fulfills the rpc promise with the position the
   // microdungeon was placed at
@@ -701,6 +706,9 @@ private:
   void previewOffGenerationLoop();
 
   mutable RecursiveMutex m_previewOffGenerationMutex;
+  Mutex m_worldGenerationProgressMutex;
+  ConditionVariable m_worldGenerationProgressCv;
+  uint64_t m_worldGenerationProgress = 0;
   ThreadFunction<void> m_previewOffGenerationThread;
   std::atomic<bool> m_previewOffGenerationStop{false};
   std::atomic<bool> m_previewOffGenerationRunning{false};

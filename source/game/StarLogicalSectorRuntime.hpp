@@ -37,6 +37,11 @@ public:
   virtual void renewPhysicalSector(Vec2U const& sector) = 0;
   virtual void servicePhysicalSectorLifetime(Vec2U const& sector, float dt) = 0;
   virtual bool physicalSectorLoaded(Vec2U const& sector) = 0;
+  // True when a published pass still has work that the sector facts do not
+  // show yet, such as a terraform queue entry on a complete sector.
+  virtual bool logicalWorkPending() {
+    return false;
+  }
   // Logical region that owns this physical sector. Absent when the sector is
   // outside the world. A neighbor whose region is not published must not
   // stall the published edge forever.
@@ -90,6 +95,10 @@ public:
   size_t threadCount() const;
   List<Vec2U> publishedRegions() const;
   MaybeLogicalFact fact(Vec2U const& sector) const;
+
+  // A published sector can become incomplete without a new publish, for
+  // example when terraform is queued. The idle worker waits until this wake.
+  void wakeWorkers();
 
   // First exception from a region thread. Later notes keep that message.
   // The threads stop retrying; the world thread reads this and fails the
