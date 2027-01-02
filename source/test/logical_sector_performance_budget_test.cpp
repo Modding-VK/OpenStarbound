@@ -10,9 +10,6 @@
 
 using namespace Star;
 
-static_assert(LogicalSectorMaximumComputeLeases == LogicalTemplatePool<char>::MaximumComputeLeases,
-    "SectorThreadTerrain budget keeps the current compute-lease hard cap");
-
 namespace {
 
 struct ModeCase {
@@ -32,8 +29,7 @@ constexpr std::size_t kCoreCounts[] = {1, 4, 8, 64};
 std::size_t expectedLeases(std::string_view mode, std::size_t cores) {
   if (mode == "legacy")
     return 1;
-  std::size_t const ceiling = logicalSectorInFlightCeiling(cores);
-  return std::min(ceiling, LogicalTemplatePool<char>::MaximumComputeLeases);
+  return logicalSectorInFlightCeiling(cores);
 }
 
 }
@@ -48,7 +44,6 @@ TEST(LogicalSectorPerformanceBudgetTest, CoversModesAndCoreCounts) {
           << std::string(modeCase.mode) << " cores=" << cores;
       EXPECT_GE(budget.computeLeases, 1u);
       EXPECT_LE(budget.computeLeases, cores);
-      EXPECT_LE(budget.computeLeases, LogicalTemplatePool<char>::MaximumComputeLeases);
       EXPECT_LE(budget.computeLeases, budget.inFlightCeiling);
       EXPECT_EQ(budget.inFlightCeiling, logicalSectorInFlightCeiling(cores));
       if (cores > 1)
@@ -104,7 +99,7 @@ TEST(LogicalSectorPerformanceBudgetTest, DoesNotReadSectorWorkers) {
   // updating the call sites below.
   auto const budget = logicalSectorPerformanceBudget(std::string_view{"dynamic"}, std::size_t{64});
   EXPECT_EQ(budget.regionPassDeadlineMilliseconds, 8u);
-  EXPECT_EQ(budget.computeLeases, 8u);
+  EXPECT_EQ(budget.computeLeases, logicalSectorInFlightCeiling(64));
 }
 
 TEST(LogicalSectorPerformanceBudgetTest, ReservationLeavesACoreAndDoesNotCopyAForeignCeiling) {
@@ -113,11 +108,11 @@ TEST(LogicalSectorPerformanceBudgetTest, ReservationLeavesACoreAndDoesNotCopyAFo
   EXPECT_EQ(logicalSectorInFlightCeiling(8), 7u);
   EXPECT_EQ(logicalSectorPerformanceBudget("adaptive", 4).computeLeases, 3u);
   EXPECT_EQ(logicalSectorPerformanceBudget("adaptive", 8).computeLeases, 7u);
-  EXPECT_EQ(logicalSectorPerformanceBudget("adaptive", 64).computeLeases, 8u);
+  EXPECT_EQ(logicalSectorPerformanceBudget("adaptive", 64).computeLeases, 63u);
   EXPECT_EQ(logicalSectorGenerationWorkerCount(0, "legacy", 4), 0u);
   EXPECT_EQ(logicalSectorGenerationWorkerCount(0, "adaptive", 4), 3u);
   EXPECT_EQ(logicalSectorGenerationWorkerCount(32, "adaptive", 4), 3u);
-  EXPECT_EQ(logicalSectorGenerationWorkerCount(0, "aggressive", 64), 32u);
+  EXPECT_EQ(logicalSectorGenerationWorkerCount(0, "aggressive", 64), 63u);
   EXPECT_EQ(logicalSectorGenerationWorkerCount(8, "legacy", 64), 8u);
 }
 

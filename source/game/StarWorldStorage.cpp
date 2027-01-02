@@ -20,6 +20,7 @@
 #include "StarTime.hpp"
 #include "StarSectorHeatMapExtra.hpp"
 #include "StarLogicalSectorRuntime.hpp"
+#include "StarLogicalSectorPerformanceBudget.hpp"
 #include "StarLogicalGenerationMetrics.hpp"
 #include "StarLogicalWindow.hpp"
 #include "StarWorldRegionPartition.hpp"
@@ -644,6 +645,7 @@ struct WorldStorage::PendingDiskWrite {
   Maybe<TileSectorStore> tiles;
   Maybe<EntitySectorStore> entities;
   Maybe<ByteArray> compressed;
+  bool removed = false;
 };
 
 struct WorldStorage::DiskDecodeJob {
@@ -912,13 +914,17 @@ void WorldStorage::setPreviewOffGenerationOrdering(function<bool(Sector, Sector)
 }
 
 void WorldStorage::ensurePreviewOffGenerationThread() {
-  if (m_logicalWindowPreview || worldSectorWorkerPool().getWorkerCount() == 0)
+  if (m_logicalWindowPreview)
     return;
   if (m_previewOffGenerationRunning.load(std::memory_order_relaxed))
     return;
   m_previewOffGenerationStop = false;
   m_previewOffGenerationRunning = true;
-  m_previewOffGenerationThread = ThreadFunction<void>([this]() { previewOffGenerationLoop(); }, "PreviewOffGeneration");
+  m_previewOffGenerationThread = ThreadFunction<void>([this]() {
+    m_previewOffGenerationThreadId.store(std::this_thread::get_id(), std::memory_order_relaxed);
+    previewOffGenerationLoop();
+    m_previewOffGenerationThreadId.store({}, std::memory_order_relaxed);
+  }, "PreviewOffGeneration");
 }
 
 void WorldStorage::stopPreviewOffGenerationThread() {
@@ -932,7 +938,7 @@ void WorldStorage::previewOffGenerationLoop() {
   while (!m_previewOffGenerationStop.load(std::memory_order_relaxed)) {
     {
       RecursiveMutexLocker locker(m_previewOffGenerationMutex);
-      if (!m_logicalWindowPreview && worldSectorWorkerPool().getWorkerCount() > 0) {
+      if (!m_logicalWindowPreview) {
         try {
           generateQueue(m_previewOffGenerationLevelLimit, m_previewOffGenerationTimeLimit, m_previewOffGenerationOrdering);
         } catch (std::exception const& e) {
@@ -1006,41 +1012,15 @@ void WorldStorage::activateSector(Sector sector) {
         throwIfLogicalRegionThreadFailed();
       return;
     }
-    // With workers, the requesting thread only queues the sector. The
-    // generation thread publishes it later. Waiting here would keep
-    // activateSector, init and addClient on the sector until Complete.
-    if (worldSectorWorkerPool().getWorkerCount() > 0) {
-      RecursiveMutexLocker locker(m_previewOffGenerationMutex);
-      ensurePreviewOffGenerationThread();
-      queueSectorActivation(sector);
-      setSectorTimeToLive(sector, randomizedSectorTTL());
-      return;
-    }
-    auto threading = Root::singleton().configuration()->get("worldThreading", JsonObject());
-    bool initialRegionAsyncPreview = threading.getBool("initialRegionAsyncPreview", false);
-    if (!initialRegionAsyncPreview) {
-      generateSectorToLevel(sector, SectorGenerationLevel::Complete, NPos, false, highest<double>());
-    } else {
-      // Callers of activateSector require a fully generated sector on return.
-      // The preview therefore waits on the owner thread while BaseTiles and
-      // the opt-in microdungeon planner calculate from private snapshots in
-      // the pool.  Publication still occurs only through generateSectorToLevel.
-      double startedAt = Time::monotonicTime();
-      size_t waitTurns = 0;
-      while (true) {
-        auto result = generateSectorToLevel(sector, SectorGenerationLevel::Complete, NPos, true, highest<double>());
-        if (result.first)
-          break;
-        ++waitTurns;
-        Thread::yield();
-      }
-      if (m_explorationProfile) {
-        m_explorationProfile->count("generation.initialRegionAsync.activations");
-        m_explorationProfile->count("generation.initialRegionAsync.waitTurns", waitTurns);
-        m_explorationProfile->record("generation.initialRegionAsync.wait", Time::monotonicTime() - startedAt);
-      }
-    }
+    // The requesting thread only queues the sector. The generation thread
+    // publishes it later, including when the worker pool is empty. Waiting
+    // here would keep activateSector, init and addClient on the sector until
+    // Complete.
+    RecursiveMutexLocker locker(m_previewOffGenerationMutex);
+    ensurePreviewOffGenerationThread();
+    queueSectorActivation(sector);
     setSectorTimeToLive(sector, randomizedSectorTTL());
+    return;
   } catch (std::exception const& e) {
     closeAfterFailure();
     throw WorldStorageException(strf("Failed to load sector {}", sector), e);
@@ -1095,6 +1075,8 @@ void WorldStorage::queueSectorPrefetch(Sector sector) {
 
 void WorldStorage::triggerTerraformSector(Sector sector) {
   try {
+    // The generation thread may be inside the same template and sector.
+    RecursiveMutexLocker previewOffLocker(m_previewOffGenerationMutex);
     loadSectorToLevel(sector, SectorLoadLevel::Loaded);
     if (auto p = m_sectorMetadata.ptr(sector)) {
       if (p->generationLevel < SectorGenerationLevel::Complete)
@@ -2131,11 +2113,31 @@ void WorldStorage::generateQueue(Maybe<size_t> sectorGenerationLevelLimit, doubl
     // never initializes entities or runs the shared microdungeon stages.
     size_t examined = 0;
     size_t pending = m_prefetchQueue.size();
+    auto players = logicalPlayerFocus();
+    float const worldWidth = logicalWorldWidthTiles();
     while (m_generationQueue.empty() && !m_prefetchQueue.empty()
         && examined++ < pending && Time::monotonicTime() < generationDeadline) {
-      auto sector = m_prefetchQueue.firstKey();
+      // Prefer the prefetch sector under the closest player, then the sector
+      // ahead of that player's movement. With no player sample, keep queue order.
+      Sector sector = m_prefetchQueue.firstKey();
+      if (!players.empty()) {
+        bool haveBest = false;
+        SectorQueueScore bestScore;
+        for (auto const& candidate : m_prefetchQueue.keys()) {
+          auto region = regionForSector(candidate);
+          if (!region)
+            continue;
+          Vec2F const center = RectF(*region).center();
+          auto const score = sectorQueueScore(center[0], center[1], &players[0], players.size(), worldWidth);
+          if (!haveBest || sectorServesPlayerFirst(score, bestScore)) {
+            haveBest = true;
+            bestScore = score;
+            sector = candidate;
+          }
+        }
+      }
       if (m_generationQueue.contains(sector)) {
-        m_prefetchQueue.removeFirst();
+        m_prefetchQueue.remove(sector);
         continue;
       }
       loadSectorToLevel(sector, SectorLoadLevel::Tiles);
@@ -2153,7 +2155,7 @@ void WorldStorage::generateQueue(Maybe<size_t> sectorGenerationLevelLimit, doubl
         }
       }
       if (metadata.generationLevel >= SectorGenerationLevel::BaseTiles)
-        m_prefetchQueue.removeFirst();
+        m_prefetchQueue.remove(sector);
       else
         m_prefetchQueue.toBack(sector);
     }
@@ -2848,11 +2850,43 @@ pair<bool, size_t> WorldStorage::generateSectorToLevel(Sector const& sector, Sec
   return {true, totalGeneratedLevels};
 }
 
+bool WorldStorage::acquireFullLoadSlot() {
+  if (LogicalSectorRuntime::currentThreadIsRegionThread())
+    return false;
+  auto threading = Root::singleton().configuration()->get("worldThreading", JsonObject());
+  unsigned reserved = threading.getUInt("reservedSystemWorkers", LogicalSectorDefaultReservedSystemWorkers);
+  size_t ceiling = logicalSectorInFlightCeiling(Thread::numberOfProcessors(), reserved);
+  MutexLocker locker(m_fullLoadMutex);
+  while (m_fullLoadInFlight >= ceiling)
+    m_fullLoadCv.wait(m_fullLoadMutex);
+  ++m_fullLoadInFlight;
+  return true;
+}
+
+void WorldStorage::releaseFullLoadSlot() {
+  MutexLocker locker(m_fullLoadMutex);
+  if (m_fullLoadInFlight > 0)
+    --m_fullLoadInFlight;
+  m_fullLoadCv.broadcast();
+}
+
 void WorldStorage::loadSectorToLevel(Sector const& sector, SectorLoadLevel targetLoadLevel) {
   STAR_TRACE_ZONE("WorldStorage load sector");
   TileRevisionScope revisionScope(TileRevisionCause::Storage, m_tileArray->revisionTrackingEnabled());
   if (!m_tileArray->sectorValid(sector))
     return;
+
+  // A full load reads the disk on the caller. Region threads already hold an
+  // advance slot. Other callers take a slot from the same in-flight ceiling.
+  bool const heldLoadSlot = targetLoadLevel >= SectorLoadLevel::Loaded && acquireFullLoadSlot();
+  struct LoadSlotRelease {
+    WorldStorage* storage;
+    bool held;
+    ~LoadSlotRelease() {
+      if (held)
+        storage->releaseFullLoadSlot();
+    }
+  } loadSlot{this, heldLoadSlot};
 
   auto entityFactory = Root::singleton().entityFactory();
 
@@ -3219,7 +3253,7 @@ void WorldStorage::updateSectorUniques(Sector const& sector, UniqueIndexStore co
   // If there was an old unique sector store here, then we need to remove all
   // the unique index entries for uniques that used to be in this sector but
   // now aren't, in case they are now gone.
-  if (auto oldSectorUniques = m_db.find(sectorUniqueKey(sector)).apply(readSectorUniqueStore)) {
+  if (auto oldSectorUniques = findSectorRecord(sectorUniqueKey(sector)).apply(readSectorUniqueStore)) {
     for (auto const& uniqueId : *oldSectorUniques) {
       if (!sectorUniques.contains(uniqueId))
         removeUniqueIndexEntry(uniqueId, sector);
@@ -3230,32 +3264,32 @@ void WorldStorage::updateSectorUniques(Sector const& sector, UniqueIndexStore co
     setUniqueIndexEntry(p.first, p.second);
 
   if (sectorUniques.empty())
-    m_db.remove(sectorUniqueKey(sector));
+    enqueueRecordRemove(sectorUniqueKey(sector));
   else
-    m_db.insert(sectorUniqueKey(sector), writeSectorUniqueStore(HashSet<String>::from(sectorUniques.keys())));
+    enqueueRecordWrite(sectorUniqueKey(sector), writeSectorUniqueStore(HashSet<String>::from(sectorUniques.keys())));
 }
 
 void WorldStorage::mergeSectorUniques(Sector const& sector, UniqueIndexStore const& sectorUniques) {
-  auto sectorUniqueStore = m_db.find(sectorUniqueKey(sector)).apply(readSectorUniqueStore).value();
+  auto sectorUniqueStore = findSectorRecord(sectorUniqueKey(sector)).apply(readSectorUniqueStore).value();
   for (auto const& p : sectorUniques) {
     setUniqueIndexEntry(p.first, p.second);
     sectorUniqueStore.add(p.first);
   }
 
   if (sectorUniqueStore.empty())
-    m_db.remove(sectorUniqueKey(sector));
+    enqueueRecordRemove(sectorUniqueKey(sector));
   else
-    m_db.insert(sectorUniqueKey(sector), writeSectorUniqueStore(sectorUniqueStore));
+    enqueueRecordWrite(sectorUniqueKey(sector), writeSectorUniqueStore(sectorUniqueStore));
 }
 
 auto WorldStorage::getUniqueIndexEntry(String const& uniqueId) -> Maybe<SectorAndPosition> {
-  if (auto uniqueIndex = m_db.find(uniqueIndexKey(uniqueId)).apply(readUniqueIndexStore))
+  if (auto uniqueIndex = findSectorRecord(uniqueIndexKey(uniqueId)).apply(readUniqueIndexStore))
     return uniqueIndex->maybe(uniqueId);
   return {};
 }
 
 void WorldStorage::setUniqueIndexEntry(String const& uniqueId, SectorAndPosition const& sectorAndPosition) {
-  UniqueIndexStore uniqueIndex = m_db.find(uniqueIndexKey(uniqueId)).apply(readUniqueIndexStore).value();
+  UniqueIndexStore uniqueIndex = findSectorRecord(uniqueIndexKey(uniqueId)).apply(readUniqueIndexStore).value();
   auto p = uniqueIndex.insert(uniqueId, sectorAndPosition);
   if (!p.second) {
     // Don't need to update the index if the entry was already there and the
@@ -3264,7 +3298,7 @@ void WorldStorage::setUniqueIndexEntry(String const& uniqueId, SectorAndPosition
       return;
     p.first->second = sectorAndPosition;
   }
-  m_db.insert(uniqueIndexKey(uniqueId), writeUniqueIndexStore(uniqueIndex));
+  enqueueRecordWrite(uniqueIndexKey(uniqueId), writeUniqueIndexStore(uniqueIndex));
 }
 
 namespace {
@@ -3974,14 +4008,14 @@ bool WorldStorage::logicalSectorRegionPublished(Sector const& sector) const {
 }
 
 void WorldStorage::removeUniqueIndexEntry(String const& uniqueId, Sector const& sector) {
-  if (auto uniqueIndex = m_db.find(uniqueIndexKey(uniqueId)).apply(readUniqueIndexStore)) {
+  if (auto uniqueIndex = findSectorRecord(uniqueIndexKey(uniqueId)).apply(readUniqueIndexStore)) {
     if (auto sectorAndPosition = uniqueIndex->maybe(uniqueId)) {
       if (sectorAndPosition->first == sector) {
         uniqueIndex->remove(uniqueId);
         if (uniqueIndex->empty())
-          m_db.remove(uniqueIndexKey(uniqueId));
+          enqueueRecordRemove(uniqueIndexKey(uniqueId));
         else
-          m_db.insert(uniqueIndexKey(uniqueId), writeUniqueIndexStore(*uniqueIndex));
+          enqueueRecordWrite(uniqueIndexKey(uniqueId), writeUniqueIndexStore(*uniqueIndex));
       }
     }
   }
@@ -4118,6 +4152,30 @@ void WorldStorage::enqueueEntitySectorWrite(ByteArray key, EntitySectorStore sto
   m_diskCv.broadcast();
 }
 
+void WorldStorage::enqueueRecordWrite(ByteArray key, ByteArray bytes) {
+  throwIfDiskFailed();
+  auto pending = make_shared<PendingDiskWrite>();
+  pending->key = key;
+  pending->compressed = std::move(bytes);
+  MutexLocker locker(m_diskMutex);
+  ensureDiskThread();
+  pending->sequence = ++m_nextDiskSequence;
+  m_pendingDiskWrites[std::move(key)] = std::move(pending);
+  m_diskCv.broadcast();
+}
+
+void WorldStorage::enqueueRecordRemove(ByteArray key) {
+  throwIfDiskFailed();
+  auto pending = make_shared<PendingDiskWrite>();
+  pending->key = key;
+  pending->removed = true;
+  MutexLocker locker(m_diskMutex);
+  ensureDiskThread();
+  pending->sequence = ++m_nextDiskSequence;
+  m_pendingDiskWrites[std::move(key)] = std::move(pending);
+  m_diskCv.broadcast();
+}
+
 void WorldStorage::flushDiskWrites() {
   if (!m_diskThread)
     return;
@@ -4164,7 +4222,7 @@ void WorldStorage::diskThreadMain() {
         }
 
         for (auto const& pending : m_pendingDiskWrites) {
-          if (!pending.second->compressed) {
+          if (!pending.second->compressed && !pending.second->removed) {
             write = pending.second;
             compress = true;
             break;
@@ -4223,7 +4281,9 @@ void WorldStorage::diskThreadMain() {
         {
           MutexLocker locker(m_diskMutex);
           if (auto pending = m_pendingDiskWrites.ptr(read->key)) {
-            if ((*pending)->compressed)
+            if ((*pending)->removed)
+              found = {};
+            else if ((*pending)->compressed)
               found = *(*pending)->compressed;
             else
               defer = true;
@@ -4239,12 +4299,15 @@ void WorldStorage::diskThreadMain() {
         MutexLocker locker(m_diskMutex);
         // A write may have been queued while the database read ran.
         if (auto pending = m_pendingDiskWrites.ptr(read->key)) {
-          if (!(*pending)->compressed) {
+          if ((*pending)->removed) {
+            found = {};
+          } else if (!(*pending)->compressed) {
             m_diskReadJobs.append(read);
             m_diskCv.broadcast();
             continue;
+          } else {
+            found = *(*pending)->compressed;
           }
-          found = *(*pending)->compressed;
         }
         read->result = std::move(found);
         read->done = true;
@@ -4253,9 +4316,11 @@ void WorldStorage::diskThreadMain() {
       }
 
       ByteArray key = write->key;
-      ByteArray compressed = *write->compressed;
       uint64_t sequence = write->sequence;
-      m_db.insert(key, compressed);
+      if (write->removed)
+        m_db.remove(key);
+      else
+        m_db.insert(key, *write->compressed);
       MutexLocker locker(m_diskMutex);
       auto current = m_pendingDiskWrites.ptr(key);
       if (current && (*current)->sequence == sequence)

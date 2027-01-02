@@ -137,8 +137,8 @@ unsigned sectorGenerationWorkerCountFromConfig() {
   unsigned reservedWorkers = threadingConfig.getUInt("reservedSystemWorkers", 1);
   unsigned maximumWorkers = threadingConfig.getUInt("maxSectorWorkers", 0);
   // Reservation ceiling leaves cores for the tick and the client. The previous
-  // process-local cap of 32 stays as a memory bound. Neither number is copied
-  // from C2ME. Explicit sectorWorkers remains useful for A/B tests.
+  // process-local cap of 32 is not applied. Explicit sectorWorkers remains
+  // useful for A/B tests.
   return logicalSectorGenerationWorkerCount(
       sectorWorkers, performanceMode.utf8(), hardwareWorkers, reservedWorkers, maximumWorkers);
 }
@@ -151,9 +151,10 @@ WorkerPool& sectorGenerationWorkerPool() {
   MutexLocker locker(poolMutex);
   if (desired != appliedWorkers) {
     auto const state = pool.diagnosticState();
-    // start() joins the current workers. Do that only while the pool is idle,
-    // so a mode change does not cut a generation or a saved-tile decode.
-    if (appliedWorkers == ~0u || (state.active == 0 && state.queued == 0)) {
+    // Growing adds workers without joining the ones already running. Shrinking
+    // still joins, so it waits until the pool is idle.
+    if (appliedWorkers == ~0u || desired > appliedWorkers
+        || (state.active == 0 && state.queued == 0)) {
       pool.start(desired);
       appliedWorkers = desired;
     }

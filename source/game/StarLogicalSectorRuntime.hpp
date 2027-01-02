@@ -70,9 +70,10 @@ public:
   }
 };
 
-// Owns one thread and one physical-sector queue per published logical region.
-// The world thread only publishes the logical set and pauses the threads
-// around the live update. It does not choose the next physical sector.
+// Owns a pool of region workers capped by the advance ceiling. Published
+// regions above that cap share those workers. The world thread only publishes
+// the logical set and pauses the workers around the live update. It does not
+// choose the next physical sector.
 class LogicalSectorRuntime {
 public:
   explicit LogicalSectorRuntime(LogicalSectorHost& host);

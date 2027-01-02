@@ -182,20 +182,35 @@ TEST_F(WorldStorageDiskThreadTest, SavedSectorBelowCompleteResumesGeneration) {
   ServerTileSectorArray::Sector sector = facade->watched;
   facade->stopBeforeFinalize = true;
   storage->activateSector(sector);
-  ASSERT_TRUE(storage->sectorGenerationLevel(sector) == SectorGenerationLevel::CaveLiquid);
+  ASSERT_TRUE(waitFor([&] {
+    auto level = storage->sectorGenerationLevel(sector);
+    return level && *level == SectorGenerationLevel::CaveLiquid;
+  }));
 
+  storage->lockPreviewOffGeneration();
   storage->unloadAll(true);
+  storage->unlockPreviewOffGeneration();
   facade->watchedLevels.clear();
   facade->stopBeforeFinalize = false;
 
   storage->activateSector(sector);
+  ASSERT_TRUE(waitFor([&] {
+    auto level = storage->sectorGenerationLevel(sector);
+    return level && *level == SectorGenerationLevel::Complete;
+  }));
   ASSERT_FALSE(facade->watchedLevels.empty());
   EXPECT_TRUE(facade->watchedLevels.first() == SectorGenerationLevel::Finalize);
   EXPECT_TRUE(storage->sectorGenerationLevel(sector) == SectorGenerationLevel::Complete);
 
+  storage->lockPreviewOffGeneration();
   storage->unloadAll(true);
+  storage->unlockPreviewOffGeneration();
   facade->watchedLevels.clear();
   storage->activateSector(sector);
+  ASSERT_TRUE(waitFor([&] {
+    auto level = storage->sectorGenerationLevel(sector);
+    return level && *level == SectorGenerationLevel::Complete;
+  }));
   EXPECT_TRUE(facade->watchedLevels.empty());
   EXPECT_TRUE(storage->sectorGenerationLevel(sector) == SectorGenerationLevel::Complete);
 }

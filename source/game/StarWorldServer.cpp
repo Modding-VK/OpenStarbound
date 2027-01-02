@@ -2595,15 +2595,10 @@ void WorldServer::update(float dt) {
           return a[1] < b[1];
         return a[0] < b[0];
       };
-      // With workers, the generation thread runs the queue. The tick only
-      // publishes the budget and the player order. With no workers, the queue
-      // stays on this tick.
-      if (worldSectorWorkerPool().getWorkerCount() > 0) {
-        m_worldStorage->setPreviewOffGenerationBudget(m_fidelityConfig.optUInt("worldStorageGenerationLevelLimit"), generationTimeLimit);
-        m_worldStorage->setPreviewOffGenerationOrdering(sectorOrdering);
-      } else {
-        m_worldStorage->generateQueue(m_fidelityConfig.optUInt("worldStorageGenerationLevelLimit"), generationTimeLimit, sectorOrdering);
-      }
+      // The generation thread runs the queue, including when the worker pool
+      // is empty. The tick only publishes the budget and the player order.
+      m_worldStorage->setPreviewOffGenerationBudget(m_fidelityConfig.optUInt("worldStorageGenerationLevelLimit"), generationTimeLimit);
+      m_worldStorage->setPreviewOffGenerationOrdering(sectorOrdering);
     }
   }
 
@@ -3400,6 +3395,8 @@ bool WorldServer::placeDungeon(String const& dungeonName, Vec2I const& position,
 void WorldServer::addBiomeRegion(Vec2I const& position, String const& biomeName, String const& subBlockSelector, int width) {
   // Sectors reach the Terraform level before the template changes. Hold the lock
   // until both are done, or a region thread reapplies the old biome.
+  // With the preview off, the generation thread may be inside the same template.
+  PreviewOffGenerationGuard generationGuard(previewOffGenerationStorage(m_worldStorage.get()));
   LogicalWindowLiveGuard logicalWindowLiveGuard(
       m_worldStorage->logicalWindowPreviewEnabled() ? m_worldStorage.get() : nullptr);
 
@@ -3422,6 +3419,7 @@ void WorldServer::addBiomeRegion(Vec2I const& position, String const& biomeName,
 
 void WorldServer::expandBiomeRegion(Vec2I const& position, int newWidth) {
   // Same as addBiomeRegion.
+  PreviewOffGenerationGuard generationGuard(previewOffGenerationStorage(m_worldStorage.get()));
   LogicalWindowLiveGuard logicalWindowLiveGuard(
       m_worldStorage->logicalWindowPreviewEnabled() ? m_worldStorage.get() : nullptr);
 
@@ -3463,6 +3461,7 @@ bool WorldServer::pregenerateExpandBiome(Vec2I const& position, int newWidth) {
 }
 
 void WorldServer::setLayerEnvironmentBiome(Vec2I const& position) {
+  PreviewOffGenerationGuard generationGuard(previewOffGenerationStorage(m_worldStorage.get()));
   LogicalWindowLiveGuard logicalWindowLiveGuard(
       m_worldStorage->logicalWindowPreviewEnabled() ? m_worldStorage.get() : nullptr);
 
@@ -3474,6 +3473,7 @@ void WorldServer::setLayerEnvironmentBiome(Vec2I const& position) {
 }
 
 void WorldServer::setPlanetType(String const& planetType, String const& primaryBiomeName) {
+  PreviewOffGenerationGuard generationGuard(previewOffGenerationStorage(m_worldStorage.get()));
   LogicalWindowLiveGuard logicalWindowLiveGuard(
       m_worldStorage->logicalWindowPreviewEnabled() ? m_worldStorage.get() : nullptr);
 
@@ -4072,9 +4072,8 @@ bool WorldServer::signalRegion(RectI const& region) {
 
 void WorldServer::generateRegion(RectI const& region) {
   // With the preview gate on, activateSector publishes the logical region and
-  // waits for that region's sector thread. With the preview off and workers,
-  // activateSector only queues the sector. With no workers, it still finishes
-  // the sector before returning.
+  // waits for that region's sector thread. With the preview off, activateSector
+  // only queues the sector. The generation thread finishes it.
   for (auto sector : m_worldStorage->sectorsForRegion(region))
     m_worldStorage->activateSector(sector);
 }
@@ -4904,9 +4903,9 @@ Vec2F WorldServer::findPlayerStart(Maybe<Vec2F> firstTry) {
   else
     pos = sensibleStart();
 
-  // With workers and the preview off, activateSector returns before the tiles
-  // exist. init and addClient must not wait for that search.
-  if (!m_worldStorage->logicalWindowPreviewEnabled() && worldSectorWorkerPool().getWorkerCount() > 0) {
+  // With the preview off, activateSector returns before the tiles exist.
+  // init and addClient must not wait for that search.
+  if (!m_worldStorage->logicalWindowPreviewEnabled()) {
     generateRegion(RectI::integral(RectF(pos, pos)).padded(m_serverConfig.getInt("playerStartInitialGenRadius")));
     return pos;
   }
@@ -4967,7 +4966,7 @@ Vec2F WorldServer::findPlayerSpaceStart(float targetX) {
 
   Vec2F basePos = Vec2F(targetX, m_geometry.height() * 0.5);
 
-  if (!m_worldStorage->logicalWindowPreviewEnabled() && worldSectorWorkerPool().getWorkerCount() > 0) {
+  if (!m_worldStorage->logicalWindowPreviewEnabled()) {
     generateRegion(RectI::integral(RectF::withCenter(basePos, testRectSize)));
     return basePos;
   }

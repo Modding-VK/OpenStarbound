@@ -123,12 +123,12 @@ private:
 
 }
 
-TEST_F(LogicalTemplatePoolTest, ComputeLimitFollowsProcessorsUpToEight) {
+TEST_F(LogicalTemplatePoolTest, ComputeLimitFollowsProcessors) {
   EXPECT_EQ(Pool::computeLeasesFor(0), 1u);
   EXPECT_EQ(Pool::computeLeasesFor(1), 1u);
   EXPECT_EQ(Pool::computeLeasesFor(4), 4u);
   EXPECT_EQ(Pool::computeLeasesFor(8), 8u);
-  EXPECT_EQ(Pool::computeLeasesFor(64), 8u);
+  EXPECT_EQ(Pool::computeLeasesFor(64), 64u);
 }
 
 TEST_F(LogicalTemplatePoolTest, NewPoolUsesBudgetLeasesAndFollowsALaterMode) {
@@ -138,7 +138,7 @@ TEST_F(LogicalTemplatePoolTest, NewPoolUsesBudgetLeasesAndFollowsALaterMode) {
     Pool pool(budget.computeLeases);
     EXPECT_EQ(pool.computeLimit(), budget.computeLeases) << mode;
     EXPECT_GE(pool.computeLimit(), 1u);
-    EXPECT_LE(pool.computeLimit(), LogicalSectorMaximumComputeLeases);
+    EXPECT_LE(pool.computeLimit(), logicalSectorInFlightCeiling(cores));
     auto const later = logicalSectorPerformanceBudget("aggressive", cores);
     pool.setComputeLimit(later.computeLeases);
     EXPECT_EQ(pool.computeLimit(), later.computeLeases) << mode;

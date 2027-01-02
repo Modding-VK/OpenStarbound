@@ -26,10 +26,8 @@ class LogicalTemplatePool {
   enum class LeaseKind { Compute, Commit };
 
 public:
-  static constexpr size_t MaximumComputeLeases = 8;
-
   static size_t computeLeasesFor(size_t processors) {
-    return std::clamp<size_t>(processors, 1, MaximumComputeLeases);
+    return std::max<size_t>(processors, 1);
   }
 
   struct Usage {

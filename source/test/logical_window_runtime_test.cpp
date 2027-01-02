@@ -313,7 +313,7 @@ TEST(LogicalWindowRuntimeTest, LiveModeChangeUpdatesTheNextPassDeadline) {
   runtime.stop();
 }
 
-TEST(LogicalWindowRuntimeTest, PublishedRegionsKeepOneThreadEachBeyondCoreCount) {
+TEST(LogicalWindowRuntimeTest, PublishedRegionsShareWorkersUpToTheAdvanceCeiling) {
   FakeLogicalHost host;
   LogicalSectorRuntime runtime(host);
   unsigned const cores = std::max(1u, Thread::numberOfProcessors());
@@ -321,9 +321,17 @@ TEST(LogicalWindowRuntimeTest, PublishedRegionsKeepOneThreadEachBeyondCoreCount)
   for (unsigned i = 0; i < cores + 3; ++i)
     regions.append(Vec2U(i, 1));
   runtime.publishLogicalRegions(regions, 1);
-  ASSERT_TRUE(waitUntil([&] { return runtime.threadCount() == regions.size(); }));
-  EXPECT_EQ(runtime.threadCount(), regions.size());
-  EXPECT_GT(runtime.threadCount(), cores);
+  size_t const ceiling = logicalSectorPerformanceBudget("legacy", cores).regionAdvanceCeiling;
+  ASSERT_TRUE(waitUntil([&] { return runtime.threadCount() > 0; }));
+  EXPECT_LE(runtime.threadCount(), ceiling);
+  EXPECT_LT(runtime.threadCount(), regions.size());
+  ASSERT_TRUE(waitUntil([&] {
+    for (auto const& region : regions) {
+      if (!host.physicalSectorLoaded(Vec2U(region.x() * 2, region.y() * 2)))
+        return false;
+    }
+    return true;
+  }));
   runtime.stop();
 }
 
@@ -582,14 +590,16 @@ TEST(LogicalWindowRuntimeTest, RepublishDuringThreadExitDoesNotJoinTheReplacemen
 
   // Creates the replacement, then joins the thread held in the hook.
   auto republish = std::async(std::launch::async, [&] { runtime.publishLogicalRegions(regions, 3); });
-  bool replacementRan = waitUntil([&] { return host.physicalSectorLoaded(Vec2U(2, 2)); });
   {
     std::lock_guard<std::mutex> lock(gateMutex);
     firstExitReleased = true;
   }
   gate.notify_all();
-  EXPECT_TRUE(replacementRan);
   republish.get();
+  // The worker that drained the region is also the worker that serves the
+  // republish. It can run again only after the exit hook returns.
+  bool replacementRan = waitUntil([&] { return host.physicalSectorLoaded(Vec2U(2, 2)); });
+  EXPECT_TRUE(replacementRan);
 
   auto next = std::async(std::launch::async, [&] { runtime.publishLogicalRegions(regions, 4); });
   bool returned = next.wait_for(std::chrono::seconds(5)) == std::future_status::ready;
@@ -635,7 +645,7 @@ TEST(LogicalWindowRuntimeTest, StopCollectsThreadsThatNeverDrained) {
   for (unsigned x = 0; x < 8; ++x)
     regions.append(Vec2U(x, 1));
   runtime.publishLogicalRegions(regions, 1);
-  EXPECT_EQ(runtime.threadCount(), 8u);
+  EXPECT_EQ(runtime.threadCount(), 1u);
   auto stopped = std::async(std::launch::async, [&] { runtime.stop(); });
   ASSERT_EQ(stopped.wait_for(std::chrono::seconds(10)), std::future_status::ready);
   EXPECT_EQ(runtime.threadCount(), 0u);
@@ -787,6 +797,6 @@ TEST(LogicalWindowRuntimeTest, LegacyRegionAdvancesStayWithinOneInFlightSlot) {
   std::this_thread::sleep_for(std::chrono::milliseconds(80));
   EXPECT_EQ(runtime.lastRegionAdvanceCeiling(), 1u);
   EXPECT_LE(host.maxInFlight.load(), 1u);
-  EXPECT_EQ(runtime.threadCount(), regions.size());
+  EXPECT_EQ(runtime.threadCount(), 1u);
   runtime.stop();
 }

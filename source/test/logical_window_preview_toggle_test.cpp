@@ -196,7 +196,17 @@ protected:
     source.write("metamaterials.config", "[]");
     source.write("humanoid.config", "{\"humanoidTiming\":{}}");
     source.write("worldstorage.config",
-        "{\"sectorTimeToLive\":[60,60],\"generationQueueTimeToLive\":60,\"forceUnloadTries\":1}");
+        "{\"sectorTimeToLive\":[60,60],\"generationQueueTimeToLive\":60,\"forceUnloadTries\":1,"
+        "\"replacementMaterialId\":65534,\"replacementModId\":0,\"replacementLiquidId\":0}");
+    source.write("liquids.config", R"({
+      "liquidEngineParameters": {
+        "lateralMoveFactor": 0, "spreadOverfillUpFactor": 0, "spreadOverfillLateralFactor": 0,
+        "spreadOverfillDownFactor": 0, "pressureEqualizeFactor": 0, "pressureMoveFactor": 0,
+        "maximumPressureLevelImbalance": 0, "minimumLivenPressureChange": 0,
+        "minimumLivenLevelChange": 0, "minimumLiquidLevel": 0, "interactTransformationLevel": 0
+      },
+      "backgroundDrain": 0
+    })");
     source.write("versioning.config", "{}");
     auto versioning = File::relativeTo(source.path(), "versioning");
     File::makeDirectory(versioning);
@@ -603,4 +613,10 @@ TEST_F(LogicalWindowPreviewToggleTest, PrefetchSectorLeavesMemoryWhenNoLongerQue
     storage->tick(0.05f, nullptr);
     return storage->sectorLoadLevelOrNone({3, 3}) == SectorLoadLevel::None;
   }));
+
+  // Leaving memory is not enough. The unload write must still be readable.
+  storage->loadSector({3, 3});
+  auto restored = storage->sectorGenerationLevel({3, 3});
+  ASSERT_TRUE(restored);
+  EXPECT_GE(*restored, SectorGenerationLevel::BaseTiles);
 }

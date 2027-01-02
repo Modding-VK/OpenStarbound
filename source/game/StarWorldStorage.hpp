@@ -371,12 +371,13 @@ public:
   // JsonException @64a77b7b; 0xC0000409 @af659805). Enough for captureRegionalSnapshots.
   void loadHarnessSector(Sector sector);
   // Fully load, reset the TTL, and if necessary, fully generate the given
-  // sector. With the preview off and workers in the pool, this queues the
-  // sector and returns before it is complete. The generation thread finishes
-  // it. With no workers, this still returns only after publication.
+  // sector. With the preview off, this queues the sector and returns before
+  // it is complete, including when the worker pool is empty. The generation
+  // thread finishes it.
   void activateSector(Sector sector);
-  // Preview off, with workers: the tick does not run generateQueue. This
-  // thread does, and callers that touch the same storage take the same lock.
+  // Preview off: the tick does not run generateQueue. The generation thread
+  // does, including when the worker pool is empty, and callers that touch
+  // the same storage take the same lock.
   void lockPreviewOffGeneration();
   void unlockPreviewOffGeneration();
   bool previewOffGenerationThreadRunning() const;
@@ -656,6 +657,10 @@ private:
   ThreadFunction<void> m_previewOffGenerationThread;
   std::atomic<bool> m_previewOffGenerationStop{false};
   std::atomic<bool> m_previewOffGenerationRunning{false};
+  std::atomic<std::thread::id> m_previewOffGenerationThreadId{};
+  Mutex m_fullLoadMutex;
+  ConditionVariable m_fullLoadCv;
+  size_t m_fullLoadInFlight = 0;
   Maybe<size_t> m_previewOffGenerationLevelLimit;
   double m_previewOffGenerationTimeLimit = 0.008;
   function<bool(Sector, Sector)> m_previewOffGenerationOrdering;
@@ -735,6 +740,11 @@ private:
   EntitySectorStore readSavedEntitySector(ByteArray const& bytes);
   void enqueueTileSectorWrite(ByteArray key, TileSectorStore store);
   void enqueueEntitySectorWrite(ByteArray key, EntitySectorStore store);
+  // Unique-index bytes are already compressed. The disk thread writes them.
+  void enqueueRecordWrite(ByteArray key, ByteArray bytes);
+  void enqueueRecordRemove(ByteArray key);
+  bool acquireFullLoadSlot();
+  void releaseFullLoadSlot();
   void flushDiskWrites();
   void stopDiskThread(bool flush);
   void diskThreadMain();

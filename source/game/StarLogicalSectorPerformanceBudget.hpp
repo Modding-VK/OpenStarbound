@@ -20,9 +20,9 @@ namespace Star {
 // aggressive cap 36 ms). This function has no queue depth or update elapsed
 // time, so it returns those static defaults.
 //
-// Compute leases stay at least 1, never above the in-flight ceiling, and never
-// above LogicalSectorMaximumComputeLeases (8), the template-pool memory bound
-// already measured for this project. They are not a C2ME worker count.
+// Compute leases stay at least 1 and never above the in-flight ceiling.
+// They are not a C2ME worker count. The old process-local caps of 8 and 32
+// are not a measured ceiling, so the reservation ceiling is the bound.
 //
 // The in-flight ceiling is the work that may generate or load at once. It is
 // the core count minus reservedSystemWorkers (default 1), and at least 1, so
@@ -32,8 +32,8 @@ namespace Star {
 // strings use the legacy profile. A core count of 0 is treated as 1.
 //
 // Pool workers, compute leases and region threads are separate counts. The
-// region thread count still follows the published regions. The ceiling limits
-// how many of those threads generate or load at the same time.
+// region thread count is the published set, capped by the advance ceiling.
+// Workers above that cap share the published regions.
 struct LogicalSectorPerformanceBudget {
   unsigned regionPassDeadlineMilliseconds = 4;
   std::size_t computeLeases = 1;
@@ -43,15 +43,11 @@ struct LogicalSectorPerformanceBudget {
 };
 
 inline constexpr unsigned LogicalSectorDefaultReservedSystemWorkers = 1;
-// Previous process-local pool bound. It is a memory cap already in this code,
-// not the reservation ceiling and not a C2ME number.
-inline constexpr unsigned LogicalSectorPoolMemoryCap = 32;
 
 inline constexpr unsigned LogicalSectorLegacyRegionPassDeadlineMilliseconds = 4;
 inline constexpr unsigned LogicalSectorAdaptiveRegionPassDeadlineMilliseconds = 8;
 inline constexpr unsigned LogicalSectorAggressiveRegionPassDeadlineMilliseconds = 12;
 inline constexpr unsigned LogicalSectorDynamicRegionPassDeadlineMilliseconds = 8;
-inline constexpr std::size_t LogicalSectorMaximumComputeLeases = 8;
 
 inline std::string_view canonicalLogicalSectorPerformanceMode(std::string_view performanceMode) {
   if (performanceMode == "adaptive")
@@ -93,17 +89,19 @@ inline std::size_t logicalSectorInFlightCeiling(
   return cores - logicalSectorReservedCores(cores, reservedSystemWorkers);
 }
 
-inline std::size_t logicalSectorComputeLeaseCeiling(std::string_view performanceMode) {
+inline std::size_t logicalSectorComputeLeaseCeiling(
+    std::string_view performanceMode, std::size_t coreCount,
+    std::size_t reservedSystemWorkers = LogicalSectorDefaultReservedSystemWorkers) {
   if (canonicalLogicalSectorPerformanceMode(performanceMode) == "legacy")
     return 1;
-  return LogicalSectorMaximumComputeLeases;
+  return logicalSectorInFlightCeiling(coreCount, reservedSystemWorkers);
 }
 
 inline std::size_t logicalSectorComputeLeases(
     std::string_view performanceMode, std::size_t coreCount,
     std::size_t reservedSystemWorkers = LogicalSectorDefaultReservedSystemWorkers) {
   std::size_t const ceiling = logicalSectorInFlightCeiling(coreCount, reservedSystemWorkers);
-  return std::min(ceiling, logicalSectorComputeLeaseCeiling(performanceMode));
+  return std::min(ceiling, logicalSectorComputeLeaseCeiling(performanceMode, coreCount, reservedSystemWorkers));
 }
 
 inline std::size_t logicalSectorRegionAdvanceCeiling(
@@ -127,8 +125,8 @@ inline LogicalSectorPerformanceBudget logicalSectorPerformanceBudget(
 }
 
 // WorldSectorGeneration size. sectorWorkers 0 in legacy leaves the pool at 0.
-// An explicit count stays available for A/B tests, then the reservation
-// ceiling and the previous memory cap of 32 both apply.
+// An explicit count stays available for A/B tests. The reservation ceiling
+// is the bound. The previous process-local cap of 32 is not applied.
 inline unsigned logicalSectorGenerationWorkerCount(
     unsigned sectorWorkers, std::string_view performanceMode, unsigned hardwareWorkers,
     unsigned reservedSystemWorkers = LogicalSectorDefaultReservedSystemWorkers,
@@ -143,7 +141,6 @@ inline unsigned logicalSectorGenerationWorkerCount(
     if (maximumWorkers != 0)
       workers = std::min(workers, maximumWorkers);
   }
-  workers = std::min(workers, LogicalSectorPoolMemoryCap);
   if (workers > ceiling)
     workers = ceiling;
   return workers;
