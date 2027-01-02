@@ -391,7 +391,6 @@ public:
   void setPreviewOffGenerationBudget(Maybe<size_t> sectorGenerationLevelLimit, double timeLimit);
   void setPreviewOffGenerationOrdering(function<bool(Sector, Sector)> sectorOrdering);
   void stopPreviewOffGenerationThread();
-  bool previewOffGenerationPending() const;
   // Queue the given sector for activation, if it is not already active.  If
   // the sector is loaded at all, also resets the TTL.
   void queueSectorActivation(Sector sector);

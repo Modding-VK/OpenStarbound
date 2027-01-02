@@ -361,6 +361,11 @@ struct LogicalSectorRuntime::Impl {
           return true;
         if (!work.published)
           continue;
+        // A republish after drain leaves the sector unloaded. Some hosts keep
+        // the last generation level in the fact, so load level alone can look
+        // complete while the sector still has to be loaded again.
+        if (!host.physicalSectorLoaded(sector))
+          return true;
         auto fact = host.captureFact(sector);
         if (fact.loadLevel < 2 || fact.generationLevel != 4)
           return true;
@@ -497,6 +502,7 @@ struct LogicalSectorRuntime::Impl {
       }
       if (!keepRunning && regionExitHook)
         regionExitHook(region);
+      bool noRegionsLeft = false;
       {
         std::lock_guard<std::mutex> lock(mutex);
         claimed[key(region)] = false;
@@ -507,7 +513,12 @@ struct LogicalSectorRuntime::Impl {
             published.erase(publishedFound);
         }
         noteWakeLocked();
+        noRegionsLeft = workCountLocked() == 0;
       }
+      // The last drain leaves no published region. Idle waiting here would
+      // keep the thread alive, because nothing else bumps the wake epoch.
+      if (noRegionsLeft)
+        continue;
       // A published sector that is not complete yet needs another pass. Waiting
       // 1 ms here costs about 15 ms on Windows, and the legacy ceiling runs
       // those passes on one worker, so the waits add up past the test limit.

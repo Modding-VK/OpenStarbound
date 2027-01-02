@@ -966,20 +966,15 @@ void WorldStorage::waitForWorldGenerationProgress() {
     m_worldGenerationProgressCv.wait(locker.mutex(), 50);
 }
 
-bool WorldStorage::previewOffGenerationPending() const {
-  RecursiveMutexLocker previewOffLocker(m_previewOffGenerationMutex);
-  if (!m_generationQueue.empty() || !m_prefetchQueue.empty() || !m_terraformQueue.empty())
-    return true;
-  for (auto const& entry : m_sectorMetadata) {
-    if (entry.second.generationLevel == SectorGenerationLevel::Terraform)
-      return true;
-  }
-  return false;
-}
-
 void WorldStorage::previewOffGenerationLoop() {
   while (!m_previewOffGenerationStop.load(std::memory_order_relaxed)) {
-    {
+    // unloadAll holds this mutex and then joins this thread. Blocking on the
+    // mutex would hide the stop flag and the join would not return.
+    if (!m_previewOffGenerationMutex.tryLock()) {
+      waitForWorldGenerationProgress();
+      continue;
+    }
+    try {
       RecursiveMutexLocker locker(m_previewOffGenerationMutex);
       if (!m_logicalWindowPreview) {
         try {
@@ -990,19 +985,44 @@ void WorldStorage::previewOffGenerationLoop() {
           m_previewOffGenerationStop = true;
         }
       }
+    } catch (...) {
+      m_previewOffGenerationMutex.unlock();
+      throw;
     }
+    m_previewOffGenerationMutex.unlock();
     noteWorldGenerationProgress();
     if (m_previewOffGenerationStop.load(std::memory_order_relaxed))
       break;
     // The time budget already limits one pass. Sleeping 1 ms after that pass
     // costs about 15 ms on Windows and stretches sector activation.
-    if (!previewOffGenerationPending()) {
+    if (!m_previewOffGenerationMutex.tryLock()) {
+      waitForWorldGenerationProgress();
+      continue;
+    }
+    bool pending = false;
+    try {
+      RecursiveMutexLocker locker(m_previewOffGenerationMutex);
+      pending = !m_generationQueue.empty() || !m_prefetchQueue.empty() || !m_terraformQueue.empty();
+      if (!pending) {
+        for (auto const& entry : m_sectorMetadata) {
+          if (entry.second.generationLevel == SectorGenerationLevel::Terraform) {
+            pending = true;
+            break;
+          }
+        }
+      }
+    } catch (...) {
+      m_previewOffGenerationMutex.unlock();
+      throw;
+    }
+    m_previewOffGenerationMutex.unlock();
+    if (!pending) {
       uint64_t seen = 0;
       {
         MutexLocker locker(m_worldGenerationProgressMutex);
         seen = m_worldGenerationProgress;
       }
-      if (!previewOffGenerationPending() && !m_previewOffGenerationStop.load(std::memory_order_relaxed)) {
+      if (!m_previewOffGenerationStop.load(std::memory_order_relaxed)) {
         MutexLocker locker(m_worldGenerationProgressMutex);
         if (m_worldGenerationProgress == seen)
           m_worldGenerationProgressCv.wait(locker.mutex(), 50);
