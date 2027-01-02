@@ -428,7 +428,7 @@ void WorldServer::waitForGeneratedRegion(RectI const& region) {
   if (!m_worldStorage->previewOffGenerationThreadRunning())
     return;
   while (!regionActive(region))
-    Thread::sleep(1);
+    m_worldStorage->waitForWorldGenerationProgress();
 }
 
 static void queueCentralStructureRegions(WorldServer* server, WorldStructure const& structure) {
@@ -3605,7 +3605,7 @@ void WorldServer::finishPendingTerrainChanges() {
     if (!biomeChangePending() && !m_pendingCentralPlacement && !m_pendingCentralRemoval
         && !m_worldStorage->terraformWorkPending())
       return;
-    Thread::sleep(1);
+    m_worldStorage->waitForWorldGenerationProgress();
   }
 }
 

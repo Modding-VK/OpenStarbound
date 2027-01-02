@@ -28,6 +28,7 @@ struct LogicalSectorRuntime::Impl {
   LogicalSectorHost& host;
   mutable std::mutex mutex;
   std::condition_variable wake;
+  uint64_t wakeEpoch = 0;
   struct RegionWorker {
     std::thread thread;
     std::shared_ptr<std::atomic<bool>> done;
@@ -298,6 +299,81 @@ struct LogicalSectorRuntime::Impl {
     return true;
   }
 
+  void noteWakeLocked() {
+    ++wakeEpoch;
+    wake.notify_all();
+  }
+
+  void noteWake() {
+    std::lock_guard<std::mutex> lock(mutex);
+    noteWakeLocked();
+  }
+
+  bool regionAvailableLocked() const {
+    for (auto const& entry : published) {
+      if (!entry.second)
+        continue;
+      auto claimedFound = claimed.find(entry.first);
+      if (claimedFound == claimed.end() || !claimedFound->second)
+        return true;
+    }
+    for (auto const& entry : draining) {
+      if (!entry.second)
+        continue;
+      auto claimedFound = claimed.find(entry.first);
+      if (claimedFound == claimed.end() || !claimedFound->second)
+        return true;
+    }
+    return false;
+  }
+
+  bool publishedWorkRemains() {
+    if (host.logicalWorkPending())
+      return true;
+    struct RegionWork {
+      Vec2U region;
+      bool published = false;
+      bool draining = false;
+    };
+    std::vector<RegionWork> regions;
+    {
+      std::lock_guard<std::mutex> lock(mutex);
+      for (auto const& entry : published) {
+        if (!entry.second)
+          continue;
+        RegionWork work;
+        work.region = Vec2U(entry.first.first, entry.first.second);
+        work.published = true;
+        regions.push_back(work);
+      }
+      for (auto const& entry : draining) {
+        if (!entry.second)
+          continue;
+        RegionWork work;
+        work.region = Vec2U(entry.first.first, entry.first.second);
+        work.draining = true;
+        regions.push_back(work);
+      }
+    }
+    for (auto const& work : regions) {
+      for (auto const& sector : host.physicalSectors(work.region)) {
+        if (work.draining && host.physicalSectorLoaded(sector))
+          return true;
+        if (!work.published)
+          continue;
+        // A republish after drain leaves the sector unloaded. Some hosts keep
+        // the last generation level in the fact, so load level alone can look
+        // complete while the sector still has to be loaded again.
+        if (!host.physicalSectorLoaded(sector))
+          return true;
+        auto fact = host.captureFact(sector);
+        if (fact.loadLevel < 2 || fact.generationLevel != 4)
+          return true;
+      }
+    }
+    return false;
+  }
+
   void recordFailure(Vec2U region, String message) {
     String logged;
     {
@@ -309,8 +385,8 @@ struct LogicalSectorRuntime::Impl {
         failure = std::move(message);
       }
       logged = failure;
+      noteWakeLocked();
     }
-    wake.notify_all();
     Logger::error("Logical region thread exception in region {}: {}", region, logged);
   }
 
@@ -396,9 +472,15 @@ struct LogicalSectorRuntime::Impl {
           break;
       }
       if (!haveRegion) {
+        // Another worker holds every region that still has work. Wait until
+        // that worker releases one. A 1 ms timed wait is about 15 ms on Windows.
         std::unique_lock<std::mutex> lock(mutex);
-        wake.wait_for(lock, std::chrono::milliseconds(1), [&] {
-          return stopping.load() || paused.load() || failed.load();
+        wake.wait(lock, [&] {
+          if (stopping.load() || paused.load() || failed.load() || workCountLocked() == 0)
+            return true;
+          // Do not claim here. A claim inside the predicate is dropped by the
+          // continue below, and the region stays marked busy.
+          return regionAvailableLocked();
         });
         continue;
       }
@@ -409,15 +491,18 @@ struct LogicalSectorRuntime::Impl {
         recordFailure(region, printException(e, true));
         std::lock_guard<std::mutex> lock(mutex);
         claimed[key(region)] = false;
+        noteWakeLocked();
         continue;
       } catch (...) {
         recordFailure(region, "unknown exception");
         std::lock_guard<std::mutex> lock(mutex);
         claimed[key(region)] = false;
+        noteWakeLocked();
         continue;
       }
       if (!keepRunning && regionExitHook)
         regionExitHook(region);
+      bool noRegionsLeft = false;
       {
         std::lock_guard<std::mutex> lock(mutex);
         claimed[key(region)] = false;
@@ -427,10 +512,31 @@ struct LogicalSectorRuntime::Impl {
           if (publishedFound != published.end() && !publishedFound->second)
             published.erase(publishedFound);
         }
+        noteWakeLocked();
+        noRegionsLeft = workCountLocked() == 0;
+      }
+      // The last drain leaves no published region. Idle waiting here would
+      // keep the thread alive, because nothing else bumps the wake epoch.
+      if (noRegionsLeft)
+        continue;
+      // A published sector that is not complete yet needs another pass. Waiting
+      // 1 ms here costs about 15 ms on Windows, and the legacy ceiling runs
+      // those passes on one worker, so the waits add up past the test limit.
+      uint64_t seen = 0;
+      {
+        std::lock_guard<std::mutex> lock(mutex);
+        seen = wakeEpoch;
+      }
+      if (publishedWorkRemains()) {
+        Thread::yield();
+        continue;
       }
       std::unique_lock<std::mutex> lock(mutex);
-      wake.wait_for(lock, std::chrono::milliseconds(1), [&] {
-        return stopping.load() || paused.load() || failed.load();
+      // Publish, terraform, and unclaim bump wakeEpoch under this mutex. A
+      // notify that arrives before the wait still changes the epoch, so the
+      // worker does not sleep through new work.
+      wake.wait(lock, [&] {
+        return stopping.load() || paused.load() || failed.load() || wakeEpoch != seen;
       });
     }
     done->store(true);
@@ -512,14 +618,17 @@ void LogicalSectorRuntime::publishLogicalRegions(List<Vec2U> const& regions, uin
       m_impl->draining[regionKey] = false;
     }
     m_impl->ensureWorkersLocked(ceiling);
-    m_impl->wake.notify_all();
+    m_impl->noteWakeLocked();
   }
   m_impl->joinThreads(done);
 }
 
 void LogicalSectorRuntime::pause() {
-  m_impl->paused.store(true);
-  m_impl->wake.notify_all();
+  {
+    std::lock_guard<std::mutex> lock(m_impl->mutex);
+    m_impl->paused.store(true);
+    m_impl->noteWakeLocked();
+  }
   m_impl->gateWake.notify_all();
 }
 
@@ -527,7 +636,7 @@ void LogicalSectorRuntime::resume(float dt) {
   std::lock_guard<std::mutex> lock(m_impl->mutex);
   m_impl->pendingDt = dt;
   m_impl->paused.store(false);
-  m_impl->wake.notify_all();
+  m_impl->noteWakeLocked();
 }
 
 void LogicalSectorRuntime::stop() {
@@ -542,7 +651,7 @@ void LogicalSectorRuntime::stop() {
     m_impl->stopping.store(true);
     m_impl->paused.store(false);
     workers.swap(m_impl->workers);
-    m_impl->wake.notify_all();
+    m_impl->noteWakeLocked();
     m_impl->gateWake.notify_all();
   }
   // Join without the mutex: the threads need it to leave. Finish every join
@@ -603,7 +712,13 @@ void LogicalSectorRuntime::noteFailure(String message) {
   } else if (!message.empty() && m_impl->failure == "logical region thread failed") {
     m_impl->failure = std::move(message);
   }
-  m_impl->wake.notify_all();
+  m_impl->noteWakeLocked();
+}
+
+void LogicalSectorRuntime::wakeWorkers() {
+  if (!m_impl)
+    return;
+  m_impl->noteWake();
 }
 
 bool LogicalSectorRuntime::failed() const {
