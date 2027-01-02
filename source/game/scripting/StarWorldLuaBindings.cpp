@@ -1495,7 +1495,9 @@ namespace LuaBindings {
   }
 
   EntityId ServerWorldCallbacks::loadUniqueEntity(WorldServer* world, String const& uniqueId) {
-    return world->loadUniqueEntity(uniqueId);
+    // Documented as synchronous: the live id, or 0 only when the unique
+    // entity is absent. A load that is still pending waits in this call.
+    return world->loadUniqueEntityForScript(uniqueId);
   }
 
   void ServerWorldCallbacks::setUniqueId(WorldServer* world, WorldCaller caller, EntityId entityId, Maybe<String> const& uniqueId) {

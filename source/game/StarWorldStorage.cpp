@@ -1299,6 +1299,25 @@ EntityId WorldStorage::loadUniqueEntity(String const& uniqueId) {
   return m_entityMap->uniqueEntityId(uniqueId);
 }
 
+EntityId WorldStorage::loadUniqueEntityAndWait(String const& uniqueId) {
+  // A pending index read makes loadUniqueEntity return NullEntityId. Keep
+  // advancing until the entity is installed or the unique id is known missing.
+  while (uniqueEntityLoadPending(uniqueId))
+    waitForDiskProgress();
+  return loadUniqueEntity(uniqueId);
+}
+
+void WorldStorage::waitForDiskProgress() {
+  MutexLocker locker(m_diskMutex);
+  if (m_diskFailure)
+    std::rethrow_exception(m_diskFailure);
+  if (m_diskStop)
+    throw WorldStorageException("WorldStorage disk thread stopped before the unique entity load finished");
+  // A short timeout covers a completion that raced with this wait, and a load
+  // that is waiting on a free slot rather than on the disk thread.
+  m_diskCv.wait(m_diskMutex, 5);
+}
+
 bool WorldStorage::uniqueEntityLoadPending(String const& uniqueId) {
   if (m_entityMap->uniqueEntityId(uniqueId) != NullEntityId)
     return false;

@@ -438,6 +438,9 @@ public:
   EntityId loadUniqueEntity(String const& uniqueId);
   // True while the unique index or the sector install is still unfinished.
   bool uniqueEntityLoadPending(String const& uniqueId);
+  // Script-only. Waits until the unique load is finished, then returns the
+  // live id or NullEntityId. The tick and other lookups do not use this.
+  EntityId loadUniqueEntityAndWait(String const& uniqueId);
   // Applies finished unique-index reads and queued index writes.
   // wait is only for save and shutdown.
   void pumpUniqueIndex(bool wait);
@@ -796,6 +799,7 @@ private:
   // unloadAll is finishing the save.
   bool pollSavedEntitySector(Sector const& sector, Maybe<EntitySectorStore>& store);
   void waitForSavedEntitySector(Sector const& sector, Maybe<EntitySectorStore>& store);
+  void waitForDiskProgress();
   // Advances a load that is waiting on the disk thread. Returns false while
   // the read or decode is still running, so the caller can return.
   bool advancePendingSectorLoad(Sector const& sector, SectorLoadLevel targetLoadLevel);

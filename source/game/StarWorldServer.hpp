@@ -290,6 +290,8 @@ public:
   ServerTile* modifyServerTile(Vec2I const& position, bool withSignal = false);
 
   EntityId loadUniqueEntity(String const& uniqueId);
+  // Lua world.loadUniqueEntity. Waits in this script call only.
+  EntityId loadUniqueEntityForScript(String const& uniqueId);
 
   WorldTemplatePtr worldTemplate() const;
   void setTemplate(WorldTemplatePtr newTemplate);

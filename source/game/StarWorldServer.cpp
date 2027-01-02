@@ -4320,6 +4320,11 @@ EntityId WorldServer::loadUniqueEntity(String const& uniqueId) {
   return m_worldStorage->loadUniqueEntity(uniqueId);
 }
 
+EntityId WorldServer::loadUniqueEntityForScript(String const& uniqueId) {
+  LogicalWindowLiveGuard liveGuard(m_worldStorage->logicalWindowPreviewEnabled() ? m_worldStorage.get() : nullptr);
+  return m_worldStorage->loadUniqueEntityAndWait(uniqueId);
+}
+
 WorldTemplatePtr WorldServer::worldTemplate() const {
   return m_worldTemplate;
 }
