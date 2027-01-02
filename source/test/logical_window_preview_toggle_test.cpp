@@ -540,7 +540,10 @@ TEST_F(LogicalWindowPreviewToggleTest, PreviewOnPreparesTilesWithoutTheLiveLock)
 // the unlocked prepare path does not run.
 TEST_F(LogicalWindowPreviewToggleTest, PreviewOffLoadSectorStaysOnTheLegacyPath) {
   EXPECT_FALSE(storage->logicalWindowPreviewEnabled());
-  storage->loadSector({0, 0});
+  ASSERT_TRUE(waitFor([&] {
+    storage->loadSector({0, 0});
+    return storage->sectorLoadLevel({0, 0}) >= SectorLoadLevel::Tiles;
+  }));
   EXPECT_GE((uint8_t)storage->sectorLoadLevel({0, 0}), (uint8_t)SectorLoadLevel::Tiles);
   EXPECT_EQ(storage->logicalTileLoadsPreparedOutsideLiveLock(), 0u);
 }
@@ -615,7 +618,10 @@ TEST_F(LogicalWindowPreviewToggleTest, PrefetchSectorLeavesMemoryWhenNoLongerQue
   }));
 
   // Leaving memory is not enough. The unload write must still be readable.
-  storage->loadSector({3, 3});
+  ASSERT_TRUE(waitFor([&] {
+    storage->loadSector({3, 3});
+    return storage->sectorLoadLevel({3, 3}) >= SectorLoadLevel::Tiles;
+  }));
   auto restored = storage->sectorGenerationLevel({3, 3});
   ASSERT_TRUE(restored);
   EXPECT_GE(*restored, SectorGenerationLevel::BaseTiles);

@@ -170,6 +170,13 @@ struct WorldGeneratorFacade {
   // responsible for later validation and publication.
   virtual bool admitBaseTilesPreparation(WorldStorage*, Sector const&) { return false; }
 
+  // Called when every sector queued for terraforming has reached Terraform.
+  // The template change waits for this, so generation does not reapply the
+  // previous biome.
+  virtual void terraformQueueDrained() {}
+  // False while a biome change is queued and the template has not changed.
+  virtual bool terraformTemplateReady() { return true; }
+
   // Admit only the private MicroDungeons planning producer. The caller must
   // have established all BaseTiles prerequisites; applying a completed plan
   // remains exclusively in the normal generation path.
@@ -390,9 +397,15 @@ public:
   // Prepare only base tiles outside the active area; entities stay unloaded.
   void queueSectorPrefetch(Sector sector);
 
-  // Immediately (synchronously) fully generates the sector, then flags it as requiring
-  // terraforming (biome reapplication) which will be handled by the normal generation process
+  // Queues the sector for terraforming and returns. The generation thread, or
+  // the region thread when the preview is on, loads it, generates it to
+  // Complete, and flags Terraform. The caller does not generate.
   void triggerTerraformSector(Sector sector);
+  void processTerraformQueue();
+  bool terraformSectorFlagged(Sector const& sector) const;
+  // True while a queued sector still has to be generated, or a flagged sector
+  // still has to have the new biome reapplied.
+  bool terraformWorkPending() const;
 
   // Queues up a microdungeon. Fulfills the rpc promise with the position the
   // microdungeon was placed at
@@ -575,8 +588,9 @@ private:
   pair<bool, size_t> generateSectorToLevel(Sector const& sector, SectorGenerationLevel targetGenerationLevel,
       size_t sectorGenerationLevelLimit, bool allowAsync, double generationDeadline);
 
-  // Bring the sector up to the given load level, and all surrounding sectors
-  // as appropriate.  If the load level is brought up, also resets the TTL.
+  // Starts the disk read and decode for the sector and returns. Installation
+  // happens on a later call, once the disk thread has finished. The caller
+  // does not wait for that installation.
   void loadSectorToLevel(Sector const& sector, SectorLoadLevel targetLoadLevel);
   bool applySavedTileDecode(Sector const& sector);
   void cancelSavedTileDecode(Sector const& sector, char const* reason);
@@ -639,6 +653,16 @@ private:
   };
   // Workers retain only an immutable snapshot; the owner holds the promise.
   StableHashMap<Sector, PendingSavedTileDecode> m_pendingSavedTileDecodes;
+  struct DiskDecodeJob;
+  struct DiskReadJob;
+  struct PendingSectorDiskLoad {
+    shared_ptr<DiskReadJob> tileRead;
+    shared_ptr<DiskDecodeJob> tileDecode;
+    shared_ptr<DiskReadJob> entityRead;
+    shared_ptr<DiskDecodeJob> entityDecode;
+  };
+  StableHashMap<Sector, PendingSectorDiskLoad> m_pendingSectorDiskLoads;
+  HashSet<Sector> m_terraformQueue;
   uint64_t m_savedTileDecodeEpoch = 0;
   uint64_t m_nextSavedTileDecodeTicket = 0;
   unique_ptr<WorldSectorThreads> m_sectorThreads;
@@ -738,6 +762,14 @@ private:
   // Decode on the disk thread. Installation stays on the caller.
   TileSectorStore readSavedTileSector(ByteArray const& bytes);
   EntitySectorStore readSavedEntitySector(ByteArray const& bytes);
+  shared_ptr<DiskReadJob> beginSectorRead(ByteArray const& key);
+  bool sectorReadDone(shared_ptr<DiskReadJob> const& job);
+  shared_ptr<DiskDecodeJob> beginTileDecode(ByteArray const& bytes);
+  shared_ptr<DiskDecodeJob> beginEntityDecode(ByteArray const& bytes);
+  bool sectorDecodeDone(shared_ptr<DiskDecodeJob> const& job);
+  // Advances a load that is waiting on the disk thread. Returns false while
+  // the read or decode is still running, so the caller can return.
+  bool advancePendingSectorLoad(Sector const& sector, SectorLoadLevel targetLoadLevel);
   void enqueueTileSectorWrite(ByteArray key, TileSectorStore store);
   void enqueueEntitySectorWrite(ByteArray key, EntitySectorStore store);
   // Unique-index bytes are already compressed. The disk thread writes them.

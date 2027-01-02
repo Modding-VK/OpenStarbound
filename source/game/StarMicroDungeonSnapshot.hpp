@@ -95,6 +95,9 @@ struct MicroDungeonFactoryProduct {
   List<MicroDungeonFactoryPlanResult> results;
   List<MicroDungeonJournalEntry> journal;
   HashMap<ServerTileSectorArray::Sector, uint64_t> revisions;
+  // Tiles after the factory ran on the snapshot. The live world receives these
+  // in one install, and the journal is not replayed onto the live facade.
+  HashMap<ServerTileSectorArray::Sector, shared_ptr<ServerTileSectorArray::Array>> sectors;
 };
 
 // Owner thread. Copies tiles, occupancy and protection. Does not run the factory.
@@ -108,5 +111,11 @@ shared_ptr<MicroDungeonFactoryProduct> computeMicroDungeonFactories(MicroDungeon
 
 // Owner thread. Applies the recorded facade calls to the live world.
 void replayMicroDungeonJournal(DungeonGeneratorWorldFacade& facade, List<MicroDungeonJournalEntry> const& journal);
+
+// Owner thread. Copies snapshot tiles into the live world and applies only the
+// journal entries that create entities or other live state. Tile writes stay
+// in the snapshot.
+void installMicroDungeonProduct(WorldStorage* worldStorage, DungeonGeneratorWorldFacade& facade,
+    MicroDungeonFactoryProduct const& product);
 
 }

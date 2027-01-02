@@ -6,6 +6,8 @@
 #include "StarWorldGeneration.hpp"
 #include "StarWorldParameters.hpp"
 #include "StarWorldTemplate.hpp"
+#include "StarNetPackets.hpp"
+#include "StarWorldClientState.hpp"
 
 using namespace Star;
 
@@ -263,6 +265,78 @@ protected:
         File::open(File::relativeTo(source.path(), "surfaceroom.png"), IOMode::Write | IOMode::Truncate));
   }
 };
+
+// A network client receives ready sectors. A byte budget of one byte still
+// sends the first sector, and leaves the rest pending for a later update.
+TEST_F(LogicalWindowSectorTableTest, NetworkClientHonorsSectorAndByteBudgets) {
+  setThreading(false, "legacy", 0);
+  source.write("worldserver.config", R"({
+    "scriptContexts": {"fixture": ["/world.lua"]},
+    "luaGcPause": 1.5, "luaGcStepMultiplier": 1.0,
+    "fallingBlocksImmediateUpwardPropogateProbability": 0,
+    "tileEntityBreakCheckInterval": 1,
+    "spawnDungeonRetries": 1,
+    "playerActiveRegionPad": [2, 2],
+    "playerStartInitialGenRadius": 8,
+    "playerStartRegionSize": [2, 4],
+    "playerStartRegionMaximumTries": 1,
+    "playerStartRegionMaximumVerticalSearch": 4,
+    "playerSpaceStartRegionSize": [2, 4],
+    "playerSpaceStartDistanceIncrement": 4,
+    "playerSpaceStartMaximumTries": 2,
+    "worldEdgeForceRegionHeight": 1, "worldEdgeForceRegionForce": 1, "worldEdgeForceRegionVelocity": 1,
+    "sectorSendBudgetPerClient": 8,
+    "sectorSendByteBudgetPerClient": 1,
+    "interpolationSettings": {
+      "local": {"entityUpdateDelta": 1}, "normal": {"entityUpdateDelta": 1}
+    },
+    "fidelitySettings": {"medium": {
+      "wiringUpdate": [1, 0], "liquidUpdate": [1, 0], "fallingBlocksUpdate": [1, 0],
+      "blockDamageUpdate": [1, 0], "worldStorageTick": [1, 0], "worldStorageGenerate": [1, 0],
+      "environmentUpdate": [1, 0],
+      "worldStorageGenerationLevelLimit": 1, "worldStorageGenerationTimeLimit": 1,
+      "worldStoragePrefetchPad": 0
+    }}
+  })");
+  root->reload();
+  requireReturns("Creating a world for the send budget", [&] { createWorld(); });
+  RectI const region = RectI::withSize({16, 16}, {96, 64});
+  server->generateRegion(region);
+  ASSERT_TRUE(waitForRegion(region));
+  ASSERT_TRUE(server->addClient(1, SpawnTargetPosition(Vec2F(40, 40)), true, true, NetCompatibilityRules()));
+  // The client asks for the sectors in its window. Without that request the
+  // server has nothing to send, and the byte cap is never exercised.
+  server->handleIncomingPackets(1, {make_shared<WorldStartAcknowledgePacket>()});
+  WorldClientState clientState;
+  clientState.setWindow(region);
+  server->handleIncomingPackets(1, {make_shared<WorldClientStateUpdatePacket>(clientState.writeDelta())});
+
+  auto countTileArrays = [&]() {
+    unsigned count = 0;
+    for (auto const& packet : server->getOutgoingPackets(1)) {
+      if (packet->type() == PacketType::TileArrayUpdate)
+        ++count;
+    }
+    return count;
+  };
+  server->getOutgoingPackets(1);
+
+  unsigned firstUpdate = 0;
+  ASSERT_TRUE(waitFor([&] {
+    server->update(0.1f);
+    firstUpdate = countTileArrays();
+    return firstUpdate > 0;
+  }));
+  EXPECT_EQ(firstUpdate, 1u);
+
+  unsigned later = 0;
+  ASSERT_TRUE(waitFor([&] {
+    server->update(0.1f);
+    later += countTileArrays();
+    return later > 0;
+  }));
+  EXPECT_GE(later, 1u);
+}
 
 TEST_F(LogicalWindowMicroDungeonFactoryTest, PreviewOffComputesMicroDungeonFactoryOnWorkers) {
   root->configuration()->set("worldThreading", JsonObject{

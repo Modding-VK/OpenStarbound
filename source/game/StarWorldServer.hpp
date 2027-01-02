@@ -105,6 +105,15 @@ public:
   // If there is an active central structure, it is removed and all unmodified
   // objects and blocks associated with the structure are removed.
   void removeCentralStructure();
+  // Applies a queued central-structure write once its sectors are active.
+  // The thread that requested the structure does not wait here.
+  void applyPendingCentralStructure();
+  // Changes the template after every queued terraform sector is flagged.
+  void applyPendingBiomeChanges();
+  bool biomeChangePending() const;
+  // A save waits here until queued terraform, biome changes and the central
+  // structure have been written. The request that queued them does not wait.
+  void finishPendingTerrainChanges();
 
   void setPlayerStart(Vec2F const& startPosition, bool respawnInWorld = false);
 
@@ -519,6 +528,17 @@ private:
   LuaRootPtr m_luaRoot;
   bool m_templateChangeFromLua = false;
   bool m_pendingTemplateRebind = false;
+  struct PendingBiomeChange {
+    bool expand = false;
+    Vec2I position;
+    String biomeName;
+    String subBlockSelector;
+    int width = 0;
+    List<ServerTileSectorArray::Sector> sectors;
+  };
+  List<PendingBiomeChange> m_pendingBiomeChanges;
+  Maybe<WorldStructure> m_pendingCentralRemoval;
+  bool m_pendingCentralPlacement = false;
   void rebindClientsAfterTemplateChange();
 
   StringMap<ScriptComponentPtr> m_scriptContexts;

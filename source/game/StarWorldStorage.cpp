@@ -809,6 +809,8 @@ size_t WorldStorage::generationQueueSize() const {
 
 bool WorldStorage::sectorActive(Sector sector) const {
   RecursiveMutexLocker previewOffLocker(m_previewOffGenerationMutex);
+  if (m_terraformQueue.contains(sector))
+    return false;
   if (auto p = m_sectorMetadata.ptr(sector)) {
     if (p->loadLevel == SectorLoadLevel::Loaded && p->generationLevel == SectorGenerationLevel::Complete)
       return true;
@@ -1074,23 +1076,66 @@ void WorldStorage::queueSectorPrefetch(Sector sector) {
 }
 
 void WorldStorage::triggerTerraformSector(Sector sector) {
-  try {
-    // The generation thread may be inside the same template and sector.
-    RecursiveMutexLocker previewOffLocker(m_previewOffGenerationMutex);
-    loadSectorToLevel(sector, SectorLoadLevel::Loaded);
-    if (auto p = m_sectorMetadata.ptr(sector)) {
-      if (p->generationLevel < SectorGenerationLevel::Complete)
-        generateSectorToLevel(sector, SectorGenerationLevel::Complete, NPos, false, highest<double>());
+  RecursiveMutexLocker previewOffLocker(m_previewOffGenerationMutex);
+  if (!m_tileArray->sectorValid(sector))
+    return;
+  m_terraformQueue.add(sector);
+  if (!m_logicalWindowPreview)
+    ensurePreviewOffGenerationThread();
+}
 
-      p->generationLevel = SectorGenerationLevel::Terraform;
-      m_tileArray->markSectorDirty(sector);
-    } else {
-      throw WorldStorageException(strf("Couldn't flag sector {} for terraforming; metadata unavailable", sector));
-    }
-  } catch (std::exception const& e) {
-    closeAfterFailure();
-    throw WorldStorageException(strf("Failed to terraform sector {}", sector), e);
+bool WorldStorage::terraformWorkPending() const {
+  RecursiveMutexLocker previewOffLocker(m_previewOffGenerationMutex);
+  if (!m_terraformQueue.empty())
+    return true;
+  for (auto const& entry : m_sectorMetadata) {
+    if (entry.second.generationLevel == SectorGenerationLevel::Terraform)
+      return true;
   }
+  return false;
+}
+
+bool WorldStorage::terraformSectorFlagged(Sector const& sector) const {
+  if (auto level = sectorGenerationLevel(sector))
+    return *level == SectorGenerationLevel::Terraform || *level == SectorGenerationLevel::Complete;
+  return false;
+}
+
+void WorldStorage::processTerraformQueue() {
+  RecursiveMutexLocker previewOffLocker(m_previewOffGenerationMutex);
+  if (m_terraformQueue.empty())
+    return;
+  List<Sector> pending = m_terraformQueue.values();
+  for (auto const& sector : pending) {
+    try {
+      loadSectorToLevel(sector, SectorLoadLevel::Loaded);
+      auto metadata = m_sectorMetadata.ptr(sector);
+      if (!metadata || metadata->loadLevel < SectorLoadLevel::Loaded)
+        continue;
+      if (metadata->generationLevel < SectorGenerationLevel::Complete)
+        generateSectorToLevel(sector, SectorGenerationLevel::Complete, NPos, false, highest<double>());
+      metadata = m_sectorMetadata.ptr(sector);
+      if (!metadata || metadata->generationLevel < SectorGenerationLevel::Complete)
+        continue;
+      metadata->generationLevel = SectorGenerationLevel::Terraform;
+      m_tileArray->markSectorDirty(sector);
+      m_terraformQueue.remove(sector);
+      // A sector that was already complete is not queued again by activation.
+      // The biome is reapplied only after the template change, on a later pass.
+      // Do not call queueSectorActivation here: this thread already holds the
+      // generation lock, and request tracking takes the live lock. A waiter
+      // that holds the live lock and then asks whether the sector is active
+      // would deadlock.
+      auto queued = m_generationQueue.insert(sector, m_generationQueueTimeToLive);
+      queued.first->second = m_generationQueueTimeToLive;
+      m_generationQueue.toFront(queued.first);
+    } catch (std::exception const& e) {
+      closeAfterFailure();
+      throw WorldStorageException(strf("Failed to terraform sector {}", sector), e);
+    }
+  }
+  if (m_terraformQueue.empty() && m_generatorFacade)
+    m_generatorFacade->terraformQueueDrained();
 }
 
 RpcPromise<Vec2I> WorldStorage::enqueuePlacement(List<BiomeItemDistribution> distributions, Maybe<DungeonId> id) {
@@ -1235,7 +1280,14 @@ EntityId WorldStorage::loadUniqueEntity(String const& uniqueId) {
     return entityId;
 
   if (auto sectorAndPosition = getUniqueIndexEntry(uniqueId)) {
-    loadSector(sectorAndPosition->first);
+    // loadSectorToLevel only starts the disk read. This lookup still has to
+    // return the entity, so it asks again until that sector is installed.
+    for (int attempt = 0; attempt < 10000; ++attempt) {
+      loadSector(sectorAndPosition->first);
+      if (sectorLoadLevel(sectorAndPosition->first) == SectorLoadLevel::Loaded)
+        break;
+      Thread::sleep(1);
+    }
     return m_entityMap->uniqueEntityId(uniqueId);
   }
 
@@ -1247,6 +1299,7 @@ void WorldStorage::generateQueue(Maybe<size_t> sectorGenerationLevelLimit, doubl
   if (m_logicalWindowPreview)
     return;
   RecursiveMutexLocker previewOffLocker(m_previewOffGenerationMutex);
+  processTerraformQueue();
   STAR_TRACE_ZONE("WorldStorage generate queue");
   try {
     double visiblePassStart = Time::monotonicTime();
@@ -2366,6 +2419,7 @@ void WorldStorage::unloadAll(bool force) {
     // sufficient to make teardown results unpublishable.
     for (auto const& sector : m_pendingSavedTileDecodes.keys())
       cancelSavedTileDecode(sector, "unloadAll");
+    m_pendingSectorDiskLoads.clear();
 
   } catch (std::exception const& e) {
     closeAfterFailure();
@@ -2711,7 +2765,11 @@ pair<bool, size_t> WorldStorage::generateSectorToLevel(Sector const& sector, Sec
 
   loadSectorToLevel(sector, SectorLoadLevel::Loaded);
 
-  auto& metadata = m_sectorMetadata[sector];
+  // Neighbor loads can insert metadata and move this map's storage.
+  auto metadataPtr = m_sectorMetadata.ptr(sector);
+  if (!metadataPtr || metadataPtr->loadLevel < SectorLoadLevel::Loaded)
+    return {false, 0};
+  auto& metadata = *metadataPtr;
   // Request lifecycle events are intentionally emitted only for activated
   // sectors. Recursive neighbor work remains implementation detail, while a
   // visible request gains an exact owner-thread timestamp when its prerequisites
@@ -2742,6 +2800,10 @@ pair<bool, size_t> WorldStorage::generateSectorToLevel(Sector const& sector, Sec
   observeRequestMilestones();
 
   if (targetGenerationLevel == SectorGenerationLevel::Complete && metadata.generationLevel == SectorGenerationLevel::Terraform) {
+    // The biome changes only after every queued sector is flagged. Reapplying
+    // earlier would bake the old biome and then mark the sector complete.
+    if (!m_generatorFacade || !m_generatorFacade->terraformTemplateReady())
+      return {false, 0};
     ExplorationProfile::Scope timing(m_explorationProfile.get(), "generation.terraform");
     double profileStart = m_generationProfilingEnabled ? Time::monotonicTime() : 0.0;
     GenerationMetricCall metric;
@@ -2749,9 +2811,9 @@ pair<bool, size_t> WorldStorage::generateSectorToLevel(Sector const& sector, Sec
     metric.finish(SectorGenerationLevel::Finalize, true, true);
     if (m_generationProfilingEnabled)
       recordGenerationProfile(4, Time::monotonicTime() - profileStart);
-    metadata.generationLevel = SectorGenerationLevel::Complete;
+    m_sectorMetadata[sector].generationLevel = SectorGenerationLevel::Complete;
     m_tileArray->markSectorDirty(sector);
-    metadata.timeToLive = randomizedSectorTTL();
+    m_sectorMetadata[sector].timeToLive = randomizedSectorTTL();
     return {true, 1};
   }
 
@@ -2831,7 +2893,8 @@ pair<bool, size_t> WorldStorage::generateSectorToLevel(Sector const& sector, Sec
     } else if (m_generationProfilingEnabled) {
       recordGenerationProfile(stageIndex, Time::monotonicTime() - profileStart);
     }
-    metadata.generationLevel = currentGeneration;
+    // Neighbor generation inserts metadata, so write the level back through the map.
+    m_sectorMetadata[sector].generationLevel = currentGeneration;
     // A generation stage can alter an array directly or update its persisted
     // generation level without passing through modifyTile().
     m_tileArray->markSectorDirty(sector);
@@ -2843,7 +2906,8 @@ pair<bool, size_t> WorldStorage::generateSectorToLevel(Sector const& sector, Sec
       if (m_explorationProfile)
         m_explorationProfile->count(totalGeneratedLevels >= sectorGenerationLevelLimit
             ? "generation.blocked.levelLimit" : "generation.blocked.deadline");
-      return {metadata.generationLevel == targetGenerationLevel, totalGeneratedLevels};
+      auto updated = m_sectorMetadata.ptr(sector);
+      return {updated && updated->generationLevel == targetGenerationLevel, totalGeneratedLevels};
     }
   }
 
@@ -2857,8 +2921,9 @@ bool WorldStorage::acquireFullLoadSlot() {
   unsigned reserved = threading.getUInt("reservedSystemWorkers", LogicalSectorDefaultReservedSystemWorkers);
   size_t ceiling = logicalSectorInFlightCeiling(Thread::numberOfProcessors(), reserved);
   MutexLocker locker(m_fullLoadMutex);
-  while (m_fullLoadInFlight >= ceiling)
-    m_fullLoadCv.wait(m_fullLoadMutex);
+  // The caller does not wait for a free slot. A later call retries.
+  if (m_fullLoadInFlight >= ceiling)
+    return false;
   ++m_fullLoadInFlight;
   return true;
 }
@@ -2876,9 +2941,15 @@ void WorldStorage::loadSectorToLevel(Sector const& sector, SectorLoadLevel targe
   if (!m_tileArray->sectorValid(sector))
     return;
 
-  // A full load reads the disk on the caller. Region threads already hold an
-  // advance slot. Other callers take a slot from the same in-flight ceiling.
-  bool const heldLoadSlot = targetLoadLevel >= SectorLoadLevel::Loaded && acquireFullLoadSlot();
+  // A full load starts the disk read and returns. Region threads already hold
+  // an advance slot. Other callers take a slot from the same in-flight ceiling
+  // and, if none is free, return without waiting.
+  bool heldLoadSlot = false;
+  if (targetLoadLevel >= SectorLoadLevel::Loaded && !LogicalSectorRuntime::currentThreadIsRegionThread()) {
+    if (!acquireFullLoadSlot())
+      return;
+    heldLoadSlot = true;
+  }
   struct LoadSlotRelease {
     WorldStorage* storage;
     bool held;
@@ -2890,13 +2961,14 @@ void WorldStorage::loadSectorToLevel(Sector const& sector, SectorLoadLevel targe
 
   auto entityFactory = Root::singleton().entityFactory();
 
-  auto& metadata = m_sectorMetadata[sector];
-  if (metadata.loadLevel >= targetLoadLevel)
+  // Neighbor loads insert metadata. A reference taken before that insert can
+  // point at storage the map has already moved.
+  if (m_sectorMetadata[sector].loadLevel >= targetLoadLevel)
     return;
 
-  metadata.timeToLive = randomizedSectorTTL();
+  m_sectorMetadata[sector].timeToLive = randomizedSectorTTL();
 
-  for (uint8_t i = (uint8_t)metadata.loadLevel + 1; i <= (uint8_t)targetLoadLevel; ++i) {
+  for (uint8_t i = (uint8_t)m_sectorMetadata[sector].loadLevel + 1; i <= (uint8_t)targetLoadLevel; ++i) {
     SectorLoadLevel currentLoad = (SectorLoadLevel)i;
     SectorLoadLevel stepDownLoad = (SectorLoadLevel)(i - 1);
 
@@ -2910,127 +2982,118 @@ void WorldStorage::loadSectorToLevel(Sector const& sector, SectorLoadLevel targe
           continue;
         }
         loadSectorToLevel(adjacentSector, stepDownLoad);
-      }
-    }
-
-    if (currentLoad == SectorLoadLevel::Tiles) {
-      ExplorationProfile::Scope total(m_explorationProfile.get(), "storage.tiles.total");
-      // The caller still waits so entities and callbacks see installed tiles.
-      // The database read and the decode run on the disk thread. A Tiles-only
-      // caller may still defer decoding to the sector worker pool.
-      bool decodePreview = targetLoadLevel == SectorLoadLevel::Tiles
-          && Root::singleton().configuration()->get("worldThreading", JsonObject())
-              .getBool("savedTileDecodeAsyncPreview", false)
-          && worldSectorWorkerPool().getWorkerCount() > 0;
-      if (decodePreview) {
-        if (applySavedTileDecode(sector))
-          continue;
-        if (m_pendingSavedTileDecodes.contains(sector))
+        if (sectorLoadLevel(adjacentSector) < stepDownLoad)
           return;
       }
-      ExplorationProfile::Scope timing(m_explorationProfile.get(), "storage.tiles.read");
-      auto res = findSectorRecord(tileSectorKey(sector));
-      timing.stop();
-      if (res) {
-        if (m_explorationProfile) {
-          m_explorationProfile->count("tileSectorsFromStorage");
-          m_explorationProfile->count("tileBytesFromStorage", res->size());
-        }
-        if (decodePreview) {
-          auto& workerPool = worldSectorWorkerPool();
-          size_t pendingLimit = max<size_t>(1, workerPool.getWorkerCount() * 2);
-          auto threading = Root::singleton().configuration()->get("worldThreading", JsonObject());
-          pendingLimit = threading.getUInt("savedTileDecodePendingLimit", pendingLimit);
-          if (pendingLimit != 0 && m_pendingSavedTileDecodes.size() < pendingLimit) {
-            auto snapshot = make_shared<SavedTileSectorSnapshot>();
-            snapshot->sector = sector;
-            snapshot->storageEpoch = m_savedTileDecodeEpoch;
-            snapshot->ticket = ++m_nextSavedTileDecodeTicket;
-            snapshot->bytes = std::move(*res);
-            auto promise = workerPool.addProducer<shared_ptr<TileSectorStore>>([snapshot]() {
-              return make_shared<TileSectorStore>(deserializeTileSector(snapshot->bytes));
-            });
-            m_pendingSavedTileDecodes.insert(sector, {snapshot, std::move(promise)});
-            if (m_explorationProfile) {
-              m_explorationProfile->count("storage.tiles.async.scheduled");
-              m_explorationProfile->count("storage.tiles.async.snapshotBytes", snapshot->bytes.size());
-            }
-            return;
-          }
-          if (m_explorationProfile)
-            m_explorationProfile->count("storage.tiles.async.pendingLimit");
-        }
-        TileSectorStore sectorStore = readSavedTileSector(*res);
-        timing.next("storage.tiles.install");
-        m_tileArray->loadSector(sector, std::move(sectorStore.tiles));
-        markTileSectorSynced(sector);
+    }
 
-        metadata.generationLevel = sectorStore.generationLevel;
-      } else {
-        if (m_explorationProfile)
-          m_explorationProfile->count("tileSectorsDefault");
-        timing.next("storage.tiles.installDefault");
-        if (!m_tileArray->sectorLoaded(sector))
-          m_tileArray->loadDefaultSector(sector);
-        // New sectors have no database record yet. Persist the default state
-        // on the next sync so a crash cannot change their generation history.
-        m_tileArray->markSectorDirty(sector);
-        m_syncedTileRevisions.remove(sector);
-      }
-
-      metadata.loadLevel = currentLoad;
-      if (m_sectorThreads)
-    m_sectorThreads->loaded(sector, m_tileArray->size());
-      if (m_regionObservation)
-        m_regionObservation->changed(Vec2U(sector));
-      timing.next("storage.tiles.callbacks");
-      m_generatorFacade->sectorLoadLevelChanged(this, sector, currentLoad);
-
-    } else if (currentLoad == SectorLoadLevel::Entities) {
-      ExplorationProfile::Scope total(m_explorationProfile.get(), "storage.entities.total");
-      List<EntityPtr> addedEntities;
-      ExplorationProfile::Scope timing(m_explorationProfile.get(), "storage.entities.read");
-      auto res = findSectorRecord(entitySectorKey(sector));
-      timing.stop();
-      if (res) {
-        if (m_explorationProfile) {
-          m_explorationProfile->count("entitySectorsFromStorage");
-          m_explorationProfile->count("entityBytesFromStorage", res->size());
-        }
-        EntitySectorStore sectorStore = readSavedEntitySector(*res);
-        timing.next("storage.entities.create");
-        for (auto const& entityStore : sectorStore) {
-          try {
-            addedEntities.append(entityFactory->loadVersionedEntity(entityStore));
-          } catch (std::exception const& e) {
-            Logger::warn("Failed to deserialize entity '{}'. {}", entityStore.toJson(), outputException(e, true));
-          }
-        }
-      }
-
-      timing.next("storage.entities.init");
-      if (m_explorationProfile)
-        m_explorationProfile->count("entitiesLoaded", addedEntities.size());
-      UniqueIndexStore readUniques;
-      for (auto const& entity : addedEntities) {
-        m_generatorFacade->initEntity(this, m_entityMap->reserveEntityId(), entity);
-        m_entityMap->addEntity(entity);
-        if (auto uniqueId = entity->uniqueId())
-          readUniques.add(*uniqueId, {sector, entity->position()});
-      }
-
-      // Update the stored unique ids on load, in case a desync has happened
-      // and there are stale entries in the index.
-      timing.next("storage.entities.uniqueIndex");
-      updateSectorUniques(sector, readUniques);
-
-      metadata.loadLevel = currentLoad;
-      if (m_regionObservation)
-        m_regionObservation->changed(Vec2U(sector));
-      timing.next("storage.entities.callbacks");
-      m_generatorFacade->sectorLoadLevelChanged(this, sector, currentLoad);
+    if (currentLoad == SectorLoadLevel::Tiles || currentLoad == SectorLoadLevel::Entities) {
+      if (!advancePendingSectorLoad(sector, targetLoadLevel))
+        return;
+      if (m_sectorMetadata[sector].loadLevel < currentLoad)
+        return;
     }
   }
+}
+
+bool WorldStorage::advancePendingSectorLoad(Sector const& sector, SectorLoadLevel targetLoadLevel) {
+  auto& metadata = m_sectorMetadata[sector];
+  auto& pending = m_pendingSectorDiskLoads[sector];
+
+  if (metadata.loadLevel < SectorLoadLevel::Tiles) {
+    if (applySavedTileDecode(sector)) {
+      m_pendingSectorDiskLoads.remove(sector);
+      return metadata.loadLevel >= SectorLoadLevel::Tiles;
+    }
+    if (m_pendingSavedTileDecodes.contains(sector))
+      return false;
+
+    if (!pending.tileRead)
+      pending.tileRead = beginSectorRead(tileSectorKey(sector));
+    if (!sectorReadDone(pending.tileRead))
+      return false;
+
+    auto res = pending.tileRead->result;
+    if (res) {
+      if (m_explorationProfile) {
+        m_explorationProfile->count("tileSectorsFromStorage");
+        m_explorationProfile->count("tileBytesFromStorage", res->size());
+      }
+      if (!pending.tileDecode)
+        pending.tileDecode = beginTileDecode(*res);
+      if (!sectorDecodeDone(pending.tileDecode))
+        return false;
+      TileSectorStore sectorStore = std::move(*pending.tileDecode->tileStore);
+      m_tileArray->loadSector(sector, std::move(sectorStore.tiles));
+      markTileSectorSynced(sector);
+      metadata.generationLevel = sectorStore.generationLevel;
+    } else {
+      if (m_explorationProfile)
+        m_explorationProfile->count("tileSectorsDefault");
+      if (!m_tileArray->sectorLoaded(sector))
+        m_tileArray->loadDefaultSector(sector);
+      m_tileArray->markSectorDirty(sector);
+      m_syncedTileRevisions.remove(sector);
+    }
+
+    metadata.loadLevel = SectorLoadLevel::Tiles;
+    if (m_sectorThreads)
+      m_sectorThreads->loaded(sector, m_tileArray->size());
+    if (m_regionObservation)
+      m_regionObservation->changed(Vec2U(sector));
+    m_generatorFacade->sectorLoadLevelChanged(this, sector, SectorLoadLevel::Tiles);
+    pending.tileRead.reset();
+    pending.tileDecode.reset();
+  }
+
+  if (targetLoadLevel < SectorLoadLevel::Entities || metadata.loadLevel >= SectorLoadLevel::Entities) {
+    if (metadata.loadLevel >= SectorLoadLevel::Entities)
+      m_pendingSectorDiskLoads.remove(sector);
+    return true;
+  }
+
+  if (!pending.entityRead)
+    pending.entityRead = beginSectorRead(entitySectorKey(sector));
+  if (!sectorReadDone(pending.entityRead))
+    return false;
+
+  List<EntityPtr> addedEntities;
+  auto entityFactory = Root::singleton().entityFactory();
+  if (auto res = pending.entityRead->result) {
+    if (m_explorationProfile) {
+      m_explorationProfile->count("entitySectorsFromStorage");
+      m_explorationProfile->count("entityBytesFromStorage", res->size());
+    }
+    if (!pending.entityDecode)
+      pending.entityDecode = beginEntityDecode(*res);
+    if (!sectorDecodeDone(pending.entityDecode))
+      return false;
+    for (auto const& entityStore : *pending.entityDecode->entityStore) {
+      try {
+        addedEntities.append(entityFactory->loadVersionedEntity(entityStore));
+      } catch (std::exception const& e) {
+        Logger::warn("Failed to deserialize entity '{}'. {}", entityStore.toJson(), outputException(e, true));
+      }
+    }
+  }
+
+  if (m_explorationProfile)
+    m_explorationProfile->count("entitiesLoaded", addedEntities.size());
+  UniqueIndexStore readUniques;
+  for (auto const& entity : addedEntities) {
+    m_generatorFacade->initEntity(this, m_entityMap->reserveEntityId(), entity);
+    m_entityMap->addEntity(entity);
+    if (auto uniqueId = entity->uniqueId())
+      readUniques.add(*uniqueId, {sector, entity->position()});
+  }
+  updateSectorUniques(sector, readUniques);
+
+  metadata.loadLevel = SectorLoadLevel::Entities;
+  if (m_regionObservation)
+    m_regionObservation->changed(Vec2U(sector));
+  m_generatorFacade->sectorLoadLevelChanged(this, sector, SectorLoadLevel::Entities);
+  m_pendingSectorDiskLoads.remove(sector);
+  return true;
 }
 
 bool WorldStorage::applySavedTileDecode(Sector const& sector) {
@@ -3090,8 +3153,10 @@ bool WorldStorage::unloadSectorToLevel(Sector const& sector, SectorLoadLevel tar
   if (!m_tileArray->sectorValid(sector) || targetLoadLevel == SectorLoadLevel::Loaded)
     return true;
 
-  if (targetLoadLevel == SectorLoadLevel::None)
+  if (targetLoadLevel == SectorLoadLevel::None) {
     cancelSavedTileDecode(sector, "unload");
+    m_pendingSectorDiskLoads.remove(sector);
+  }
 
   auto& metadata = m_sectorMetadata[sector];
   bool entitiesOverlap = false;
@@ -3716,11 +3781,12 @@ bool WorldStorage::advanceLogicalPhysicalSectorBody(Sector const& sector) {
       installPreparedLogicalTiles(sector, std::move(preparedTiles));
     // Generation, including terraform, needs this sector loaded. A sector
     // that is already complete and unrequested does not stay loaded.
+    processTerraformQueue();
     bool requested = !m_sectorRequestsTracked || m_requestedSectors.contains(sector);
     if (!requested) {
       if (auto metadata = m_sectorMetadata.ptr(sector))
         level = metadata->generationLevel;
-      if (level == SectorGenerationLevel::Complete) {
+      if (level == SectorGenerationLevel::Complete && !m_terraformQueue.contains(sector)) {
         releaseAdvanceOnlySector(sector);
         return sectorActive(sector);
       }
@@ -3735,8 +3801,11 @@ bool WorldStorage::advanceLogicalPhysicalSectorBody(Sector const& sector) {
     m_logicalNeighborRecursion = true;
     if (auto metadata = m_sectorMetadata.ptr(sector))
       level = metadata->generationLevel;
+    processTerraformQueue();
+    if (auto metadata = m_sectorMetadata.ptr(sector))
+      level = metadata->generationLevel;
     if (level == SectorGenerationLevel::Terraform) {
-      if (!m_generatorFacade)
+      if (!m_generatorFacade || !m_generatorFacade->terraformTemplateReady())
         return false;
       // The load above can stop early. Reapplying the biome replaces the
       // entities of this sector and reads the tiles around it, so wait for both.
@@ -3766,10 +3835,12 @@ bool WorldStorage::advanceLogicalPhysicalSectorBody(Sector const& sector) {
       releaseAdvanceOnlySector(sector);
       return sectorActive(sector);
     }
-    if (level == SectorGenerationLevel::Complete) {
+    if (level == SectorGenerationLevel::Complete && !m_terraformQueue.contains(sector)) {
       releaseAdvanceOnlySector(sector);
       return sectorActive(sector);
     }
+    if (level == SectorGenerationLevel::Complete && m_terraformQueue.contains(sector))
+      return false;
     snapshot.sector = sector;
     if (level == SectorGenerationLevel::None) {
       snapshot.stage = SectorGenerationLevel::BaseTiles;
@@ -4067,7 +4138,7 @@ void WorldStorage::failDiskJobs() {
   m_diskCv.broadcast();
 }
 
-Maybe<ByteArray> WorldStorage::findSectorRecord(ByteArray const& key) {
+shared_ptr<WorldStorage::DiskReadJob> WorldStorage::beginSectorRead(ByteArray const& key) {
   throwIfDiskFailed();
   auto job = make_shared<DiskReadJob>();
   job->key = key;
@@ -4075,6 +4146,56 @@ Maybe<ByteArray> WorldStorage::findSectorRecord(ByteArray const& key) {
   ensureDiskThread();
   m_diskReadJobs.append(job);
   m_diskCv.broadcast();
+  return job;
+}
+
+bool WorldStorage::sectorReadDone(shared_ptr<DiskReadJob> const& job) {
+  MutexLocker locker(m_diskMutex);
+  if (job->failure)
+    std::rethrow_exception(job->failure);
+  if (m_diskFailure)
+    std::rethrow_exception(m_diskFailure);
+  if (!job->done && m_diskStop)
+    throw WorldStorageException("WorldStorage disk thread stopped before the sector read finished");
+  return job->done;
+}
+
+shared_ptr<WorldStorage::DiskDecodeJob> WorldStorage::beginTileDecode(ByteArray const& bytes) {
+  auto job = make_shared<DiskDecodeJob>();
+  job->bytes = bytes;
+  job->tiles = true;
+  MutexLocker locker(m_diskMutex);
+  ensureDiskThread();
+  m_diskDecodeJobs.append(job);
+  m_diskCv.broadcast();
+  return job;
+}
+
+shared_ptr<WorldStorage::DiskDecodeJob> WorldStorage::beginEntityDecode(ByteArray const& bytes) {
+  auto job = make_shared<DiskDecodeJob>();
+  job->bytes = bytes;
+  job->tiles = false;
+  MutexLocker locker(m_diskMutex);
+  ensureDiskThread();
+  m_diskDecodeJobs.append(job);
+  m_diskCv.broadcast();
+  return job;
+}
+
+bool WorldStorage::sectorDecodeDone(shared_ptr<DiskDecodeJob> const& job) {
+  MutexLocker locker(m_diskMutex);
+  if (job->failure)
+    std::rethrow_exception(job->failure);
+  if (m_diskFailure)
+    std::rethrow_exception(m_diskFailure);
+  if (!job->done && m_diskStop)
+    throw WorldStorageException("WorldStorage disk thread stopped before the sector decode finished");
+  return job->done;
+}
+
+Maybe<ByteArray> WorldStorage::findSectorRecord(ByteArray const& key) {
+  auto job = beginSectorRead(key);
+  MutexLocker locker(m_diskMutex);
   while (!job->done && !m_diskFailure && !m_diskStop)
     m_diskCv.wait(m_diskMutex);
   if (job->failure)

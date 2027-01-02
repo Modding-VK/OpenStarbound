@@ -4,6 +4,7 @@
 #include "StarIterator.hpp"
 #include "StarTime.hpp"
 #include "StarDataStreamExtra.hpp"
+#include "StarDataStreamDevices.hpp"
 #include "StarBiome.hpp"
 #include "StarWireProcessor.hpp"
 #include "StarWireEntity.hpp"
@@ -430,23 +431,57 @@ void WorldServer::waitForGeneratedRegion(RectI const& region) {
     Thread::sleep(1);
 }
 
-WorldStructure WorldServer::setCentralStructure(WorldStructure centralStructure) {
-  // generateRegion releases this while it waits for the sector threads.
-  LogicalWindowLiveGuard liveGuard(m_worldStorage->logicalWindowPreviewEnabled() ? m_worldStorage.get() : nullptr);
-  removeCentralStructure();
+static void queueCentralStructureRegions(WorldServer* server, WorldStructure const& structure) {
+  for (auto const& block : structure.foregroundBlocks())
+    server->generateRegion(RectI::withSize(block.position, {1, 1}));
+  for (auto const& block : structure.backgroundBlocks())
+    server->generateRegion(RectI::withSize(block.position, {1, 1}));
+  for (auto const& structureObject : structure.objects())
+    server->generateRegion(RectI::withSize(structureObject.position, {1, 1}));
+}
 
-  m_centralStructure = std::move(centralStructure);
-  m_centralStructure.setAnchorPosition(Vec2I(m_geometry.size()) / 2);
+static bool centralStructureRegionsReady(WorldServer* server, WorldStructure const& structure) {
+  for (auto const& block : structure.foregroundBlocks()) {
+    if (!server->regionActive(RectI::withSize(block.position, {1, 1})))
+      return false;
+  }
+  for (auto const& block : structure.backgroundBlocks()) {
+    if (!server->regionActive(RectI::withSize(block.position, {1, 1})))
+      return false;
+  }
+  for (auto const& structureObject : structure.objects()) {
+    if (!server->regionActive(RectI::withSize(structureObject.position, {1, 1})))
+      return false;
+  }
+  return true;
+}
 
-  m_playerStart = Vec2F(m_centralStructure.flaggedBlocks("playerSpawn").first()) + Vec2F(0, 1);
-  m_adjustPlayerStart = false;
+void WorldServer::applyPendingCentralStructure() {
+  if (m_pendingCentralRemoval) {
+    queueCentralStructureRegions(this, *m_pendingCentralRemoval);
+    if (!centralStructureRegionsReady(this, *m_pendingCentralRemoval))
+      return;
+    WorldStructure previous = std::move(*m_pendingCentralRemoval);
+    m_pendingCentralRemoval.reset();
+    // The live structure was already replaced. Remove the previous blocks now
+    // that their sectors are active, without waiting on this thread.
+    WorldStructure held = std::move(m_centralStructure);
+    m_centralStructure = std::move(previous);
+    m_pendingCentralRemoval.reset();
+    removeCentralStructure();
+    m_centralStructure = std::move(held);
+    if (m_pendingCentralRemoval)
+      return;
+  }
+  if (!m_pendingCentralPlacement)
+    return;
+  queueCentralStructureRegions(this, m_centralStructure);
+  if (!centralStructureRegionsReady(this, m_centralStructure))
+    return;
 
+  PreviewOffGenerationGuard generationGuard(previewOffGenerationStorage(m_worldStorage.get()));
   auto materialDatabase = Root::singleton().materialDatabase();
   for (auto const& foregroundBlock : m_centralStructure.foregroundBlocks()) {
-    auto region = RectI::withSize(foregroundBlock.position, {1, 1});
-    generateRegion(region);
-    waitForGeneratedRegion(region);
-    PreviewOffGenerationGuard generationGuard(previewOffGenerationStorage(m_worldStorage.get()));
     if (auto tile = m_tileArray->modifyTile(foregroundBlock.position)) {
       if (tile->foreground == EmptyMaterialId) {
         tile->foreground = foregroundBlock.materialId;
@@ -459,12 +494,7 @@ WorldStructure WorldServer::setCentralStructure(WorldStructure centralStructure)
       }
     }
   }
-
   for (auto const& backgroundBlock : m_centralStructure.backgroundBlocks()) {
-    auto region = RectI::withSize(backgroundBlock.position, {1, 1});
-    generateRegion(region);
-    waitForGeneratedRegion(region);
-    PreviewOffGenerationGuard generationGuard(previewOffGenerationStorage(m_worldStorage.get()));
     if (auto tile = m_tileArray->modifyTile(backgroundBlock.position)) {
       if (tile->background == EmptyMaterialId) {
         tile->background = backgroundBlock.materialId;
@@ -475,16 +505,28 @@ WorldStructure WorldServer::setCentralStructure(WorldStructure centralStructure)
       }
     }
   }
-
   auto objectDatabase = Root::singleton().objectDatabase();
   for (auto structureObject : m_centralStructure.objects()) {
-    auto region = RectI::withSize(structureObject.position, {1, 1});
-    generateRegion(region);
-    waitForGeneratedRegion(region);
-    PreviewOffGenerationGuard generationGuard(previewOffGenerationStorage(m_worldStorage.get()));
     if (auto object = objectDatabase->createForPlacement(this, structureObject.name, structureObject.position, structureObject.direction, structureObject.parameters))
       addEntity(object);
   }
+  m_pendingCentralPlacement = false;
+}
+
+WorldStructure WorldServer::setCentralStructure(WorldStructure centralStructure) {
+  // generateRegion releases this while it waits for the sector threads.
+  LogicalWindowLiveGuard liveGuard(m_worldStorage->logicalWindowPreviewEnabled() ? m_worldStorage.get() : nullptr);
+  removeCentralStructure();
+
+  m_centralStructure = std::move(centralStructure);
+  m_centralStructure.setAnchorPosition(Vec2I(m_geometry.size()) / 2);
+
+  m_playerStart = Vec2F(m_centralStructure.flaggedBlocks("playerSpawn").first()) + Vec2F(0, 1);
+  m_adjustPlayerStart = false;
+
+  queueCentralStructureRegions(this, m_centralStructure);
+  m_pendingCentralPlacement = true;
+  applyPendingCentralStructure();
 
   for (auto const& pair : m_clientInfo)
     pair.second->outgoingPackets.append(make_shared<CentralStructureUpdatePacket>(m_centralStructure.store()));
@@ -497,12 +539,21 @@ WorldStructure const& WorldServer::centralStructure() const {
 }
 
 void WorldServer::removeCentralStructure() {
-  for (auto const& structureObject : m_centralStructure.objects()) {
+  if (m_centralStructure.objects().empty() && m_centralStructure.foregroundBlocks().empty()
+      && m_centralStructure.backgroundBlocks().empty() && !m_pendingCentralRemoval)
+    return;
+
+  WorldStructure const& structure = m_pendingCentralRemoval ? *m_pendingCentralRemoval : m_centralStructure;
+  queueCentralStructureRegions(this, structure);
+  if (!centralStructureRegionsReady(this, structure)) {
+    if (!m_pendingCentralRemoval)
+      m_pendingCentralRemoval = m_centralStructure;
+    return;
+  }
+
+  PreviewOffGenerationGuard generationGuard(previewOffGenerationStorage(m_worldStorage.get()));
+  for (auto const& structureObject : structure.objects()) {
     if (!structureObject.residual) {
-      auto region = RectI::withSize(structureObject.position, {1, 1});
-      generateRegion(region);
-      waitForGeneratedRegion(region);
-      PreviewOffGenerationGuard generationGuard(previewOffGenerationStorage(m_worldStorage.get()));
       for (auto const& objectEntity : atTile<Object>(structureObject.position)) {
         if (objectEntity->tilePosition() == structureObject.position && objectEntity->name() == structureObject.name)
           removeEntity(objectEntity->entityId(), false);
@@ -510,12 +561,8 @@ void WorldServer::removeCentralStructure() {
     }
   }
 
-  for (auto const& backgroundBlock : m_centralStructure.backgroundBlocks()) {
+  for (auto const& backgroundBlock : structure.backgroundBlocks()) {
     if (!backgroundBlock.residual) {
-      auto region = RectI::withSize(backgroundBlock.position, {1, 1});
-      generateRegion(region);
-      waitForGeneratedRegion(region);
-      PreviewOffGenerationGuard generationGuard(previewOffGenerationStorage(m_worldStorage.get()));
       if (auto tile = m_tileArray->modifyTile(backgroundBlock.position)) {
         if (tile->background == backgroundBlock.materialId) {
           tile->background = EmptyMaterialId;
@@ -526,12 +573,8 @@ void WorldServer::removeCentralStructure() {
     }
   }
 
-  for (auto const& foregroundBlock : m_centralStructure.foregroundBlocks()) {
+  for (auto const& foregroundBlock : structure.foregroundBlocks()) {
     if (!foregroundBlock.residual) {
-      auto region = RectI::withSize(foregroundBlock.position, {1, 1});
-      generateRegion(region);
-      waitForGeneratedRegion(region);
-      PreviewOffGenerationGuard generationGuard(previewOffGenerationStorage(m_worldStorage.get()));
       if (auto tile = m_tileArray->modifyTile(foregroundBlock.position)) {
         if (tile->foreground == foregroundBlock.materialId) {
           tile->foreground = EmptyMaterialId;
@@ -543,6 +586,7 @@ void WorldServer::removeCentralStructure() {
       }
     }
   }
+  m_pendingCentralRemoval.reset();
 }
 
 bool WorldServer::spawnTargetValid(SpawnTarget const& spawnTarget) const {
@@ -1482,6 +1526,8 @@ void WorldServer::update(float dt) {
 
   m_currentTime += dt;
   ++m_currentStep;
+  applyPendingBiomeChanges();
+  applyPendingCentralStructure();
   for (auto const& pair : m_clientInfo) {
     pair.second->interpolationTracker.update(m_currentTime);
     if (pair.second->clientState.netCompatibilityRules().version() < 20) {
@@ -3409,12 +3455,18 @@ void WorldServer::addBiomeRegion(Vec2I const& position, String const& biomeName,
     return;
   }
 
+  PendingBiomeChange change;
+  change.position = position;
+  change.biomeName = biomeName;
+  change.subBlockSelector = subBlockSelector;
+  change.width = width;
   for (auto region : regions) {
-    for (auto sector : m_worldStorage->sectorsForRegion(region))
+    for (auto sector : m_worldStorage->sectorsForRegion(region)) {
       m_worldStorage->triggerTerraformSector(sector);
+      change.sectors.append(sector);
+    }
   }
-
-  m_worldTemplate->addBiomeRegion(position, biomeName, subBlockSelector, width);
+  m_pendingBiomeChanges.append(std::move(change));
 }
 
 void WorldServer::expandBiomeRegion(Vec2I const& position, int newWidth) {
@@ -3427,17 +3479,70 @@ void WorldServer::expandBiomeRegion(Vec2I const& position, int newWidth) {
 
   auto regions = m_worldTemplate->previewExpandBiomeRegion(position, newWidth);
 
-  if (regions.empty()) {
+  // The add that creates this biome may still be queued. Keep the expand and
+  // choose its sectors after that add has changed the template.
+  if (regions.empty() && m_pendingBiomeChanges.empty()) {
     Logger::info("Aborting expandBiomeRegion as it would have no result!");
     return;
   }
 
+  PendingBiomeChange change;
+  change.expand = true;
+  change.position = position;
+  change.width = newWidth;
   for (auto region : regions) {
-    for (auto sector : m_worldStorage->sectorsForRegion(region))
+    for (auto sector : m_worldStorage->sectorsForRegion(region)) {
       m_worldStorage->triggerTerraformSector(sector);
+      change.sectors.append(sector);
+    }
   }
+  m_pendingBiomeChanges.append(std::move(change));
+}
 
-  m_worldTemplate->expandBiomeRegion(position, newWidth);
+bool WorldServer::biomeChangePending() const {
+  return !m_pendingBiomeChanges.empty();
+}
+
+void WorldServer::finishPendingTerrainChanges() {
+  // The generation thread and, with the preview on, the region threads do the
+  // work. This thread only waits, and it does not hold the generation lock.
+  double deadline = Time::monotonicTime() + 30.0;
+  while (Time::monotonicTime() < deadline) {
+    applyPendingBiomeChanges();
+    applyPendingCentralStructure();
+    if (!biomeChangePending() && !m_pendingCentralPlacement && !m_pendingCentralRemoval
+        && !m_worldStorage->terraformWorkPending())
+      return;
+    Thread::sleep(1);
+  }
+}
+
+void WorldServer::applyPendingBiomeChanges() {
+  while (!m_pendingBiomeChanges.empty()) {
+    auto& change = m_pendingBiomeChanges.first();
+    if (change.expand && change.sectors.empty()) {
+      auto regions = m_worldTemplate->previewExpandBiomeRegion(change.position, change.width);
+      if (regions.empty())
+        return;
+      for (auto region : regions) {
+        for (auto sector : m_worldStorage->sectorsForRegion(region)) {
+          m_worldStorage->triggerTerraformSector(sector);
+          change.sectors.append(sector);
+        }
+      }
+      return;
+    }
+    for (auto const& sector : change.sectors) {
+      auto level = m_worldStorage->sectorGenerationLevel(sector);
+      if (!level || *level != SectorGenerationLevel::Terraform)
+        return;
+    }
+    if (change.expand)
+      m_worldTemplate->expandBiomeRegion(change.position, change.width);
+    else
+      m_worldTemplate->addBiomeRegion(change.position, change.biomeName, change.subBlockSelector, change.width);
+    m_pendingBiomeChanges.eraseAt(0);
+  }
 }
 
 bool WorldServer::pregenerateAddBiome(Vec2I const& position, int width) {
@@ -4267,11 +4372,14 @@ void WorldServer::queueUpdatePackets(ConnectionId clientId, bool sendRemoteUpdat
   }
 
   unsigned sendBudget = sectorSendBudgetPerClient(m_serverConfig.optUInt("sectorSendBudgetPerClient"));
+  size_t byteBudget = sectorSendByteBudgetPerClient(m_serverConfig.optUInt("sectorSendByteBudgetPerClient"));
   auto readySectors = selectReadySectorsToSend(clientInfo->pendingSectors.values(),
       [this](ServerTileSectorArray::Sector const& sector) {
         return m_worldStorage->sectorActive(sector);
       },
       sendBudget);
+  size_t bytesSent = 0;
+  unsigned sectorsSent = 0;
   for (auto sector : readySectors) {
     shared_ptr<TileArrayUpdatePacket> tileArrayUpdate;
     if (auto cached = m_sectorTilePackets.ptr(sector)) {
@@ -4288,10 +4396,20 @@ void WorldServer::queueUpdatePackets(ConnectionId clientId, bool sendRemoteUpdat
       m_sectorTilePackets.add(sector, tileArrayUpdate);
     }
 
+    DataStreamBuffer packetBytes;
+    tileArrayUpdate->write(packetBytes);
+    size_t packetSize = packetBytes.data().size();
+    // The first sector of the update still goes out when it alone exceeds the
+    // byte budget, so a client is not stuck behind a packet that never fits.
+    if (sectorsSent > 0 && bytesSent + packetSize > byteBudget)
+      break;
+
     clientInfo->outgoingPackets.append(tileArrayUpdate);
     if (m_explorationProfile)
       m_explorationProfile->recordTilePacket(tileArrayUpdate->min);
     clientInfo->pendingSectors.remove(sector);
+    bytesSent += packetSize;
+    ++sectorsSent;
   }
 
   for (auto pos : clientInfo->pendingTileUpdates) {
@@ -4395,6 +4513,10 @@ void WorldServer::updateDamage(float dt) {
 }
 
 void WorldServer::sync() {
+  finishPendingTerrainChanges();
+  // The generation thread writes the same sectors. Hold it still while they
+  // are copied out, or a neighbor can be unloaded between the wait and the save.
+  PreviewOffGenerationGuard generationGuard(previewOffGenerationStorage(m_worldStorage.get()));
   writeMetadata();
   m_worldStorage->sync();
 }
@@ -4404,6 +4526,9 @@ void WorldServer::unloadAll(bool force) {
 }
 
 WorldChunks WorldServer::readChunks() {
+  // A save must see the biome and the structure after the queued work finished.
+  finishPendingTerrainChanges();
+  PreviewOffGenerationGuard generationGuard(previewOffGenerationStorage(m_worldStorage.get()));
   writeMetadata();
   return m_worldStorage->readChunks();
 }

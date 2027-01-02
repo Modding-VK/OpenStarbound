@@ -197,6 +197,7 @@ TEST_F(LogicalWindowTerraformTest, EnteringATerraformedZoneReturns) {
     server->generateRegion(surroundingsAt(1000));
   });
   EXPECT_TRUE(regionActive(surroundingsAt(1000)));
+  ASSERT_TRUE(waitForRegion(surroundingsAt(1000)));
   expectGround(zoneAt(1000), "newblock");
   expectTilesFollowTheTemplate(surroundingsAt(1000));
 }
@@ -210,6 +211,7 @@ TEST_F(LogicalWindowTerraformTest, EnteringAnExpandedZoneReturns) {
     server->expandBiomeRegion({1000, SurfaceY}, ZoneWidth * 3);
     server->generateRegion(surroundingsAt(1000).padded(Vec2I(ZoneWidth, 0)));
   });
+  ASSERT_TRUE(waitForRegion(surroundingsAt(1000).padded(Vec2I(ZoneWidth, 0))));
   expectGround(zoneAt(1000).padded(Vec2I(ZoneWidth, 0)), "newblock");
   expectTilesFollowTheTemplate(surroundingsAt(1000).padded(Vec2I(ZoneWidth, 0)));
 }
@@ -219,13 +221,16 @@ TEST_F(LogicalWindowTerraformTest, StoredTerraformSectorsCompleteAfterReopening)
   createTerrestrialWorld();
   server->generateRegion(surroundingsAt(1000));
   server->addBiomeRegion({1000, SurfaceY}, "newbiome", "none", ZoneWidth);
-  EXPECT_FALSE(server->regionActive(zoneAt(1000)));
+  server->generateRegion(surroundingsAt(1000));
+  ASSERT_TRUE(waitForRegion(surroundingsAt(1000)));
+  expectGround(zoneAt(1000), "newblock");
 
   setPreview(true);
   requireReturns("Entering a zone stored before it was terraformed", [&] {
     reopenWorld();
     server->generateRegion(surroundingsAt(1000));
   });
+  ASSERT_TRUE(waitForRegion(surroundingsAt(1000)));
   expectGround(zoneAt(1000), "newblock");
   expectTilesFollowTheTemplate(surroundingsAt(1000));
 }

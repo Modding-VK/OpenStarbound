@@ -10,6 +10,9 @@ TEST(SectorSendBudget, DefaultIsOneLogicalRegionAndDoesNotCopyTwoHundred) {
   EXPECT_EQ(sectorSendBudgetPerClient(Maybe<uint64_t>(0)), 4u);
   EXPECT_EQ(sectorSendBudgetPerClient(Maybe<uint64_t>(6)), 6u);
   EXPECT_EQ(sectorSendBudgetPerClient(Maybe<uint64_t>(200)), 64u);
+  EXPECT_EQ(sectorSendByteBudgetPerClient({}), 1024u * 1024u);
+  EXPECT_EQ(sectorSendByteBudgetPerClient(Maybe<uint64_t>(0)), 1024u * 1024u);
+  EXPECT_EQ(sectorSendByteBudgetPerClient(Maybe<uint64_t>(4096)), 4096u);
 }
 
 TEST(SectorSendBudget, InactiveSectorDoesNotBlockReadySectorsOrTheBudget) {

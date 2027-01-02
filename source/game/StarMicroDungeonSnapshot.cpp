@@ -1,4 +1,5 @@
 #include "StarMicroDungeonSnapshot.hpp"
+#include "StarWorldStorage.hpp"
 
 #include "StarBiome.hpp"
 #include "StarContainerObject.hpp"
@@ -100,6 +101,10 @@ public:
   void release(SnapshotEntity const& entity) {
     for (auto space : entity.spaces)
       m_entityOccupied.remove(m_geometry.xwrap(space + entity.tilePosition));
+  }
+
+  HashMap<ServerTileSectorArray::Sector, shared_ptr<ServerTileSectorArray::Array>> const& sectors() const {
+    return m_sectors;
   }
 
   void addLocal(EntityPtr entity, Vec2I tilePosition, bool object, bool plant) {
@@ -791,7 +796,36 @@ shared_ptr<MicroDungeonFactoryProduct> computeMicroDungeonFactories(MicroDungeon
     product->results.append(std::move(result));
   }
   product->journal = facade->takeJournal();
+  product->sectors = world->sectors();
   return product;
+}
+
+void installMicroDungeonProduct(WorldStorage* worldStorage, DungeonGeneratorWorldFacade& facade,
+    MicroDungeonFactoryProduct const& product) {
+  if (!worldStorage)
+    return;
+  auto tileArray = worldStorage->tileArray();
+  for (auto const& entry : product.sectors) {
+    if (!entry.second || !tileArray->sectorLoaded(entry.first))
+      continue;
+    tileArray->loadSector(entry.first, make_unique<ServerTileSectorArray::Array>(*entry.second));
+  }
+  List<MicroDungeonJournalEntry> liveEntries;
+  for (auto const& entry : product.journal) {
+    switch (entry.kind) {
+      case MicroDungeonJournalEntry::Kind::ForegroundMaterial:
+      case MicroDungeonJournalEntry::Kind::BackgroundMaterial:
+      case MicroDungeonJournalEntry::Kind::ForegroundMod:
+      case MicroDungeonJournalEntry::Kind::BackgroundMod:
+      case MicroDungeonJournalEntry::Kind::Liquid:
+      case MicroDungeonJournalEntry::Kind::DungeonId:
+        break;
+      default:
+        liveEntries.append(entry);
+        break;
+    }
+  }
+  replayMicroDungeonJournal(facade, liveEntries);
 }
 
 void replayMicroDungeonJournal(DungeonGeneratorWorldFacade& facade, List<MicroDungeonJournalEntry> const& journal) {

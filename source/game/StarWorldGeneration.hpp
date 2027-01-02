@@ -146,6 +146,8 @@ public:
   List<Sector> readyBaseTileSectors(WorldStorage* worldStorage) override;
   List<Sector> readyMicroDungeonPlanSectors(WorldStorage* worldStorage) override;
   bool admitBaseTilesPreparation(WorldStorage* worldStorage, Sector const& sector) override;
+  void terraformQueueDrained() override;
+  bool terraformTemplateReady() override;
   bool admitMicroDungeonPlanPreparation(WorldStorage* worldStorage, Sector const& sector) override;
   uint64_t ownerStagesComputedOnWorkers() const override;
   uint64_t baseTilesComputedOnWorkers() const override;

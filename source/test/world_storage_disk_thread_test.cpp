@@ -150,7 +150,10 @@ protected:
 // inserted. Installation stays on the caller.
 TEST_F(WorldStorageDiskThreadTest, ReloadSeesAWriteThatIsStillPending) {
   ServerTileSectorArray::Sector sector{1, 1};
-  storage->loadSector(sector);
+  ASSERT_TRUE(waitFor([&] {
+    storage->loadSector(sector);
+    return storage->sectorLoadLevel(sector) >= SectorLoadLevel::Tiles;
+  }));
   Vec2I tilePos = storage->tileArray()->sectorRegion(sector).min();
   storage->tileArray()->modifyTile(tilePos)->foreground = StructureMaterialId;
 
@@ -159,7 +162,10 @@ TEST_F(WorldStorageDiskThreadTest, ReloadSeesAWriteThatIsStillPending) {
   ASSERT_TRUE(waitFor([&] { return storage->diskWriteHeld(); }));
 
   requireReturns("Reloading a sector while its write is pending", [&] {
-    storage->loadSector(sector);
+    ASSERT_TRUE(waitFor([&] {
+      storage->loadSector(sector);
+      return storage->sectorLoadLevel(sector) >= SectorLoadLevel::Tiles;
+    }));
   });
   EXPECT_EQ(storage->tileArray()->tile(tilePos).foreground, StructureMaterialId);
   EXPECT_TRUE(storage->diskWriteHeld());
@@ -172,7 +178,10 @@ TEST_F(WorldStorageDiskThreadTest, ReloadSeesAWriteThatIsStillPending) {
   storage.reset();
 
   storage = std::make_unique<WorldStorage>(chunks, facade);
-  storage->loadSector(sector);
+  ASSERT_TRUE(waitFor([&] {
+    storage->loadSector(sector);
+    return storage->sectorLoadLevel(sector) >= SectorLoadLevel::Tiles;
+  }));
   EXPECT_EQ(storage->tileArray()->tile(tilePos).foreground, StructureMaterialId);
 }
 
