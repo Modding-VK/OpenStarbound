@@ -559,3 +559,48 @@ TEST_F(LogicalWindowPreviewToggleTest, PreviewOffKeepsTheLegacyQueueAndWorkerPoo
   EXPECT_FALSE(storage->logicalWindowPreviewEnabled());
   EXPECT_EQ(storage->lastLogicalRegionPassDeadlineMilliseconds(), 0u);
 }
+
+// A published sector that nobody requested may finish generation, then it
+// leaves the active set. The requested sector stays active.
+TEST_F(LogicalWindowPreviewToggleTest, UnrequestedAdvanceSectorDoesNotStayActive) {
+  storage->setLogicalWindowPreview(true);
+  storage->publishLogicalWindow(firstRegions(), 1);
+  List<WorldStorage::Sector> requested;
+  requested.append({0, 0});
+  storage->noteSectorRequests(requested);
+
+  bool advanceActiveWithoutRequest = false;
+  ASSERT_TRUE(waitFor([&] {
+    storage->lockLogicalWindowLive();
+    auto level = storage->sectorGenerationLevel({2, 0});
+    bool advanceActive = storage->sectorActive({2, 0});
+    bool requestedActive = storage->sectorActive({0, 0});
+    auto load = storage->sectorLoadLevelOrNone({2, 0});
+    storage->unlockLogicalWindowLive();
+    if (level && *level == SectorGenerationLevel::Complete && advanceActive)
+      advanceActiveWithoutRequest = true;
+    return requestedActive && level && *level == SectorGenerationLevel::Complete
+        && !advanceActive
+        && load >= SectorLoadLevel::Tiles && load < SectorLoadLevel::Loaded;
+  }));
+  EXPECT_FALSE(advanceActiveWithoutRequest);
+  EXPECT_TRUE(sectorActive({0, 0}));
+}
+
+// Prefetch loads tiles to advance work. Once the prefetch queue drops the
+// sector and nobody requested it, the tiles leave memory before the sector TTL.
+TEST_F(LogicalWindowPreviewToggleTest, PrefetchSectorLeavesMemoryWhenNoLongerQueued) {
+  storage->queueSectorPrefetch({3, 3});
+  storage->generateQueue({}, 2.0);
+  ASSERT_TRUE(waitFor([&] {
+    storage->generateQueue({}, 0.25);
+    auto level = storage->sectorGenerationLevel({3, 3});
+    return level && *level >= SectorGenerationLevel::BaseTiles;
+  }));
+  EXPECT_FALSE(sectorActive({3, 3}));
+
+  ASSERT_TRUE(waitFor([&] {
+    storage->tick(0.05f, nullptr);
+    return storage->sectorLoadLevelOrNone({3, 3}) == SectorLoadLevel::None;
+  }));
+}

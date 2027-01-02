@@ -479,6 +479,9 @@ private:
   ServerWeatherPtr surfaceWeather() const;
 
   Json m_serverConfig;
+  // One built tile packet per sector per update, reused by each client that
+  // still has budget for that sector.
+  HashMap<ServerTileSectorArray::Sector, shared_ptr<TileArrayUpdatePacket>> m_sectorTilePackets;
 
   WorldTemplatePtr m_worldTemplate;
   WorldStructure m_centralStructure;

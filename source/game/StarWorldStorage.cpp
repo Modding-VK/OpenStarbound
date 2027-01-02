@@ -949,6 +949,7 @@ void WorldStorage::previewOffGenerationLoop() {
 void WorldStorage::activateSector(Sector sector) {
   try {
     throwIfLogicalRegionThreadFailed();
+    noteSectorRequest(sector);
     if (m_logicalWindowPreview) {
       // Callers still require a complete sector on return. The world thread
       // only publishes the logical region; the sector thread generates it.
@@ -1049,6 +1050,7 @@ void WorldStorage::activateSector(Sector sector) {
 void WorldStorage::queueSectorActivation(Sector sector) {
   RecursiveMutexLocker previewOffLocker(m_previewOffGenerationMutex);
   ensurePreviewOffGenerationThread();
+  noteSectorRequest(sector);
   m_prefetchQueue.remove(sector);
   if (auto p = m_sectorMetadata.ptr(sector)) {
     p->timeToLive = randomizedSectorTTL();
@@ -1087,6 +1089,8 @@ void WorldStorage::queueSectorPrefetch(Sector sector) {
   }
   auto inserted = m_prefetchQueue.insert(sector, m_generationQueueTimeToLive);
   inserted.first->second = m_generationQueueTimeToLive;
+  if (!m_sectorRequestsTracked || !m_requestedSectors.contains(sector))
+    m_advanceOnlySectors.add(sector);
 }
 
 void WorldStorage::triggerTerraformSector(Sector sector) {
@@ -2225,6 +2229,18 @@ void WorldStorage::tick(float dt, String const* worldId) {
         setSectorTimeToLive(sector, randomizedSectorTTL());
       } else if (needsUnload) {
         (unloadSectorToLevel(sector, SectorLoadLevel::None) ? unloaded : skipped)++;
+      } else if (m_advanceOnlySectors.contains(sector)
+          && !m_prefetchQueue.contains(sector) && !m_generationQueue.contains(sector)
+          && (!m_sectorRequestsTracked || !m_requestedSectors.contains(sector))) {
+        // Prefetch finished or expired and nobody asked for the sector.
+        // Drop it now instead of keeping the advance-only tiles for the
+        // ordinary sector lifetime. The sector was not loaded with entities.
+        if (unloadSectorToLevel(sector, SectorLoadLevel::None)) {
+          m_advanceOnlySectors.remove(sector);
+          ++unloaded;
+        } else {
+          ++skipped;
+        }
       } else if (!zombieEntities.empty()) {
         List<EntityPtr> zombiesToStore;
         List<EntityPtr> zombiesToRemove;
@@ -3379,6 +3395,58 @@ void WorldStorage::publishLogicalWindow(List<Vec2U> const& regions, uint64_t epo
   m_logicalSectorRuntime->publishLogicalRegions(regions, epoch);
 }
 
+void WorldStorage::noteSectorRequests(List<Sector> const& sectors) {
+  RecursiveMutexLocker locker(m_logicalWindowLiveMutex);
+  m_sectorRequestsTracked = true;
+  m_requestedSectors.clear();
+  for (auto const& sector : sectors) {
+    m_requestedSectors.add(sector);
+    m_advanceOnlySectors.remove(sector);
+  }
+}
+
+void WorldStorage::noteSectorRequest(Sector const& sector) {
+  RecursiveMutexLocker locker(m_logicalWindowLiveMutex);
+  m_sectorRequestsTracked = true;
+  m_requestedSectors.add(sector);
+  m_advanceOnlySectors.remove(sector);
+}
+
+bool WorldStorage::sectorRequested(Sector const& sector) const {
+  RecursiveMutexLocker locker(m_logicalWindowLiveMutex);
+  if (!m_sectorRequestsTracked)
+    return true;
+  return m_requestedSectors.contains(sector);
+}
+
+SectorLoadLevel WorldStorage::sectorLoadLevelOrNone(Sector const& sector) const {
+  if (auto metadata = m_sectorMetadata.ptr(sector))
+    return metadata->loadLevel;
+  return SectorLoadLevel::None;
+}
+
+void WorldStorage::releaseAdvanceOnlySector(Sector const& sector) {
+  if (!m_sectorRequestsTracked || m_requestedSectors.contains(sector))
+    return;
+  auto metadata = m_sectorMetadata.ptr(sector);
+  if (!metadata || metadata->generationLevel != SectorGenerationLevel::Complete)
+    return;
+  if (metadata->loadLevel <= SectorLoadLevel::Tiles)
+    return;
+  if (m_entityMap) {
+    bool keepAlive = false;
+    m_entityMap->forEachEntity(RectF(m_tileArray->sectorRegion(sector)), [&](EntityPtr const& entity) {
+      if (!keepAlive && belongsInSector(sector, entity->position()) && m_generatorFacade->entityKeepAlive(this, entity))
+        keepAlive = true;
+    });
+    if (keepAlive) {
+      metadata->timeToLive = randomizedSectorTTL();
+      return;
+    }
+  }
+  unloadSectorToLevel(sector, SectorLoadLevel::Tiles);
+}
+
 void WorldStorage::noteLogicalWindowInterest(List<Sector> const& sectors) {
   RecursiveMutexLocker locker(m_logicalWindowLiveMutex);
   if (!m_tileArray)
@@ -3584,6 +3652,17 @@ bool WorldStorage::advanceLogicalPhysicalSectorBody(Sector const& sector) {
       return false;
     if (havePreparedTiles)
       installPreparedLogicalTiles(sector, std::move(preparedTiles));
+    // Generation, including terraform, needs this sector loaded. A sector
+    // that is already complete and unrequested does not stay loaded.
+    bool requested = !m_sectorRequestsTracked || m_requestedSectors.contains(sector);
+    if (!requested) {
+      if (auto metadata = m_sectorMetadata.ptr(sector))
+        level = metadata->generationLevel;
+      if (level == SectorGenerationLevel::Complete) {
+        releaseAdvanceOnlySector(sector);
+        return sectorActive(sector);
+      }
+    }
     m_logicalNeighborRecursion = false;
     try {
       loadSectorToLevel(sector, SectorLoadLevel::Loaded);
@@ -3604,6 +3683,14 @@ bool WorldStorage::advanceLogicalPhysicalSectorBody(Sector const& sector) {
       if (sectorLoadLevel(sector) != SectorLoadLevel::Loaded)
         return false;
       for (auto const& neighbor : adjacentSectors(sector)) {
+        // A complete neighbor that nobody requested stays at tiles. Its tiles
+        // are enough for this terraform. An unfinished neighbor still has to
+        // be loaded.
+        if (auto neighborMeta = m_sectorMetadata.ptr(neighbor)) {
+          if (neighborMeta->generationLevel == SectorGenerationLevel::Complete
+              && neighborMeta->loadLevel >= SectorLoadLevel::Tiles)
+            continue;
+        }
         if (sectorLoadLevel(neighbor) < SectorLoadLevel::Entities)
           return false;
       }
@@ -3614,10 +3701,13 @@ bool WorldStorage::advanceLogicalPhysicalSectorBody(Sector const& sector) {
       metadata.generationLevel = SectorGenerationLevel::Complete;
       m_tileArray->markSectorDirty(sector);
       metadata.timeToLive = randomizedSectorTTL();
+      releaseAdvanceOnlySector(sector);
       return sectorActive(sector);
     }
-    if (level >= SectorGenerationLevel::Complete)
+    if (level == SectorGenerationLevel::Complete) {
+      releaseAdvanceOnlySector(sector);
       return sectorActive(sector);
+    }
     snapshot.sector = sector;
     if (level == SectorGenerationLevel::None) {
       snapshot.stage = SectorGenerationLevel::BaseTiles;
@@ -3766,6 +3856,7 @@ bool WorldStorage::advanceLogicalPhysicalSectorBody(Sector const& sector) {
     if (metadata->generationLevel == SectorGenerationLevel::Complete)
       LogicalGenerationMetrics::noteCompleted();
   }
+  releaseAdvanceOnlySector(sector);
   return sectorActive(sector);
 }
 
@@ -3786,8 +3877,17 @@ LogicalSectorFact WorldStorage::captureLogicalSectorFact(Sector const& sector) {
 void WorldStorage::renewLogicalPhysicalSector(Sector const& sector) {
   RecursiveMutexLocker locker(m_logicalWindowLiveMutex);
   LogicalRegionUnwindNote unwind(*this);
-  if (auto metadata = m_sectorMetadata.ptr(sector))
+  auto metadata = m_sectorMetadata.ptr(sector);
+  if (!metadata)
+    return;
+  bool requested = !m_sectorRequestsTracked || m_requestedSectors.contains(sector);
+  if (requested) {
     metadata->timeToLive = randomizedSectorTTL();
+    return;
+  }
+  // Generated ahead of any request. Tiles may stay while the region is
+  // published, but a complete sector does not stay active.
+  releaseAdvanceOnlySector(sector);
 }
 
 void WorldStorage::serviceLogicalPhysicalSector(Sector const& sector, float dt) {

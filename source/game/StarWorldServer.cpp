@@ -19,6 +19,7 @@
 #include "StarWorldRegionCoordinator.hpp"
 #include "StarWorldRegionRuntime.hpp"
 #include "StarLogicalWindow.hpp"
+#include "StarSectorSendBudget.hpp"
 #include "StarLogicalSectorRuntime.hpp"
 #include "StarWorldRegionPartition.hpp"
 #include "StarItemDescriptor.hpp"
@@ -2617,6 +2618,18 @@ void WorldServer::update(float dt) {
   bool workersEnabled = threading.getUInt("sectorWorkers", 0) > 0
       || performanceMode == "adaptive" || performanceMode == "aggressive" || performanceMode == "dynamic";
   bool prefetchEnabled = prefetchPad > 0 && workersEnabled;
+  List<WorldStorage::Sector> requestedSectors;
+  for (auto const& pair : m_clientInfo) {
+    for (auto const& monitoredRegion : pair.second->monitoringRegions(m_entityMap)) {
+      requestedSectors.appendAll(m_worldStorage->sectorsForRegion(monitoredRegion));
+      // With the preview off, the active pad is what the server keeps
+      // simulated around the client. The prefetch ring is not a request.
+      if (!logicalPreviewAtStart)
+        requestedSectors.appendAll(m_worldStorage->sectorsForRegion(monitoredRegion.padded(activeRegionPad)));
+    }
+  }
+  m_worldStorage->noteSectorRequests(requestedSectors);
+  m_sectorTilePackets.clear();
   if (logicalPreviewAtStart) {
     // The world thread publishes logical regions only. Sector threads process
     // the physical terrain of those regions.
@@ -4023,6 +4036,8 @@ bool WorldServer::signalRegion(RectI const& region) {
       m_worldStorage->loadSector(sector);
   } else if (m_worldStorage->logicalWindowPreviewEnabled()) {
     m_worldStorage->noteLogicalWindowInterest(sectors);
+    for (auto const& sector : sectors)
+      m_worldStorage->noteSectorRequest(sector);
   } else {
     for (auto const& sector : sectors)
       m_worldStorage->queueSectorActivation(sector);
@@ -4231,17 +4246,26 @@ void WorldServer::queueUpdatePackets(ConnectionId clientId, bool sendRemoteUpdat
       clientInfo->outgoingPackets.append(make_shared<EnvironmentUpdatePacket>(std::move(skyDelta), std::move(weatherDelta)));
   }
 
-  for (auto sector : clientInfo->pendingSectors.values()) {
-    if (!m_worldStorage->sectorActive(sector))
-      continue;
-
-    auto tileArrayUpdate = make_shared<TileArrayUpdatePacket>();
-    auto sectorTiles = m_tileArray->sectorRegion(sector);
-    tileArrayUpdate->min = sectorTiles.min();
-    tileArrayUpdate->array.resize(Vec2S(sectorTiles.width(), sectorTiles.height()));
-    for (int x = sectorTiles.xMin(); x < sectorTiles.xMax(); ++x) {
-      for (int y = sectorTiles.yMin(); y < sectorTiles.yMax(); ++y)
-        writeNetTile({x, y}, tileArrayUpdate->array(x - sectorTiles.xMin(), y - sectorTiles.yMin()));
+  unsigned sendBudget = sectorSendBudgetPerClient(m_serverConfig.optUInt("sectorSendBudgetPerClient"));
+  auto readySectors = selectReadySectorsToSend(clientInfo->pendingSectors.values(),
+      [this](ServerTileSectorArray::Sector const& sector) {
+        return m_worldStorage->sectorActive(sector);
+      },
+      sendBudget);
+  for (auto sector : readySectors) {
+    shared_ptr<TileArrayUpdatePacket> tileArrayUpdate;
+    if (auto cached = m_sectorTilePackets.ptr(sector)) {
+      tileArrayUpdate = *cached;
+    } else {
+      tileArrayUpdate = make_shared<TileArrayUpdatePacket>();
+      auto sectorTiles = m_tileArray->sectorRegion(sector);
+      tileArrayUpdate->min = sectorTiles.min();
+      tileArrayUpdate->array.resize(Vec2S(sectorTiles.width(), sectorTiles.height()));
+      for (int x = sectorTiles.xMin(); x < sectorTiles.xMax(); ++x) {
+        for (int y = sectorTiles.yMin(); y < sectorTiles.yMax(); ++y)
+          writeNetTile({x, y}, tileArrayUpdate->array(x - sectorTiles.xMin(), y - sectorTiles.yMin()));
+      }
+      m_sectorTilePackets.add(sector, tileArrayUpdate);
     }
 
     clientInfo->outgoingPackets.append(tileArrayUpdate);

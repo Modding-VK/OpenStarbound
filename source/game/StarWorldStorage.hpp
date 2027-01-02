@@ -313,6 +313,14 @@ public:
   uint64_t baseTilesComputedOnWorkers() const;
   uint64_t microDungeonFactoriesComputedOnWorkers() const;
   void noteLogicalWindowInterest(List<Sector> const& sectors);
+  // Replaces the sectors a client or an activation asked for on this update.
+  // Until the first call, published sectors keep the previous lifetime.
+  void noteSectorRequests(List<Sector> const& sectors);
+  void noteSectorRequest(Sector const& sector);
+  bool sectorRequested(Sector const& sector) const;
+  // Load level of a sector that is not in metadata. Unlike sectorLoadLevel,
+  // a missing sector reads as None.
+  SectorLoadLevel sectorLoadLevelOrNone(Sector const& sector) const;
   List<Vec2U> takeLogicalWindowExtras();
   void lockLogicalWindowLive();
   void unlockLogicalWindowLive();
@@ -531,6 +539,9 @@ private:
   static void closeAfterFailure(BTreeDatabase& db);
   void throwIfLogicalRegionThreadFailed();
   bool advanceLogicalPhysicalSectorBody(Sector const& sector);
+  // Caller holds the live lock. A complete sector that nobody requested
+  // drops to tiles, unless an entity asks for the sector to stay.
+  void releaseAdvanceOnlySector(Sector const& sector);
   // Exclusive decoded tiles. TileSectorStore owns a unique_ptr array; this
   // aggregate is Rule of Zero and is only moved into the live install.
   struct LogicalPreparedTileLoad {
@@ -658,6 +669,9 @@ private:
   float m_logicalWindowDelta = 0.0f;
   uint64_t m_logicalWindowEpoch = 0;
   List<Vec2U> m_logicalWindowExtras;
+  bool m_sectorRequestsTracked = false;
+  HashSet<Sector> m_requestedSectors;
+  HashSet<Sector> m_advanceOnlySectors;
   // Tile data exposes mutation revisions through TileSectorArray. Entity state
   // remains fully synchronized because scripts can mutate entities without
   // passing through WorldStorage.
