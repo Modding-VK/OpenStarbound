@@ -154,6 +154,9 @@ public:
   bool logicalWindowPreviewEnabled() const;
   unsigned lastLogicalRegionPassDeadlineMilliseconds() const;
   size_t logicalComputeLeaseLimit() const;
+  uint64_t ownerStagesComputedOnWorkers() const;
+  uint64_t baseTilesComputedOnWorkers() const;
+  uint64_t microDungeonFactoriesComputedOnWorkers() const;
   // Enable opt-in wall-clock timing of the major WorldServer::update phases.
   void setUpdateProfilingEnabled(bool enabled);
   Json updateProfilingData() const;
@@ -243,6 +246,7 @@ public:
   size_t setTileProtection(List<DungeonId> const& dungeonIds, bool isProtected);
   // used to globally, temporarily disable protection for certain operations
   void setTileProtectionEnabled(bool enabled);
+  bool tileProtectionEnabled() const;
 
   void setDungeonGravity(DungeonId dungeonId, Maybe<float> gravity);
   void setDungeonBreathable(DungeonId dungeonId, Maybe<bool> breathable);
@@ -429,6 +433,9 @@ private:
   typedef function<ServerTile const& (Vec2I)> ServerTileGetter;
 
   void init(bool firstTime);
+  // Waits until a queued preview-off region is complete. The generation lock
+  // stays free while this waits.
+  void waitForGeneratedRegion(RectI const& region);
 
   // Returns nothing if the processing defined by the given configuration entry
   // should not run this tick, if it should run this tick, returns the number

@@ -122,6 +122,10 @@ struct LogicalGenerationSnapshot {
   shared_ptr<WorldGenerationJsonSnapshot const> templateStore;
   // The commit samples the template too, not only the preparation.
   bool commitSamplesTemplate = false;
+  // Copied with the tiles so a worker can finish the stage without the live array.
+  Vec2U worldSize;
+  ServerTile defaultTile;
+  bool floatingDungeonWorld = false;
 };
 
 struct LogicalGenerationResult {
@@ -168,6 +172,12 @@ struct WorldGeneratorFacade {
   // have established all BaseTiles prerequisites; applying a completed plan
   // remains exclusively in the normal generation path.
   virtual bool admitMicroDungeonPlanPreparation(WorldStorage*, Sector const&) { return false; }
+
+  // CaveLiquid and Finalize stages whose calculation ran on a sector worker
+  // while the logical window preview was off. The world thread only commits.
+  virtual uint64_t ownerStagesComputedOnWorkers() const { return 0; }
+  virtual uint64_t baseTilesComputedOnWorkers() const { return 0; }
+  virtual uint64_t microDungeonFactoriesComputedOnWorkers() const { return 0; }
 
   // Fills a private tile array. Does not read or write WorldStorage tiles.
   // Returns false when the array was not filled and must be discarded.
@@ -298,6 +308,9 @@ public:
   // 0 when SectorThreadTerrain is off and no region runtime exists.
   unsigned lastLogicalRegionPassDeadlineMilliseconds() const;
   size_t logicalComputeLeaseLimit() const;
+  uint64_t ownerStagesComputedOnWorkers() const;
+  uint64_t baseTilesComputedOnWorkers() const;
+  uint64_t microDungeonFactoriesComputedOnWorkers() const;
   void noteLogicalWindowInterest(List<Sector> const& sectors);
   List<Vec2U> takeLogicalWindowExtras();
   void lockLogicalWindowLive();
@@ -339,9 +352,18 @@ public:
   // JsonException @64a77b7b; 0xC0000409 @af659805). Enough for captureRegionalSnapshots.
   void loadHarnessSector(Sector sector);
   // Fully load, reset the TTL, and if necessary, fully generate the given
-  // sector. `initialRegionAsyncPreview` may use private worker calculations,
-  // but this method still returns only after owner-thread publication.
+  // sector. With the preview off and workers in the pool, this queues the
+  // sector and returns before it is complete. The generation thread finishes
+  // it. With no workers, this still returns only after publication.
   void activateSector(Sector sector);
+  // Preview off, with workers: the tick does not run generateQueue. This
+  // thread does, and callers that touch the same storage take the same lock.
+  void lockPreviewOffGeneration();
+  void unlockPreviewOffGeneration();
+  bool previewOffGenerationThreadRunning() const;
+  void setPreviewOffGenerationBudget(Maybe<size_t> sectorGenerationLevelLimit, double timeLimit);
+  void setPreviewOffGenerationOrdering(function<bool(Sector, Sector)> sectorOrdering);
+  void stopPreviewOffGenerationThread();
   // Queue the given sector for activation, if it is not already active.  If
   // the sector is loaded at all, also resets the TTL.
   void queueSectorActivation(Sector sector);
@@ -390,7 +412,7 @@ public:
   WorldGenerationQueueSnapshot generationQueueSnapshot(double overdueSeconds);
   // Owner-thread-only snapshot for the performance policy.  Unlike
   // generationQueueSnapshot, this does not reset performance-window counters.
-  size_t generationQueueSize() const { return m_generationQueue.size(); }
+  size_t generationQueueSize() const;
   // Extra 1 S2: push generation/prefetch queue weights into SectorHeatMapExtra (no-op if OFF).
   void sampleSectorHeatMapQueues() const;
   void setPerformanceSamplingEnabled(bool enabled);
@@ -602,6 +624,17 @@ private:
   // How many lockLogicalWindowLive holds the calling thread has. One thread can
   // hold the locks of two worlds, so each storage counts its own.
   unsigned logicalWindowLiveHolds() const;
+
+  void ensurePreviewOffGenerationThread();
+  void previewOffGenerationLoop();
+
+  mutable RecursiveMutex m_previewOffGenerationMutex;
+  ThreadFunction<void> m_previewOffGenerationThread;
+  std::atomic<bool> m_previewOffGenerationStop{false};
+  std::atomic<bool> m_previewOffGenerationRunning{false};
+  Maybe<size_t> m_previewOffGenerationLevelLimit;
+  double m_previewOffGenerationTimeLimit = 0.008;
+  function<bool(Sector, Sector)> m_previewOffGenerationOrdering;
 
   mutable RecursiveMutex m_logicalWindowLiveMutex;
   // Written only by the thread that holds the mutex.

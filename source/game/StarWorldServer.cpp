@@ -189,6 +189,30 @@ private:
   WorldStorage* m_storage;
 };
 
+// Preview off: the generation thread writes the same storage. Null takes nothing.
+class PreviewOffGenerationGuard {
+public:
+  explicit PreviewOffGenerationGuard(WorldStorage* storage) : m_storage(storage) {
+    if (m_storage)
+      m_storage->lockPreviewOffGeneration();
+  }
+  ~PreviewOffGenerationGuard() {
+    if (m_storage)
+      m_storage->unlockPreviewOffGeneration();
+  }
+  PreviewOffGenerationGuard(PreviewOffGenerationGuard const&) = delete;
+  PreviewOffGenerationGuard& operator=(PreviewOffGenerationGuard const&) = delete;
+
+private:
+  WorldStorage* m_storage;
+};
+
+WorldStorage* previewOffGenerationStorage(WorldStorage* storage) {
+  if (storage && !storage->logicalWindowPreviewEnabled())
+    return storage;
+  return nullptr;
+}
+
 }
 
 EnumMap<WorldServerFidelity> const WorldServerFidelityNames{
@@ -253,6 +277,7 @@ WorldServer::~WorldServer() {
     m_explorationProfile->report(true);
   // World scripts and entity scripts share LuaRoot's LuaEngine. Join sector
   // threads before any uninit, including the later unloadAll path.
+  m_worldStorage->stopPreviewOffGenerationThread();
   m_worldStorage->stopLogicalWindowThreads();
   for (auto& p : m_scriptContexts)
     p.second->uninit();
@@ -394,6 +419,15 @@ void WorldServer::initLua(UniverseServer* universe) {
   }
 }
 
+void WorldServer::waitForGeneratedRegion(RectI const& region) {
+  // The caller must not hold the preview-off generation lock: the generation
+  // thread needs it to finish the sector.
+  if (!m_worldStorage->previewOffGenerationThreadRunning())
+    return;
+  while (!regionActive(region))
+    Thread::sleep(1);
+}
+
 WorldStructure WorldServer::setCentralStructure(WorldStructure centralStructure) {
   // generateRegion releases this while it waits for the sector threads.
   LogicalWindowLiveGuard liveGuard(m_worldStorage->logicalWindowPreviewEnabled() ? m_worldStorage.get() : nullptr);
@@ -407,7 +441,10 @@ WorldStructure WorldServer::setCentralStructure(WorldStructure centralStructure)
 
   auto materialDatabase = Root::singleton().materialDatabase();
   for (auto const& foregroundBlock : m_centralStructure.foregroundBlocks()) {
-    generateRegion(RectI::withSize(foregroundBlock.position, {1, 1}));
+    auto region = RectI::withSize(foregroundBlock.position, {1, 1});
+    generateRegion(region);
+    waitForGeneratedRegion(region);
+    PreviewOffGenerationGuard generationGuard(previewOffGenerationStorage(m_worldStorage.get()));
     if (auto tile = m_tileArray->modifyTile(foregroundBlock.position)) {
       if (tile->foreground == EmptyMaterialId) {
         tile->foreground = foregroundBlock.materialId;
@@ -422,7 +459,10 @@ WorldStructure WorldServer::setCentralStructure(WorldStructure centralStructure)
   }
 
   for (auto const& backgroundBlock : m_centralStructure.backgroundBlocks()) {
-    generateRegion(RectI::withSize(backgroundBlock.position, {1, 1}));
+    auto region = RectI::withSize(backgroundBlock.position, {1, 1});
+    generateRegion(region);
+    waitForGeneratedRegion(region);
+    PreviewOffGenerationGuard generationGuard(previewOffGenerationStorage(m_worldStorage.get()));
     if (auto tile = m_tileArray->modifyTile(backgroundBlock.position)) {
       if (tile->background == EmptyMaterialId) {
         tile->background = backgroundBlock.materialId;
@@ -436,7 +476,10 @@ WorldStructure WorldServer::setCentralStructure(WorldStructure centralStructure)
 
   auto objectDatabase = Root::singleton().objectDatabase();
   for (auto structureObject : m_centralStructure.objects()) {
-    generateRegion(RectI::withSize(structureObject.position, {1, 1}));
+    auto region = RectI::withSize(structureObject.position, {1, 1});
+    generateRegion(region);
+    waitForGeneratedRegion(region);
+    PreviewOffGenerationGuard generationGuard(previewOffGenerationStorage(m_worldStorage.get()));
     if (auto object = objectDatabase->createForPlacement(this, structureObject.name, structureObject.position, structureObject.direction, structureObject.parameters))
       addEntity(object);
   }
@@ -454,7 +497,10 @@ WorldStructure const& WorldServer::centralStructure() const {
 void WorldServer::removeCentralStructure() {
   for (auto const& structureObject : m_centralStructure.objects()) {
     if (!structureObject.residual) {
-      generateRegion(RectI::withSize(structureObject.position, {1, 1}));
+      auto region = RectI::withSize(structureObject.position, {1, 1});
+      generateRegion(region);
+      waitForGeneratedRegion(region);
+      PreviewOffGenerationGuard generationGuard(previewOffGenerationStorage(m_worldStorage.get()));
       for (auto const& objectEntity : atTile<Object>(structureObject.position)) {
         if (objectEntity->tilePosition() == structureObject.position && objectEntity->name() == structureObject.name)
           removeEntity(objectEntity->entityId(), false);
@@ -464,7 +510,10 @@ void WorldServer::removeCentralStructure() {
 
   for (auto const& backgroundBlock : m_centralStructure.backgroundBlocks()) {
     if (!backgroundBlock.residual) {
-      generateRegion(RectI::withSize(backgroundBlock.position, {1, 1}));
+      auto region = RectI::withSize(backgroundBlock.position, {1, 1});
+      generateRegion(region);
+      waitForGeneratedRegion(region);
+      PreviewOffGenerationGuard generationGuard(previewOffGenerationStorage(m_worldStorage.get()));
       if (auto tile = m_tileArray->modifyTile(backgroundBlock.position)) {
         if (tile->background == backgroundBlock.materialId) {
           tile->background = EmptyMaterialId;
@@ -477,7 +526,10 @@ void WorldServer::removeCentralStructure() {
 
   for (auto const& foregroundBlock : m_centralStructure.foregroundBlocks()) {
     if (!foregroundBlock.residual) {
-      generateRegion(RectI::withSize(foregroundBlock.position, {1, 1}));
+      auto region = RectI::withSize(foregroundBlock.position, {1, 1});
+      generateRegion(region);
+      waitForGeneratedRegion(region);
+      PreviewOffGenerationGuard generationGuard(previewOffGenerationStorage(m_worldStorage.get()));
       if (auto tile = m_tileArray->modifyTile(foregroundBlock.position)) {
         if (tile->foreground == foregroundBlock.materialId) {
           tile->foreground = EmptyMaterialId;
@@ -1354,6 +1406,9 @@ void WorldServer::update(float dt) {
   // The live lock covers this update and the short commit. Sector threads
   // keep preparing terrain outside that lock.
   LogicalWindowLiveGuard logicalWindowLiveGuard(logicalPreviewAtStart ? m_worldStorage.get() : nullptr);
+  // Preview off with workers: the generation thread writes storage between
+  // ticks. This update holds the same lock for the tick.
+  PreviewOffGenerationGuard previewOffGenerationGuard(previewOffGenerationStorage(m_worldStorage.get()));
   if (logicalPreviewAtStart)
     m_worldStorage->setLogicalWindowDelta(dt);
   double updateStartedAt = Time::monotonicTime();
@@ -2505,7 +2560,7 @@ void WorldServer::update(float dt) {
     }
     double generationTimeLimit = generationMilliseconds / 1000.0;
     if (!logicalPreviewAtStart) {
-    m_worldStorage->generateQueue(m_fidelityConfig.optUInt("worldStorageGenerationLevelLimit"), generationTimeLimit, [this](WorldStorage::Sector a, WorldStorage::Sector b) {
+      auto sectorOrdering = [this](WorldStorage::Sector a, WorldStorage::Sector b) {
         auto distanceToClosestPlayer = [this](WorldStorage::Sector sector) {
           Vec2F sectorCenter = RectF(*m_worldStorage->regionForSector(sector)).center();
           float distance = highest<float>();
@@ -2517,7 +2572,16 @@ void WorldServer::update(float dt) {
         };
 
         return distanceToClosestPlayer(a) < distanceToClosestPlayer(b);
-      });
+      };
+      // With workers, the generation thread runs the queue. The tick only
+      // publishes the budget and the player order. With no workers, the queue
+      // stays on this tick.
+      if (worldSectorWorkerPool().getWorkerCount() > 0) {
+        m_worldStorage->setPreviewOffGenerationBudget(m_fidelityConfig.optUInt("worldStorageGenerationLevelLimit"), generationTimeLimit);
+        m_worldStorage->setPreviewOffGenerationOrdering(sectorOrdering);
+      } else {
+        m_worldStorage->generateQueue(m_fidelityConfig.optUInt("worldStorageGenerationLevelLimit"), generationTimeLimit, sectorOrdering);
+      }
     }
   }
 
@@ -2862,6 +2926,7 @@ uint64_t WorldServer::currentStep() const {
 }
 
 MaterialId WorldServer::material(Vec2I const& pos, TileLayer layer) const {
+  PreviewOffGenerationGuard generationGuard(previewOffGenerationStorage(m_worldStorage.get()));
   return m_tileArray->tile(pos).material(layer);
 }
 
@@ -3223,6 +3288,7 @@ TileDamageResult WorldServer::damageTiles(List<Vec2I> const& positions, TileLaye
 }
 
 DungeonId WorldServer::dungeonId(Vec2I const& pos) const {
+  PreviewOffGenerationGuard generationGuard(previewOffGenerationStorage(m_worldStorage.get()));
   return m_tileArray->tile(pos).dungeonId;
 }
 
@@ -3508,6 +3574,10 @@ size_t WorldServer::setTileProtection(List<DungeonId> const& dungeonIds, bool is
 
 void WorldServer::setTileProtectionEnabled(bool enabled) {
   m_tileProtectionEnabled = enabled;
+}
+
+bool WorldServer::tileProtectionEnabled() const {
+  return m_tileProtectionEnabled;
 }
 
 void WorldServer::setDungeonId(RectI const& tileArea, DungeonId dungeonId) {
@@ -3966,7 +4036,9 @@ bool WorldServer::signalRegion(RectI const& region) {
 
 void WorldServer::generateRegion(RectI const& region) {
   // With the preview gate on, activateSector publishes the logical region and
-  // waits for that region's sector thread. The world thread does not generate.
+  // waits for that region's sector thread. With the preview off and workers,
+  // activateSector only queues the sector. With no workers, it still finishes
+  // the sector before returning.
   for (auto sector : m_worldStorage->sectorsForRegion(region))
     m_worldStorage->activateSector(sector);
 }
@@ -3994,6 +4066,7 @@ ServerTile const& WorldServer::getServerTile(Vec2I const& position, bool withSig
   if (withSignal)
     signalRegion(RectI::withSize(position, {1, 1}));
 
+  PreviewOffGenerationGuard generationGuard(previewOffGenerationStorage(m_worldStorage.get()));
   return m_tileArray->tile(position);
 }
 
@@ -4001,6 +4074,7 @@ ServerTile* WorldServer::modifyServerTile(Vec2I const& position, bool withSignal
   if (withSignal)
     signalRegion(RectI::withSize(position, {1, 1}));
 
+  PreviewOffGenerationGuard generationGuard(previewOffGenerationStorage(m_worldStorage.get()));
   auto tile = m_tileArray->modifyTile(position);
   if (tile) {
     dirtyCollision(RectI::withSize(position, {1, 1}));
@@ -4637,6 +4711,24 @@ size_t WorldServer::logicalComputeLeaseLimit() const {
   return m_worldStorage->logicalComputeLeaseLimit();
 }
 
+uint64_t WorldServer::ownerStagesComputedOnWorkers() const {
+  if (!m_worldStorage)
+    return 0;
+  return m_worldStorage->ownerStagesComputedOnWorkers();
+}
+
+uint64_t WorldServer::baseTilesComputedOnWorkers() const {
+  if (!m_worldStorage)
+    return 0;
+  return m_worldStorage->baseTilesComputedOnWorkers();
+}
+
+uint64_t WorldServer::microDungeonFactoriesComputedOnWorkers() const {
+  if (!m_worldStorage)
+    return 0;
+  return m_worldStorage->microDungeonFactoriesComputedOnWorkers();
+}
+
 StringMap<LuaCallbacks> WorldServer::luaThreadCallbacks() const {
   return m_luaThreadCallbacks;
 }
@@ -4767,6 +4859,13 @@ Vec2F WorldServer::findPlayerStart(Maybe<Vec2F> firstTry) {
   else
     pos = sensibleStart();
 
+  // With workers and the preview off, activateSector returns before the tiles
+  // exist. init and addClient must not wait for that search.
+  if (!m_worldStorage->logicalWindowPreviewEnabled() && worldSectorWorkerPool().getWorkerCount() > 0) {
+    generateRegion(RectI::integral(RectF(pos, pos)).padded(m_serverConfig.getInt("playerStartInitialGenRadius")));
+    return pos;
+  }
+
   CollisionSet collideWithAnything{CollisionKind::Null, CollisionKind::Block, CollisionKind::Dynamic, CollisionKind::Platform, CollisionKind::Slippery};
   for (int t = 0; t < maximumTries; ++t) {
     bool foundGround = false;
@@ -4822,6 +4921,11 @@ Vec2F WorldServer::findPlayerSpaceStart(float targetX) {
   auto maximumTries = m_serverConfig.getInt("playerSpaceStartMaximumTries");
 
   Vec2F basePos = Vec2F(targetX, m_geometry.height() * 0.5);
+
+  if (!m_worldStorage->logicalWindowPreviewEnabled() && worldSectorWorkerPool().getWorkerCount() > 0) {
+    generateRegion(RectI::integral(RectF::withCenter(basePos, testRectSize)));
+    return basePos;
+  }
 
   CollisionSet collideWithAnything{CollisionKind::Null, CollisionKind::Block, CollisionKind::Dynamic, CollisionKind::Platform, CollisionKind::Slippery};
   auto liveStorage = m_worldStorage->logicalWindowPreviewEnabled() ? m_worldStorage.get() : nullptr;

@@ -1,6 +1,11 @@
+#include "StarBiomePlacement.hpp"
 #include "StarLogicalSectorPerformanceBudget.hpp"
 #include "StarLogicalWindowTestWorld.hpp"
 #include "StarThread.hpp"
+#include "StarSkyParameters.hpp"
+#include "StarWorldGeneration.hpp"
+#include "StarWorldParameters.hpp"
+#include "StarWorldTemplate.hpp"
 
 using namespace Star;
 
@@ -21,6 +26,11 @@ protected:
         {"performanceMode", performanceMode},
         {"sectorWorkers", sectorWorkers}});
   }
+
+  // With workers and the preview off, generateRegion only queues the sector.
+  bool waitForRegion(RectI const& region) {
+    return waitFor([&] { return regionActive(region); });
+  }
 };
 
 }
@@ -30,7 +40,9 @@ protected:
 // lock, like the one that creates a world. Only ThreadSanitizer can see an
 // unlocked lookup here; without it this checks that all regions finish.
 TEST_F(LogicalWindowSectorTableTest, RegionsGenerateWhileTheSectorTableGrows) {
-  setPreview(true);
+  // The sector worker pool is created once. Ask for workers before the first
+  // world, so a later preview-off test still has them.
+  setThreading(true, "aggressive", 8);
   requireReturns("Generating regions across the world", [&] {
     createWorld();
     for (int x = 16; x < 2048; x += 384) {
@@ -90,6 +102,122 @@ TEST_F(LogicalWindowSectorTableTest, RegionPassDeadlineMatchesBudgetWhenPreviewI
   }
 }
 
+TEST_F(LogicalWindowSectorTableTest, PreviewOffComputesCaveLiquidAndFinalizeOnWorkers) {
+  setThreading(false, "aggressive", 8);
+  requireReturns("Generating with CaveLiquid and Finalize off the world thread", [&] {
+    createWorld();
+    server->generateRegion(RectI::withSize({16, 16}, {1, 1}));
+  });
+  EXPECT_FALSE(server->logicalWindowPreviewEnabled());
+  EXPECT_TRUE(waitForRegion(RectI::withSize({16, 16}, {1, 1})));
+  // The pool is process-wide and keeps the size chosen on first use. This
+  // suite asks for workers before any world starts, so the two stages must
+  // have run on them.
+  ASSERT_GT(worldSectorWorkerPool().getWorkerCount(), 0u);
+  EXPECT_GT(server->ownerStagesComputedOnWorkers(), 0u);
+}
+
+TEST_F(LogicalWindowSectorTableTest, PreviewOnDoesNotUseOwnerStageWorkers) {
+  setPreview(true);
+  requireReturns("Generating with the logical window preview", [&] {
+    createWorld();
+    server->generateRegion(RectI::withSize({512, 16}, {1, 1}));
+  });
+  EXPECT_TRUE(server->logicalWindowPreviewEnabled());
+  EXPECT_TRUE(regionActive(RectI::withSize({512, 16}, {1, 1})));
+  EXPECT_EQ(server->ownerStagesComputedOnWorkers(), 0u);
+}
+
+TEST_F(LogicalWindowSectorTableTest, PreviewOffReloadsSavedCompleteSectors) {
+  setThreading(false, "aggressive", 8);
+  String path = File::relativeTo(storageDirectory.path(), "saved-world");
+  requireReturns("Generating a world that will be saved", [&] {
+    createWorld(File::open(path, IOMode::ReadWrite));
+    server->generateRegion(RectI::withSize({16, 16}, {1, 1}));
+  });
+  EXPECT_TRUE(waitForRegion(RectI::withSize({16, 16}, {1, 1})));
+  ASSERT_GT(worldSectorWorkerPool().getWorkerCount(), 0u);
+  EXPECT_GT(server->ownerStagesComputedOnWorkers(), 0u);
+  requireReturns("Stopping the saved world", [&] {
+    if (thread)
+      thread->stop();
+    thread.reset();
+    server.reset();
+  });
+
+  requireReturns("Reloading the saved world", [&] {
+    // createWorld writes a new database and clears the file. Open the saved
+    // world so Complete sectors come back from disk.
+    server = make_shared<WorldServer>(File::open(path, IOMode::ReadWrite));
+    thread = std::make_unique<WorldServerThread>(server, InstanceWorldId("fixture"));
+    server->generateRegion(RectI::withSize({16, 16}, {1, 1}));
+  });
+  EXPECT_TRUE(waitForRegion(RectI::withSize({16, 16}, {1, 1})));
+  // A Complete sector comes back from disk. CaveLiquid and Finalize do not run again.
+  EXPECT_EQ(server->ownerStagesComputedOnWorkers(), 0u);
+}
+
+// With the preview off and workers, the generation thread runs generateQueue.
+// The queue asks for CaveLiquid and Finalize without waiting, so those stages
+// must finish on the workers after the region is signalled.
+TEST_F(LogicalWindowSectorTableTest, PreviewOffQueueFinishesCaveLiquidAndFinalizeOnWorkers) {
+  setThreading(false, "aggressive", 8);
+  RectI const region = RectI::withSize({512, 16}, {1, 1});
+  requireReturns("Starting a world whose queue will generate a far region", [&] {
+    createWorld();
+    EXPECT_FALSE(regionActive(region));
+    thread->start();
+    thread->executeAction([&](WorldServerThread*, WorldServer* world) {
+      world->signalRegion(region);
+    });
+  });
+  ASSERT_TRUE(waitFor([&] {
+    if (thread->serverErrorOccurred())
+      return true;
+    bool active = false;
+    thread->executeAction([&](WorldServerThread*, WorldServer* world) {
+      active = world->regionActive(region);
+    });
+    return active;
+  }));
+  EXPECT_FALSE(thread->serverErrorOccurred());
+  bool active = false;
+  uint64_t stages = 0;
+  thread->executeAction([&](WorldServerThread*, WorldServer* world) {
+    active = world->regionActive(region);
+    stages = world->ownerStagesComputedOnWorkers();
+  });
+  EXPECT_TRUE(active);
+  ASSERT_GT(worldSectorWorkerPool().getWorkerCount(), 0u);
+  EXPECT_GT(stages, 0u);
+}
+
+TEST_F(LogicalWindowSectorTableTest, PreviewOffComputesBaseTilesAndFinalizeOnWorkers) {
+  setThreading(false, "aggressive", 8);
+  requireReturns("Generating with BaseTiles off the requesting thread", [&] {
+    createWorld();
+    server->generateRegion(RectI::withSize({16, 16}, {1, 1}));
+  });
+  EXPECT_FALSE(server->logicalWindowPreviewEnabled());
+  EXPECT_TRUE(waitForRegion(RectI::withSize({16, 16}, {1, 1})));
+  ASSERT_GT(worldSectorWorkerPool().getWorkerCount(), 0u);
+  EXPECT_GT(server->baseTilesComputedOnWorkers(), 0u);
+  EXPECT_GT(server->ownerStagesComputedOnWorkers(), 0u);
+}
+
+TEST_F(LogicalWindowSectorTableTest, PreviewOffFloatingDungeonComputesFinalizeOnWorkers) {
+  setThreading(false, "aggressive", 8);
+  requireReturns("Creating a floating dungeon world with the preview off", [&] {
+    auto worldTemplate = make_shared<WorldTemplate>(generateFloatingDungeonWorldParameters("fixture"), SkyParameters(), 1);
+    server = make_shared<WorldServer>(worldTemplate, File::ephemeralFile());
+    thread = std::make_unique<WorldServerThread>(server, InstanceWorldId("fixture"));
+  });
+  EXPECT_FALSE(server->logicalWindowPreviewEnabled());
+  ASSERT_GT(worldSectorWorkerPool().getWorkerCount(), 0u);
+  ASSERT_TRUE(waitFor([&] { return server->ownerStagesComputedOnWorkers() > 0u; }));
+  EXPECT_GT(server->ownerStagesComputedOnWorkers(), 0u);
+}
+
 TEST_F(LogicalWindowSectorTableTest, PreviewOffKeepsLegacyGeneration) {
   setThreading(false, "aggressive", 8);
   requireReturns("Generating with SectorThreadTerrain off", [&] {
@@ -97,10 +225,97 @@ TEST_F(LogicalWindowSectorTableTest, PreviewOffKeepsLegacyGeneration) {
     server->generateRegion(RectI::withSize({16, 16}, {1, 1}));
   });
   EXPECT_FALSE(server->logicalWindowPreviewEnabled());
-  EXPECT_TRUE(regionActive(RectI::withSize({16, 16}, {1, 1})));
+  EXPECT_TRUE(waitForRegion(RectI::withSize({16, 16}, {1, 1})));
   EXPECT_EQ(server->lastLogicalRegionPassDeadlineMilliseconds(), 0u);
   // The unused template pool is still sized at world creation. The legacy
   // queue and sectorWorkers pool are the path that generated this region.
   EXPECT_EQ(server->logicalComputeLeaseLimit(),
       logicalSectorPerformanceBudget("aggressive", Thread::numberOfProcessors()).computeLeases);
+}
+
+// The default fixture world has no biome layout, so it never asks the factory
+// to generate. This world has open ground, and its biome places a microdungeon
+// on the first air tile above that ground.
+class LogicalWindowMicroDungeonFactoryTest : public Star::Test::LogicalWindowTestWorld {
+protected:
+  void writeAssets() override {
+    LogicalWindowTestWorld::writeAssets();
+    source.write("terrestrial_worlds.config", R"({"useSecondaryEnvironmentBiomeIndex": false})");
+    source.write("surface.terrain", R"({"name": "surface", "type": "flatSurface"})");
+    source.write("none.terrain", R"({"name": "none", "type": "constant", "value": -1})");
+    Json damageTable = JsonObject{{"damageFactors", JsonObject()}, {"damageRecovery", 1}};
+    source.write("dungeonblock.material", Json(JsonObject{{"materialName", "dungeonblock"}, {"materialId", 1},
+        {"category", "fixture"}, {"damageTable", damageTable}}).printJson());
+    source.write("dungeonbiome.biome", Json(JsonObject{{"name", "dungeonbiome"}, {"friendlyName", "dungeonbiome"},
+        {"mainBlock", "dungeonblock"},
+        {"surfacePlaceables", JsonObject{{"items", JsonArray{JsonObject{
+            {"mode", "floor"}, {"type", "microdungeon"},
+            {"distribution", JsonObject{{"type", "random"}, {"blockProbability", 1}}},
+            {"microdungeons", JsonArray{"surfaceroom"}}}}}}}}).printJson());
+    // A sector plan only accepts a dungeon that fits in the sector padded by
+    // 31 tiles. The floating-world room is 96 tiles wide and does not fit.
+    source.write("surfaceroom.dungeon", R"({
+      "metadata": {"name": "surfaceroom", "species": "", "anchor": ["room"], "gravity": 0},
+      "tiles": [{"value": [255, 255, 255, 255], "brush": [["clear"]]}],
+      "parts": [{"name": "room", "rules": [], "def": ["image", "surfaceroom.png"]}]
+    })");
+    Image::filled({8, 8}, Vec4B::filled(255)).writePng(
+        File::open(File::relativeTo(source.path(), "surfaceroom.png"), IOMode::Write | IOMode::Truncate));
+  }
+};
+
+TEST_F(LogicalWindowMicroDungeonFactoryTest, PreviewOffComputesMicroDungeonFactoryOnWorkers) {
+  root->configuration()->set("worldThreading", JsonObject{
+      {"logicalWindowPreview", false},
+      {"performanceMode", "aggressive"},
+      {"sectorWorkers", 8}});
+  // flatSurface is terrain while y is below the layer base height. The first
+  // air tile is that height, and floor microdungeons are selected there.
+  constexpr int SurfaceY = 100;
+  RectI const surfaceRegion = RectI::withSize({1600, SurfaceY}, {1, 1});
+  requireReturns("Generating a world whose biome places a microdungeon", [&] {
+    TerrestrialWorldParameters::TerrestrialRegion region;
+    region.biome = "dungeonbiome";
+    region.blockSelector = "surface";
+    for (auto selector : {&region.fgCaveSelector, &region.bgCaveSelector, &region.fgOreSelector, &region.bgOreSelector, &region.subBlockSelector})
+      *selector = "none";
+    auto layer = [&](int bottom) {
+      TerrestrialWorldParameters::TerrestrialLayer result{};
+      result.layerMinHeight = bottom;
+      result.layerBaseHeight = SurfaceY;
+      result.primaryRegion = region;
+      result.primarySubRegion = region;
+      result.secondaryRegionSizeRange = Vec2F(1, 1);
+      result.subRegionSizeRange = Vec2F(0.1f, 0.1f);
+      return result;
+    };
+    auto parameters = make_shared<TerrestrialWorldParameters>();
+    parameters->typeName = "fixture";
+    parameters->primaryBiome = "dungeonbiome";
+    parameters->worldSize = Vec2U(2048, 256);
+    parameters->gravity = 80;
+    parameters->blendSize = 30;
+    parameters->beamUpRule = BeamUpRule::Surface;
+    parameters->coreLayer = layer(0);
+    parameters->subsurfaceLayer = layer(32);
+    parameters->surfaceLayer = layer(64);
+    parameters->atmosphereLayer = layer(192);
+    parameters->spaceLayer = layer(224);
+    server = make_shared<WorldServer>(make_shared<WorldTemplate>(parameters, SkyParameters(), 1), File::ephemeralFile());
+    thread = std::make_unique<WorldServerThread>(server, InstanceWorldId("fixture"));
+    server->generateRegion(surfaceRegion);
+  });
+  EXPECT_FALSE(server->logicalWindowPreviewEnabled());
+  ASSERT_GT(worldSectorWorkerPool().getWorkerCount(), 0u);
+  ASSERT_TRUE(waitFor([&] { return server->regionActive(surfaceRegion); }));
+  EXPECT_GT(server->baseTilesComputedOnWorkers(), 0u);
+  EXPECT_GT(server->microDungeonFactoriesComputedOnWorkers(), 0u);
+  unsigned dungeonTiles = 0;
+  for (int x = 1568; x < 1632; ++x) {
+    for (int y = 64; y < 160; ++y) {
+      if (server->dungeonId({x, y}) != NoDungeonId)
+        ++dungeonTiles;
+    }
+  }
+  EXPECT_GT(dungeonTiles, 0u);
 }
