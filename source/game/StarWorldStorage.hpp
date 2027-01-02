@@ -2,6 +2,7 @@
 
 #include <array>
 #include <atomic>
+#include <exception>
 #include <thread>
 
 #include "StarBTreeDatabase.hpp"
@@ -327,6 +328,10 @@ public:
   // the live lock. Packaged callers leave this unset.
   void setLogicalTilePrepareHold(bool hold);
   bool logicalTilePrepareHeld() const;
+  // Harness only. Holds the disk thread after compression and before the
+  // database insert, so a following read can observe the pending record.
+  void setDiskWriteHold(bool hold);
+  bool diskWriteHeld() const;
   LogicalSectorFact captureLogicalSectorFact(Sector const& sector);
   void renewLogicalPhysicalSector(Sector const& sector);
   void serviceLogicalPhysicalSector(Sector const& sector, float dt);
@@ -700,6 +705,36 @@ private:
   size_t m_performancePeakQueuedSectors = 0;
   size_t m_performanceLateCompletedSectors = 0;
   double m_performanceMaximumQueuedSeconds = 0;
+  // Saved-sector bytes, including a write that has been compressed and is not
+  // yet in the database. The caller may wait for that compression.
+  Maybe<ByteArray> findSectorRecord(ByteArray const& key);
+  // Decode on the disk thread. Installation stays on the caller.
+  TileSectorStore readSavedTileSector(ByteArray const& bytes);
+  EntitySectorStore readSavedEntitySector(ByteArray const& bytes);
+  void enqueueTileSectorWrite(ByteArray key, TileSectorStore store);
+  void enqueueEntitySectorWrite(ByteArray key, EntitySectorStore store);
+  void flushDiskWrites();
+  void stopDiskThread(bool flush);
+  void diskThreadMain();
+  void throwIfDiskFailed();
+
+  struct PendingDiskWrite;
+  struct DiskDecodeJob;
+  struct DiskReadJob;
+  void ensureDiskThread();
+  void failDiskJobs();
+  Mutex m_diskMutex;
+  ConditionVariable m_diskCv;
+  ThreadFunction<void> m_diskThread;
+  bool m_diskStop = false;
+  std::exception_ptr m_diskFailure;
+  uint64_t m_nextDiskSequence = 0;
+  HashMap<ByteArray, shared_ptr<PendingDiskWrite>> m_pendingDiskWrites;
+  List<shared_ptr<DiskDecodeJob>> m_diskDecodeJobs;
+  List<shared_ptr<DiskReadJob>> m_diskReadJobs;
+  std::atomic<bool> m_diskWriteHold{false};
+  std::atomic<bool> m_diskWriteHeld{false};
+
   BTreeDatabase m_db;
 };
 
