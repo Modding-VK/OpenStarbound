@@ -1260,18 +1260,28 @@ void WorldStorage::noteWireInterest(WireInterest const& interest) {
 }
 
 Maybe<Vec2F> WorldStorage::findUniqueEntity(String const& uniqueId) {
-  if (auto entity = m_entityMap->entity(m_entityMap->uniqueEntityId(uniqueId)))
-    return entity->position();
+  Maybe<Vec2F> position;
+  if (!tryFindUniqueEntity(uniqueId, position))
+    return {};
+  return position;
+}
+
+bool WorldStorage::tryFindUniqueEntity(String const& uniqueId, Maybe<Vec2F>& position) {
+  position = {};
+  if (auto entity = m_entityMap->entity(m_entityMap->uniqueEntityId(uniqueId))) {
+    position = entity->position();
+    return true;
+  }
 
   // Only return the unique index entry for the entity IF that stored sector is
   // not loaded, if the stored sector is loaded then the entity ought to have
   // been in the live entity map.
-  if (auto sectorAndPosition = getUniqueIndexEntry(uniqueId)) {
-    if (m_sectorMetadata.value(sectorAndPosition->first).loadLevel < SectorLoadLevel::Entities)
-      return sectorAndPosition->second;
-  }
-
-  return {};
+  Maybe<SectorAndPosition> sectorAndPosition;
+  if (!tryGetUniqueIndexEntry(uniqueId, sectorAndPosition))
+    return false;
+  if (sectorAndPosition && m_sectorMetadata.value(sectorAndPosition->first).loadLevel < SectorLoadLevel::Entities)
+    position = sectorAndPosition->second;
+  return true;
 }
 
 EntityId WorldStorage::loadUniqueEntity(String const& uniqueId) {
@@ -1279,19 +1289,31 @@ EntityId WorldStorage::loadUniqueEntity(String const& uniqueId) {
   if (entityId != NullEntityId)
     return entityId;
 
-  if (auto sectorAndPosition = getUniqueIndexEntry(uniqueId)) {
-    // loadSectorToLevel only starts the disk read. This lookup still has to
-    // return the entity, so it asks again until that sector is installed.
-    for (int attempt = 0; attempt < 10000; ++attempt) {
-      loadSector(sectorAndPosition->first);
-      if (sectorLoadLevel(sectorAndPosition->first) == SectorLoadLevel::Loaded)
-        break;
-      Thread::sleep(1);
-    }
-    return m_entityMap->uniqueEntityId(uniqueId);
-  }
+  Maybe<SectorAndPosition> sectorAndPosition;
+  if (!tryGetUniqueIndexEntry(uniqueId, sectorAndPosition) || !sectorAndPosition)
+    return {};
 
-  return {};
+  // One call starts or advances the disk load. Installation stays for a later
+  // call, so this lookup does not wait until the sector is loaded.
+  loadSector(sectorAndPosition->first);
+  return m_entityMap->uniqueEntityId(uniqueId);
+}
+
+bool WorldStorage::uniqueEntityLoadPending(String const& uniqueId) {
+  if (m_entityMap->uniqueEntityId(uniqueId) != NullEntityId)
+    return false;
+
+  Maybe<SectorAndPosition> sectorAndPosition;
+  if (!tryGetUniqueIndexEntry(uniqueId, sectorAndPosition))
+    return true;
+  if (!sectorAndPosition)
+    return false;
+
+  if (sectorLoadLevel(sectorAndPosition->first) < SectorLoadLevel::Loaded)
+    loadSector(sectorAndPosition->first);
+  if (m_entityMap->uniqueEntityId(uniqueId) != NullEntityId)
+    return false;
+  return sectorLoadLevel(sectorAndPosition->first) < SectorLoadLevel::Loaded;
 }
 
 void WorldStorage::generateQueue(Maybe<size_t> sectorGenerationLevelLimit, double timeLimit,
@@ -2221,6 +2243,7 @@ void WorldStorage::generateQueue(Maybe<size_t> sectorGenerationLevelLimit, doubl
 void WorldStorage::tick(float dt, String const* worldId) {
   try {
     throwIfLogicalRegionThreadFailed();
+    pumpUniqueIndex(false);
     // Tick down generation queue entries, and erase any that are expired.
     eraseWhere(m_generationQueue, [this, dt](auto& p) {
         p.second -= dt;
@@ -2420,6 +2443,11 @@ void WorldStorage::unloadAll(bool force) {
     for (auto const& sector : m_pendingSavedTileDecodes.keys())
       cancelSavedTileDecode(sector, "unloadAll");
     m_pendingSectorDiskLoads.clear();
+    {
+      MutexLocker locker(m_logicalTilePrepareMutex);
+      m_pendingLogicalTilePrepares.clear();
+    }
+    pumpUniqueIndex(true);
 
   } catch (std::exception const& e) {
     closeAfterFailure();
@@ -2434,6 +2462,7 @@ void WorldStorage::sync() {
     throwIfLogicalRegionThreadFailed();
     for (auto const& pair : m_sectorMetadata)
       syncSector(pair.first);
+    pumpUniqueIndex(true);
     flushDiskWrites();
     ExplorationProfile::Scope commitTiming(m_explorationProfile.get(), "storage.sync.commit");
     m_db.commit();
@@ -2454,6 +2483,7 @@ WorldChunks WorldStorage::readChunks() {
     throwIfLogicalRegionThreadFailed();
     for (auto const& pair : m_sectorMetadata)
       syncSector(pair.first);
+    pumpUniqueIndex(true);
     flushDiskWrites();
 
     WorldChunks chunks;
@@ -3314,56 +3344,209 @@ List<WorldStorage::Sector> WorldStorage::adjacentSectors(Sector const& sector) c
   return m_tileArray->validSectorsFor(tiles.padded(WorldSectorSize));
 }
 
-void WorldStorage::updateSectorUniques(Sector const& sector, UniqueIndexStore const& sectorUniques) {
-  // If there was an old unique sector store here, then we need to remove all
-  // the unique index entries for uniques that used to be in this sector but
-  // now aren't, in case they are now gone.
-  if (auto oldSectorUniques = findSectorRecord(sectorUniqueKey(sector)).apply(readSectorUniqueStore)) {
-    for (auto const& uniqueId : *oldSectorUniques) {
-      if (!sectorUniques.contains(uniqueId))
-        removeUniqueIndexEntry(uniqueId, sector);
+bool WorldStorage::pollUniqueRecord(ByteArray const& key, Maybe<ByteArray>& bytes) {
+  if (auto cached = m_uniqueRecordCache.ptr(key)) {
+    bytes = *cached;
+    return true;
+  }
+  shared_ptr<DiskReadJob>& job = m_uniqueRecordReads[key];
+  if (!job)
+    job = beginSectorRead(key);
+  if (!sectorReadDone(job))
+    return false;
+  bytes = job->result;
+  if (!m_uniqueRecordCache.contains(key))
+    m_uniqueRecordCache[key] = bytes;
+  else
+    bytes = m_uniqueRecordCache.get(key);
+  m_uniqueRecordReads.remove(key);
+  return true;
+}
+
+void WorldStorage::rememberUniqueRecord(ByteArray const& key, Maybe<ByteArray> bytes) {
+  m_uniqueRecordCache[key] = std::move(bytes);
+  m_uniqueRecordReads.remove(key);
+}
+
+bool WorldStorage::uniqueMutationReady(PendingUniqueMutation const& mutation) {
+  Maybe<ByteArray> bytes;
+  if (mutation.kind == PendingUniqueMutation::Kind::UpdateSector
+      || mutation.kind == PendingUniqueMutation::Kind::MergeSector) {
+    if (!pollUniqueRecord(sectorUniqueKey(mutation.sector), bytes))
+      return false;
+    SectorUniqueStore previous;
+    if (bytes)
+      previous = readSectorUniqueStore(*bytes);
+    if (mutation.kind == PendingUniqueMutation::Kind::UpdateSector) {
+      for (auto const& uniqueId : previous) {
+        if (!mutation.sectorUniques.contains(uniqueId) && !pollUniqueRecord(uniqueIndexKey(uniqueId), bytes))
+          return false;
+      }
     }
+    for (auto const& entry : mutation.sectorUniques) {
+      if (!pollUniqueRecord(uniqueIndexKey(entry.first), bytes))
+        return false;
+    }
+    return true;
+  }
+  return pollUniqueRecord(uniqueIndexKey(mutation.uniqueId), bytes);
+}
+
+void WorldStorage::applyUniqueMutation(PendingUniqueMutation const& mutation) {
+  m_applyingUniqueMutation = true;
+  if (mutation.kind == PendingUniqueMutation::Kind::UpdateSector)
+    applySectorUniqueUpdate(mutation.sector, mutation.sectorUniques, false);
+  else if (mutation.kind == PendingUniqueMutation::Kind::MergeSector)
+    applySectorUniqueUpdate(mutation.sector, mutation.sectorUniques, true);
+  else if (mutation.kind == PendingUniqueMutation::Kind::SetEntry)
+    applyUniqueIndexSet(mutation.uniqueId, mutation.entry);
+  else
+    applyUniqueIndexRemove(mutation.uniqueId, mutation.sector);
+  m_applyingUniqueMutation = false;
+}
+
+void WorldStorage::pumpUniqueIndex(bool wait) {
+  RecursiveMutexLocker locker(m_uniqueIndexMutex);
+  while (true) {
+    while (!m_pendingUniqueMutations.empty() && uniqueMutationReady(m_pendingUniqueMutations.first())) {
+      PendingUniqueMutation mutation = m_pendingUniqueMutations.first();
+      m_pendingUniqueMutations.eraseAt(0);
+      applyUniqueMutation(mutation);
+    }
+    if (!wait || (m_pendingUniqueMutations.empty() && m_uniqueRecordReads.empty()))
+      return;
+    // Save and shutdown may wait. A tick or a lookup returns instead.
+    MutexLocker diskLocker(m_diskMutex);
+    if (!m_diskFailure && !m_diskStop)
+      m_diskCv.wait(m_diskMutex);
+    if (m_diskFailure)
+      std::rethrow_exception(m_diskFailure);
+    if (m_diskStop && !m_uniqueRecordReads.empty())
+      throw WorldStorageException("WorldStorage disk thread stopped before the unique index read finished");
+  }
+}
+
+bool WorldStorage::applySectorUniqueUpdate(Sector const& sector, UniqueIndexStore const& sectorUniques, bool merge) {
+  Maybe<ByteArray> bytes;
+  if (!pollUniqueRecord(sectorUniqueKey(sector), bytes))
+    return false;
+
+  SectorUniqueStore previous;
+  if (bytes)
+    previous = readSectorUniqueStore(*bytes);
+
+  if (!merge) {
+    for (auto const& uniqueId : previous) {
+      if (!sectorUniques.contains(uniqueId) && !applyUniqueIndexRemove(uniqueId, sector))
+        return false;
+    }
+    previous.clear();
   }
 
-  for (auto const& p : sectorUniques)
-    setUniqueIndexEntry(p.first, p.second);
+  for (auto const& entry : sectorUniques) {
+    if (!applyUniqueIndexSet(entry.first, entry.second))
+      return false;
+    previous.add(entry.first);
+  }
 
-  if (sectorUniques.empty())
+  if (previous.empty()) {
     enqueueRecordRemove(sectorUniqueKey(sector));
-  else
-    enqueueRecordWrite(sectorUniqueKey(sector), writeSectorUniqueStore(HashSet<String>::from(sectorUniques.keys())));
+    rememberUniqueRecord(sectorUniqueKey(sector), {});
+  } else {
+    ByteArray written = writeSectorUniqueStore(previous);
+    enqueueRecordWrite(sectorUniqueKey(sector), written);
+    rememberUniqueRecord(sectorUniqueKey(sector), std::move(written));
+  }
+  return true;
+}
+
+void WorldStorage::updateSectorUniques(Sector const& sector, UniqueIndexStore const& sectorUniques) {
+  RecursiveMutexLocker locker(m_uniqueIndexMutex);
+  pumpUniqueIndex(false);
+  PendingUniqueMutation ready;
+  ready.kind = PendingUniqueMutation::Kind::UpdateSector;
+  ready.sector = sector;
+  ready.sectorUniques = sectorUniques;
+  if (m_pendingUniqueMutations.empty() && uniqueMutationReady(ready) && applySectorUniqueUpdate(sector, sectorUniques, false))
+    return;
+  PendingUniqueMutation mutation;
+  mutation.kind = PendingUniqueMutation::Kind::UpdateSector;
+  mutation.sector = sector;
+  mutation.sectorUniques = sectorUniques;
+  m_pendingUniqueMutations.append(std::move(mutation));
 }
 
 void WorldStorage::mergeSectorUniques(Sector const& sector, UniqueIndexStore const& sectorUniques) {
-  auto sectorUniqueStore = findSectorRecord(sectorUniqueKey(sector)).apply(readSectorUniqueStore).value();
-  for (auto const& p : sectorUniques) {
-    setUniqueIndexEntry(p.first, p.second);
-    sectorUniqueStore.add(p.first);
-  }
+  RecursiveMutexLocker locker(m_uniqueIndexMutex);
+  pumpUniqueIndex(false);
+  PendingUniqueMutation ready;
+  ready.kind = PendingUniqueMutation::Kind::MergeSector;
+  ready.sector = sector;
+  ready.sectorUniques = sectorUniques;
+  if (m_pendingUniqueMutations.empty() && uniqueMutationReady(ready) && applySectorUniqueUpdate(sector, sectorUniques, true))
+    return;
+  PendingUniqueMutation mutation;
+  mutation.kind = PendingUniqueMutation::Kind::MergeSector;
+  mutation.sector = sector;
+  mutation.sectorUniques = sectorUniques;
+  m_pendingUniqueMutations.append(std::move(mutation));
+}
 
-  if (sectorUniqueStore.empty())
-    enqueueRecordRemove(sectorUniqueKey(sector));
-  else
-    enqueueRecordWrite(sectorUniqueKey(sector), writeSectorUniqueStore(sectorUniqueStore));
+bool WorldStorage::tryGetUniqueIndexEntry(String const& uniqueId, Maybe<SectorAndPosition>& entry) {
+  entry = {};
+  RecursiveMutexLocker locker(m_uniqueIndexMutex);
+  pumpUniqueIndex(false);
+  if (!m_pendingUniqueMutations.empty())
+    return false;
+  Maybe<ByteArray> bytes;
+  if (!pollUniqueRecord(uniqueIndexKey(uniqueId), bytes))
+    return false;
+  if (bytes)
+    entry = readUniqueIndexStore(*bytes).maybe(uniqueId);
+  return true;
 }
 
 auto WorldStorage::getUniqueIndexEntry(String const& uniqueId) -> Maybe<SectorAndPosition> {
-  if (auto uniqueIndex = findSectorRecord(uniqueIndexKey(uniqueId)).apply(readUniqueIndexStore))
-    return uniqueIndex->maybe(uniqueId);
-  return {};
+  Maybe<SectorAndPosition> entry;
+  if (!tryGetUniqueIndexEntry(uniqueId, entry))
+    return {};
+  return entry;
 }
 
-void WorldStorage::setUniqueIndexEntry(String const& uniqueId, SectorAndPosition const& sectorAndPosition) {
-  UniqueIndexStore uniqueIndex = findSectorRecord(uniqueIndexKey(uniqueId)).apply(readUniqueIndexStore).value();
+bool WorldStorage::applyUniqueIndexSet(String const& uniqueId, SectorAndPosition const& sectorAndPosition) {
+  Maybe<ByteArray> bytes;
+  if (!pollUniqueRecord(uniqueIndexKey(uniqueId), bytes))
+    return false;
+  UniqueIndexStore uniqueIndex;
+  if (bytes)
+    uniqueIndex = readUniqueIndexStore(*bytes);
   auto p = uniqueIndex.insert(uniqueId, sectorAndPosition);
   if (!p.second) {
     // Don't need to update the index if the entry was already there and the
     // sector and position haven't changed
     if (p.first->second == sectorAndPosition)
-      return;
+      return true;
     p.first->second = sectorAndPosition;
   }
-  enqueueRecordWrite(uniqueIndexKey(uniqueId), writeUniqueIndexStore(uniqueIndex));
+  ByteArray written = writeUniqueIndexStore(uniqueIndex);
+  enqueueRecordWrite(uniqueIndexKey(uniqueId), written);
+  rememberUniqueRecord(uniqueIndexKey(uniqueId), std::move(written));
+  return true;
+}
+
+void WorldStorage::setUniqueIndexEntry(String const& uniqueId, SectorAndPosition const& sectorAndPosition) {
+  RecursiveMutexLocker locker(m_uniqueIndexMutex);
+  pumpUniqueIndex(false);
+  PendingUniqueMutation ready;
+  ready.kind = PendingUniqueMutation::Kind::SetEntry;
+  ready.uniqueId = uniqueId;
+  if (m_pendingUniqueMutations.empty() && uniqueMutationReady(ready) && applyUniqueIndexSet(uniqueId, sectorAndPosition))
+    return;
+  PendingUniqueMutation mutation;
+  mutation.kind = PendingUniqueMutation::Kind::SetEntry;
+  mutation.uniqueId = uniqueId;
+  mutation.entry = sectorAndPosition;
+  m_pendingUniqueMutations.append(std::move(mutation));
 }
 
 namespace {
@@ -3666,11 +3849,31 @@ WorldStorage::LogicalPreparedTileLoad WorldStorage::prepareLogicalTileLoadOutsid
   LogicalPreparedTileLoad prepared;
   // Database reads already take their own lock. Decode uses Root databases and
   // no live tile array. ExplorationProfile is updated later, under the live lock.
-  auto res = findSectorRecord(tileSectorKey(sector));
-  if (res) {
-    prepared.found = true;
-    prepared.byteCount = res->size();
-    prepared.store = readSavedTileSector(*res);
+  // A read or decode that is still on the disk thread returns not-ready, and
+  // the region thread asks again. This call does not wait.
+  Maybe<ByteArray> res;
+  {
+    MutexLocker locker(m_logicalTilePrepareMutex);
+    auto& pending = m_pendingLogicalTilePrepares[sector];
+    if (!pending.read)
+      pending.read = beginSectorRead(tileSectorKey(sector));
+    if (!sectorReadDone(pending.read)) {
+      prepared.ready = false;
+      return prepared;
+    }
+    res = pending.read->result;
+    if (res) {
+      if (!pending.decode)
+        pending.decode = beginTileDecode(*res);
+      if (!sectorDecodeDone(pending.decode)) {
+        prepared.ready = false;
+        return prepared;
+      }
+      prepared.found = true;
+      prepared.byteCount = res->size();
+      prepared.store = std::move(*pending.decode->tileStore);
+    }
+    m_pendingLogicalTilePrepares.remove(sector);
   }
   m_logicalTileLoadsPreparedOutsideLiveLock.fetch_add(1, std::memory_order_relaxed);
   // Harness hold: RAII so an exception cannot leave the held count stuck.
@@ -3765,6 +3968,8 @@ bool WorldStorage::advanceLogicalPhysicalSectorBody(Sector const& sector) {
     }
     if (needTiles) {
       preparedTiles = prepareLogicalTileLoadOutsideLiveLock(sector);
+      if (!preparedTiles.ready)
+        return false;
       havePreparedTiles = true;
     }
   }
@@ -4078,18 +4283,42 @@ bool WorldStorage::logicalSectorRegionPublished(Sector const& sector) const {
   return false;
 }
 
-void WorldStorage::removeUniqueIndexEntry(String const& uniqueId, Sector const& sector) {
-  if (auto uniqueIndex = findSectorRecord(uniqueIndexKey(uniqueId)).apply(readUniqueIndexStore)) {
-    if (auto sectorAndPosition = uniqueIndex->maybe(uniqueId)) {
-      if (sectorAndPosition->first == sector) {
-        uniqueIndex->remove(uniqueId);
-        if (uniqueIndex->empty())
-          enqueueRecordRemove(uniqueIndexKey(uniqueId));
-        else
-          enqueueRecordWrite(uniqueIndexKey(uniqueId), writeUniqueIndexStore(*uniqueIndex));
+bool WorldStorage::applyUniqueIndexRemove(String const& uniqueId, Sector const& sector) {
+  Maybe<ByteArray> bytes;
+  if (!pollUniqueRecord(uniqueIndexKey(uniqueId), bytes))
+    return false;
+  if (!bytes)
+    return true;
+  UniqueIndexStore uniqueIndex = readUniqueIndexStore(*bytes);
+  if (auto sectorAndPosition = uniqueIndex.maybe(uniqueId)) {
+    if (sectorAndPosition->first == sector) {
+      uniqueIndex.remove(uniqueId);
+      if (uniqueIndex.empty()) {
+        enqueueRecordRemove(uniqueIndexKey(uniqueId));
+        rememberUniqueRecord(uniqueIndexKey(uniqueId), {});
+      } else {
+        ByteArray written = writeUniqueIndexStore(uniqueIndex);
+        enqueueRecordWrite(uniqueIndexKey(uniqueId), written);
+        rememberUniqueRecord(uniqueIndexKey(uniqueId), std::move(written));
       }
     }
   }
+  return true;
+}
+
+void WorldStorage::removeUniqueIndexEntry(String const& uniqueId, Sector const& sector) {
+  RecursiveMutexLocker locker(m_uniqueIndexMutex);
+  pumpUniqueIndex(false);
+  PendingUniqueMutation ready;
+  ready.kind = PendingUniqueMutation::Kind::RemoveEntry;
+  ready.uniqueId = uniqueId;
+  if (m_pendingUniqueMutations.empty() && uniqueMutationReady(ready) && applyUniqueIndexRemove(uniqueId, sector))
+    return;
+  PendingUniqueMutation mutation;
+  mutation.kind = PendingUniqueMutation::Kind::RemoveEntry;
+  mutation.uniqueId = uniqueId;
+  mutation.sector = sector;
+  m_pendingUniqueMutations.append(std::move(mutation));
 }
 
 void WorldStorage::setDiskWriteHold(bool hold) {
@@ -4191,6 +4420,15 @@ bool WorldStorage::sectorDecodeDone(shared_ptr<DiskDecodeJob> const& job) {
   if (!job->done && m_diskStop)
     throw WorldStorageException("WorldStorage disk thread stopped before the sector decode finished");
   return job->done;
+}
+
+bool WorldStorage::tryFindSectorRecord(ByteArray const& key, Maybe<ByteArray>& bytes, shared_ptr<DiskReadJob>& job) {
+  if (!job)
+    job = beginSectorRead(key);
+  if (!sectorReadDone(job))
+    return false;
+  bytes = job->result;
+  return true;
 }
 
 Maybe<ByteArray> WorldStorage::findSectorRecord(ByteArray const& key) {

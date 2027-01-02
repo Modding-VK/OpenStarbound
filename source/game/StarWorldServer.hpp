@@ -118,6 +118,9 @@ public:
   void setPlayerStart(Vec2F const& startPosition, bool respawnInWorld = false);
 
   bool spawnTargetValid(SpawnTarget const& spawnTarget) const;
+  // True while a unique spawn target is still loading. The caller must not
+  // treat that as a missing target.
+  bool spawnTargetPending(SpawnTarget const& spawnTarget) const;
 
   // Returns false if the client id already exists, or the spawn target is
   // invalid.
@@ -611,6 +614,31 @@ private:
 
   HashMap<Uuid, pair<ConnectionId, MVariant<ConnectionId, RpcPromiseKeeper<Json>>>> m_entityMessageResponses;
   HashMap<Uuid, pair<ConnectionId, RpcPromise<Json>>> m_entityMessagePromises;
+  struct PendingUniqueFind {
+    ConnectionId clientId;
+    String uniqueId;
+  };
+  List<PendingUniqueFind> m_pendingUniqueFinds;
+  struct PendingUniqueClientMessage {
+    ConnectionId clientId;
+    shared_ptr<EntityMessagePacket> packet;
+  };
+  List<PendingUniqueClientMessage> m_pendingUniqueClientMessages;
+  struct PendingUniqueFindPromise {
+    String uniqueId;
+    RpcPromiseKeeper<Vec2F> promise;
+  };
+  List<PendingUniqueFindPromise> m_pendingUniqueFindPromises;
+  struct PendingUniqueServerMessage {
+    String uniqueId;
+    String message;
+    JsonArray args;
+    RpcPromiseKeeper<Json> promise;
+  };
+  List<PendingUniqueServerMessage> m_pendingUniqueServerMessages;
+  void retryPendingUniqueLoads();
+  void deliverUniqueEntityMessage(ConnectionId clientId, shared_ptr<EntityMessagePacket> const& entityMessagePacket,
+      bool canInteract);
 
   List<PhysicsForceRegion> m_forceRegions;
 

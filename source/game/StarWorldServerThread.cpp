@@ -109,6 +109,17 @@ bool WorldServerThread::spawnTargetValid(SpawnTarget const& spawnTarget) {
   }
 }
 
+bool WorldServerThread::spawnTargetPending(SpawnTarget const& spawnTarget) {
+  try {
+    RecursiveMutexLocker locker(m_mutex);
+    return m_worldServer->spawnTargetPending(spawnTarget);
+  } catch (std::exception const& e) {
+    Logger::error("WorldServerThread exception caught: {}", outputException(e, true));
+    m_errorOccurred = true;
+    return false;
+  }
+}
+
 bool WorldServerThread::addClient(ConnectionId clientId, SpawnTarget const& spawnTarget, bool isLocal, bool isAdmin, NetCompatibilityRules netRules, ClientSubWorldId subWorldId) {
   try {
     RecursiveMutexLocker locker(m_mutex);

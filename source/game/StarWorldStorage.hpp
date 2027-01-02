@@ -428,10 +428,19 @@ public:
   // Returns the position for a given unique entity if it exists in this world,
   // loaded or not.
   Maybe<Vec2F> findUniqueEntity(String const& uniqueId);
+  // False while the unique index read, or a queued index write, is still open.
+  // Does not wait for the disk thread.
+  bool tryFindUniqueEntity(String const& uniqueId, Maybe<Vec2F>& position);
 
-  // If the given unique entity is not loaded, loads its sector and then if the
-  // unique entity is found, returns the entity id, otherwise NullEntityId.
+  // If the given unique entity is not loaded, starts its sector load and
+  // returns the entity id only when that sector is already installed.
+  // A later call advances the same load. This call does not wait.
   EntityId loadUniqueEntity(String const& uniqueId);
+  // True while the unique index or the sector install is still unfinished.
+  bool uniqueEntityLoadPending(String const& uniqueId);
+  // Applies finished unique-index reads and queued index writes.
+  // wait is only for save and shutdown.
+  void pumpUniqueIndex(bool wait);
 
   // Does any queued generation work, potentially limiting the total number of
   // increases of SectorGenerationLevel by the sectorGenerationLevelLimit, if
@@ -565,6 +574,7 @@ private:
   // Exclusive decoded tiles. TileSectorStore owns a unique_ptr array; this
   // aggregate is Rule of Zero and is only moved into the live install.
   struct LogicalPreparedTileLoad {
+    bool ready = true;
     bool found = false;
     size_t byteCount = 0;
     TileSectorStore store;
@@ -621,6 +631,16 @@ private:
   void mergeSectorUniques(Sector const& sector, UniqueIndexStore const& sectorUniques);
 
   Maybe<SectorAndPosition> getUniqueIndexEntry(String const& uniqueId);
+  // False while that unique-index bucket is still being read.
+  bool tryGetUniqueIndexEntry(String const& uniqueId, Maybe<SectorAndPosition>& entry);
+  bool pollUniqueRecord(ByteArray const& key, Maybe<ByteArray>& bytes);
+  void rememberUniqueRecord(ByteArray const& key, Maybe<ByteArray> bytes);
+  struct PendingUniqueMutation;
+  bool uniqueMutationReady(PendingUniqueMutation const& mutation);
+  void applyUniqueMutation(PendingUniqueMutation const& mutation);
+  bool applySectorUniqueUpdate(Sector const& sector, UniqueIndexStore const& sectorUniques, bool merge);
+  bool applyUniqueIndexSet(String const& uniqueId, SectorAndPosition const& sectorAndPosition);
+  bool applyUniqueIndexRemove(String const& uniqueId, Sector const& sector);
   void setUniqueIndexEntry(String const& uniqueId, SectorAndPosition const& sectorAndPosition);
   // Remove the index entry for this unique id, if the index entry found points
   // to the given sector
@@ -759,6 +779,10 @@ private:
   // Saved-sector bytes, including a write that has been compressed and is not
   // yet in the database. The caller may wait for that compression.
   Maybe<ByteArray> findSectorRecord(ByteArray const& key);
+  struct DiskReadJob;
+  // Starts the read if needed. Returns false while the disk thread still owns
+  // it. Does not wait.
+  bool tryFindSectorRecord(ByteArray const& key, Maybe<ByteArray>& bytes, shared_ptr<DiskReadJob>& job);
   // Decode on the disk thread. Installation stays on the caller.
   TileSectorStore readSavedTileSector(ByteArray const& bytes);
   EntitySectorStore readSavedEntitySector(ByteArray const& bytes);
@@ -798,6 +822,28 @@ private:
   List<shared_ptr<DiskReadJob>> m_diskReadJobs;
   std::atomic<bool> m_diskWriteHold{false};
   std::atomic<bool> m_diskWriteHeld{false};
+
+  struct PendingUniqueMutation {
+    enum class Kind { UpdateSector, MergeSector, SetEntry, RemoveEntry };
+    Kind kind = Kind::SetEntry;
+    Sector sector;
+    UniqueIndexStore sectorUniques;
+    String uniqueId;
+    SectorAndPosition entry;
+  };
+  mutable RecursiveMutex m_uniqueIndexMutex;
+  HashMap<ByteArray, Maybe<ByteArray>> m_uniqueRecordCache;
+  HashMap<ByteArray, shared_ptr<DiskReadJob>> m_uniqueRecordReads;
+  List<PendingUniqueMutation> m_pendingUniqueMutations;
+  bool m_applyingUniqueMutation = false;
+
+  struct DiskDecodeJob;
+  struct PendingLogicalTilePrepare {
+    shared_ptr<DiskReadJob> read;
+    shared_ptr<DiskDecodeJob> decode;
+  };
+  Mutex m_logicalTilePrepareMutex;
+  StableHashMap<Sector, PendingLogicalTilePrepare> m_pendingLogicalTilePrepares;
 
   BTreeDatabase m_db;
 };

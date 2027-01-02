@@ -126,12 +126,14 @@ TEST_F(LogicalWindowWorldActionsTest, FailingActionReleasesTheLiveLock) {
 }
 
 TEST_F(LogicalWindowWorldActionsTest, UniqueEntityTargetsHoldTheLiveLock) {
+  SpawnTargetUniqueEntity missing("missing");
+  ASSERT_TRUE(waitFor([&] { return !thread->spawnTargetPending(missing); }));
   EXPECT_TRUE(waitsForTheLiveLock([&] {
-    EXPECT_FALSE(thread->spawnTargetValid(SpawnTargetUniqueEntity("missing")));
+    EXPECT_FALSE(thread->spawnTargetValid(missing));
   }));
   // A missing target returns before the part of addClient that generates.
   EXPECT_TRUE(waitsForTheLiveLock([&] {
-    EXPECT_FALSE(thread->addClient(1, SpawnTargetUniqueEntity("missing"), true, true, NetCompatibilityRules()));
+    EXPECT_FALSE(thread->addClient(1, missing, true, true, NetCompatibilityRules()));
   }));
 }
 

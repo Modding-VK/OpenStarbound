@@ -591,11 +591,19 @@ void WorldServer::removeCentralStructure() {
 
 bool WorldServer::spawnTargetValid(SpawnTarget const& spawnTarget) const {
   if (spawnTarget.is<SpawnTargetUniqueEntity>()) {
-    // This loads a sector and runs entity scripts on the calling thread.
+    // This starts the sector load. The caller asks again until the entity is
+    // installed, or until the unique id is known to be missing.
     LogicalWindowLiveGuard liveGuard(m_worldStorage->logicalWindowPreviewEnabled() ? m_worldStorage.get() : nullptr);
     return (bool)m_entityMap->get<WarpTargetEntity>(m_worldStorage->loadUniqueEntity(spawnTarget.get<SpawnTargetUniqueEntity>()));
   }
   return true;
+}
+
+bool WorldServer::spawnTargetPending(SpawnTarget const& spawnTarget) const {
+  if (!spawnTarget.is<SpawnTargetUniqueEntity>())
+    return false;
+  LogicalWindowLiveGuard liveGuard(m_worldStorage->logicalWindowPreviewEnabled() ? m_worldStorage.get() : nullptr);
+  return m_worldStorage->uniqueEntityLoadPending(spawnTarget.get<SpawnTargetUniqueEntity>());
 }
 
 bool WorldServer::addClient(ConnectionId clientId, SpawnTarget const& spawnTarget, bool isLocal, bool isAdmin, NetCompatibilityRules netRules, ClientSubWorldId subWorldId) {
@@ -1026,8 +1034,11 @@ void WorldServer::handleIncomingPackets(ConnectionId clientId, List<PacketPtr> c
         }
       }
     } else if (auto findUniqueEntity = as<FindUniqueEntityPacket>(packet)) {
-      clientInfo->outgoingPackets.append(make_shared<FindUniqueEntityResponsePacket>(findUniqueEntity->uniqueEntityId,
-          m_worldStorage->findUniqueEntity(findUniqueEntity->uniqueEntityId)));
+      Maybe<Vec2F> position;
+      if (!m_worldStorage->tryFindUniqueEntity(findUniqueEntity->uniqueEntityId, position))
+        m_pendingUniqueFinds.append({clientId, findUniqueEntity->uniqueEntityId});
+      else
+        clientInfo->outgoingPackets.append(make_shared<FindUniqueEntityResponsePacket>(findUniqueEntity->uniqueEntityId, position));
 
     } else if (auto entityMessagePacket = as<EntityMessagePacket>(packet)) {
       auto rejectMessage = [&](String const& reason) {
@@ -1125,34 +1136,12 @@ void WorldServer::handleIncomingPackets(ConnectionId clientId, List<PacketPtr> c
       if (messageRejected)
         continue;
 
-      EntityPtr entity;
-      if (entityMessagePacket->entityId.is<EntityId>())
-        entity = m_entityMap->entity(entityMessagePacket->entityId.get<EntityId>());
-      else
-        entity = m_entityMap->entity(loadUniqueEntity(entityMessagePacket->entityId.get<String>()));
-
-      if (!entity) {
-        clientInfo->outgoingPackets.append(make_shared<EntityMessageResponsePacket>(makeLeft("Unknown entity"), entityMessagePacket->uuid));
-      } else {
-        if (entity->isMaster()) {
-          if (canInteract || !connectionHasPermission(entity->originConnection(),WorldPermissionType::Interact)) {
-            if (auto response = entity->receiveMessage(clientId, entityMessagePacket->message, entityMessagePacket->args)) {
-              if (response->is<Json>())
-                clientInfo->outgoingPackets.append(make_shared<EntityMessageResponsePacket>(makeRight(response->get<Json>()), entityMessagePacket->uuid));
-              else {
-                // delay the response until this promise is done
-                m_entityMessagePromises[entityMessagePacket->uuid] = make_pair(clientId, response->get<RpcPromise<Json>>());
-              }
-            } else
-              clientInfo->outgoingPackets.append(make_shared<EntityMessageResponsePacket>(makeLeft("Message not handled by entity"), entityMessagePacket->uuid));
-          } else
-            clientInfo->outgoingPackets.append(make_shared<EntityMessageResponsePacket>(makeLeft("No interact permissions."), entityMessagePacket->uuid));
-        } else if (auto const& clientInfo = m_clientInfo.value(connectionForEntity(entity->entityId()))) {
-          m_entityMessageResponses[entityMessagePacket->uuid] = {clientInfo->clientId, clientId};
-          entityMessagePacket->fromConnection = clientId;
-          clientInfo->outgoingPackets.append(std::move(entityMessagePacket));
-        }
+      if (entityMessagePacket->entityId.is<String>()
+          && m_worldStorage->uniqueEntityLoadPending(entityMessagePacket->entityId.get<String>())) {
+        m_pendingUniqueClientMessages.append({clientId, entityMessagePacket});
+        continue;
       }
+      deliverUniqueEntityMessage(clientId, entityMessagePacket, canInteract);
 
     } else if (auto entityMessageResponsePacket = as<EntityMessageResponsePacket>(packet)) {
       if (!m_entityMessageResponses.contains(entityMessageResponsePacket->uuid))
@@ -1449,8 +1438,111 @@ void WorldServer::publishPerformanceSnapshot() {
   m_performanceWindowStart = now;
 }
 
+void WorldServer::retryPendingUniqueLoads() {
+  m_worldStorage->pumpUniqueIndex(false);
+
+  auto finds = take(m_pendingUniqueFinds);
+  for (auto const& pending : finds) {
+    auto clientInfo = m_clientInfo.value(pending.clientId);
+    if (!clientInfo)
+      continue;
+    Maybe<Vec2F> position;
+    if (!m_worldStorage->tryFindUniqueEntity(pending.uniqueId, position))
+      m_pendingUniqueFinds.append(pending);
+    else
+      clientInfo->outgoingPackets.append(make_shared<FindUniqueEntityResponsePacket>(pending.uniqueId, position));
+  }
+
+  auto messages = take(m_pendingUniqueClientMessages);
+  for (auto const& pending : messages) {
+    if (!m_clientInfo.contains(pending.clientId))
+      continue;
+    if (pending.packet->entityId.is<String>()
+        && m_worldStorage->uniqueEntityLoadPending(pending.packet->entityId.get<String>())) {
+      m_pendingUniqueClientMessages.append(pending);
+      continue;
+    }
+    bool canInteract = connectionHasPermission(pending.clientId, WorldPermissionType::Interact);
+    deliverUniqueEntityMessage(pending.clientId, pending.packet, canInteract);
+  }
+
+  auto findPromises = take(m_pendingUniqueFindPromises);
+  for (auto& pending : findPromises) {
+    Maybe<Vec2F> position;
+    if (!m_worldStorage->tryFindUniqueEntity(pending.uniqueId, position))
+      m_pendingUniqueFindPromises.append(std::move(pending));
+    else if (position)
+      pending.promise.fulfill(*position);
+    else
+      pending.promise.fail("Unknown entity");
+  }
+
+  auto serverMessages = take(m_pendingUniqueServerMessages);
+  for (auto& pending : serverMessages) {
+    if (m_worldStorage->uniqueEntityLoadPending(pending.uniqueId)) {
+      m_pendingUniqueServerMessages.append(std::move(pending));
+      continue;
+    }
+    auto entity = m_entityMap->entity(loadUniqueEntity(pending.uniqueId));
+    if (!entity) {
+      pending.promise.fail("Unknown entity");
+    } else if (entity->isMaster()) {
+      if (auto resp = entity->receiveMessage(ServerConnectionId, pending.message, pending.args)) {
+        if (resp->is<Json>())
+          pending.promise.fulfill(resp->get<Json>());
+        else
+          pending.promise.chain(resp->get<RpcPromise<Json>>());
+      } else {
+        pending.promise.fail("Message not handled by entity");
+      }
+    } else {
+      auto clientInfo = m_clientInfo.get(connectionForEntity(entity->entityId()));
+      Uuid uuid;
+      m_entityMessageResponses[uuid] = {clientInfo->clientId, pending.promise};
+      clientInfo->outgoingPackets.append(make_shared<EntityMessagePacket>(entity->entityId(), pending.message, pending.args, uuid));
+    }
+  }
+}
+
+void WorldServer::deliverUniqueEntityMessage(ConnectionId clientId, shared_ptr<EntityMessagePacket> const& entityMessagePacket,
+    bool canInteract) {
+  auto clientInfo = m_clientInfo.value(clientId);
+  if (!clientInfo)
+    return;
+
+  EntityPtr entity;
+  if (entityMessagePacket->entityId.is<EntityId>())
+    entity = m_entityMap->entity(entityMessagePacket->entityId.get<EntityId>());
+  else
+    entity = m_entityMap->entity(loadUniqueEntity(entityMessagePacket->entityId.get<String>()));
+
+  if (!entity) {
+    clientInfo->outgoingPackets.append(make_shared<EntityMessageResponsePacket>(makeLeft("Unknown entity"), entityMessagePacket->uuid));
+  } else {
+    if (entity->isMaster()) {
+      if (canInteract || !connectionHasPermission(entity->originConnection(), WorldPermissionType::Interact)) {
+        if (auto response = entity->receiveMessage(clientId, entityMessagePacket->message, entityMessagePacket->args)) {
+          if (response->is<Json>())
+            clientInfo->outgoingPackets.append(make_shared<EntityMessageResponsePacket>(makeRight(response->get<Json>()), entityMessagePacket->uuid));
+          else {
+            // delay the response until this promise is done
+            m_entityMessagePromises[entityMessagePacket->uuid] = make_pair(clientId, response->get<RpcPromise<Json>>());
+          }
+        } else
+          clientInfo->outgoingPackets.append(make_shared<EntityMessageResponsePacket>(makeLeft("Message not handled by entity"), entityMessagePacket->uuid));
+      } else
+        clientInfo->outgoingPackets.append(make_shared<EntityMessageResponsePacket>(makeLeft("No interact permissions."), entityMessagePacket->uuid));
+    } else if (auto const& ownerInfo = m_clientInfo.value(connectionForEntity(entity->entityId()))) {
+      m_entityMessageResponses[entityMessagePacket->uuid] = {ownerInfo->clientId, clientId};
+      entityMessagePacket->fromConnection = clientId;
+      ownerInfo->outgoingPackets.append(entityMessagePacket);
+    }
+  }
+}
+
 void WorldServer::update(float dt) {
   STAR_TRACE_ZONE("WorldServer update");
+  retryPendingUniqueLoads();
   auto logicalThreadingAtStart = Root::singleton().configuration()->get("worldThreading", JsonObject());
   bool logicalPreviewAtStart = logicalThreadingAtStart.getBool("logicalWindowPreview", false);
   m_worldStorage->setLogicalWindowPreview(logicalPreviewAtStart);
@@ -4964,10 +5056,15 @@ void WorldServer::setConnectionHasPermission(ConnectionId const& connectionId, W
 }
 
 RpcPromise<Vec2F> WorldServer::findUniqueEntity(String const& uniqueId) {
-  if (auto pos = m_worldStorage->findUniqueEntity(uniqueId))
+  Maybe<Vec2F> pos;
+  if (!m_worldStorage->tryFindUniqueEntity(uniqueId, pos)) {
+    auto pair = RpcPromise<Vec2F>::createPair();
+    m_pendingUniqueFindPromises.append({uniqueId, pair.second});
+    return pair.first;
+  }
+  if (pos)
     return RpcPromise<Vec2F>::createFulfilled(*pos);
-  else
-    return RpcPromise<Vec2F>::createFailed("Unknown entity");
+  return RpcPromise<Vec2F>::createFailed("Unknown entity");
 }
 
 RpcPromise<Json> WorldServer::sendEntityMessage(Variant<EntityId, String> const& entityId, String const& message, JsonArray const& args) {
@@ -4976,7 +5073,11 @@ RpcPromise<Json> WorldServer::sendEntityMessage(Variant<EntityId, String> const&
   EntityPtr entity;
   if (entityId.is<EntityId>())
     entity = m_entityMap->entity(entityId.get<EntityId>());
-  else
+  else if (m_worldStorage->uniqueEntityLoadPending(entityId.get<String>())) {
+    auto pair = RpcPromise<Json>::createPair();
+    m_pendingUniqueServerMessages.append({entityId.get<String>(), message, args, pair.second});
+    return pair.first;
+  } else
     entity = m_entityMap->entity(loadUniqueEntity(entityId.get<String>()));
 
   if (!entity) {

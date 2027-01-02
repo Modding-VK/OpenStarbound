@@ -42,6 +42,7 @@ public:
   bool shouldExpire();
 
   bool spawnTargetValid(SpawnTarget const& spawnTarget);
+  bool spawnTargetPending(SpawnTarget const& spawnTarget);
 
   bool addClient(ConnectionId clientId, SpawnTarget const& spawnTarget, bool isLocal, bool isAdmin = false, NetCompatibilityRules netRules = {}, ClientSubWorldId subWorldId = MainClientWorldId);
   // Returns final outgoing packets
