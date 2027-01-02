@@ -2329,6 +2329,10 @@ void WorldStorage::tick(float dt, String const* worldId) {
             zombiesToRemove.append(entity);
         }
 
+        Maybe<EntitySectorStore> saved;
+        if (!zombiesToStore.empty() && !pollSavedEntitySector(sector, saved))
+          continue;
+
         for (auto const& entity : zombiesToRemove) {
           m_entityMap->removeEntity(entity->entityId());
           m_generatorFacade->destructEntity(this, entity);
@@ -2336,8 +2340,8 @@ void WorldStorage::tick(float dt, String const* worldId) {
 
         if (!zombiesToStore.empty()) {
           EntitySectorStore sectorStore;
-          if (auto res = findSectorRecord(entitySectorKey(sector)))
-            sectorStore = readSavedEntitySector(*res);
+          if (saved)
+            sectorStore = std::move(*saved);
 
           UniqueIndexStore storedUniques;
           for (auto const& entity : zombiesToStore) {
@@ -2404,6 +2408,7 @@ void WorldStorage::stopLogicalWindowThreads() {
 }
 
 void WorldStorage::unloadAll(bool force) {
+  m_finishSavedEntityStore = true;
   // Save & Quit uninits Lua on this thread. Sector threads must already have
   // left loadSectorToLevel / Npc::init, or the shared LuaEngine is used after
   // another thread has begun destroying script state.
@@ -2413,6 +2418,7 @@ void WorldStorage::unloadAll(bool force) {
   // shutdown save must keep the last commit, including a metadata insert that
   // ~WorldServer already made and that has not been committed yet.
   if (logicalRegionThreadFailed()) {
+    m_finishSavedEntityStore = false;
     closeAfterFailure();
     return;
   }
@@ -2448,8 +2454,11 @@ void WorldStorage::unloadAll(bool force) {
       m_pendingLogicalTilePrepares.clear();
     }
     pumpUniqueIndex(true);
+    m_pendingSavedEntitySectors.clear();
+    m_finishSavedEntityStore = false;
 
   } catch (std::exception const& e) {
+    m_finishSavedEntityStore = false;
     closeAfterFailure();
     throw WorldStorageException("WorldStorage exception during unload", e);
   }
@@ -3123,6 +3132,7 @@ bool WorldStorage::advancePendingSectorLoad(Sector const& sector, SectorLoadLeve
     m_regionObservation->changed(Vec2U(sector));
   m_generatorFacade->sectorLoadLevelChanged(this, sector, SectorLoadLevel::Entities);
   m_pendingSectorDiskLoads.remove(sector);
+  m_pendingSavedEntitySectors.remove(sector);
   return true;
 }
 
@@ -3221,6 +3231,17 @@ bool WorldStorage::unloadSectorToLevel(Sector const& sector, SectorLoadLevel tar
         entitiesToRemove.append(std::move(entity));
     }
 
+    Maybe<EntitySectorStore> saved;
+    if ((metadata.loadLevel == SectorLoadLevel::Entities || !entitiesToStore.empty())
+        && metadata.loadLevel < SectorLoadLevel::Entities) {
+      // Read and decode stay on the disk thread. The tick and an ordinary
+      // unload return while that is unfinished, before any entity is removed.
+      if (m_finishSavedEntityStore)
+        waitForSavedEntitySector(sector, saved);
+      else if (!pollSavedEntitySector(sector, saved))
+        return false;
+    }
+
     for (auto const& entity : entitiesToRemove) {
       m_entityMap->removeEntity(entity->entityId());
       m_generatorFacade->destructEntity(this, entity);
@@ -3232,10 +3253,8 @@ bool WorldStorage::unloadSectorToLevel(Sector const& sector, SectorLoadLevel tar
       // If our current load level indicates that we might have entities that are
       // not loaded, we need to load and merge with them, otherwise we should be
       // overwriting them.
-      if (metadata.loadLevel < SectorLoadLevel::Entities) {
-        if (auto res = findSectorRecord(entitySectorKey(sector)))
-          sectorStore = readSavedEntitySector(*res);
-      }
+      if (saved)
+        sectorStore = std::move(*saved);
 
       UniqueIndexStore storedUniques;
       for (auto const& entity : entitiesToStore) {
@@ -4409,6 +4428,37 @@ shared_ptr<WorldStorage::DiskDecodeJob> WorldStorage::beginEntityDecode(ByteArra
   m_diskDecodeJobs.append(job);
   m_diskCv.broadcast();
   return job;
+}
+
+bool WorldStorage::pollSavedEntitySector(Sector const& sector, Maybe<EntitySectorStore>& store) {
+  store = {};
+  auto& pending = m_pendingSavedEntitySectors[sector];
+  if (!pending.read)
+    pending.read = beginSectorRead(entitySectorKey(sector));
+  if (!sectorReadDone(pending.read))
+    return false;
+  if (!pending.read->result) {
+    m_pendingSavedEntitySectors.remove(sector);
+    return true;
+  }
+  if (!pending.decode)
+    pending.decode = beginEntityDecode(*pending.read->result);
+  if (!sectorDecodeDone(pending.decode))
+    return false;
+  store = std::move(*pending.decode->entityStore);
+  m_pendingSavedEntitySectors.remove(sector);
+  return true;
+}
+
+void WorldStorage::waitForSavedEntitySector(Sector const& sector, Maybe<EntitySectorStore>& store) {
+  while (!pollSavedEntitySector(sector, store)) {
+    MutexLocker locker(m_diskMutex);
+    if (m_diskFailure)
+      std::rethrow_exception(m_diskFailure);
+    if (m_diskStop)
+      throw WorldStorageException("WorldStorage disk thread stopped before the entity sector read finished");
+    m_diskCv.wait(m_diskMutex);
+  }
 }
 
 bool WorldStorage::sectorDecodeDone(shared_ptr<DiskDecodeJob> const& job) {

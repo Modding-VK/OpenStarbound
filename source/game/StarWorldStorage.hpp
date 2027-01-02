@@ -791,6 +791,11 @@ private:
   shared_ptr<DiskDecodeJob> beginTileDecode(ByteArray const& bytes);
   shared_ptr<DiskDecodeJob> beginEntityDecode(ByteArray const& bytes);
   bool sectorDecodeDone(shared_ptr<DiskDecodeJob> const& job);
+  // Starts the entity-sector read and decode on the disk thread.
+  // Returns false while either is still running. Does not wait unless
+  // unloadAll is finishing the save.
+  bool pollSavedEntitySector(Sector const& sector, Maybe<EntitySectorStore>& store);
+  void waitForSavedEntitySector(Sector const& sector, Maybe<EntitySectorStore>& store);
   // Advances a load that is waiting on the disk thread. Returns false while
   // the read or decode is still running, so the caller can return.
   bool advancePendingSectorLoad(Sector const& sector, SectorLoadLevel targetLoadLevel);
@@ -844,6 +849,13 @@ private:
   };
   Mutex m_logicalTilePrepareMutex;
   StableHashMap<Sector, PendingLogicalTilePrepare> m_pendingLogicalTilePrepares;
+  struct PendingSavedEntitySector {
+    shared_ptr<DiskReadJob> read;
+    shared_ptr<DiskDecodeJob> decode;
+  };
+  StableHashMap<Sector, PendingSavedEntitySector> m_pendingSavedEntitySectors;
+  // Set only while unloadAll finishes the save. Tick and ordinary unload leave it false.
+  bool m_finishSavedEntityStore = false;
 
   BTreeDatabase m_db;
 };
