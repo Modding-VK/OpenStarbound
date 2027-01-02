@@ -2,6 +2,7 @@
 
 #include "StarList.hpp"
 #include "StarMaybe.hpp"
+#include "StarSectorQueuePriority.hpp"
 #include "StarString.hpp"
 #include "StarVector.hpp"
 
@@ -46,6 +47,27 @@ public:
   virtual String performanceMode() {
     return "legacy";
   }
+  // Cores left for the tick and the client. The default matches
+  // reservedSystemWorkers when the configuration does not name another value.
+  virtual unsigned reservedSystemWorkers() {
+    return 1;
+  }
+  // Players whose sector and movement direction order this region's queue.
+  // Empty keeps the previous order: generation level, then y, then x.
+  // The host writes into the caller's list. The region pass does not take
+  // ownership of a list returned by value.
+  virtual void collectPlayerFocus(List<SectorPlayerFocus>& players) {
+    players.clear();
+  }
+  // Horizontal wrap of the world, in tiles. 0 means the queue does not wrap.
+  virtual float worldWidthTiles() {
+    return 0;
+  }
+  // 0 uses the performance budget. A test host that must fill the template
+  // pool can raise this above the core reservation.
+  virtual size_t regionAdvanceCeilingOverride() {
+    return 0;
+  }
 };
 
 // Owns one thread and one physical-sector queue per published logical region.
@@ -84,6 +106,10 @@ public:
 
   // Deadline milliseconds applied by the last published region pass.
   unsigned lastRegionPassDeadlineMilliseconds() const;
+
+  // Region advances allowed in flight by the last published pass.
+  // This is not the region thread count.
+  size_t lastRegionAdvanceCeiling() const;
 
   // Test hook: called by a region thread that drained, after it is marked
   // finished and before it returns. Set before the first publish.

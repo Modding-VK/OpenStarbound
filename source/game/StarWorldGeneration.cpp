@@ -129,26 +129,35 @@ auto workerWorldTemplate(WorldTemplatePtr const& sourceTemplate,
   return cachedWorldTemplate(cache, sourceTemplate, sourceRevision, templateStore, ledger, std::move(preparedMemory));
 }
 
+unsigned sectorGenerationWorkerCountFromConfig() {
+  auto threadingConfig = Root::singleton().configuration()->get("worldThreading", JsonObject());
+  unsigned sectorWorkers = threadingConfig.getUInt("sectorWorkers", 0);
+  auto performanceMode = threadingConfig.getString("performanceMode", "legacy");
+  unsigned hardwareWorkers = max(1u, std::thread::hardware_concurrency());
+  unsigned reservedWorkers = threadingConfig.getUInt("reservedSystemWorkers", 1);
+  unsigned maximumWorkers = threadingConfig.getUInt("maxSectorWorkers", 0);
+  // Reservation ceiling leaves cores for the tick and the client. The previous
+  // process-local cap of 32 stays as a memory bound. Neither number is copied
+  // from C2ME. Explicit sectorWorkers remains useful for A/B tests.
+  return logicalSectorGenerationWorkerCount(
+      sectorWorkers, performanceMode.utf8(), hardwareWorkers, reservedWorkers, maximumWorkers);
+}
+
 WorkerPool& sectorGenerationWorkerPool() {
-  static WorkerPool pool = [] {
-    auto threadingConfig = Root::singleton().configuration()->get("worldThreading", JsonObject());
-    unsigned sectorWorkers = threadingConfig.getUInt("sectorWorkers", 0);
-    auto performanceMode = threadingConfig.getString("performanceMode", "legacy");
-    if (sectorWorkers == 0 && (performanceMode == "adaptive" || performanceMode == "aggressive" || performanceMode == "dynamic")) {
-      unsigned hardwareWorkers = max(1u, std::thread::hardware_concurrency());
-      unsigned reservedWorkers = min<unsigned>(threadingConfig.getUInt("reservedSystemWorkers", 1), hardwareWorkers - 1);
-      unsigned automaticWorkers = max(1u, hardwareWorkers - reservedWorkers);
-      unsigned maximumWorkers = threadingConfig.getUInt("maxSectorWorkers", 0);
-      if (maximumWorkers != 0)
-        automaticWorkers = min(automaticWorkers, maximumWorkers);
-      sectorWorkers = automaticWorkers;
+  static WorkerPool pool("WorldSectorGeneration");
+  static Mutex poolMutex;
+  static unsigned appliedWorkers = ~0u;
+  unsigned const desired = sectorGenerationWorkerCountFromConfig();
+  MutexLocker locker(poolMutex);
+  if (desired != appliedWorkers) {
+    auto const state = pool.diagnosticState();
+    // start() joins the current workers. Do that only while the pool is idle,
+    // so a mode change does not cut a generation or a saved-tile decode.
+    if (appliedWorkers == ~0u || (state.active == 0 && state.queued == 0)) {
+      pool.start(desired);
+      appliedWorkers = desired;
     }
-    // The pool retains snapshots and results while work is in flight.  Keep a
-    // hard process-local ceiling even in aggressive mode; an explicit worker
-    // count remains useful for repeatable A/B tests.
-    sectorWorkers = clamp<unsigned>(sectorWorkers, 0, 32);
-    return WorkerPool("WorldSectorGeneration", sectorWorkers);
-  }();
+  }
   return pool;
 }
 
@@ -864,22 +873,24 @@ EntityPtr SpawnerWorld::getEntity(EntityId entityId) const {
 
 namespace {
 
-// Lease count for a world created now. Later performanceMode changes do not
-// rebuild this pool. sectorWorkers is not an input.
-size_t logicalTemplateComputeLeasesForNewWorld() {
+// Lease count for the live performanceMode. sectorWorkers is not an input.
+size_t logicalTemplateComputeLeasesNow() {
   String performanceMode = "legacy";
+  unsigned reservedWorkers = LogicalSectorDefaultReservedSystemWorkers;
   if (RootBase::singletonPtr()) {
-    performanceMode = Root::singleton().configuration()->get("worldThreading", JsonObject())
-        .getString("performanceMode", "legacy");
+    auto threading = Root::singleton().configuration()->get("worldThreading", JsonObject());
+    performanceMode = threading.getString("performanceMode", "legacy");
+    reservedWorkers = threading.getUInt("reservedSystemWorkers", LogicalSectorDefaultReservedSystemWorkers);
   }
-  return logicalSectorPerformanceBudget(performanceMode.utf8(), Thread::numberOfProcessors()).computeLeases;
+  return logicalSectorPerformanceBudget(
+      performanceMode.utf8(), Thread::numberOfProcessors(), reservedWorkers).computeLeases;
 }
 
 }
 
 WorldGenerator::WorldGenerator(WorldServer* server)
   : m_worldServer(server),
-    m_logicalTemplates(logicalTemplateComputeLeasesForNewWorld()) {
+    m_logicalTemplates(logicalTemplateComputeLeasesNow()) {
   m_microDungeonFactory = make_shared<MicroDungeonFactory>();
 }
 
@@ -916,7 +927,12 @@ void WorldGenerator::logicalGenerationStopped() {
   m_logicalTemplates.releaseIdle();
 }
 
+void WorldGenerator::refreshLogicalComputeLeases() {
+  m_logicalTemplates.setComputeLimit(logicalTemplateComputeLeasesNow());
+}
+
 size_t WorldGenerator::logicalComputeLeaseLimit() const {
+  const_cast<WorldGenerator*>(this)->refreshLogicalComputeLeases();
   return m_logicalTemplates.computeLimit();
 }
 
@@ -943,6 +959,7 @@ WorldGenerator::LogicalSamplingTemplate WorldGenerator::borrowLogicalTemplate(Lo
 
 bool WorldGenerator::prepareLogicalBaseTiles(WorldStorage* worldStorage, LogicalGenerationSnapshot const& snapshot,
     ServerTileSectorArray::Array& tiles) {
+  refreshLogicalComputeLeases();
   auto materialDatabase = Root::singleton().materialDatabase();
   auto planet = borrowLogicalTemplate(m_logicalTemplates.acquireCompute(), snapshot);
   if (!planet)
@@ -996,6 +1013,7 @@ void WorldGenerator::captureLogicalGenerationSnapshot(WorldStorage* worldStorage
 
 LogicalGenerationResult WorldGenerator::prepareLogicalGenerationStage(WorldStorage* worldStorage,
     LogicalGenerationSnapshot const& snapshot) {
+  refreshLogicalComputeLeases();
   LogicalGenerationResult result;
   result.sector = snapshot.sector;
   result.stage = snapshot.stage;

@@ -449,28 +449,35 @@ TEST(LogicalWindowRuntimeTest, PublishedDelayedNeighborStillBlocksEdge) {
 }
 
 TEST(LogicalWindowRuntimeTest, TwoSectorThreadsGenerateAtTheSameTime) {
-  FakeLogicalHost host;
+  ModeLogicalHost host;
+  host.mode = "adaptive";
   host.overlapDelayMs = 40;
   LogicalSectorRuntime runtime(host);
   List<Vec2U> regions;
   regions.append(Vec2U(1, 1));
   regions.append(Vec2U(3, 3));
   runtime.publishLogicalRegions(regions, 1);
+  auto const ceiling = logicalSectorPerformanceBudget("adaptive", Thread::numberOfProcessors()).regionAdvanceCeiling;
+  unsigned const want = std::min<unsigned>(2u, static_cast<unsigned>(ceiling));
   auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
-  while (host.maxInFlight.load() < 2 && std::chrono::steady_clock::now() < deadline)
+  while (host.maxInFlight.load() < want && std::chrono::steady_clock::now() < deadline)
     std::this_thread::sleep_for(std::chrono::milliseconds(5));
-  EXPECT_GE(host.maxInFlight.load(), 2u);
+  EXPECT_GE(host.maxInFlight.load(), want);
+  EXPECT_LE(host.maxInFlight.load(), ceiling);
   runtime.stop();
 }
 
 TEST(LogicalWindowRuntimeTest, TwoSectorThreadsAdvancePastBaseTilesAtTheSameTime) {
-  FakeLogicalHost host;
+  ModeLogicalHost host;
+  host.mode = "adaptive";
   host.overlapDelayMs = 40;
   LogicalSectorRuntime runtime(host);
   List<Vec2U> regions;
   regions.append(Vec2U(1, 1));
   regions.append(Vec2U(3, 3));
   runtime.publishLogicalRegions(regions, 1);
+  auto const ceiling = logicalSectorPerformanceBudget("adaptive", Thread::numberOfProcessors()).regionAdvanceCeiling;
+  unsigned const wantLater = std::min<unsigned>(2u, static_cast<unsigned>(ceiling));
   auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
   while (std::chrono::steady_clock::now() < deadline) {
     uint8_t left = 0;
@@ -480,7 +487,7 @@ TEST(LogicalWindowRuntimeTest, TwoSectorThreadsAdvancePastBaseTilesAtTheSameTime
       left = host.generation[{2, 2}];
       right = host.generation[{6, 6}];
     }
-    if (left >= 1 && right >= 1 && host.maxLaterStageInFlight.load() >= 2)
+    if (left >= 1 && right >= 1 && host.maxLaterStageInFlight.load() >= wantLater)
       break;
     std::this_thread::sleep_for(std::chrono::milliseconds(5));
   }
@@ -493,7 +500,8 @@ TEST(LogicalWindowRuntimeTest, TwoSectorThreadsAdvancePastBaseTilesAtTheSameTime
   }
   EXPECT_GE(leftLevel, 1);
   EXPECT_GE(rightLevel, 1);
-  EXPECT_GE(host.maxLaterStageInFlight.load(), 2u);
+  EXPECT_GE(host.maxLaterStageInFlight.load(), wantLater);
+  EXPECT_LE(host.maxInFlight.load(), ceiling);
   runtime.stop();
 }
 
@@ -692,4 +700,93 @@ TEST(LogicalWindowRuntimeTest, StopWakesThreadThatIsAboutToSleepInPause) {
   runtime.resume(0.0f);
   stopped.get();
   EXPECT_EQ(runtime.threadCount(), 0u);
+}
+
+namespace {
+
+class RegionQueueHost : public ModeLogicalHost {
+public:
+  List<SectorPlayerFocus> players;
+  std::vector<std::pair<unsigned, unsigned>> order;
+
+  List<Vec2U> physicalSectors(Vec2U const& region) override {
+    List<Vec2U> sectors;
+    unsigned const x = region.x() * 2;
+    unsigned const y = region.y() * 2;
+    sectors.append(Vec2U(x, y));
+    sectors.append(Vec2U(x + 1, y));
+    sectors.append(Vec2U(x, y + 1));
+    sectors.append(Vec2U(x + 1, y + 1));
+    return sectors;
+  }
+  void collectPlayerFocus(List<SectorPlayerFocus>& out) override {
+    out.clear();
+    for (auto const& player : players)
+      out.append(player);
+  }
+  bool advancePhysicalSector(Vec2U const& sector) override {
+    {
+      std::lock_guard<std::mutex> lock(mutex);
+      order.push_back({sector.x(), sector.y()});
+    }
+    return ModeLogicalHost::advancePhysicalSector(sector);
+  }
+};
+
+}
+
+TEST(LogicalWindowRuntimeTest, RegionQueueServesThePlayerSectorBeforeTheEdge) {
+  RegionQueueHost host;
+  host.mode = "adaptive";
+  SectorPlayerFocus player;
+  // Region (1,1) owns sectors (2,2), (3,2), (2,3) and (3,3).
+  // The player stands in (3,3) and moves toward +x.
+  player.x = 3.5f * 32.0f;
+  player.y = 3.5f * 32.0f;
+  player.vx = 2.0f;
+  host.players.append(player);
+  LogicalSectorRuntime runtime(host);
+  runtime.runRegionPass(Vec2U(1, 1));
+  ASSERT_FALSE(host.order.empty());
+  EXPECT_EQ(host.order.front().first, 3u);
+  EXPECT_EQ(host.order.front().second, 3u);
+  runtime.stop();
+}
+
+TEST(LogicalWindowRuntimeTest, RegionQueueServesTheSectorAheadOfMovementBeforeTheFartherEdge) {
+  RegionQueueHost host;
+  host.mode = "adaptive";
+  SectorPlayerFocus player;
+  player.x = 2.5f * 32.0f;
+  player.y = 3.5f * 32.0f;
+  player.vx = 2.0f;
+  host.players.append(player);
+  LogicalSectorRuntime runtime(host);
+  runtime.runRegionPass(Vec2U(1, 1));
+  ASSERT_GE(host.order.size(), 2u);
+  EXPECT_EQ(host.order[0].first, 2u);
+  EXPECT_EQ(host.order[0].second, 3u);
+  EXPECT_EQ(host.order[1].first, 3u);
+  EXPECT_EQ(host.order[1].second, 3u);
+  runtime.stop();
+}
+
+TEST(LogicalWindowRuntimeTest, LegacyRegionAdvancesStayWithinOneInFlightSlot) {
+  ModeLogicalHost host;
+  host.mode = "legacy";
+  host.overlapDelayMs = 30;
+  LogicalSectorRuntime runtime(host);
+  List<Vec2U> regions;
+  regions.append(Vec2U(1, 1));
+  regions.append(Vec2U(3, 3));
+  regions.append(Vec2U(5, 5));
+  runtime.publishLogicalRegions(regions, 1);
+  auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+  while (host.maxInFlight.load() == 0 && std::chrono::steady_clock::now() < deadline)
+    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+  std::this_thread::sleep_for(std::chrono::milliseconds(80));
+  EXPECT_EQ(runtime.lastRegionAdvanceCeiling(), 1u);
+  EXPECT_LE(host.maxInFlight.load(), 1u);
+  EXPECT_EQ(runtime.threadCount(), regions.size());
+  runtime.stop();
 }

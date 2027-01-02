@@ -18,6 +18,7 @@
 #include "StarSectorWireBorder.hpp"
 #include "StarThread.hpp"
 #include "StarLogicalSectorRuntime.hpp"
+#include "StarSectorQueuePriority.hpp"
 
 namespace Star {
 
@@ -206,8 +207,8 @@ struct WorldGeneratorFacade {
   virtual void logicalGenerationStopping() {}
   virtual void logicalGenerationStopped() {}
 
-  // Compute leases chosen when this generator was created. Facades without a
-  // template pool report 0. A later performanceMode change does not change it.
+  // Live compute-lease limit. Facades without a template pool report 0.
+  // A later performanceMode change updates the limit on the next read.
   virtual size_t logicalComputeLeaseLimit() const {
     return 0;
   }
@@ -321,6 +322,11 @@ public:
   // Load level of a sector that is not in metadata. Unlike sectorLoadLevel,
   // a missing sector reads as None.
   SectorLoadLevel sectorLoadLevelOrNone(Sector const& sector) const;
+  // Player samples used by the region queue. The world thread writes them
+  // before it publishes the window. Region threads only read the copy.
+  void setLogicalPlayerFocus(List<SectorPlayerFocus> focus);
+  List<SectorPlayerFocus> logicalPlayerFocus() const;
+  float logicalWorldWidthTiles() const;
   List<Vec2U> takeLogicalWindowExtras();
   void lockLogicalWindowLive();
   void unlockLogicalWindowLive();
@@ -637,6 +643,8 @@ private:
   unique_ptr<WorldSectorThreads> m_sectorThreads;
   unique_ptr<LogicalSectorHost> m_logicalHost;
   unique_ptr<LogicalSectorRuntime> m_logicalSectorRuntime;
+  mutable Mutex m_logicalPlayerFocusMutex;
+  List<SectorPlayerFocus> m_logicalPlayerFocus;
   // How many lockLogicalWindowLive holds the calling thread has. One thread can
   // hold the locks of two worlds, so each storage counts its own.
   unsigned logicalWindowLiveHolds() const;

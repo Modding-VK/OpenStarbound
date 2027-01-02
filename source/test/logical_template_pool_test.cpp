@@ -105,6 +105,11 @@ public:
   Maybe<Vec2U> logicalRegionForPhysicalSector(Vec2U const& sector) override {
     return Vec2U(sector[0] / 2, sector[1] / 2);
   }
+  // These cases fill the template pool. The product ceiling stays on the
+  // world host; this host lets every published region reach the pool.
+  size_t regionAdvanceCeilingOverride() override {
+    return 64;
+  }
 
   std::atomic<bool> hold{true};
   std::atomic<int> computing{0};
@@ -126,7 +131,7 @@ TEST_F(LogicalTemplatePoolTest, ComputeLimitFollowsProcessorsUpToEight) {
   EXPECT_EQ(Pool::computeLeasesFor(64), 8u);
 }
 
-TEST_F(LogicalTemplatePoolTest, NewPoolUsesBudgetLeasesAndDoesNotResize) {
+TEST_F(LogicalTemplatePoolTest, NewPoolUsesBudgetLeasesAndFollowsALaterMode) {
   unsigned const cores = Thread::numberOfProcessors();
   for (auto const* mode : {"legacy", "adaptive", "aggressive", "dynamic"}) {
     auto const budget = logicalSectorPerformanceBudget(mode, cores);
@@ -134,9 +139,9 @@ TEST_F(LogicalTemplatePoolTest, NewPoolUsesBudgetLeasesAndDoesNotResize) {
     EXPECT_EQ(pool.computeLimit(), budget.computeLeases) << mode;
     EXPECT_GE(pool.computeLimit(), 1u);
     EXPECT_LE(pool.computeLimit(), LogicalSectorMaximumComputeLeases);
-    // The limit is fixed at construction. A later mode is a different pool.
     auto const later = logicalSectorPerformanceBudget("aggressive", cores);
-    EXPECT_EQ(pool.computeLimit(), budget.computeLeases) << mode;
+    pool.setComputeLimit(later.computeLeases);
+    EXPECT_EQ(pool.computeLimit(), later.computeLeases) << mode;
     EXPECT_EQ(later.computeLeases, logicalSectorComputeLeases("aggressive", cores));
   }
   Pool legacy(logicalSectorPerformanceBudget("legacy", cores).computeLeases);

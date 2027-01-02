@@ -160,6 +160,7 @@ public:
   void logicalGenerationStopping() override;
   void logicalGenerationStopped() override;
   size_t logicalComputeLeaseLimit() const override;
+  void refreshLogicalComputeLeases();
   void terraformSector(WorldStorage* worldStorage, Sector const& sector) override;
   void initEntity(WorldStorage* worldStorage, EntityId entityId, EntityPtr const& entity) override;
   void destructEntity(WorldStorage* worldStorage, EntityPtr const& entity) override;

@@ -53,17 +53,17 @@ TEST_F(LogicalWindowSectorTableTest, RegionsGenerateWhileTheSectorTableGrows) {
   });
 }
 
-TEST_F(LogicalWindowSectorTableTest, NewWorldUsesBudgetLeasesAndKeepsThemAfterAModeChange) {
+TEST_F(LogicalWindowSectorTableTest, NewWorldUsesBudgetLeasesAndFollowsAModeChange) {
   unsigned const cores = Thread::numberOfProcessors();
   for (auto const* mode : {"legacy", "adaptive", "aggressive", "dynamic"}) {
     setThreading(true, mode);
     requireReturns("Creating a world for the template pool", [&] { createWorld(); });
     auto const budget = logicalSectorPerformanceBudget(mode, cores);
     EXPECT_EQ(server->logicalComputeLeaseLimit(), budget.computeLeases) << mode;
-    size_t const created = server->logicalComputeLeaseLimit();
 
     setThreading(true, "aggressive");
-    EXPECT_EQ(server->logicalComputeLeaseLimit(), created) << mode;
+    EXPECT_EQ(server->logicalComputeLeaseLimit(),
+        logicalSectorPerformanceBudget("aggressive", cores).computeLeases) << mode;
 
     requireReturns("Stopping the world", [&] {
       if (thread)

@@ -25,6 +25,7 @@
 #include "StarSectorWirePublish.hpp" // F4 prior Fase A peer publish
 #include "StarWorldRegionLocalShadow.hpp" // F2 SectorStepFence pending join list
 #include "StarThread.hpp" // OT-486 RecursiveMutex Lua script affinity
+#include "StarSectorQueuePriority.hpp"
 
 namespace Star {
 
@@ -159,6 +160,9 @@ public:
   uint64_t microDungeonFactoriesComputedOnWorkers() const;
   // Enable opt-in wall-clock timing of the major WorldServer::update phases.
   void setUpdateProfilingEnabled(bool enabled);
+  // Player samples for the sector queues. Written on the world thread before
+  // generation or window publication.
+  void setLogicalPlayerFocus(List<SectorPlayerFocus> focus);
   Json updateProfilingData() const;
   // Called by the owning WorldServerThread after the update and optional sleep.
   void recordPerformanceTick(double busySeconds, double idleSeconds);
