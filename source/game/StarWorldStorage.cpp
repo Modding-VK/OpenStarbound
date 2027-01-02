@@ -918,6 +918,10 @@ void WorldStorage::setPreviewOffGenerationOrdering(function<bool(Sector, Sector)
 void WorldStorage::ensurePreviewOffGenerationThread() {
   if (m_logicalWindowPreview)
     return;
+  // A ship or custom world is opened without a generator. There is nothing
+  // for this thread to generate, and generateQueue would dereference the facade.
+  if (!m_generatorFacade)
+    return;
   if (m_previewOffGenerationRunning.load(std::memory_order_relaxed))
     return;
   m_previewOffGenerationStop = false;
@@ -1414,6 +1418,10 @@ void WorldStorage::generateQueue(Maybe<size_t> sectorGenerationLevelLimit, doubl
           return sectorOrdering(a.first, b.first);
         });
     }
+    // Ordering still runs so a caller can observe its own failure. Generation
+    // itself needs the facade.
+    if (!m_generatorFacade)
+      return;
 
     // Keep proximity as the normal ordering.  At a bounded interval, give the
     // oldest still-requested sector one complete-generation opportunity.  The
@@ -2740,6 +2748,12 @@ WorldStorage::WorldStorage() {
 }
 
 void WorldStorage::closeAfterFailure() {
+  // The generation thread calls this itself when generateQueue throws. Joining
+  // that thread from inside it would not return.
+  if (m_previewOffGenerationThreadId.load(std::memory_order_relaxed) != std::this_thread::get_id())
+    stopPreviewOffGenerationThread();
+  else
+    m_previewOffGenerationStop = true;
   stopDiskThread(false);
   closeAfterFailure(m_db);
 }
@@ -3887,30 +3901,39 @@ WorldStorage::LogicalPreparedTileLoad WorldStorage::prepareLogicalTileLoadOutsid
   LogicalPreparedTileLoad prepared;
   // Database reads already take their own lock. Decode uses Root databases and
   // no live tile array. ExplorationProfile is updated later, under the live lock.
-  // A read or decode that is still on the disk thread returns not-ready, and
-  // the region thread asks again. This call does not wait.
+  // The region thread waits for this read and decode. Returning not-ready made
+  // every sector pay another region pass, and on Windows that pass sleeps about
+  // 15 ms. World-thread callers of loadSector still do not wait.
   Maybe<ByteArray> res;
+  shared_ptr<DiskReadJob> read;
+  shared_ptr<DiskDecodeJob> decode;
   {
     MutexLocker locker(m_logicalTilePrepareMutex);
     auto& pending = m_pendingLogicalTilePrepares[sector];
     if (!pending.read)
       pending.read = beginSectorRead(tileSectorKey(sector));
-    if (!sectorReadDone(pending.read)) {
-      prepared.ready = false;
-      return prepared;
-    }
-    res = pending.read->result;
+    read = pending.read;
+  }
+  waitForDiskRead(read);
+  {
+    MutexLocker locker(m_logicalTilePrepareMutex);
+    res = read->result;
     if (res) {
+      auto& pending = m_pendingLogicalTilePrepares[sector];
       if (!pending.decode)
         pending.decode = beginTileDecode(*res);
-      if (!sectorDecodeDone(pending.decode)) {
-        prepared.ready = false;
-        return prepared;
-      }
-      prepared.found = true;
-      prepared.byteCount = res->size();
-      prepared.store = std::move(*pending.decode->tileStore);
+      decode = pending.decode;
+    } else {
+      m_pendingLogicalTilePrepares.remove(sector);
     }
+  }
+  if (decode) {
+    waitForDiskDecode(decode);
+    MutexLocker locker(m_logicalTilePrepareMutex);
+    prepared.found = true;
+    prepared.byteCount = res->size();
+    if (decode->tileStore)
+      prepared.store = std::move(*decode->tileStore);
     m_pendingLogicalTilePrepares.remove(sector);
   }
   m_logicalTileLoadsPreparedOutsideLiveLock.fetch_add(1, std::memory_order_relaxed);
@@ -3984,12 +4007,20 @@ bool WorldStorage::logicalTilePrepareHeld() const {
 }
 
 bool WorldStorage::advanceLogicalPhysicalSectorBody(Sector const& sector) {
+  // A full load starts the entity read and returns. The region thread waits
+  // for that read here, outside the live lock, and installs it in the same
+  // advance. Leaving the install for the next pass made terraforming miss the
+  // 60 s test limit on Windows.
+  for (unsigned diskAttempt = 0; diskAttempt < 4; ++diskAttempt) {
   SectorGenerationLevel level = SectorGenerationLevel::None;
   uint64_t revision = 0;
   ServerTileSectorArray::ArrayPtr prepared;
   LogicalGenerationSnapshot snapshot;
   bool havePreparedTiles = false;
   LogicalPreparedTileLoad preparedTiles;
+  bool retryDisk = false;
+  shared_ptr<DiskReadJob> pendingRead;
+  shared_ptr<DiskDecodeJob> pendingDecode;
   // SectorThreadTerrain: disk read and tile decode stay off the live lock.
   // A caller that already holds that lock keeps the previous locked load.
   if (m_logicalWindowPreview && !logicalWindowLiveHeldByThisThread()) {
@@ -4042,6 +4073,15 @@ bool WorldStorage::advanceLogicalPhysicalSectorBody(Sector const& sector) {
       throw;
     }
     m_logicalNeighborRecursion = true;
+    if (diskAttempt + 1 < 4 && LogicalSectorRuntime::currentThreadIsRegionThread()
+        && sectorLoadLevelOrNone(sector) < SectorLoadLevel::Loaded) {
+      if (auto pending = m_pendingSectorDiskLoads.ptr(sector)) {
+        pendingRead = pending->entityRead ? pending->entityRead : pending->tileRead;
+        pendingDecode = pending->entityDecode ? pending->entityDecode : pending->tileDecode;
+        retryDisk = pendingRead || pendingDecode;
+      }
+    }
+    if (!retryDisk) {
     if (auto metadata = m_sectorMetadata.ptr(sector))
       level = metadata->generationLevel;
     processTerraformQueue();
@@ -4130,6 +4170,15 @@ bool WorldStorage::advanceLogicalPhysicalSectorBody(Sector const& sector) {
     }
     if (m_generatorFacade)
       m_generatorFacade->captureLogicalGenerationSnapshot(this, snapshot);
+    }
+  }
+
+  if (retryDisk) {
+    if (pendingRead && !sectorReadDone(pendingRead))
+      waitForDiskRead(pendingRead);
+    if (pendingDecode && !sectorDecodeDone(pendingDecode))
+      waitForDiskDecode(pendingDecode);
+    continue;
   }
 
   if (level == SectorGenerationLevel::None) {
@@ -4234,6 +4283,8 @@ bool WorldStorage::advanceLogicalPhysicalSectorBody(Sector const& sector) {
   }
   releaseAdvanceOnlySector(sector);
   return sectorActive(sector);
+  }
+  return false;
 }
 
 LogicalSectorFact WorldStorage::captureLogicalSectorFact(Sector const& sector) {
@@ -4425,6 +4476,30 @@ bool WorldStorage::sectorReadDone(shared_ptr<DiskReadJob> const& job) {
   if (!job->done && m_diskStop)
     throw WorldStorageException("WorldStorage disk thread stopped before the sector read finished");
   return job->done;
+}
+
+void WorldStorage::waitForDiskRead(shared_ptr<DiskReadJob> const& job) {
+  MutexLocker locker(m_diskMutex);
+  while (!job->done && !job->failure && !m_diskFailure && !m_diskStop)
+    m_diskCv.wait(m_diskMutex);
+  if (job->failure)
+    std::rethrow_exception(job->failure);
+  if (m_diskFailure)
+    std::rethrow_exception(m_diskFailure);
+  if (!job->done)
+    throw WorldStorageException("WorldStorage disk thread stopped before the sector read finished");
+}
+
+void WorldStorage::waitForDiskDecode(shared_ptr<DiskDecodeJob> const& job) {
+  MutexLocker locker(m_diskMutex);
+  while (!job->done && !job->failure && !m_diskFailure && !m_diskStop)
+    m_diskCv.wait(m_diskMutex);
+  if (job->failure)
+    std::rethrow_exception(job->failure);
+  if (m_diskFailure)
+    std::rethrow_exception(m_diskFailure);
+  if (!job->done)
+    throw WorldStorageException("WorldStorage disk thread stopped before the sector decode finished");
 }
 
 shared_ptr<WorldStorage::DiskDecodeJob> WorldStorage::beginTileDecode(ByteArray const& bytes) {

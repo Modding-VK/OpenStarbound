@@ -4250,8 +4250,15 @@ bool WorldServer::signalRegion(RectI const& region) {
     // When generating a dungeon, all sector activations should immediately
     // load whatever is available and make the sector active for writing, but
     // should trigger no generation (for world generation speed).
-    for (auto const& sector : sectors)
-      m_worldStorage->loadSector(sector);
+    for (auto const& sector : sectors) {
+      // loadSector starts the disk read and can return before the tiles exist.
+      // The dungeon write that follows needs those tiles in the array.
+      while (m_worldStorage->sectorLoadLevelOrNone(sector) < SectorLoadLevel::Tiles) {
+        m_worldStorage->loadSector(sector);
+        if (m_worldStorage->sectorLoadLevelOrNone(sector) < SectorLoadLevel::Tiles)
+          Thread::yield();
+      }
+    }
   } else if (m_worldStorage->logicalWindowPreviewEnabled()) {
     m_worldStorage->noteLogicalWindowInterest(sectors);
     for (auto const& sector : sectors)

@@ -791,6 +791,10 @@ private:
   EntitySectorStore readSavedEntitySector(ByteArray const& bytes);
   shared_ptr<DiskReadJob> beginSectorRead(ByteArray const& key);
   bool sectorReadDone(shared_ptr<DiskReadJob> const& job);
+  // Region-thread tile preparation waits here. The caller does not hold the
+  // live lock, and the world thread does not use this wait.
+  void waitForDiskRead(shared_ptr<DiskReadJob> const& job);
+  void waitForDiskDecode(shared_ptr<DiskDecodeJob> const& job);
   shared_ptr<DiskDecodeJob> beginTileDecode(ByteArray const& bytes);
   shared_ptr<DiskDecodeJob> beginEntityDecode(ByteArray const& bytes);
   bool sectorDecodeDone(shared_ptr<DiskDecodeJob> const& job);
